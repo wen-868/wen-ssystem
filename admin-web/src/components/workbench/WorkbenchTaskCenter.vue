@@ -69,6 +69,17 @@
           </div>
           <p v-else-if="sourceState(plansSource) === 'empty'" class="wtc-empty" data-testid="tc-progress-empty">{{ plansSource.message }}</p>
           <template v-else>
+            <!-- G2：AI 创单 confirm 成功后的真实后继计划卡（刷新/重登可恢复；无真实数据诚实 unavailable） -->
+            <div v-if="successorPlan" class="wtc-successor" data-testid="tc-successor-card" :data-plan-id="successorPlan.id">
+              <b>后继计划 #{{ successorPlan.id }}</b>
+              <span>{{ successorPlan.goal || `计划 #${successorPlan.id}` }}</span>
+              <em>{{ planStateText(successorPlan) }} · {{ planProgressText(successorPlan) }}</em>
+              <button type="button" class="wtc-successor-open" data-testid="tc-successor-open" @click="openTrackingDetail({ kind: 'plan', plan: successorPlan! })">查看明细</button>
+            </div>
+            <div v-else-if="successorUnavailable" class="wtc-successor is-unavailable" data-testid="tc-successor-unavailable">
+              <b>后继计划</b>
+              <span>底座暂未返回后继计划（依赖 AI 元数据契约），不伪造流程卡</span>
+            </div>
             <div v-for="flow in flows.slice(0, 5)" :key="flow.id" class="wtc-flow" :data-flow-id="flow.id">
               <div class="wtc-flow-hd">
                 <b>{{ flow.title }}</b>
@@ -78,6 +89,21 @@
                 <template v-for="(step, index) in flow.steps" :key="step.key">
                   <i v-if="index > 0" class="wtc-arrow">→</i>
                   <b class="wtc-st" :class="step.cls" :title="`状态：${step.rawStatus}`">{{ step.mark }} {{ step.label }}</b>
+                </template>
+              </div>
+              <!-- G1/G2：真实字段消费；缺失显示诚实 unavailable，不猜负责人/后继动作 -->
+              <div class="wtc-step-meta" data-testid="tc-flow-meta">
+                <template v-for="step in flow.steps" :key="`meta-${step.key}`">
+                  <div class="wtc-step-meta-row" :data-step-key="step.key">
+                    <span class="wtc-meta-label">负责人</span>
+                    <b :class="{ 'is-unavailable': step.assignee === null }" :data-field="step.assignee === null ? 'unavailable' : 'assignee'">
+                      {{ step.assignee ?? metaUnavailable }}
+                    </b>
+                    <span class="wtc-meta-label">后继动作</span>
+                    <b :class="{ 'is-unavailable': step.nextAction === null }" :data-field="step.nextAction === null ? 'unavailable' : 'nextAction'">
+                      {{ step.nextAction ?? metaUnavailable }}
+                    </b>
+                  </div>
                 </template>
               </div>
             </div>
@@ -288,6 +314,14 @@
               <span>时间</span><b>{{ detail.note.createdAt ? shortTime(detail.note.createdAt) : "未提供" }}</b>
             </template>
           </div>
+          <div v-if="detail.kind === 'plan'" class="wtc-detail-document" data-testid="tc-detail-document">
+            <template v-if="detail.plan.documentPath">
+              <button type="button" class="wtc-detail-open-doc" data-testid="tc-detail-open-doc" @click="openDocumentDetail">
+                打开原业务单据 · 查看进度与下一步 →
+              </button>
+            </template>
+            <span v-else class="is-unavailable" data-testid="tc-detail-doc-unavailable">原业务单据路径未下发，无法直达（不伪造跳转）</span>
+          </div>
           <div v-if="detail.kind === 'confirmation' && confirmationDetailEntries(detail.row).length" class="wtc-detail-block">
             <h4>操作明细</h4>
             <dl>
@@ -299,11 +333,16 @@
           </div>
           <div v-if="detail.kind === 'plan' && detail.plan.steps.length" class="wtc-detail-block">
             <h4>执行步骤</h4>
-            <ol class="wtc-detail-steps">
+            <ol class="wtc-detail-steps" data-testid="tc-detail-steps">
               <li v-for="step in detail.plan.steps" :key="step.id || step.label">
                 <span class="wtc-detail-step-dot" :class="`is-${step.status ?? 'unknown'}`" />
                 <b>{{ step.label || step.id || "未命名步骤" }}</b>
                 <em>{{ planStepStateText(step.status) }}</em>
+                <!-- G1/G2：detail 同样消费真实字段，缺失诚实 unavailable -->
+                <span class="wtc-detail-step-meta">
+                  负责人：<b :data-field="step.assignee === null ? 'unavailable' : 'assignee'">{{ step.assignee ?? metaUnavailable }}</b>
+                  ｜后继动作：<b :data-field="step.nextAction === null ? 'unavailable' : 'nextAction'">{{ step.nextAction ?? metaUnavailable }}</b>
+                </span>
               </li>
             </ol>
           </div>
@@ -336,6 +375,7 @@
  * 失败绝不渲染假 0（口径与 S1 硬验收一致）。
  */
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { cancelAiOperation, confirmAiOperation } from "../../api/ai";
 import {
@@ -344,6 +384,7 @@ import {
   loadPlansSource,
   loadNotificationsSource,
   deriveTaskCenterCounts,
+  deriveSuccessorPlanId,
   taskCenterSnapshot,
   type TaskSourceState,
   type TaskSourceStatus,
@@ -354,8 +395,11 @@ import {
   type EmployeeTaskStatus,
   type ParsedNotification,
 } from "../../shared/workbench/task-center";
-import { deriveFlowSteps, type WbTaskFlow } from "../../shared/workbench/wb-feed-taskflow";
+import { deriveFlowSteps, type WbTaskFlow, WB_STEP_UNAVAILABLE } from "../../shared/workbench/wb-feed-taskflow";
 import type { FeedBlockState } from "../../shared/workbench/wb-feed-types";
+
+/** G1/G2 字段缺失时的统一诚实文案（不猜负责人/后继动作） */
+const metaUnavailable = WB_STEP_UNAVAILABLE;
 import WorkbenchChromeToggleIcon from "./WorkbenchChromeToggleIcon.vue";
 import WorkbenchWindowControls from "./WorkbenchWindowControls.vue";
 
@@ -418,6 +462,53 @@ type TrackingDetail =
 const detailVisible = ref(false);
 const detail = ref<TrackingDetail | null>(null);
 const confirmingId = ref("");
+const router = useRouter();
+
+/** 单据详情直达：仅当底座下发安全真实路径才跳转（进度/下一步在同一业务页可见） */
+function openDocumentDetail(): void {
+  if (!detail.value || detail.value.kind !== "plan") return;
+  const path = detail.value.plan.documentPath;
+  if (!path) {
+    ElMessage.warning("底座未下发该计划的原业务单据路径，无法直达；不伪造跳转");
+    return;
+  }
+  void router.push(path);
+  detailVisible.value = false;
+}
+
+/**
+ * G2 后继计划卡：confirm 成功后从真实 plans 差集派生的后继 plan id。
+ * 仅存 id 到 localStorage（不存假的计划内容）；刷新/重登后从真实 plans 重新匹配 id：
+ * 匹配到 ⇒ 显示真实后继卡；匹配不到（底座未下发/依赖卡未交付）⇒ 诚实 unavailable。
+ */
+const SUCCESSOR_PLAN_KEY = "wb.task-center.successor-plan-id";
+const successorPlanId = ref<number | null>(null);
+function restoreSuccessorPlanId(): void {
+  try {
+    const raw = localStorage.getItem(SUCCESSOR_PLAN_KEY);
+    if (raw === null || raw === "") return;
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0) successorPlanId.value = parsed;
+  } catch {
+    /* localStorage 不可用 ⇒ 会话内不显示后继卡（不伪造） */
+  }
+}
+function persistSuccessorPlanId(id: number | null): void {
+  successorPlanId.value = id;
+  try {
+    if (id === null) localStorage.removeItem(SUCCESSOR_PLAN_KEY);
+    else localStorage.setItem(SUCCESSOR_PLAN_KEY, String(id));
+  } catch {
+    /* 忽略存储失败：仍保留会话内状态 */
+  }
+}
+/** 当前后继计划：仅当真实 plans 中存在该 id 才返回（刷新/重登可恢复，且绝不伪造） */
+const successorPlan = computed<ParsedPlan | null>(() => {
+  if (successorPlanId.value === null) return null;
+  return plansSource.value.data?.find((p) => p.id === successorPlanId.value) ?? null;
+});
+/** 后继卡不可用原因：有 id 但真实列表匹配不到 ⇒ 诚实说明（不显示假卡） */
+const successorUnavailable = computed<boolean>(() => successorPlanId.value !== null && successorPlan.value === null);
 
 const detailTitle = computed(() => {
   if (!detail.value) return "任务明细";
@@ -482,6 +573,8 @@ async function confirmTrackingRow(row: ConfirmationListRow): Promise<void> {
   if (!id || confirmingId.value) return;
   confirmingId.value = id;
   try {
+    // G2：确认前快照真实 plans（深拷贝 id 列表），确认后重拉⇒差集派生后继 plan。
+    const beforePlans = [...(plansSource.value.data ?? [])];
     const operationId = await confirmAiOperation(id);
     if (!operationId) {
       throw new Error("确认接口未返回操作编号，操作状态尚未确认");
@@ -491,8 +584,13 @@ async function confirmTrackingRow(row: ConfirmationListRow): Promise<void> {
     if (stillPending) {
       throw new Error("确认后待确认列表仍存在该任务，请刷新后复核");
     }
+    // 依赖卡 AI-TASK-CENTER-STEP-METADATA-01 未交付时底座可能不返回新 plan ⇒ null ⇒ UI 诚实 unavailable。
+    const nextId = deriveSuccessorPlanId(beforePlans, plansSource.value.data ?? []);
+    persistSuccessorPlanId(nextId);
     detailVisible.value = false;
-    ElMessage.success("任务已确认并执行");
+    ElMessage.success(nextId !== null
+      ? `任务已确认并执行，已生成后继计划 #${nextId}（操作号 ${operationId}）`
+      : `任务已确认并执行（操作号 ${operationId}）；底座暂未返回后继计划`);
   } catch (error) {
     ElMessage.error(actionErrorMessage(error, "确认任务失败"));
   } finally {
@@ -710,6 +808,7 @@ function shortTime(value: string | number | null): string {
 }
 
 onMounted(() => {
+  restoreSuccessorPlanId();
   void refreshAll();
 });
 
@@ -1087,6 +1186,95 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 2px;
+}
+/* G2 后继计划卡：真实 plan 可恢复；无真实数据诚实 unavailable */
+.wtc-successor {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--wb-primary, #2563eb);
+  border-radius: 8px;
+  background: var(--wb-hover, #f4f7ff);
+  font-size: 11px;
+}
+.wtc-successor.is-unavailable {
+  border-color: var(--wb-line, #eceef1);
+  background: var(--wb-hover, #f4f6f8);
+  color: var(--wb-muted, #9aa2b1);
+}
+.wtc-successor b { font-weight: 600; }
+.wtc-successor span { color: var(--wb-ink2, #6b7280); }
+.wtc-successor em { font-style: normal; color: var(--wb-muted, #9aa2b1); }
+.wtc-successor-open {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  border: 1px solid var(--wb-primary, #2563eb);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wb-primary, #2563eb);
+  cursor: pointer;
+}
+/* G1/G2 负责人/后继动作：真实字段 or 诚实 unavailable（不猜） */
+.wtc-step-meta {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.wtc-step-meta-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 56px 1fr;
+  gap: 4px;
+  align-items: baseline;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.wtc-meta-label {
+  color: var(--wb-muted, #8b93a1);
+}
+.wtc-step-meta-row b {
+  font-weight: 500;
+  color: var(--wb-ink, #1f2937);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wtc-step-meta-row b.is-unavailable,
+.wtc-detail-step-meta b[data-field="unavailable"] {
+  color: var(--wb-muted, #9aa2b1);
+  font-style: italic;
+}
+.wtc-detail-step-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--wb-muted, #8b93a1);
+}
+.wtc-detail-step-meta b {
+  font-weight: 500;
+  color: var(--wb-ink, #1f2937);
+}
+/* 单据详情直达：仅真实路径可点，缺失诚实 unavailable */
+.wtc-detail-document {
+  margin: 8px 0;
+}
+.wtc-detail-open-doc {
+  padding: 5px 10px;
+  font-size: 11px;
+  border: 1px solid var(--wb-primary, #2563eb);
+  border-radius: 6px;
+  background: var(--wb-hover, #f4f7ff);
+  color: var(--wb-primary, #2563eb);
+  cursor: pointer;
+}
+.wtc-detail-document .is-unavailable {
+  font-size: 10.5px;
+  color: var(--wb-muted, #9aa2b1);
+  font-style: italic;
 }
 .wtc-arrow {
   font-style: normal;

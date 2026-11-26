@@ -274,6 +274,15 @@
                 <b class="act24-st" :class="step.cls" :title="`状态：${step.rawStatus}`">{{ step.mark }} {{ step.label }}</b>
               </template>
             </div>
+            <!-- G1/G2：真实字段消费；缺失诚实 unavailable，不猜负责人/后继动作 -->
+            <div class="act24-step-meta" data-testid="wb-tf-meta">
+              <div v-for="step in flow.steps" :key="`meta-${step.key}`" class="act24-step-meta-row" :data-step-key="step.key">
+                <span>负责人</span>
+                <b :class="{ 'is-unavailable': step.assignee === null }" :data-field="step.assignee === null ? 'unavailable' : 'assignee'">{{ step.assignee ?? stepMetaUnavailable }}</b>
+                <span>后继动作</span>
+                <b :class="{ 'is-unavailable': step.nextAction === null }" :data-field="step.nextAction === null ? 'unavailable' : 'nextAction'">{{ step.nextAction ?? stepMetaUnavailable }}</b>
+              </div>
+            </div>
           </div>
         </template>
       </div>
@@ -360,7 +369,10 @@ import { loadWbKpi, type WbKpiMetric } from "../../shared/workbench/wb-feed-kpi"
 import { loadWbApprovals, type WbApprovalCard } from "../../shared/workbench/wb-feed-approvals";
 import { loadWbBroadcasts, type WbBroadcastItem } from "../../shared/workbench/wb-feed-broadcast";
 import { parseWbTaskBoard, type WbTaskBoard } from "../../shared/workbench/wb-feed-taskboard";
-import { parseWbTaskFlows, type WbTaskFlow } from "../../shared/workbench/wb-feed-taskflow";
+import { parseWbTaskFlows, type WbTaskFlow, WB_STEP_UNAVAILABLE } from "../../shared/workbench/wb-feed-taskflow";
+
+/** G1/G2 字段缺失时的统一诚实文案（不猜负责人/后继动作） */
+const stepMetaUnavailable = WB_STEP_UNAVAILABLE;
 
 interface FeedMessage {
   id: number;
@@ -1279,6 +1291,35 @@ function openMessage(msg: { title?: string; content?: string }): void {
   flex-wrap: wrap;
   gap: 4px;
   margin: 9px 0;
+}
+/* G1/G2 负责人/后继动作：真实字段 or 诚实 unavailable（不猜） */
+.act24-step-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0 9px;
+}
+.act24-step-meta-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 56px minmax(0, 1fr);
+  gap: 4px;
+  align-items: baseline;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.act24-step-meta-row > span {
+  color: var(--wb-ink2, #8a8f98);
+}
+.act24-step-meta-row > b {
+  font-weight: 500;
+  color: var(--wb-ink, #1f2937);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.act24-step-meta-row > b.is-unavailable {
+  color: var(--wb-ink2, #9aa2b1);
+  font-style: italic;
 }
 .act24-arrow {
   font-style: normal;

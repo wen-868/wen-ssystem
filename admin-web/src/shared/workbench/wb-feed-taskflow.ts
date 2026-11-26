@@ -35,6 +35,26 @@ export interface WbFlowStep {
   mark: "√" | "●" | "🔒";
   /** 原始六态（UI title 提示用，失败环节可据此说明） */
   rawStatus: string;
+  /**
+   * G1：步骤负责人（AI 契约 AI-TASK-CENTER-STEP-METADATA-01 的 step.assignee 原文）。
+   * null = 底座未下发真实字段 ⇒ UI 必须显示「未提供」，禁止猜测/编造负责人。
+   */
+  assignee: string | null;
+  /**
+   * G2：后继动作（AI 契约 step.nextAction 原文）。
+   * null = 底座未下发真实字段 ⇒ UI 必须显示「未提供」，禁止猜测/编造后继动作。
+   */
+  nextAction: string | null;
+}
+
+/** 字段不可用时的诚实文案（不猜负责人/动作） */
+export const WB_STEP_UNAVAILABLE = "未提供（底座未下发该字段）";
+
+/** 真实字段读取：仅接受非空字符串，其余一律 null（fail-closed，不猜） */
+function readStepMeta(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 export interface WbTaskFlow {
@@ -71,6 +91,9 @@ export function deriveFlowSteps(stepsInput: readonly unknown[]): WbFlowStep[] {
       cls,
       mark: cls === "done" ? "√" : cls === "wait" ? "●" : "🔒",
       rawStatus: raw || "未知",
+      // G1/G2：真实字段直接读（null ⇒ UI 显示诚实 unavailable，不猜）
+      assignee: readStepMeta(step.assignee),
+      nextAction: readStepMeta(step.nextAction),
     };
   });
 }

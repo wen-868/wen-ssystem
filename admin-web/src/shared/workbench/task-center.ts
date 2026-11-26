@@ -323,12 +323,23 @@ export function normalizePlanStatus(raw: unknown): PlanStepStatus | null {
 /** 终态：success/failed/skipped 不计"进行中"；suspended 挂起待人工 ⇒ 仍计（需人处理） */
 const TERMINAL_PLAN_STATES = new Set<PlanStepStatus>(["success", "failed", "skipped"]);
 
+/** G1/G2 元数据字段：仅接受非空字符串原文，缺失/空/非字符串一律 null（fail-closed，不猜负责人/动作） */
+export function readMetaField(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export interface ParsedPlanStep {
   id: string;
   label: string;
   type: string;
   status: PlanStepStatus | null;
   error: string | null;
+  /** G1：步骤负责人（AI 契约 AI-TASK-CENTER-STEP-METADATA-01 step.assignee 原文；null=未下发，不猜） */
+  assignee: string | null;
+  /** G2：后继动作（AI 契约 step.nextAction 原文；null=未下发，不猜） */
+  nextAction: string | null;
 }
 
 export interface ParsedPlan {
@@ -338,6 +349,39 @@ export interface ParsedPlan {
   steps: ParsedPlanStep[];
   stepsTotal: number;
   stepsDone: number;
+  /** 计划创建时间（真实字段 row.createdAt；null=底座未下发，不猜） */
+  createdAt: string | null;
+  /** 原业务单据路径（真实字段 row.documentPath；安全站内绝对路径才可用，null=未下发，不猜） */
+  documentPath: string | null;
+}
+
+/**
+ * 单据详情直达：仅接受底座下发的真实站内绝对路径（`/` 开头、非 `//`、无协议/域名）。
+ * 不拼造单据 URL、不开放重定向；底座未下发 ⇒ null ⇒ UI 不提供直达入口（诚实 unavailable）。
+ */
+export function resolveDocumentPath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const p = value.trim();
+  if (!p.startsWith("/") || p.startsWith("//")) return null;
+  if (/[^\x20-\x7e]/.test(p)) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(p)) return null; // 协议头
+  return p;
+}
+
+/**
+ * G2 后继计划卡派生：confirm 成功后重拉 plans，从「确认前」与「确认后」两份真实列表中
+ * 找出新增的 plan id（真实 id 差集，非空口ID、不造数据）。刷新/重登时 plans 从端点重拉，
+ * 新 plan 仍在 ⇒ 后继卡可恢复；若底座未返回新 plan（依赖卡未交付），返回 null ⇒ UI 诚实 unavailable。
+ */
+export function deriveSuccessorPlanId(
+  beforePlans: readonly ParsedPlan[],
+  afterPlans: readonly ParsedPlan[],
+): number | null {
+  const before = new Set(beforePlans.map((p) => p.id));
+  const added = afterPlans.filter((p) => !before.has(p.id));
+  if (added.length === 0) return null;
+  // 多个新增时取 id 最大者（真实递增 id ⇒ 最新计划；不猜时间）
+  return added.reduce((max, p) => (p.id > max ? p.id : max), added[0].id);
 }
 
 export interface ParsedPlans {
@@ -405,6 +449,9 @@ export function parsePlansPayloadForTaskCenter(payload: unknown): ParsedPlans {
           type: String(step.type ?? ""),
           status: stepStatus,
           error: typeof step.error === "string" && step.error.length > 0 ? step.error : null,
+          // G1/G2：真实字段读取（null ⇒ fail-closed unavailable，不猜负责人/动作）
+          assignee: readMetaField(step.assignee),
+          nextAction: readMetaField(step.nextAction),
         });
       }
     }
@@ -415,6 +462,8 @@ export function parsePlansPayloadForTaskCenter(payload: unknown): ParsedPlans {
       steps,
       stepsTotal: steps.length,
       stepsDone: steps.filter((s) => s.status === "success").length,
+      createdAt: readMetaField(row.createdAt),
+      documentPath: resolveDocumentPath(row.documentPath),
     });
   }
   return {
