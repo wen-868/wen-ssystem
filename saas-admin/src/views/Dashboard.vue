@@ -142,8 +142,7 @@
                 class="btn"
                 :class="{ 'btn-p': exportType === t.key }"
                 @click="exportType = t.key"
-                >{{ t.label }}</span
-              >
+              >{{ t.label }}</span>
             </span>
           </span>
           <span class="fld fld-10">

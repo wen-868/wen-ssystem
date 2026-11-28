@@ -29,7 +29,7 @@
     <LoadFeedback :state="fb" empty-text="暂无工单" @retry="onRetry" />
 
     <!-- ② 看板（设计稿 .kan / .kan-col / .kan-hd / .kcard / .sla） -->
-    <div class="kan mt12" v-show="fb.phase !== 'error'">
+    <div v-show="fb.phase !== 'error'" class="kan mt12">
       <div v-for="col in columns" :key="col.key" class="kan-col">
         <div class="kan-hd">
           <span>{{ col.title }}</span>
@@ -76,10 +76,8 @@
       <aside class="drawer zx-scope">
         <!-- 标题 = 工单号 + 分类 tag，右侧 ✕ 关闭 -->
         <div class="d-hd">
-          <span class="pt"
-            >{{ detail.code
-            }}<span class="tag" :class="detail.catTone">{{ detail.category }}</span></span
-          >
+          <span class="pt">{{ detail.code
+          }}<span class="tag" :class="detail.catTone">{{ detail.category }}</span></span>
           <span class="d-x" @click="closeDetail">✕</span>
         </div>
 
@@ -113,9 +111,7 @@
           <!-- 关联入口：代登录 / 知识库（后端无对应端点：platform-ticket 路由测试显式断言不含
                impersonation / kb-suggestions ⇒ 置灰禁用 + 诚实提示，不接线） -->
           <div class="d-links mt8">
-            <span class="btn is-off" aria-disabled="true" @click="handleImpersonate"
-              >关联代登录</span
-            >
+            <span class="btn is-off" aria-disabled="true" @click="handleImpersonate">关联代登录</span>
             <span class="btn is-off" aria-disabled="true" @click="handleKnowledge">知识库</span>
           </div>
 

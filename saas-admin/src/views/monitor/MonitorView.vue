@@ -158,8 +158,7 @@
               :class="{ 'btn-p': n.enabled, dis: !thresholdsConfigured }"
               :title="thresholdsConfigured ? '' : UNSUPPORTED.THRESHOLDS"
               @click="toggleNotify(g.level, n.key)"
-              >{{ n.enabled ? '✓ ' : '' }}{{ n.label }}</span
-            >
+            >{{ n.enabled ? '✓ ' : '' }}{{ n.label }}</span>
           </div>
         </span>
       </div>
@@ -178,8 +177,7 @@
           class="tab"
           :class="{ on: activeLogTab === t.key }"
           @click="activeLogTab = t.key"
-          >{{ t.label }}<span v-if="t.badge" class="n">{{ t.badge }}</span></span
-        >
+        >{{ t.label }}<span v-if="t.badge" class="n">{{ t.badge }}</span></span>
       </div>
       <div class="tblwrap">
         <table class="tbl">
@@ -299,8 +297,7 @@
           <pre
             v-if="stackRow.stack"
             style="max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-all"
-            >{{ stackRow.stack }}</pre
-          >
+          >{{ stackRow.stack }}</pre>
           <div v-else class="empty">无堆栈信息（该行 stack 为空）</div>
         </template>
         <div v-else class="empty">无堆栈信息</div>
@@ -525,9 +522,11 @@ function fbDispatch(action: LoadFeedbackAction) {
   Object.assign(fb, loadFeedbackReduce({ ...fb }, action))
 }
 function onRetryAll() {
+  const partialFailure = !!error.value
   fbDispatch({ type: 'retry' })
   // retry 仅在 error/stale 态生效（状态机防重复点击），进入 loading 才真正发请求
-  if (fb.phase === 'loading') load()
+  // 部分端点失败时页面保持 ready，具名横幅仍提供重试；该分支必须真正重新加载。
+  if (fb.phase === 'loading' || partialFailure) load()
 }
 
 /** 本批「不做」的行内动作：后端无该端点，按钮置灰 + 具名原因（不得用前端能力冒充） */
