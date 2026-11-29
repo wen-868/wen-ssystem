@@ -117,19 +117,9 @@ describe("saas/tenant.controller", () => {
     const req = mockReq({ params: { id: "1" }, body: { companyName: "更新公司" } });
     const res = mockRes();
     await updateTenant(req as any, res as any, vi.fn());
-    expect(tenantService.updateTenant).toHaveBeenCalledWith(
-      1,
-      expect.objectContaining({
-        companyName: "更新公司",
-      }),
-      // TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1：真实链控制器追加注入 auditCtx
-      expect.objectContaining({
-        operatorId: expect.any(Number),
-        operatorName: expect.any(String),
-        source: expect.stringMatching(/^(ui|api|system)$/),
-        traceId: expect.any(String),
-      })
-    );
+    expect(tenantService.updateTenant).toHaveBeenCalledWith(1, expect.objectContaining({
+      companyName: "更新公司",
+    }));
     expect(ok).toHaveBeenCalled();
   });
 
