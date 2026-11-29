@@ -194,15 +194,56 @@ export async function createTenant(data: {
 }
 
 // ============ 更新租户 ============
+/**
+ * 更新租户（真实生产链 `PUT /api/platform/tenants/:id` → controllers/platform/tenant.controller.ts::updatePlatformTenant → 本函数）。
+ *
+ * TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1（口径裁定 2026-11-26）：
+ *   · 本函数是真实生产 legacy 形写路径的服务层落点；`platform.controller.ts::updateTenant`
+ *     无生产调用方，不得作为验收对象。
+ *   · `data.status`（ACTIVE/DISABLED/EXPIRED）在**严格模式**下必须归一为 `t_tenant.status`
+ *     的数值（TINYINT），禁止关闭 `STRICT_TRANS_TABLES` 绕过 1366；归一走唯一映射点
+ *     `toTenantStatusValue`，映射不到 ⇒ 400，不静默落脏值。
+ *   · 状态变更（含同状态重复提交）经唯一审计入口 `recordTenantToggleAudit` 落
+ *     TENANT_TOGGLE 行：operator/target/from-to/source/traceId/duplicate 完整；
+ *     operator 由控制器从 req.user 构造的 `auditCtx` 注入，禁止落 0/空。
+ *   · 纯资料更新（无 status）不得误记 TENANT_TOGGLE。
+ *   · 审计写失败不阻断业务（统一入口内 catch + 计数）。
+ */
 export async function updateTenant(id: string, data: {
   tenantName?: string;
   contactName?: string;
   contactMobile?: string;
   contactEmail?: string;
   expireAt?: string | null;
-}): Promise<void> {
-  const existing = await queryOne<IdRow>("SELECT id FROM t_tenant WHERE id = ?", [id]);
+  status?: string;
+}, auditCtx?: TenantToggleAuditContext): Promise<void> {
+  const ctx: TenantToggleAuditContext = auditCtx ?? {
+    operatorId: 0,
+    operatorName: "",
+    source: "system",
+    traceId: randomUUID(),
+  };
+
+  // 留痕前置读：同时取 id/name/status，供 404 判定与审计 from 值
+  const existing = await queryOne<{ id: string; tenantName: string | null; status: number | string | null }>(
+    "SELECT id, tenant_name AS tenantName, status FROM t_tenant WHERE id = ?",
+    [id]
+  );
   if (!existing) {
+    if (data.status !== undefined) {
+      await recordTenantToggleAudit({
+        operatorId: ctx.operatorId,
+        operatorName: ctx.operatorName,
+        targetTenantId: id,
+        fromStatus: null,
+        toStatus: String(data.status),
+        result: "FAILED",
+        failReason: "tenant_not_found(404)",
+        source: ctx.source,
+        traceId: ctx.traceId,
+        ip: ctx.ip,
+      });
+    }
     throw Object.assign(new Error("租户不存在"), { statusCode: 404 });
   }
 
@@ -215,9 +256,60 @@ export async function updateTenant(id: string, data: {
   if (data.contactEmail !== undefined) { sets.push("contact_email = ?"); params.push(data.contactEmail); }
   if (data.expireAt !== undefined) { sets.push("expire_at = ?"); params.push(data.expireAt); }
 
+  // ── status 启停分支（严格模式数值归一 + 统一审计） ──
+  if (data.status !== undefined) {
+    // EXPIRED 是"到期停用"的**原因**语义，落到 DISABLED(0)；与 S3-192 唯一可写值域一致
+    const normalized = data.status === "EXPIRED" ? "DISABLED" : data.status;
+    const statusValue = toTenantStatusValue(normalized);
+    if (statusValue === null) {
+      await recordTenantToggleAudit({
+        operatorId: ctx.operatorId,
+        operatorName: ctx.operatorName,
+        targetTenantId: id,
+        targetTenantName: existing.tenantName ?? null,
+        fromStatus: toTenantStatus(existing.status),
+        toStatus: String(data.status),
+        result: "FAILED",
+        failReason: "invalid_status(400)",
+        source: ctx.source,
+        traceId: ctx.traceId,
+        ip: ctx.ip,
+      });
+      throw new AppError("无效的状态值，仅允许 ACTIVE / DISABLED", 400);
+    }
+    // 严格模式安全：写入 TINYINT 数值，绝不把 'ACTIVE'/'DISABLED' 字符串塞进数值列（1366 根因）
+    sets.push("status = ?");
+    params.push(statusValue);
+  }
+
   if (sets.length > 0) {
     params.push(id);
-    await query(`UPDATE t_tenant SET ${sets.join(", ")} WHERE id = ?`, params);
+    await query(`UPDATE t_tenant SET ${sets.join(", ")}, updated_at = NOW() WHERE id = ?`, params);
+  }
+
+  // 仅当请求带 status 才记 TENANT_TOGGLE（纯资料更新不误记）
+  if (data.status !== undefined) {
+    const fromStatus = toTenantStatus(existing.status);
+    // 以库内真实值为准回读，出口口径统一（不凭入参臆断）
+    const row = await queryOne<{ status: number | string | null }>(
+      "SELECT status FROM t_tenant WHERE id = ?",
+      [id]
+    );
+    const toStatus = row ? toTenantStatus(row.status) : toTenantStatus(existing.status);
+    await recordTenantToggleAudit({
+      operatorId: ctx.operatorId,
+      operatorName: ctx.operatorName,
+      targetTenantId: id,
+      targetTenantName: existing.tenantName ?? null,
+      fromStatus,
+      toStatus,
+      result: "SUCCESS",
+      // 同状态重复提交：切换前后一致 ⇒ no-op，SUCCESS + duplicate=true（不误判 404）
+      duplicate: fromStatus === toStatus,
+      source: ctx.source,
+      traceId: ctx.traceId,
+      ip: ctx.ip,
+    });
   }
 }
 

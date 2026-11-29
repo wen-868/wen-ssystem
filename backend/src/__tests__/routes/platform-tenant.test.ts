@@ -277,7 +277,18 @@ describe("routes/platform-tenant 集成测试", () => {
         .put("/api/platform-tenant/1")
         .send({ tenantName: "更新租户" });
       expect(res.status).toBe(200);
-      expect(platformTenantService.updateTenant).toHaveBeenCalledWith("1", { tenantName: "更新租户" });
+      // TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1：真实链控制器追加注入 auditCtx
+      // （operator/source/traceId/ip），前两参契约不变
+      expect(platformTenantService.updateTenant).toHaveBeenCalledWith(
+        "1",
+        { tenantName: "更新租户" },
+        expect.objectContaining({
+          operatorId: expect.any(Number),
+          operatorName: expect.any(String),
+          source: expect.stringMatching(/^(ui|api|system)$/),
+          traceId: expect.any(String),
+        })
+      );
     });
 
     it("未知 id 时服务层抛 404 ⇒ 端点返回404（业务级，不静默成功）", async () => {

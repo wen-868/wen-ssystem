@@ -62,10 +62,27 @@ export async function createPlatformTenant(req: any, res: any) {
   res.json(ok({ id: tenantId }));
 }
 
-/** 更新租户 */
+/**
+ * 更新租户（真实生产链 `PUT /api/platform/tenants/:id`）
+ *
+ * TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1（口径裁定 2026-11-26）：本控制器是**真实生产**
+ * legacy 形写路径的入口，启停审计的操作者上下文必须在此从 req 构造并下传 service：
+ *   · operator：req.user（id/username/realName，平台认证中间件注入的 JWT 载荷）；
+ *   · source：x-platform-source 头 / body.source 归一（缺省 api），与活路径同一真源；
+ *   · traceId：控制器生成并覆盖到响应体，保证「响应 ↔ 审计行」同值；
+ *   · ip：req.ip。
+ * 响应契约保持不变：成功仍为 {code:"0",data:{success:true}}，额外带 traceId。
+ */
 export async function updatePlatformTenant(req: any, res: any) {
-  await updateTenant(String(req.params.id), req.body);
-  res.json(ok({ success: true }));
+  const traceId = uuid();
+  await updateTenant(String(req.params.id), req.body, {
+    operatorId: req.user?.id ?? 0,
+    operatorName: String(req.user?.username ?? req.user?.realName ?? ""),
+    source: normalizeToggleSource(req),
+    traceId,
+    ip: typeof req.ip === "string" ? req.ip : null,
+  });
+  res.json({ ...ok({ success: true }), traceId });
 }
 
 /**

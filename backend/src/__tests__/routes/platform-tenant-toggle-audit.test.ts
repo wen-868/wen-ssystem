@@ -66,9 +66,9 @@ import { getTenantToggleAuditWriteFailureCount } from "../../services/admin/plat
 import logger from "../../shared/logger";
 import { platformTenantRouter } from "../../routes/platform-tenant.routes";
 import { platformAccessGuard } from "../../middleware/platform-rbac-guard";
-// F1 缺口②：legacy PUT 真实控制器链路（真实控制器 + 真实 service，仅 mock db/审计底座）
-import { asyncHandler } from "../../middleware/async-handler";
-import * as platformController from "../../controllers/platform/platform.controller";
+// F1 缺口②（口径裁定）：真实生产链 = platform-tenant.routes PUT /:id → updatePlatformTenant
+// → platform-tenant.service.updateTenant。已废弃自建 legacyApp 与无生产调用方的
+// platform.controller.ts::updateTenant 验收对象，故不再引入该控制器。
 
 const TID = "11111111-1111-4111-8111-111111111111";
 const SUPER_USER = { id: 7, username: "super01", realName: "超管01" };
@@ -100,23 +100,17 @@ const app = buildApp();
 const URL = `/api/platform/tenants/${TID}/toggle`;
 
 /**
- * F1 缺口②：legacy PUT 真实控制器链路专用 app —— **真实控制器**
- * platform.controller.ts::updateTenant + **真实 service** tenant-admin.service +
- * 真实统一审计入口，仅 mock shared/db 与审计底座（与本文件其余判据同口径）。
- * 不挂中央守卫：本判据是「真实控制器链路的操作者上下文」，RBAC 面由 ④ 覆盖。
+ * F1 缺口②（口径裁定 2026-11-26）：**真实生产链** PUT /api/platform/tenants/:id ——
+ * 真实路由 `platform-tenant.routes.ts` 的 `PUT /:id` → 真实控制器
+ * `platform/tenant.controller.ts::updatePlatformTenant` → 真实 service
+ * `platform-tenant.service.ts::updateTenant` → 真实统一审计入口。
+ *
+ * **不得自建 `legacyApp.put(...)` 进程内挂载**（卡面 §四）：此处复用上面 buildApp()
+ * 已挂载的真实 `platformTenantRouter`（与生产 auto-routes 同源同序），
+ * 仅夹具直置 req.user、mock shared/db 与审计底座，判据与其余用例同口径。
+ * 废弃表述：`platform.controller.ts::updateTenant` 无生产调用方，不再作为验收对象。
  */
-function buildLegacyApp() {
-  const legacyApp = express();
-  legacyApp.use(express.json());
-  legacyApp.use((req: any, _res, next) => {
-    req.user = { ...SUPER_USER };
-    next();
-  });
-  legacyApp.put("/api/platform/tenants/:tenantId", asyncHandler(platformController.updateTenant));
-  return legacyApp;
-}
-
-const legacyApp = buildLegacyApp();
+const realChainApp = app;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -420,16 +414,17 @@ describe("TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1 · legacy PUT 真实控制器链
     });
   });
 
-  it("⑧ legacy PUT 真实控制器链路 ⇒ 审计行 operator 非 0/空（真实平台账号），source/ip/traceId 完整且 traceId 与响应一致", async () => {
-    preSelectQueue = [{ id: 3, tenantName: "legacy租户", status: 1 }];
+  it("⑧ 真实生产链 PUT /api/platform/tenants/:id（updatePlatformTenant → updateTenant）⇒ 审计行 operator 非 0/空，source/ip/traceId 完整且 traceId 与响应一致", async () => {
+    preSelectQueue = [{ id: "tenant_x", tenantName: "真实链租户", status: 1 }];
+    readBackQueue = [{ status: 0 }];
 
-    const res = await request(legacyApp)
+    const res = await request(realChainApp)
       .put("/api/platform/tenants/tenant_x")
       .send({ status: "DISABLED" });
 
     expect(res.status).toBe(200);
     expect(res.body.code).toBe("0");
-    expect(res.body.data).toEqual({ tenantId: "tenant_x", updated: true });
+    expect(res.body.data).toEqual({ success: true });
     expect(String(res.body.traceId)).not.toBe("");
 
     const rows = toggleAuditRows();
@@ -442,11 +437,14 @@ describe("TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1 · legacy PUT 真实控制器链
       targetType: "tenant",
       targetId: "tenant_x",
     });
+    // 硬验收 §六.2：真实生产链 operator 非 0/空
+    expect(rows[0].adminId).not.toBe(0);
+    expect(String(rows[0].adminName)).not.toBe("");
     expect(rows[0].detail).toMatchObject({
       result: "SUCCESS",
       fromStatus: "ACTIVE",
       toStatus: "DISABLED",
-      targetTenantName: "legacy租户",
+      targetTenantName: "真实链租户",
       source: "api",
       traceId: res.body.traceId,
       duplicate: false,
@@ -454,17 +452,18 @@ describe("TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1 · legacy PUT 真实控制器链
     // req.ip 注入审计（supertest 真实 req.ip）
     expect(typeof rows[0].ip).toBe("string");
     expect(String(rows[0].ip)).not.toBe("");
-    // UPDATE 仍按 TINYINT 落库（契约不变）
+    // 严格模式安全：status 以 TINYINT 数值落库（不是 'DISABLED' 字符串，避免 1366）
     const updateCall = (dbMocks.query.mock.calls as Array<[string, unknown[]]>).find((c) =>
       String(c[0]).includes("UPDATE t_tenant SET")
     );
-    expect(updateCall?.[1]).toContain("DISABLED");
+    expect(updateCall?.[1]).toContain(0);
   });
 
-  it("⑨ legacy PUT source 头归一：x-platform-source=ui ⇒ 审计行 source=ui（同一归一真源）", async () => {
-    preSelectQueue = [{ id: 3, tenantName: "legacy租户", status: 0 }];
+  it("⑨ 真实生产链 PUT source 头归一：x-platform-source=ui ⇒ 审计行 source=ui（同一归一真源）", async () => {
+    preSelectQueue = [{ id: "tenant_x", tenantName: "真实链租户", status: 0 }];
+    readBackQueue = [{ status: 1 }];
 
-    const res = await request(legacyApp)
+    const res = await request(realChainApp)
       .put("/api/platform/tenants/tenant_x")
       .set("x-platform-source", "ui")
       .send({ status: "ACTIVE" });
@@ -474,16 +473,54 @@ describe("TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1 · legacy PUT 真实控制器链
     expect(row.detail).toMatchObject({ source: "ui", traceId: res.body.traceId });
   });
 
-  it("⑩ legacy PUT 纯资料更新（无 status）⇒ 不留 TENANT_TOGGLE 痕（不误记启停），响应契约不变", async () => {
-    preSelectQueue = [{ id: 3, tenantName: "legacy租户", status: 1 }];
+  it("⑩ 真实生产链 PUT 纯资料更新（无 status）⇒ 不留 TENANT_TOGGLE 痕（不误记启停），响应契约不变", async () => {
+    preSelectQueue = [{ id: "tenant_x", tenantName: "真实链租户", status: 1 }];
 
-    const res = await request(legacyApp)
+    const res = await request(realChainApp)
       .put("/api/platform/tenants/tenant_x")
       .send({ tenantName: "改名" });
 
     expect(res.status).toBe(200);
     expect(res.body.code).toBe("0");
     expect(toggleAuditRows()).toHaveLength(0);
+  });
+
+  it("⑩b 真实生产链 PUT 同状态重复（请求 DISABLED、库内已 DISABLED）⇒ SUCCESS + duplicate=true，不误判 404", async () => {
+    preSelectQueue = [{ id: "tenant_x", tenantName: "真实链租户", status: 0 }];
+    readBackQueue = [{ status: 0 }];
+
+    const res = await request(realChainApp)
+      .put("/api/platform/tenants/tenant_x")
+      .send({ status: "DISABLED" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.code).toBe("0");
+    const rows = toggleAuditRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].detail).toMatchObject({
+      result: "SUCCESS",
+      fromStatus: "DISABLED",
+      toStatus: "DISABLED",
+      duplicate: true,
+      traceId: res.body.traceId,
+    });
+  });
+
+  it("⑩c 真实生产链 PUT EXPIRED ⇒ 归一为 DISABLED(0) 落库（严格模式不塞字符串）", async () => {
+    preSelectQueue = [{ id: "tenant_x", tenantName: "真实链租户", status: 1 }];
+    readBackQueue = [{ status: 0 }];
+
+    const res = await request(realChainApp)
+      .put("/api/platform/tenants/tenant_x")
+      .send({ status: "EXPIRED" });
+
+    expect(res.status).toBe(200);
+    const updateCall = (dbMocks.query.mock.calls as Array<[string, unknown[]]>).find((c) =>
+      String(c[0]).includes("UPDATE t_tenant SET")
+    );
+    expect(updateCall?.[1]).toContain(0);
+    const row = toggleAuditRows()[0];
+    expect(row.detail).toMatchObject({ result: "SUCCESS", toStatus: "DISABLED" });
   });
 
   it("⑪ 同状态重复 toggle（预读 DISABLED + 请求 DISABLED）⇒ 200 + SUCCESS + duplicate=true（不误判 404），响应契约不变", async () => {

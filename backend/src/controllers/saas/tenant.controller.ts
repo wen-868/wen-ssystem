@@ -1,7 +1,10 @@
 import { z } from "zod";
+import { v4 as uuid } from "uuid";
 import { asyncHandler } from "../../middleware/async-handler";
 import { ok, fail } from "../../shared/response";
 import * as tenantService from "../../services/saas/tenant.service";
+// TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1：来源归一与活路径/中央守卫同一真源
+import { normalizeTenantToggleSource } from "../../services/admin/platform-audit-tenant-toggle.service";
 
 export const listTenants = asyncHandler(async (req, res) => {
   const { keyword, status, page = 1, pageSize = 20 } = req.query;
@@ -47,6 +50,17 @@ export const createTenant = asyncHandler(async (req, res) => {
   res.json(ok(result));
 });
 
+/**
+ * 更新租户（真实生产链 `PUT /api/saas/tenants/:id`）
+ *
+ * TOTAL-TENANT-TOGGLE-AUDIT-TRAIL-01-F1（口径裁定 2026-11-26）：本条是裁定点名的
+ * 真实生产 legacy 形写路径之一，启停操作者上下文必须在此从 req 构造并下传 service：
+ *   · operator：req.user（id/username/realName）；
+ *   · source：x-platform-source 头 / body.source 归一（缺省 api）；
+ *   · traceId：控制器生成并覆盖到响应体，保证「响应 ↔ 审计行」同值；
+ *   · ip：req.ip。
+ * status 仅在传入时参与启停（严格模式数值归一在 service 层完成）。
+ */
 export const updateTenant = asyncHandler(async (req, res) => {
   const tenantId = Number(req.params.id);
   const body = z.object({
@@ -64,14 +78,23 @@ export const updateTenant = asyncHandler(async (req, res) => {
     industry: z.string().max(50).optional(),
     companyScale: z.string().max(50).optional(),
     remark: z.string().max(500).optional(),
+    // F1：启停经本真实链写入（严格模式数值归一在 service 层）
+    status: z.enum(["ACTIVE", "DISABLED", "EXPIRED"]).optional(),
   }).parse(req.body);
 
-  const result = await tenantService.updateTenant(tenantId, body);
+  const traceId = uuid();
+  const result = await tenantService.updateTenant(tenantId, body, {
+    operatorId: req.user?.id ?? 0,
+    operatorName: String(req.user?.username ?? req.user?.realName ?? ""),
+    source: normalizeTenantToggleSource(req),
+    traceId,
+    ip: typeof req.ip === "string" ? req.ip : null,
+  });
   if (!result) {
-    res.status(404).json(fail("租户不存在", "404"));
+    res.status(404).json({ ...fail("租户不存在", "404"), traceId });
     return;
   }
-  res.json(ok(result));
+  res.json({ ...ok(result), traceId });
 });
 
 export const auditTenant = asyncHandler(async (req, res) => {
