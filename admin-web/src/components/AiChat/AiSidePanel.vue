@@ -41,7 +41,8 @@
         :key="m.id"
         :message="m"
         :employee-name="activeEmployee?.name || '总负责人'"
-        user-name="我"
+        :user-name="mySenderName"
+        :user-role-label="myRoleLabel"
         @confirm="handleConfirm"
         @cancel="handleCancel"
         @revoke="handleRevoke"
@@ -114,9 +115,9 @@
               size="small"
               :disabled="streaming"
               filterable
-              @visible-change="employeeMenuOpen = $event"
               data-testid="chat-employee-select"
               aria-label="选择当前对话的数字员工"
+              @visible-change="employeeMenuOpen = $event"
               @change="onEmployeeChange"
             >
               <el-option label="总负责人" value="__supervisor" />
@@ -173,6 +174,7 @@ import {
 } from "@element-plus/icons-vue";
 import AiMessageCard from "./AiMessageCard.vue";
 import { createMessageId, type AiChatMessage } from "./types";
+import { useAuthStore } from "../../stores/auth";
 import {
   stageAiSalesOrderDraft,
   type AiNativeFormAction,
@@ -192,6 +194,7 @@ const props = defineProps<{
   employeeGroups?: readonly DirectoryGroup[];
 }>();
 
+const auth = useAuthStore();
 const input = ref("");
 const inputFocused = ref(false);
 const employeeMenuOpen = ref(false);
@@ -201,6 +204,20 @@ const messages = ref<AiChatMessage[]>([]);
 const abortController = ref<AbortController | null>(null);
 const listEl = ref<HTMLElement | null>(null);
 const activeEmployee = computed(() => props.employee ?? null);
+const mySenderName = computed(() => auth.userName || "我");
+const MY_ROLE_LABELS: Record<string, string> = {
+  SUPER_ADMIN: "超管",
+  ADMIN: "管理员",
+  STORE_MANAGER: "店长",
+  CASHIER: "收银员",
+};
+const myRoleLabel = computed(() => {
+  const roles = auth.userRoles ?? [];
+  for (const r of roles) {
+    if (MY_ROLE_LABELS[r]) return MY_ROLE_LABELS[r];
+  }
+  return roles.length > 0 ? roles[0] : "";
+});
 const employeeGroups = computed(() => props.employeeGroups ?? []);
 const selectedEmployeeUid = computed(() => activeEmployee.value?.employeeUid ?? "__supervisor");
 const inputExpanded = computed(
@@ -382,7 +399,6 @@ const suggestions = [
   "本月的销售报表",
 ];
 
-const canSend = computed(() => (input.value.trim().length > 0 || Boolean(pendingImage.value)) && !streaming.value);
 const hasInput = computed(() => input.value.trim().length > 0 || Boolean(pendingImage.value));
 const primaryActionTitle = computed(() => {
   if (streaming.value) return "AI 正在回复";

@@ -9,15 +9,28 @@
       </button>
     </div>
 
-    <AiSidePanel
-      ref="panelRef"
-      :employee="employee"
-      :employee-groups="employeeGroups"
-      @status="handleStatus"
-      @conversation="emit('conversation', $event)"
-      @employee-change="emit('employee-change', $event)"
-      @open-form="emit('open-form', $event)"
-    />
+    <div class="acp-body">
+      <!-- 项目会话管理列（MS-WB-CONVERSATION-PROJECT-02）：
+           归档/恢复/删除/重命名/项目绑定/成员加入退出，全部走 wb-chat-sessions 真实契约；
+           点会话行（复用）⇒ 同一 sessionId 切换会话主面，归档消息与项目协同共用一个 ID。 -->
+      <aside class="acp-sessions" data-testid="chat-session-pane">
+        <AiSessionList
+          :conversation-id="currentConversationId"
+          @open-session="openProjectSession"
+        />
+      </aside>
+
+      <AiSidePanel
+        ref="panelRef"
+        class="acp-main"
+        :employee="employee"
+        :employee-groups="employeeGroups"
+        @status="handleStatus"
+        @conversation="onConversation"
+        @employee-change="emit('employee-change', $event)"
+        @open-form="emit('open-form', $event)"
+      />
+    </div>
   </div>
 </template>
 
@@ -41,6 +54,7 @@ const emit = defineEmits<{
 
 // 复用现有真实 AI 对话面板（SSE + 确认/撤销端点），不新建对话实现。
 const AiSidePanel = defineAsyncComponent(() => import("../AiChat/AiSidePanel.vue"));
+const AiSessionList = defineAsyncComponent(() => import("../AiChat/AiSessionList.vue"));
 type PanelExposed = {
   sendText?: (text: string) => void;
   clearChat?: () => void;
@@ -53,6 +67,8 @@ const panelRef = ref<PanelExposed | null>(null);
 const pendingCommands = ref<string[]>([]);
 /** 故障文案：本地仅承载“会话失败/断开”的真实错误信息，不做自动重试 */
 const faultMessage = ref("");
+/** 会话主面当前真实会话 ID（POST /api/chat done / 项目会话复用切换，两个来源同一字段） */
+const currentConversationId = ref<string | null>(null);
 
 watch(panelRef, (panel) => {
   if (!panel) return;
@@ -73,6 +89,11 @@ function handleStatus(payload: {
   emit("status", payload);
 }
 
+function onConversation(conversationId: string): void {
+  if (conversationId) currentConversationId.value = conversationId;
+  emit("conversation", conversationId);
+}
+
 /** 供 AI 信息流快捷指令 / 页面代办调用：走同一套真实发送逻辑（POST /api/chat） */
 function sendQuickCommand(text: string): void {
   if (panelRef.value?.sendText) {
@@ -87,12 +108,18 @@ function newConversation(): void {
   panelRef.value?.clearChat?.();
 }
 
-function loadConversation(conversationId: string): void {
-  // 归档缺失的会话按空会话恢复，不弹「AI 会话不可用」红条（新对话本来就没有归档）
+/** 复用项目会话：归档缺失（新会话）按空会话恢复，不弹「AI 会话不可用」红条 */
+function openProjectSession(conversationId: string): void {
+  currentConversationId.value = conversationId;
   panelRef.value?.loadConversation?.(conversationId, { silentEmpty: true });
 }
 
-defineExpose({ sendQuickCommand, newConversation, loadConversation });
+/** 兼容旧调用方（WorkbenchShell.openAiConversation） */
+function loadConversation(conversationId: string): void {
+  openProjectSession(conversationId);
+}
+
+defineExpose({ sendQuickCommand, newConversation, loadConversation, openProjectSession });
 </script>
 
 <style scoped>
@@ -142,6 +169,31 @@ defineExpose({ sendQuickCommand, newConversation, loadConversation });
   color: #fff;
 }
 
+/* 会话管理列 + 会话主面：左右两栏，窄容器降级为上下两段（见 390px 断言纪律） */
+.acp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+
+.acp-sessions {
+  width: 300px;
+  flex-shrink: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  border-right: 1px solid var(--border-light, #e5e7eb);
+  background: var(--gray-0, #fff);
+  position: relative;
+}
+
+.acp-main {
+  flex: 1;
+  min-width: 0;
+}
+
 /* AiSidePanel 原为 MainLayout 的 grid 第 3 列整栏（min-height:100vh），
    嵌入 AI 模式的行内 flex 布局需覆盖定位与高度，不改其内部实现。 */
 .acp :deep(.ai-side-panel) {
@@ -153,5 +205,17 @@ defineExpose({ sendQuickCommand, newConversation, loadConversation });
   height: 100%;
   flex: 1;
   border-left: 0;
+}
+
+@media (max-width: 900px) {
+  .acp-body {
+    flex-direction: column;
+  }
+  .acp-sessions {
+    width: 100%;
+    max-height: 40%;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-light, #e5e7eb);
+  }
 }
 </style>

@@ -178,18 +178,35 @@ const CASES = [
   {
     id: "M3-archive-fake-success",
     zone: "C",
-    title: "③ 归档端点缺失却回 ok:true（伪成功）",
+    title: "③ 归档动作无视服务端失败直接回 ok:true（伪成功）",
     target: F.chatSessions,
     spec: SPEC.cSessions,
-    expect: "归档动作：ok:false",
+    expect: "守恒：适配器失败路径不返回 ok:true",
     mutate: (t) =>
       patch(
         t,
-        `export async function archiveChatSession(sessionId: string): Promise<ChatSessionMutationResult> {
-  return mutationFailure(ARCHIVE_PENDING_MESSAGE, sessionId);
+        `export async function archiveChatSession(
+  sessionId: string,
+  opts?: SessionTransportOptions & { expectedVersion?: number },
+): Promise<ChatSessionMutationResult> {
+  const id = (sessionId ?? "").trim();
+  if (!id) {
+    return mutationFailure("归档失败：会话标识缺失", null, null, "error");
+  }
+  const res = await sessionRequest<unknown>("POST", \`/\${encodeURIComponent(id)}/archive\`, opts, {
+    messageId: newMessageId(),
+    expectedVersion: opts?.expectedVersion,
+  });
+  if (!res.ok) {
+    return mutationFailure(res.message, res.code, res.traceId, res.kind === "network" ? "unavailable" : "error");
+  }
+  return { ok: true, state: "ready", message: "", code: null, traceId: null };
 }`,
-        `export async function archiveChatSession(sessionId: string): Promise<ChatSessionMutationResult> {
-  return { ok: true, state: "ready", message: "已归档" }; // MUTATION-M3：无端点冒充归档成功
+        `export async function archiveChatSession(
+  sessionId: string,
+  opts?: SessionTransportOptions & { expectedVersion?: number },
+): Promise<ChatSessionMutationResult> {
+  return { ok: true, state: "ready", message: "已归档", code: null, traceId: null }; // MUTATION-M3：伪成功
 }`,
         "M3",
       ),
@@ -197,17 +214,17 @@ const CASES = [
   {
     id: "M4-session-list-success-toast",
     zone: "C",
-    title: "④ 会话列表弹「已归档」成功 toast（端点并不存在）",
+    title: "④ 会话管理 UI 注入成功 toast（伪成功）",
     target: F.sessionList,
     spec: SPEC.cSessions,
-    expect: "会话列表 UI 红线",
+    expect: "会话管理 UI 红线：无伪成功 toast/文案",
     mutate: (t) =>
       patch(
         t,
-        `const props = defineProps<{`,
-        `// MUTATION-M4：伪成功口径（端点缺失时不得出现成功 toast 与「已归档」）
-const toastDemo = () => ElMessage.success("已归档");
-const props = defineProps<{`,
+        `const emit = defineEmits<{`,
+        `// MUTATION-M4：伪成功口径（不得出现）
+const toastDemo = () => ({ ok: true, text: "归档成功" });
+const emit = defineEmits<{`,
         "M4",
       ),
   },

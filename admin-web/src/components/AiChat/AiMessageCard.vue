@@ -1,7 +1,10 @@
 <template>
   <div class="ai-message" :class="[`is-${message.role}`, `kind-${message.kind}`]">
-    <div class="msg-sender">
-      {{ message.role === "user" ? userName : employeeName }}
+    <!-- 发言人：真人显示登录姓名+平台角色，数字员工显示姓名+岗位（协作身份可辨，不猜） -->
+    <div class="msg-sender" data-testid="msg-sender" :data-sender-kind="message.role === 'user' ? 'human' : 'agent'">
+      <span class="msg-sender-name">{{ message.role === "user" ? userName : employeeName }}</span>
+      <span v-if="message.role === 'user' && userRoleLabel" class="msg-sender-role">{{ userRoleLabel }}</span>
+      <span v-else-if="message.role !== 'user'" class="msg-sender-role">数字员工</span>
     </div>
     <!-- 用户消息 -->
     <div v-if="message.role === 'user'" class="bubble user-bubble">
@@ -137,8 +140,14 @@ import {
 } from "../../shared/workbench/ai-form-bridge";
 
 const props = withDefaults(
-  defineProps<{ message: AiChatMessage; employeeName?: string; userName?: string }>(),
-  { employeeName: "总负责人", userName: "我" },
+  defineProps<{
+    message: AiChatMessage;
+    employeeName?: string;
+    userName?: string;
+    /** 发言人平台角色标签（真人消息展示；来自登录态真实角色，空 ⇒ 不渲染） */
+    userRoleLabel?: string;
+  }>(),
+  { employeeName: "总负责人", userName: "我", userRoleLabel: "" },
 );
 
 const emit = defineEmits<{
@@ -336,6 +345,17 @@ function toolSummary(message: AiChatMessage): string {
   font-size: 11px;
   line-height: 1.2;
   color: #8a93a6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.msg-sender-role {
+  font-size: 10px;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: var(--bg-soft, #f3f4f6);
+  color: var(--text-secondary, #4b5563);
 }
 
 .bubble {
