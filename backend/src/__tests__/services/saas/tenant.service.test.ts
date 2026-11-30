@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-const mocks = vi.hoisted(() => ({ query: vi.fn(), queryOne: vi.fn(), transaction: vi.fn(), makeBizNo: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), queryOne: vi.fn(), transaction: vi.fn(), makeBizNo: vi.fn(), audit: vi.fn() }));
 vi.mock("../../../shared/db", () => ({ query: mocks.query, queryOne: mocks.queryOne, transaction: mocks.transaction }));
 vi.mock("../../../shared/id", () => ({ makeBizNo: mocks.makeBizNo }));
+vi.mock("../../../services/admin/platform-audit-tenant-toggle.service", () => ({
+  recordTenantToggleAudit: mocks.audit,
+  normalizeTenantToggleSource: vi.fn(() => "api"),
+}));
 import { listTenants, getTenantDetail, createTenant, updateTenant, auditTenant, toggleTenantStatus, getTenantStatistics } from "../../../services/saas/tenant.service";
 
 describe("saas tenant.service", () => {
@@ -45,7 +49,7 @@ describe("saas tenant.service", () => {
   describe("getTenantDetail", () => {
     it("租户不存在返回null", async () => {
       mocks.queryOne.mockResolvedValue(null);
-      const res = await getTenantDetail(999);
+      const res = await getTenantDetail("999");
       expect(res).toBeNull();
     });
 
@@ -53,7 +57,7 @@ describe("saas tenant.service", () => {
       mocks.queryOne
         .mockResolvedValueOnce({ id: 1, tenantCode: "T001", companyName: "测试公司", status: "ACTIVE" })
         .mockResolvedValueOnce({ totalUsers: 5, totalStores: 2, totalProducts: 100, totalMembers: 500, recentOrders: 10 });
-      const res = await getTenantDetail(1);
+      const res = await getTenantDetail("1");
       expect(res).not.toBeNull();
       expect(res!.tenantCode).toBe("T001");
       expect(res!.stats).toBeDefined();
@@ -130,34 +134,141 @@ describe("saas tenant.service", () => {
   describe("updateTenant", () => {
     it("租户不存在返回null", async () => {
       mocks.queryOne.mockResolvedValue(null);
-      const res = await updateTenant(999, { companyName: "新名" });
+      const res = await updateTenant("999", { companyName: "新名" });
       expect(res).toBeNull();
     });
 
     it("有字段更新时执行UPDATE", async () => {
       mocks.queryOne
-        .mockResolvedValueOnce({ id: 1 })
-        .mockResolvedValueOnce({ id: 1, tenantCode: "T001", companyName: "更新名" });
+        .mockResolvedValueOnce({ id: "1" })
+        .mockResolvedValueOnce({ id: "1", tenantCode: "T001", companyName: "更新名" });
       mocks.query.mockResolvedValue({ affectedRows: 1 });
-      const res = await updateTenant(1, { companyName: "更新名" });
+      const res = await updateTenant("1", { companyName: "更新名" });
       expect(res).not.toBeNull();
       expect(res!.companyName).toBe("更新名");
     });
 
     it("无字段更新时不执行UPDATE", async () => {
       mocks.queryOne
-        .mockResolvedValueOnce({ id: 1 })
-        .mockResolvedValueOnce({ id: 1, tenantCode: "T001" });
-      const res = await updateTenant(1, {});
+        .mockResolvedValueOnce({ id: "1" })
+        .mockResolvedValueOnce({ id: "1", tenantCode: "T001" });
+      const res = await updateTenant("1", {});
       expect(res).not.toBeNull();
       expect(mocks.query).not.toHaveBeenCalled();
+    });
+
+    // ── MS-TOTAL-SAAS-TENANT-ID-TYPE-01：主键类型缺陷 + 启停审计 ──
+    describe("非数字主键与启停审计", () => {
+      const NON_NUMERIC_IDS = ["default", "F1-TENANT-0001"];
+
+      it("非数字 id 原样进 SQL 参数，不被 Number() 强转成 NaN", async () => {
+        for (const id of NON_NUMERIC_IDS) {
+          vi.clearAllMocks();
+          mocks.queryOne
+            .mockResolvedValueOnce({ id, tenantName: "存量租户", status: 1 })
+            .mockResolvedValueOnce({ status: 0 })
+            .mockResolvedValueOnce({ id, tenantCode: "T001", companyName: "存量租户" });
+          mocks.query.mockResolvedValue({ affectedRows: 1 });
+
+          await updateTenant(id, { companyName: "改名" });
+
+          // 预读条件参数必须是原字符串（NaN 会触发严格模式 DOUBLE 比较错误）
+          expect(mocks.queryOne.mock.calls[0][1]).toEqual([id]);
+          expect(mocks.queryOne.mock.calls[0][1][0]).not.toBe(NaN);
+          // UPDATE 的 WHERE 参数同样必须是原字符串
+          const [, updateParams] = mocks.query.mock.calls[0] as [string, unknown[]];
+          expect(updateParams[updateParams.length - 1]).toBe(id);
+        }
+      });
+
+      it("status=DISABLED 落 TINYINT 0，并写 TENANT_TOGGLE 审计（operator 非 0/空）", async () => {
+        mocks.queryOne
+          .mockResolvedValueOnce({ id: "F1-TENANT-0001", tenantName: "存量租户", status: 1 })
+          .mockResolvedValueOnce({ status: 0 })
+          .mockResolvedValueOnce({ id: "F1-TENANT-0001", status: "DISABLED" });
+        mocks.query.mockResolvedValue({ affectedRows: 1 });
+
+        await updateTenant("F1-TENANT-0001", { status: "DISABLED" }, {
+          operatorId: 7,
+          operatorName: "super01",
+          source: "ui",
+          traceId: "trace-abc",
+          ip: "127.0.0.1",
+        });
+
+        // 严格模式安全：写库值必须是数字 0，不是字符串 'DISABLED'
+        const [, params] = mocks.query.mock.calls[0] as [string, unknown[]];
+        expect(params[0]).toBe(0);
+
+        const audit = mocks.audit.mock.calls[0][0];
+        expect(audit).toMatchObject({
+          operatorId: 7,
+          operatorName: "super01",
+          targetTenantId: "F1-TENANT-0001",
+          fromStatus: "ACTIVE",
+          toStatus: "DISABLED",
+          result: "SUCCESS",
+          source: "ui",
+          traceId: "trace-abc",
+        });
+        // 禁止落 0/空操作者
+        expect(audit.operatorId).not.toBe(0);
+        expect(audit.operatorName).not.toBe("");
+      });
+
+      it("同状态重复提交 ⇒ SUCCESS + duplicate=true", async () => {
+        mocks.queryOne
+          .mockResolvedValueOnce({ id: "default", tenantName: "默认租户", status: 0 })
+          .mockResolvedValueOnce({ status: 0 })
+          .mockResolvedValueOnce({ id: "default", status: "DISABLED" });
+        mocks.query.mockResolvedValue({ affectedRows: 1 });
+
+        await updateTenant("default", { status: "DISABLED" }, {
+          operatorId: 7,
+          operatorName: "super01",
+          source: "api",
+          traceId: "trace-dup",
+        });
+
+        const audit = mocks.audit.mock.calls[0][0];
+        expect(audit.result).toBe("SUCCESS");
+        expect(audit.duplicate).toBe(true);
+        expect(audit.fromStatus).toBe("DISABLED");
+        expect(audit.toStatus).toBe("DISABLED");
+      });
+
+      it("纯资料更新（无 status）不得误记 TENANT_TOGGLE", async () => {
+        mocks.queryOne
+          .mockResolvedValueOnce({ id: "default", tenantName: "默认租户", status: 1 })
+          .mockResolvedValueOnce({ id: "default", companyName: "改名" });
+        mocks.query.mockResolvedValue({ affectedRows: 1 });
+
+        await updateTenant("default", { companyName: "改名" });
+        expect(mocks.audit).not.toHaveBeenCalled();
+      });
+
+      it("未知租户且带 status ⇒ 404（null）+ FAILED 审计行", async () => {
+        mocks.queryOne.mockResolvedValue(null);
+        const res = await updateTenant("no-such-tenant", { status: "ACTIVE" }, {
+          operatorId: 9,
+          operatorName: "support01",
+          source: "api",
+          traceId: "trace-404",
+        });
+        expect(res).toBeNull();
+        expect(mocks.audit.mock.calls[0][0]).toMatchObject({
+          result: "FAILED",
+          failReason: "tenant_not_found(404)",
+          targetTenantId: "no-such-tenant",
+        });
+      });
     });
   });
 
   describe("auditTenant", () => {
     it("租户不存在返回null", async () => {
       mocks.queryOne.mockResolvedValue(null);
-      const res = await auditTenant(999, { status: "ACTIVE" });
+      const res = await auditTenant("999", { status: "ACTIVE" });
       expect(res).toBeNull();
     });
 
@@ -166,7 +277,7 @@ describe("saas tenant.service", () => {
         .mockResolvedValueOnce({ id: 1, status: "PENDING" })
         .mockResolvedValueOnce({ id: 1, status: "ACTIVE", suspendReason: null, suspendedAt: null });
       mocks.query.mockResolvedValue({ affectedRows: 1 });
-      const res = await auditTenant(1, { status: "ACTIVE" });
+      const res = await auditTenant("1", { status: "ACTIVE" });
       expect(res!.status).toBe("ACTIVE");
       expect(res!.suspendReason).toBeNull();
     });
@@ -178,20 +289,20 @@ describe("saas tenant.service", () => {
         .mockResolvedValueOnce({ id: 1, status: 1 })
         .mockResolvedValueOnce({ id: 1, status: 0, suspendReason: "资料不全", suspendedAt: new Date() });
       mocks.query.mockResolvedValue({ affectedRows: 1 });
-      const res = await auditTenant(1, { status: "DISABLED", remark: "资料不全" });
+      const res = await auditTenant("1", { status: "DISABLED", remark: "资料不全" });
       expect(res!.suspendReason).toBe("资料不全");
       const [sql, params] = mocks.query.mock.calls[0] as [string, unknown[]];
       expect(sql).toContain("suspend_reason = ?");
       expect(sql).toContain("suspended_at = NOW()");
       // 落库值必须是数字 0（TINYINT），不是字符串 'DISABLED'（严格模式 1366）
-      expect(params).toEqual([0, "资料不全", 1]);
+      expect(params).toEqual([0, "资料不全", "1"]);
     });
 
     it("越界入参（SUSPENDED / EXPIRED / PENDING / CLOSED）一律 400，且不写库", async () => {
       for (const bad of ["SUSPENDED", "EXPIRED", "PENDING", "CLOSED"]) {
         mocks.query.mockClear();
         mocks.queryOne.mockClear();
-        await expect(auditTenant(1, { status: bad })).rejects.toMatchObject({
+        await expect(auditTenant("1", { status: bad })).rejects.toMatchObject({
           name: "AppError",
           statusCode: 400,
         });
@@ -204,7 +315,7 @@ describe("saas tenant.service", () => {
   describe("toggleTenantStatus", () => {
     it("租户不存在返回null", async () => {
       mocks.queryOne.mockResolvedValue(null);
-      const res = await toggleTenantStatus(999, "ACTIVE");
+      const res = await toggleTenantStatus("999", "ACTIVE");
       expect(res).toBeNull();
     });
 
@@ -213,22 +324,22 @@ describe("saas tenant.service", () => {
         .mockResolvedValueOnce({ id: 1, status: 1 })
         .mockResolvedValueOnce({ id: 1, status: 0 });
       mocks.query.mockResolvedValue({ affectedRows: 1 });
-      await toggleTenantStatus(1, "DISABLED");
-      expect(mocks.query.mock.calls[0][1]).toEqual([0, 1]);
+      await toggleTenantStatus("1", "DISABLED");
+      expect(mocks.query.mock.calls[0][1]).toEqual([0, "1"]);
 
       mocks.query.mockClear();
       mocks.queryOne
         .mockResolvedValueOnce({ id: 1, status: 0 })
         .mockResolvedValueOnce({ id: 1, status: 1 });
-      await toggleTenantStatus(1, "ACTIVE");
-      expect(mocks.query.mock.calls[0][1]).toEqual([1, 1]);
+      await toggleTenantStatus("1", "ACTIVE");
+      expect(mocks.query.mock.calls[0][1]).toEqual([1, "1"]);
     });
 
     it("越界入参（SUSPENDED / EXPIRED）一律 400，且不写库", async () => {
       for (const bad of ["SUSPENDED", "EXPIRED"]) {
         mocks.query.mockClear();
         mocks.queryOne.mockClear();
-        await expect(toggleTenantStatus(1, bad)).rejects.toMatchObject({
+        await expect(toggleTenantStatus("1", bad)).rejects.toMatchObject({
           name: "AppError",
           statusCode: 400,
         });

@@ -77,7 +77,7 @@ describe("saas/tenant.controller", () => {
     const req = mockReq({ params: { id: "999" } });
     const res = mockRes();
     await getTenantDetail(req as any, res as any, vi.fn());
-    expect(tenantService.getTenantDetail).toHaveBeenCalledWith(999);
+    expect(tenantService.getTenantDetail).toHaveBeenCalledWith("999");
     expect(res.status).toHaveBeenCalledWith(404);
     expect(fail).toHaveBeenCalledWith("租户不存在", "404");
   });
@@ -117,9 +117,17 @@ describe("saas/tenant.controller", () => {
     const req = mockReq({ params: { id: "1" }, body: { companyName: "更新公司" } });
     const res = mockRes();
     await updateTenant(req as any, res as any, vi.fn());
-    expect(tenantService.updateTenant).toHaveBeenCalledWith(1, expect.objectContaining({
-      companyName: "更新公司",
-    }));
+    // MS-TOTAL-SAAS-TENANT-ID-TYPE-01：id 按字符串原样下传（t_tenant.id VARCHAR(36)），
+    // 且控制器注入 auditCtx（operator/source/traceId/ip），与平台面真实链同口径。
+    expect(tenantService.updateTenant).toHaveBeenCalledWith(
+      "1",
+      expect.objectContaining({ companyName: "更新公司" }),
+      expect.objectContaining({
+        operatorId: expect.any(Number),
+        source: expect.stringMatching(/^(ui|api|system)$/),
+        traceId: expect.any(String),
+      })
+    );
     expect(ok).toHaveBeenCalled();
   });
 
@@ -137,7 +145,7 @@ describe("saas/tenant.controller", () => {
     const req = mockReq({ params: { id: "1" }, body: { status: "ACTIVE", remark: "通过" } });
     const res = mockRes();
     await auditTenant(req as any, res as any, vi.fn());
-    expect(tenantService.auditTenant).toHaveBeenCalledWith(1, { status: "ACTIVE", remark: "通过" });
+    expect(tenantService.auditTenant).toHaveBeenCalledWith("1", { status: "ACTIVE", remark: "通过" });
     expect(ok).toHaveBeenCalled();
   });
 
@@ -155,7 +163,7 @@ describe("saas/tenant.controller", () => {
     const req = mockReq({ params: { id: "1" }, body: { status: "DISABLED" } });
     const res = mockRes();
     await toggleTenantStatus(req as any, res as any, vi.fn());
-    expect(tenantService.toggleTenantStatus).toHaveBeenCalledWith(1, "DISABLED");
+    expect(tenantService.toggleTenantStatus).toHaveBeenCalledWith("1", "DISABLED");
     expect(ok).toHaveBeenCalled();
   });
 
@@ -181,5 +189,60 @@ describe("saas/tenant.controller", () => {
     await getTenantStatistics(req as any, res as any, vi.fn());
     expect(tenantService.getTenantStatistics).toHaveBeenCalled();
     expect(ok).toHaveBeenCalled();
+  });
+
+  // ── MS-TOTAL-SAAS-TENANT-ID-TYPE-01：非数字主键不得被 Number() 强转 ──
+  // t_tenant.id 是 VARCHAR(36)，真实存量值含 `default` / `F1-TENANT-0001`。
+  // 原实现 Number(req.params.id) 使它们变 NaN ⇒ 与 varchar 主键比较时
+  // 严格模式抛 Truncated incorrect DOUBLE value ⇒ 500。
+  describe("非数字主键（VARCHAR(36)）不得被数值强转", () => {
+    const NON_NUMERIC_IDS = ["default", "F1-TENANT-0001", "0f8fad5b-d9cb-469f-a165-70867728950e"];
+
+    it("getTenantDetail - 非数字 id 原样下传", async () => {
+      for (const id of NON_NUMERIC_IDS) {
+        (tenantService.getTenantDetail as any).mockResolvedValue({ id, companyName: "存量租户" });
+        const req = mockReq({ params: { id } });
+        const res = mockRes();
+        await getTenantDetail(req as any, res as any, vi.fn());
+        expect(tenantService.getTenantDetail).toHaveBeenCalledWith(id);
+        // 关键反测：绝不能变成 NaN 或数字
+        expect(tenantService.getTenantDetail).not.toHaveBeenCalledWith(NaN);
+      }
+    });
+
+    it("updateTenant - 非数字 id 原样下传且带 auditCtx", async () => {
+      for (const id of NON_NUMERIC_IDS) {
+        vi.clearAllMocks();
+        (tenantService.updateTenant as any).mockResolvedValue({ id });
+        const req = mockReq({ params: { id }, body: { status: "DISABLED" } });
+        const res = mockRes();
+        await updateTenant(req as any, res as any, vi.fn());
+        const [passedId, , passedCtx] = (tenantService.updateTenant as any).mock.calls[0];
+        expect(passedId).toBe(id);
+        expect(passedId).not.toBe(NaN);
+        expect(passedCtx).toMatchObject({
+          operatorId: 1,
+          traceId: expect.any(String),
+        });
+        // traceId 必须同时出现在响应体（四方一致：响应 ↔ 审计行）
+        const payload = (res.json as any).mock.calls[0][0];
+        expect(payload.traceId).toBe(passedCtx.traceId);
+      }
+    });
+
+    it("auditTenant / toggleTenantStatus - 非数字 id 原样下传", async () => {
+      for (const id of NON_NUMERIC_IDS) {
+        vi.clearAllMocks();
+        (tenantService.auditTenant as any).mockResolvedValue({ id });
+        const req1 = mockReq({ params: { id }, body: { status: "ACTIVE" } });
+        await auditTenant(req1 as any, mockRes() as any, vi.fn());
+        expect((tenantService.auditTenant as any).mock.calls[0][0]).toBe(id);
+
+        (tenantService.toggleTenantStatus as any).mockResolvedValue({ id });
+        const req2 = mockReq({ params: { id }, body: { status: "DISABLED" } });
+        await toggleTenantStatus(req2 as any, mockRes() as any, vi.fn());
+        expect((tenantService.toggleTenantStatus as any).mock.calls[0][0]).toBe(id);
+      }
+    });
   });
 });

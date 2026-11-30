@@ -2,10 +2,24 @@ import { query, queryOne } from "../../shared/db";
 import { randomUUID } from "node:crypto";
 import { makeBizNo } from "../../shared/id";
 import { AppError } from "../../shared/app-error";
-import { toTenantStatusValue } from "../platform-tenant.service";
+import { toTenantStatus, toTenantStatusValue } from "../platform-tenant.service";
+// MS-TOTAL-SAAS-TENANT-ID-TYPE-01：启停审计统一入口（与平台面活路径同一真源，
+// 不新建表、不新建权限码）
+import {
+  recordTenantToggleAudit,
+  type TenantToggleAuditContext,
+} from "../admin/platform-audit-tenant-toggle.service";
 
 export interface Tenant {
-  id: number;
+  /**
+   * MS-TOTAL-SAAS-TENANT-ID-TYPE-01：`t_tenant.id` 是 `VARCHAR(36) PRIMARY KEY`
+   * （docs/migrations/029_add_tenant.sql:2），**不是**数字。
+   * 原实现声明 `id: number` 并在控制器 `Number(req.params.id)` 强转，
+   * 使 `default` / `F1-TENANT-0001` 这类真实存量主键变成 `NaN`，
+   * 与 varchar 主键比较时严格模式抛 `Truncated incorrect DOUBLE value` ⇒ HTTP 500。
+   * 现统一按字符串传递，与应用层真实主键类型一致。
+   */
+  id: string;
   tenantCode: string;
   companyName: string;
   companyShortName?: string;
@@ -63,6 +77,8 @@ export interface TenantUpdateRequest {
   industry?: string;
   companyScale?: string;
   remark?: string;
+  /** MS-TOTAL-SAAS-TENANT-ID-TYPE-01：启停经本真实链写入（严格模式数值归一在服务层完成） */
+  status?: "ACTIVE" | "DISABLED" | "EXPIRED";
 }
 
 export interface TenantStats {
@@ -201,12 +217,54 @@ export async function createTenant(body: TenantCreateRequest): Promise<Tenant> {
   return newTenant!;
 }
 
-export async function updateTenant(id: number, body: TenantUpdateRequest): Promise<Tenant | null> {
-  const existing = await queryOne(
-    "SELECT id FROM t_tenant WHERE id = ?",
+/**
+ * 更新租户（真实生产链 `PUT /api/saas/tenants/:id`
+ * → controllers/saas/tenant.controller.ts::updateTenant → 本函数）。
+ *
+ * MS-TOTAL-SAAS-TENANT-ID-TYPE-01（本卡目标）：
+ *   · `id` 统一为**字符串**，与 `t_tenant.id VARCHAR(36)` 主键同型 —— 去掉原
+ *     `Number(req.params.id)` 强转链路上的类型错配（非数字主键 ⇒ NaN ⇒
+ *     严格模式 `Truncated incorrect DOUBLE value` ⇒ 500）。
+ *   · `body.status`（ACTIVE/DISABLED/EXPIRED）在**严格模式**下归一为 `t_tenant.status`
+ *     数值（TINYINT），禁止关闭 `STRICT_TRANS_TABLES` 绕过 1366；归一走唯一映射点
+ *     `toTenantStatusValue`，映射不到 ⇒ 400，不静默落脏值。
+ *   · 状态变更（含同状态重复提交）经唯一审计入口 `recordTenantToggleAudit` 落
+ *     TENANT_TOGGLE 行，operator 由控制器从 req.user 构造的 `auditCtx` 注入，禁止落 0/空。
+ *   · 纯资料更新（无 status）不得误记 TENANT_TOGGLE。
+ *   · 审计写失败不阻断业务（统一入口内 catch + 计数）。
+ */
+export async function updateTenant(
+  id: string,
+  body: TenantUpdateRequest,
+  auditCtx?: TenantToggleAuditContext
+): Promise<Tenant | null> {
+  const ctx: TenantToggleAuditContext = auditCtx ?? {
+    operatorId: 0,
+    operatorName: "",
+    source: "system",
+    traceId: randomUUID(),
+  };
+
+  // 留痕前置读：同时取 id/name/status，供 404 判定与审计 from 值
+  const existing = await queryOne<{ id: string; tenantName: string | null; status: number | string | null }>(
+    "SELECT id, tenant_name AS tenantName, status FROM t_tenant WHERE id = ?",
     [id]
   );
   if (!existing) {
+    if (body.status !== undefined) {
+      await recordTenantToggleAudit({
+        operatorId: ctx.operatorId,
+        operatorName: ctx.operatorName,
+        targetTenantId: String(id),
+        fromStatus: null,
+        toStatus: String(body.status),
+        result: "FAILED",
+        failReason: "tenant_not_found(404)",
+        source: ctx.source,
+        traceId: ctx.traceId,
+        ip: ctx.ip,
+      });
+    }
     return null;
   }
 
@@ -238,6 +296,32 @@ export async function updateTenant(id: number, body: TenantUpdateRequest): Promi
     }
   }
 
+  // ── status 启停分支（严格模式数值归一 + 统一审计） ──
+  if (body.status !== undefined) {
+    // EXPIRED 是"到期停用"的**原因**语义，落到 DISABLED(0)；与 S3-192 唯一可写值域一致
+    const normalized = body.status === "EXPIRED" ? "DISABLED" : body.status;
+    const statusValue = toTenantStatusValue(normalized);
+    if (statusValue === null) {
+      await recordTenantToggleAudit({
+        operatorId: ctx.operatorId,
+        operatorName: ctx.operatorName,
+        targetTenantId: String(id),
+        targetTenantName: existing.tenantName ?? null,
+        fromStatus: toTenantStatus(existing.status),
+        toStatus: String(body.status),
+        result: "FAILED",
+        failReason: "invalid_status(400)",
+        source: ctx.source,
+        traceId: ctx.traceId,
+        ip: ctx.ip,
+      });
+      throw new AppError("无效的状态值，仅允许 ACTIVE / DISABLED", 400);
+    }
+    // 严格模式安全：写入 TINYINT 数值，绝不把 'ACTIVE'/'DISABLED' 字符串塞进数值列（1366 根因）
+    updates.push("status = ?");
+    params.push(statusValue);
+  }
+
   if (updates.length > 0) {
     params.push(id);
     await query(
@@ -246,10 +330,35 @@ export async function updateTenant(id: number, body: TenantUpdateRequest): Promi
     );
   }
 
+  // 仅当请求带 status 才记 TENANT_TOGGLE（纯资料更新不误记）
+  if (body.status !== undefined) {
+    const fromStatus = toTenantStatus(existing.status);
+    // 以库内真实值为准回读，出口口径统一（不凭入参臆断）
+    const after = await queryOne<{ status: number | string | null }>(
+      "SELECT status FROM t_tenant WHERE id = ?",
+      [id]
+    );
+    const toStatus = after ? toTenantStatus(after.status) : fromStatus;
+    await recordTenantToggleAudit({
+      operatorId: ctx.operatorId,
+      operatorName: ctx.operatorName,
+      targetTenantId: String(id),
+      targetTenantName: existing.tenantName ?? null,
+      fromStatus,
+      toStatus,
+      result: "SUCCESS",
+      // 同状态重复提交：切换前后一致 ⇒ no-op，SUCCESS + duplicate=true（不误判 404）
+      duplicate: fromStatus === toStatus,
+      source: ctx.source,
+      traceId: ctx.traceId,
+      ip: ctx.ip,
+    });
+  }
+
   return getTenantDetail(id);
 }
 
-export async function auditTenant(id: number, body: {
+export async function auditTenant(id: string, body: {
   status: string;
   remark?: string;
 }): Promise<Tenant | null> {
@@ -293,7 +402,7 @@ export async function auditTenant(id: number, body: {
   return getTenantDetail(id);
 }
 
-export async function toggleTenantStatus(id: number, status: string): Promise<Tenant | null> {
+export async function toggleTenantStatus(id: string, status: string): Promise<Tenant | null> {
   // S3-192：与 auditTenant 同域同口径 —— 可写值域 ACTIVE / DISABLED，非法直接 400；
   // 且**写入库值**（TINYINT 1/0）。原实现 `[status, id]` 把字符串写进数值列 ⇒ 严格模式 1366 → 500。
   const statusValue = toTenantStatusValue(status);
