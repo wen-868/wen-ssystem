@@ -11,6 +11,10 @@
         <small v-else>统一调度数字员工 · 当前会话持续保留</small>
       </span>
       <span class="ai-agent-kind">{{ activeEmployee ? "数字员工" : "总负责人" }}</span>
+      <!-- 会话 ID 回显：新对话一创建（客户端预生成，服务端 done 事件沿用）即显示，不等到首条回复 -->
+      <span class="ai-agent-session" data-testid="chat-session-id">
+        {{ conversationId ? `会话 ${conversationId}` : "会话未创建" }}
+      </span>
       <span v-if="activeEmployee" class="ai-agent-collab">
         {{ activeEmployee.collaborators.length ? `可协同：${activeEmployee.collaborators.map((e) => e.name).join("、")}` : "独立执行" }}
       </span>
@@ -710,7 +714,8 @@ onBeforeUnmount(() => {
   grid-template-columns: 34px minmax(0, 1fr) auto;
   grid-template-areas:
     "avatar copy kind"
-    "avatar collab collab";
+    "avatar collab collab"
+    "avatar session session";
   align-items: center;
   gap: 2px 10px;
   padding: 10px 14px;
@@ -767,6 +772,16 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: var(--text-secondary, #4b5563);
   font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-agent-session {
+  grid-area: session;
+  overflow: hidden;
+  color: var(--text-muted, #6b7280);
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

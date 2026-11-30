@@ -44,7 +44,22 @@
       </button>
     </div>
     <ul v-else class="sess-rows">
-      <li v-for="s in historySessions" :key="s.id" class="sess-row">{{ s.title }}</li>
+      <li
+        v-for="s in historySessions"
+        :key="s.id"
+        class="sess-row hist"
+        data-testid="chat-session-history-row"
+        role="button"
+        tabindex="0"
+        :title="s.conversationId || s.title"
+        @click="emit('open-conversation', s.conversationId || s.id)"
+        @keydown.enter.prevent="emit('open-conversation', s.conversationId || s.id)"
+      >
+        <span class="sn">{{ s.title }}</span>
+        <span class="sess-meta">
+          {{ s.messageCount !== null ? `${s.messageCount} 条` : "" }}{{ s.timeLabel ? ` · ${s.timeLabel}` : "" }}
+        </span>
+      </li>
     </ul>
 
     <!-- 当前存活会话（真实：conversationId 来自 POST /api/chat done 事件回传） -->
@@ -148,13 +163,13 @@
 
 <script setup lang="ts">
 /**
- * 会话列表面板（WORKBENCH-10 · 区域 C 第 6 项）
+ * 会话列表面板（WORKBENCH-10 · 区域 C 第 6 项 / AI-SESSION-TRUTH-01-F1 接线）
  *
- * 诚实约束：归档 / 删除 / 恢复 / 重命名在 `api/ai.ts` 无对应端点（见 wb-chat-sessions.ts 头注），
- * 所以所有动作的真实结果恒为「未生效 · 暂不可用」。本组件：
- *   - 不弹成功 toast、不删行、不打「已归档」标记（原型里是本地数组假动作，这里不复制该行为）；
- *   - 结果回执原样展示适配器 message，并给「重试」入口（端点就绪后重试即生效）；
- *   - 「新对话」是真实动作（clearChat 重置上下文），由父级接线，不走本适配器的伪链。
+ * 真实能力边界（与 wb-chat-sessions.ts 头注同源）：
+ *   - 历史会话列表 = 底座 `GET /api/admin/session-archive` 真实归档（标题取首条用户消息）；
+ *   - 归档 / 删除 / 恢复 / 重命名 = 底座无对应端点，恒返回 ok:false「未生效」，不弹成功 toast、
+ *     不删行、不打「已归档」标记（不复制原型里的本地数组假动作）；
+ *   - 「新对话」是真实动作（父级 clearChat 立即生成新会话 ID），不走本适配器的伪链。
  */
 import { onMounted, ref } from "vue";
 import {
@@ -174,6 +189,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: "new-conversation"): void;
+  (event: "open-conversation", conversationId: string): void;
 }>();
 
 type ActionKind = "arch" | "del" | "restore";
