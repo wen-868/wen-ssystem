@@ -1,4 +1,4 @@
-import { queryWithTenant, queryOneWithTenant } from "../../shared/db";
+import { queryOne, queryWithTenant, queryOneWithTenant } from "../../shared/db";
 
 // ==================== 类型定义 ====================
 
@@ -84,15 +84,24 @@ export async function getOrderCenterStats(params: { tenantId: string; storeId?: 
     values,
     tenantId
   );
-  const distribution = await queryWithTenant<OrderCenterChannelRow>(
-    `SELECT platform AS channel, COUNT(*) AS count
-     FROM t_retail_order
-     WHERE tenant_id = ? AND platform IS NOT NULL
-       AND created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) ${storeCondition}
-     GROUP BY platform ORDER BY count DESC`,
-    values,
-    tenantId
+  // 渠道分布：部分环境 t_retail_order 尚无 platform 列（无渠道数据源）。
+  // fail-closed：列不存在时如实返回空分布，不查询不存在的列、不编造渠道数据。
+  const platformColumn = await queryOne<{ c: number }>(
+    `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_retail_order' AND COLUMN_NAME = 'platform'`,
+    []
   );
+  const distribution: OrderCenterChannelRow[] = Number(platformColumn?.c ?? 0) > 0
+    ? await queryWithTenant<OrderCenterChannelRow>(
+        `SELECT platform AS channel, COUNT(*) AS count
+         FROM t_retail_order
+         WHERE tenant_id = ? AND platform IS NOT NULL
+           AND created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) ${storeCondition}
+         GROUP BY platform ORDER BY count DESC`,
+        values,
+        tenantId
+      )
+    : [];
   const trend = await queryWithTenant<OrderCenterTrendRow>(
     `SELECT DATE(created_at) AS date, COUNT(*) AS count
      FROM t_retail_order

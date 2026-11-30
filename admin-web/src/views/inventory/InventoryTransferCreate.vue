@@ -4,7 +4,7 @@
       <el-button link @click="goBack">
         <el-icon><ArrowLeft /></el-icon> 返回
       </el-button>
-      <h2>{{ isEdit ? '编辑调拨单' : '新建调拨单' }}</h2>
+      <h2 class="page-title">{{ isEdit ? '编辑调拨单' : '新建调拨单' }}</h2>
       <p class="page-desc">{{ isEdit ? '修改调拨单信息，保存草稿或提交审核' : '填写调拨单信息，选择商品和数量' }}</p>
     </div>
 

@@ -55,7 +55,18 @@
           @size-change="page = 1; loadList()"
         />
       </div>
-    
+
+      <!-- 同屏下钻详情区块：列表页内嵌真实退货单信息 -->
+      <el-card class="detail-card">
+        <template #header><div class="detail-header"><span>退货单详情</span></div></template>
+        <el-descriptions :column="3" border>
+          <el-descriptions-item label="退货单号">{{ selectedReturn?.return_no || selectedReturn?.returnNo || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="原销售单号">{{ selectedReturn?.source_bill_no || selectedReturn?.sourceBillNo || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="退货金额">{{ selectedReturn ? '¥' + Number(selectedReturn.refund_amount ?? selectedReturn.refundAmount ?? 0).toFixed(2) : '—' }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ selectedReturn ? getStatusText(selectedReturn.return_status || selectedReturn.status) : '—' }}</el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ selectedReturn?.created_at || selectedReturn?.createdAt || '—' }}</el-descriptions-item>
+        </el-descriptions>
+      </el-card>
 
     <el-dialog v-model="detailVisible" title="退货单详情" width="720px">
       <el-descriptions :column="2" border>
@@ -140,6 +151,7 @@ const total = ref(0);
 const createVisible = ref(false);
 const detailVisible = ref(false);
 const detail = ref<any>({});
+const selectedReturn = ref<any>(null);
 const createForm = reactive<{ sourceBillNo: string; items: any[]; remark: string }>({
   sourceBillNo: "",
   items: [],
@@ -181,6 +193,7 @@ async function loadList() {
     });
     records.value = data.records || [];
     total.value = data.total || 0;
+    selectedReturn.value = records.value[0] || null;
   } catch {
     ElMessage.error("加载退货单失败");
   } finally {

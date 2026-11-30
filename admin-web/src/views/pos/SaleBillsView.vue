@@ -62,6 +62,23 @@
       </div>
     </div>
 
+    <!-- 会话详情（列表页下钻区块，同屏内嵌） -->
+    <el-card v-if="selectedBill" class="detail-card">
+      <template #header>
+        <div class="detail-header">
+          <span>单据详情</span>
+        </div>
+      </template>
+      <el-descriptions :column="3" border>
+        <el-descriptions-item label="单号">{{ selectedBill.billNo }}</el-descriptions-item>
+        <el-descriptions-item label="客户">{{ selectedBill.customerName }}</el-descriptions-item>
+        <el-descriptions-item label="应收">{{ '¥' + Number(selectedBill.receivableAmount || 0).toFixed(2) }}</el-descriptions-item>
+        <el-descriptions-item label="已收">{{ '¥' + Number(selectedBill.paidAmount || 0).toFixed(2) }}</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ getStatusText(selectedBill.collectionStatus) }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间">{{ selectedBill.createdAt }}</el-descriptions-item>
+      </el-descriptions>
+    </el-card>
+
   </div>
 </template>
 
@@ -80,6 +97,7 @@ const records = ref<any[]>([]);
 const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
+const selectedBill = ref<any>(null);
 const router = useRouter();
 const route = useRoute();
 
@@ -104,6 +122,7 @@ async function loadList() {
     });
     records.value = data.records || [];
     total.value = data.total || 0;
+    selectedBill.value = records.value[0] || null;
   } catch {
     ElMessage.error("加载销售单失败");
   } finally {
@@ -112,7 +131,8 @@ async function loadList() {
 }
 
 function openDetail(row: any) {
-  // 收银台模式：停留在 POS 查看本店单据，不跳工作台
+  // 同屏下钻：先在列表页内嵌详情区块展示真实单据，再保留独立详情路由入口
+  selectedBill.value = row;
   const base = route.path.startsWith("/pos/") ? "/pos/sale-bills" : "/sale-bills";
   router.push(`${base}/${encodeURIComponent(row.billNo)}`);
 }

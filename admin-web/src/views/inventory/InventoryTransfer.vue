@@ -1,7 +1,7 @@
 <template>
 <div class="page">
 <div class="page-header">
-      <h2>库存调拨</h2>
+      <h2 class="page-title">库存调拨</h2>
       <p class="page-desc">管理门店间库存调拨，支持提交、审批、发货、收货全流程</p>
     </div>
 
@@ -182,6 +182,18 @@
         </template>
       </DataTable>
     </PageCard>
+
+    <!-- 同屏下钻详情区块：调拨单信息 -->
+    <el-card class="detail-card">
+      <template #header><div class="detail-header"><span>调拨单详情</span></div></template>
+      <el-descriptions :column="3" border>
+        <el-descriptions-item label="调拨单号">{{ selectedTransfer?.transferNo || selectedTransfer?.no || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ selectedTransfer?.status || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="SKU数">{{ selectedTransfer ? Number(selectedTransfer.skuCount) : '—' }}</el-descriptions-item>
+        <el-descriptions-item label="总数量">{{ selectedTransfer ? Number(selectedTransfer.totalQty) : '—' }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间">{{ selectedTransfer?.createdAt || '—' }}</el-descriptions-item>
+      </el-descriptions>
+    </el-card>
 
     <!-- 新建调拨弹窗 -->
     <el-dialog
@@ -418,6 +430,7 @@ const router = useRouter();
 
 const loading = ref(false);
 const tableData = ref<any[]>([]);
+const selectedTransfer = ref<any>(null);
 const storeList = ref<any[]>([]);
 const activeTab = ref("all");
 
@@ -720,6 +733,7 @@ async function loadTransfers() {
       totalQty: item.totalQty || item.items?.reduce((sum: number, it: any) => sum + (it.quantity || it.totalBottleQty || 0), 0) || 0
     }));
     pagination.total = data.total || 0;
+    selectedTransfer.value = tableData.value[0] || null;
   } catch (e: any) {
     ElMessage.error(e.response?.data?.msg || "加载失败");
     tableData.value = [];

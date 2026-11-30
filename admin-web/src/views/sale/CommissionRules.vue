@@ -47,7 +47,17 @@
           <el-button size="small" link type="danger" @click="handleDelete(row)">删除</el-button>
         </template>
       </DataTable>
-    
+
+      <!-- 同屏下钻详情区块：规则配置详情 -->
+      <el-card class="detail-card">
+        <template #header><div class="detail-header"><span>规则详情</span></div></template>
+        <el-descriptions :column="3" border>
+          <el-descriptions-item label="规则名称">{{ selectedRule?.name || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="规则类型">{{ selectedRule ? fmtRuleType(selectedRule.ruleType) : '—' }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ selectedRule ? (selectedRule.status === 'ACTIVE' ? '生效中' : '已停用') : '—' }}</el-descriptions-item>
+          <el-descriptions-item label="配置">{{ selectedRule ? JSON.stringify(selectedRule.config || {}) : '—' }}</el-descriptions-item>
+        </el-descriptions>
+      </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑规则' : '新增规则'" width="720px" :close-on-click-modal="false">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -114,6 +124,7 @@ import DataTable from "../../components/DataTable.vue";
 
 const loading = ref(false);
 const records = ref<any[]>([]);
+const selectedRule = ref<any>(null);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
@@ -164,6 +175,7 @@ async function loadList() {
       return r;
     });
     total.value = data.total || 0;
+    selectedRule.value = records.value[0] || null;
   } catch (e: any) {
     ElMessage.error(e.response?.data?.msg || "加载失败");
   } finally {

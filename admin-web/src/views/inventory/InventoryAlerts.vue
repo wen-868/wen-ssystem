@@ -45,6 +45,19 @@
         </template>
       </DataTable>
     </PageCard>
+
+    <!-- 同屏预警详情区块：选中预警项的真实库存信息 -->
+    <el-card class="detail-card">
+      <template #header><div class="detail-header"><span>预警详情</span></div></template>
+      <el-descriptions :column="3" border>
+        <el-descriptions-item label="门店">{{ selectedAlert?.storeName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="商品">{{ selectedAlert?.productName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="SKU">{{ selectedAlert?.skuCode || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="可用库存">{{ selectedAlert != null ? Number(selectedAlert.availableQty || 0).toFixed(0) : '—' }}</el-descriptions-item>
+        <el-descriptions-item label="预警阈值">{{ selectedAlert?.warningQty ?? '—' }}</el-descriptions-item>
+        <el-descriptions-item label="类型">{{ selectedAlert ? fmtInventoryType(selectedAlert.inventoryType) : '—' }}</el-descriptions-item>
+      </el-descriptions>
+    </el-card>
   </div>
 </template>
 
@@ -59,6 +72,7 @@ import PageCard from "../../components/PageCard.vue";
 
 const loading = ref(false);
 const alerts = ref<any[]>([]);
+const selectedAlert = ref<any>(null);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
@@ -82,6 +96,7 @@ async function loadAlerts() {
     const start = (page.value - 1) * pageSize.value;
     const end = start + pageSize.value;
     alerts.value = list.slice(start, end);
+    selectedAlert.value = alerts.value[0] || null;
   } catch (e: any) {
     ElMessage.error(e.response?.data?.msg || "加载失败");
   } finally {

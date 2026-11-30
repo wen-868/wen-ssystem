@@ -1,7 +1,7 @@
 <template>
   <div class="supplier-page">
     <div class="page-header">
-      <h2>供应商管理</h2>
+      <h2 class="page-title">供应商管理</h2>
       <p class="page-desc">管理供应商信息、联系人和合作状态</p>
     </div>
 

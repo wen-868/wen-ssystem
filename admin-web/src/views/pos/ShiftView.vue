@@ -83,7 +83,19 @@
           @size-change="handleSizeChange"
         />
       </div>
-    
+
+    <!-- 同屏下钻详情区块：交接班信息 -->
+    <el-card class="detail-card">
+      <template #header><div class="detail-header"><span>交接班详情</span></div></template>
+      <el-descriptions :column="3" border>
+        <el-descriptions-item label="班次编号">{{ selectedShift?.shiftNo || selectedShift?.id || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="班次类型">{{ selectedShift?.shiftType || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ selectedShift?.status || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="交班人">{{ selectedShift?.outUserName || selectedShift?.operatorName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="接班人">{{ selectedShift?.inUserName || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间">{{ selectedShift?.createdAt || '—' }}</el-descriptions-item>
+      </el-descriptions>
+    </el-card>
 
     <!-- 新建交接班弹窗 -->
     <el-dialog v-model="showCreateDialog" title="新建交接班" width="480px">
@@ -131,6 +143,7 @@ import { fetchStoreShifts, createStoreShift, closeStoreShift, getErrorMessage } 
 const router = useRouter();
 
 const shifts = ref<any[]>([]);
+const selectedShift = ref<any>(null);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
@@ -217,6 +230,7 @@ async function loadShifts() {
       totalOrders: r.totalOrders ?? 0
     }));
     total.value = Array.isArray(raw) ? shifts.value.length : raw?.total ?? shifts.value.length;
+    selectedShift.value = shifts.value[0] || null;
   } catch {
     ElMessage.warning("交接班记录加载失败");
   } finally {
