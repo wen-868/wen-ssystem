@@ -58,6 +58,8 @@ function resolveRoute(prodRoute) {
 
 const browser = await chromium.launch({ headless: true });
 const results = [];
+// 凭据零入证据：控制台/网络文本中的 token 一律脱敏后再落盘
+const redact = (s) => String(s).replace(/([?&]token=)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]').replace(/("token"\s*:\s*")[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
 
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
@@ -110,8 +112,8 @@ for (const vp of VIEWPORTS) {
       if (t.reason && t.reason.includes('prototype-list-detail-fused')) {
         assertions.push({ id: 'DOM-list-detail-fused', ok: dom.hasDetail, actual: dom.hasDetail });
       }
-      assertions.push({ id: 'NET-api-clean', ok: apiFailures.length === 0, actual: apiFailures.length, evidence: apiFailures.slice(0, 5) });
-      assertions.push({ id: 'JS-no-errors', ok: consoleErrors.length === 0, actual: consoleErrors.length, evidence: consoleErrors.slice(0, 5) });
+      assertions.push({ id: 'NET-api-clean', ok: apiFailures.length === 0, actual: apiFailures.length, evidence: apiFailures.slice(0, 5).map((x) => ({ ...x, url: redact(x.url) })) });
+      assertions.push({ id: 'JS-no-errors', ok: consoleErrors.length === 0, actual: consoleErrors.length, evidence: consoleErrors.slice(0, 5).map(redact) });
       assertions.push({ id: 'VIS-rendered', ok: dom.bodyLen > 30 && !!dom.title, actual: { bodyLen: dom.bodyLen, title: dom.title } });
       const failed = assertions.filter(a => !a.ok);
       row = { viewport: vp.name, ticket_id: t.ticket_id, route, prodName: t.prodName, reason: t.reason, status: failed.length === 0 ? 'PASS' : 'FAIL', failedAssertions: failed.map(a => a.id), assertions, dom };

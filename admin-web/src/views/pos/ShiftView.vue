@@ -83,7 +83,7 @@
           @size-change="handleSizeChange"
         />
       </div>
-
+    
     <!-- 同屏下钻详情区块：交接班信息 -->
     <el-card class="detail-card">
       <template #header><div class="detail-header"><span>交接班详情</span></div></template>

@@ -5,7 +5,7 @@
         <el-icon><ArrowLeft /></el-icon> 返回列表
       </el-button>
       <div class="header-main">
-        <h2>
+        <h2 class="page-title">
           调拨单详情
           <el-tag :type="getStatusType(detail?.status)" style="margin-left: 12px; vertical-align: middle">
             {{ getStatusText(detail?.status) }}

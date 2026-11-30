@@ -175,8 +175,8 @@ export async function getTransferOrderDetail(id: number, tenantId: string) {
      FROM t_transfer_order to_
      LEFT JOIN t_store fs ON fs.id = to_.from_store_id AND fs.tenant_id = to_.tenant_id
      LEFT JOIN t_store ts ON ts.id = to_.to_store_id AND ts.tenant_id = to_.tenant_id
-     WHERE to_.id = ?`,
-    [id],
+     WHERE to_.id = ? AND to_.tenant_id = ?`,
+    [id, tenantId],
     tenantId
   );
 

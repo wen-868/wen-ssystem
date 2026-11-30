@@ -47,7 +47,7 @@
           <el-button size="small" link type="danger" @click="handleDelete(row)">删除</el-button>
         </template>
       </DataTable>
-
+    
       <!-- 同屏下钻详情区块：规则配置详情 -->
       <el-card class="detail-card">
         <template #header><div class="detail-header"><span>规则详情</span></div></template>
