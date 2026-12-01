@@ -191,6 +191,32 @@ else
   echo "==> [AI底座] .env 已存在，保留现有配置"
 fi
 
+# ---- 2.1 运行时必需键幂等补齐（2026-12-02 生产事故回归） ----
+# 背景：运行时配置门禁强制要求 DB_AI_DATABASE/HOST/Redis；旧部署脚本只同步
+# DB_* 的旧映射，已有 .env 时完全不补缺，导致 AI 底座启动即 RuntimeConfigError
+# 并被 PM2 反复拉起。这里每次部署都只补“缺失键”，已有值一律不覆盖。
+if [ -f ".env" ]; then
+  ensure_ai_env_key() {  # $1=key $2=default
+    if grep -q "^$1=" ".env"; then
+      return 0
+    fi
+    echo "$1=$2" >> ".env"
+    echo "==> [AI底座] 补必需配置 $1（默认值）"
+  }
+
+  ensure_ai_env_key "HOST" "0.0.0.0"
+  ensure_ai_env_key "REDIS_HOST" "127.0.0.1"
+  ensure_ai_env_key "REDIS_PORT" "6379"
+  ensure_ai_env_key "REDIS_DB" "0"
+
+  AI_DB_NAME=""
+  if [ -f "${BACKEND_ENV}" ]; then
+    AI_DB_NAME=$(grep '^DB_AI_DATABASE=' "${BACKEND_ENV}" | head -1 | cut -d= -f2- || true)
+  fi
+  AI_DB_NAME="${AI_DB_NAME:-ai_db}"
+  ensure_ai_env_key "DB_AI_DATABASE" "${AI_DB_NAME}"
+fi
+
 # ---- 2.4 每次部署都同步 CSRF_SECRET（写操作请求后端需要 x-csrf-token，
 #          token = HMAC(CSRF_SECRET || JWT_SECRET, userId)，必须与 backend 一致） ----
 if [ -f ".env" ] && [ -f "${BACKEND_ENV}" ]; then
