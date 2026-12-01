@@ -204,13 +204,13 @@
             <div v-if="!folded.has(g.name)" class="sn-group-bd">
               <div
                 v-for="s in g.staffs"
-                :key="s.id"
+                :key="s.employeeUid || s.id"
                 class="sn-staff"
                 :class="{ clickable: Boolean(s.conversationId || s.employeeUid) }"
                 :title="`${s.name} · ${s.post}`"
                 :role="sideTab === '对话' || s.employeeUid ? 'button' : undefined"
                 :tabindex="sideTab === '对话' || s.employeeUid ? 0 : undefined"
-                @click="openDirectoryItem(s)"
+                @pointerdown.stop="openDirectoryItem(s)"
                 @keydown.enter.prevent="openDirectoryItem(s)"
               >
                 <span class="sn-staff-av">{{ s.name.slice(0, 1) }}</span>
