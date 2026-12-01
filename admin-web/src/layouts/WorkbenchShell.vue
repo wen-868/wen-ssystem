@@ -1718,10 +1718,14 @@ html[data-wb-theme="dark"] .wb-shell {
 .wb-view[data-view="feed"] {
   background: var(--wb-bg, #ffffff);
 }
-/* 工作区画布统一圆角：feed / chat / manual 三层同一画布口径，不再一方角一圆角 */
+/* 工作区画布与右侧任务中心拼成一体：中间接缝必须方角，圆角只留在最外侧。
+   任务中心展开时，工作区只圆左侧；任务中心收起后，工作区成为最右列，再恢复右侧圆角。 */
 .wb-view {
-  border-radius: 16px;
+  border-radius: 16px 0 0 16px;
   overflow: hidden;
+}
+.wb-shell.tc-collapsed .wb-view {
+  border-radius: 16px;
 }
 /* 对话页不重复顶部员工卡；员工身份在每条消息上呈现 */
 .wb-view[data-view="chat"] :deep(.ai-agent-head) {
