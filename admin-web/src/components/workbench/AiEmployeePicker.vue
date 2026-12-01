@@ -1,5 +1,5 @@
 <template>
-  <div class="aep">
+  <div ref="rootEl" class="aep">
     <button
       type="button"
       class="aep-btn"
@@ -33,10 +33,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ActiveAiEmployee, DirectoryGroup } from "../../shared/workbench/agent-directory";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     employee?: ActiveAiEmployee | null;
     groups?: readonly DirectoryGroup[];
@@ -47,6 +47,35 @@ withDefaults(
 
 const emit = defineEmits<{ (event: "change", employeeUid: string): void }>();
 const open = ref(false);
+const rootEl = ref<HTMLElement | null>(null);
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!open.value) return;
+  const target = event.target;
+  if (target instanceof Node && rootEl.value?.contains(target)) return;
+  open.value = false;
+}
+
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") open.value = false;
+}
+
+onMounted(() => {
+  document.addEventListener("pointerdown", onDocumentPointerDown, true);
+  document.addEventListener("keydown", onDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+  document.removeEventListener("keydown", onDocumentKeydown);
+});
+
+watch(
+  () => props.employee?.employeeUid,
+  () => {
+    open.value = false;
+  },
+);
 
 function choose(employeeUid: string): void {
   open.value = false;

@@ -732,6 +732,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   background: var(--wb-bg, #fff);
   border-left: 0;
+  border-radius: 0 16px 16px 0;
   overflow: hidden;
 }
 .wtc.collapsed {

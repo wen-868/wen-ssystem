@@ -987,13 +987,20 @@ function employeeSelection(staff: DirectoryStaff, groups: readonly DirectoryGrou
 
 function selectAiEmployeeByUid(employeeUid: string): void {
   if (!employeeUid || employeeUid === "__supervisor") {
+    setWorkbenchMode("ai");
+    face.value = "chat";
     activeAiEmployee.value = null;
+    nextTick(() => chatPanel.value?.newConversation?.());
     return;
   }
   const staff = flattenEmployees(aiEmployeeDirectory.value.groups).find(
     (candidate) => candidate.employeeUid === employeeUid,
   );
-  activeAiEmployee.value = staff ? employeeSelection(staff, aiEmployeeDirectory.value.groups) : null;
+  if (!staff) {
+    activeAiEmployee.value = null;
+    return;
+  }
+  openAiEmployee(employeeSelection(staff, aiEmployeeDirectory.value.groups));
 }
 
 async function loadAiEmployees(): Promise<void> {
@@ -1041,6 +1048,7 @@ function openAiEmployee(employee: ActiveAiEmployee): void {
   setWorkbenchMode("ai");
   face.value = "chat";
   activeAiEmployee.value = employee;
+  nextTick(() => chatPanel.value?.newConversation?.());
 }
 
 /** 底部输入区 / feed 提问：切 AI 会话面并发送（原型：信息流态直接发消息） */
