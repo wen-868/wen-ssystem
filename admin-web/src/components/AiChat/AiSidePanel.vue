@@ -410,7 +410,7 @@ function clearChat(): void {
   if (streaming.value) abortCurrent();
   messages.value = [];
   conversationId.value = createAiConversationId();
-  emit("employee-change", "__supervisor");
+  sessionPanelOpen.value = false;
   emit("conversation", conversationId.value);
 }
 
