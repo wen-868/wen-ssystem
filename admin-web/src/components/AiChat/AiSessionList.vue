@@ -257,6 +257,62 @@
         </li>
       </ul>
     </div>
+
+    <!-- 已删除区：来自 /api/admin/session-archive?includeDeleted=1（软删可撤销，不物理删） -->
+    <div
+      class="arch-bar"
+      data-testid="chat-del-bar"
+      role="button"
+      tabindex="0"
+      @click="delOpen = !delOpen"
+      @keydown.enter="delOpen = !delOpen"
+    >
+      <span class="arr" :class="{ open: delOpen }">›</span>
+      已删除 · {{ delState === "ready" ? String(deletedSessions.length) : "暂不可用" }}
+    </div>
+    <div v-if="delOpen" class="arch-body" data-testid="chat-del-body">
+      <div v-if="delState !== 'ready'" class="sess-pending" role="status" data-testid="chat-del-pending">
+        <p class="sess-pending-text">
+          <span class="pending-tag">暂不可用</span>
+          {{ delMessage }}
+        </p>
+        <button
+          type="button"
+          class="sess-pending-retry"
+          data-testid="chat-del-pending-retry"
+          :disabled="listLoading"
+          @click="reloadLists"
+        >
+          重试
+        </button>
+      </div>
+      <ul v-else class="sess-rows">
+        <li
+          v-for="s in deletedSessions"
+          :key="`del-${s.id}`"
+          class="sess-row archd"
+          data-testid="chat-session-deleted-row"
+          role="button"
+          tabindex="0"
+          :title="`${s.title} · ${stateLabel(s.state)}`"
+        >
+          <span class="sn">{{ s.title }}</span>
+          <span class="sess-meta">
+            {{ s.messageCount !== null ? `${s.messageCount} 条` : "" }}
+            {{ s.timeLabel ? ` · ${s.timeLabel}` : "" }}
+            <span class="state-badge" :class="`state-${s.state}`">{{ stateLabel(s.state) }}</span>
+          </span>
+          <button
+            type="button"
+            class="mi"
+            data-a="undelete"
+            @click="runAction('undelete', s.id)"
+          >
+            恢复删除
+          </button>
+        </li>
+      </ul>
+    </div>
   </section>
 </template>
 
@@ -283,6 +339,7 @@ import {
   deleteChatSession,
   loadArchivedChatSessions,
   loadChatSessions,
+  loadDeletedChatSessions,
   renameChatSession,
   restoreChatSession,
   type ChatSessionAction,
@@ -311,8 +368,12 @@ const historySessions = ref<ChatSessionEntry[]>([]);
 const archState = ref<ChatSessionState>("loading");
 const archMessage = ref("");
 const archivedSessions = ref<ChatSessionEntry[]>([]);
+const delState = ref<ChatSessionState>("loading");
+const delMessage = ref("");
+const deletedSessions = ref<ChatSessionEntry[]>([]);
 const listLoading = ref(false);
 const archOpen = ref(false);
+const delOpen = ref(false);
 const menuOpen = ref<string | null>(null);
 const historyMenuOpen = ref<string | null>(null);
 const feedback = ref<{
@@ -333,13 +394,21 @@ async function reloadLists(): Promise<void> {
   listLoading.value = true;
   listState.value = "loading";
   archState.value = "loading";
-  const [list, archived] = await Promise.all([loadChatSessions(), loadArchivedChatSessions()]);
+  delState.value = "loading";
+  const [list, archived, deleted] = await Promise.all([
+    loadChatSessions(),
+    loadArchivedChatSessions(),
+    loadDeletedChatSessions(),
+  ]);
   listState.value = list.state;
   listMessage.value = list.message;
   historySessions.value = list.sessions;
   archState.value = archived.state;
   archMessage.value = archived.message;
   archivedSessions.value = archived.sessions;
+  delState.value = deleted.state;
+  delMessage.value = deleted.message;
+  deletedSessions.value = deleted.sessions;
   listLoading.value = false;
 }
 

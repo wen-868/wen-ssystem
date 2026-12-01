@@ -167,9 +167,16 @@ export async function loadArchivedChatSessions(): Promise<ChatSessionListResult>
   return loadChatSessions({ archived: true });
 }
 
-/** 已软删区列表：includeDeleted=1（软删可 undelete 恢复，不物理删） */
+/** 已软删区列表：includeDeleted=1 拉全量后按 state=deleted 过滤（软删可 undelete，不物理删） */
 export async function loadDeletedChatSessions(): Promise<ChatSessionListResult> {
-  return loadChatSessions({ includeDeleted: true, archived: undefined });
+  const result = await loadChatSessions({ includeDeleted: true });
+  if (result.state !== "ready") return result;
+  const sessions = result.sessions.filter((s) => s.state === "deleted");
+  return {
+    ...result,
+    sessions,
+    message: sessions.length > 0 ? `${sessions.length} 个已删除会话` : "暂无已删除会话",
+  };
 }
 
 /** 动作结果映射（统一 success/action/changed/idempotent/session 契约） */
