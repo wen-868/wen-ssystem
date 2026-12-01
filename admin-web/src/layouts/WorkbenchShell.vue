@@ -1304,11 +1304,12 @@ html[data-wb-theme="dark"] .wb-shell {
    固定 100px：flex-shrink 0 + 定高；内部 form/输入框随容器裁切（超出滚动由内部 max-height 承担）。
    只改壳层作用域（:deep 覆盖），不触碰 AiChatComposer 文件本身（非本卡允许路径）。 */
 .wb-main :deep(.cmp) {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
   z-index: 20;
+  flex-shrink: 0;
   width: auto;
   height: auto;
   min-height: 0;
@@ -1703,7 +1704,7 @@ html[data-wb-theme="dark"] .wb-shell {
 .wb-view.shown[data-view="feed"],
 .wb-view.shown[data-view="manual"] {
   box-sizing: border-box;
-  padding-bottom: 190px;
+  padding-bottom: 0;
 }
 /* 人工层画布 = 原型 L10 `--bg:#FFFFFF`（`.wb-view{background:var(--bg)}`，L193 逐字）。
    原兜底字面量 #f4f6f8 是原型 L10 的**另一个 token**（`--panel2`，用于 chip/悬停底），
