@@ -1304,12 +1304,11 @@ html[data-wb-theme="dark"] .wb-shell {
    固定 100px：flex-shrink 0 + 定高；内部 form/输入框随容器裁切（超出滚动由内部 max-height 承担）。
    只改壳层作用域（:deep 覆盖），不触碰 AiChatComposer 文件本身（非本卡允许路径）。 */
 .wb-main :deep(.cmp) {
-  position: relative;
-  left: auto;
-  right: auto;
-  bottom: auto;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 20;
-  flex-shrink: 0;
   width: auto;
   height: auto;
   min-height: 0;
