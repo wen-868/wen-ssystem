@@ -1,6 +1,8 @@
 <template>
-  <!-- 会话列表（原型 L1229「hover「⋯」→ 归档 / 删除，归档区可展开恢复」的结构实现）
-       数据全部来自 wb-chat-sessions 适配器：缺端点 ⇒ 暂不可用 + 重试，绝不本地伪成功 -->
+  <!-- 会话列表（WORKBENCH-AI-SESSION-ARCHIVE-WIRING-01：接入 AI 底座真实归档端点）
+       数据全部来自 wb-chat-sessions 适配器；端点就绪前显示「暂不可用」+ 重试，
+       绝不本地伪成功。每行按归档/删除/恢复/重命名状态渲染相应操作入口，
+       所有操作走真实端点，失败如实呈现，不伪造成功。 -->
   <section class="sess-list" data-testid="chat-session-list" aria-label="会话列表">
     <header class="sess-head">
       <span class="sess-head-title">会话</span>
@@ -27,7 +29,7 @@
       </div>
     </header>
 
-    <!-- 历史会话区：适配器 unavailable ⇒ 暂不可用 + 重试入口 -->
+    <!-- 历史会话区：来自 /api/admin/session-archive（默认排除软删） -->
     <div v-if="listState !== 'ready'" class="sess-pending" role="status" data-testid="chat-session-pending">
       <p class="sess-pending-text">
         <span class="pending-tag">暂不可用</span>
@@ -44,7 +46,75 @@
       </button>
     </div>
     <ul v-else class="sess-rows">
-      <li v-for="s in historySessions" :key="s.id" class="sess-row">{{ s.title }}</li>
+      <li
+        v-for="s in historySessions"
+        :key="s.id"
+        class="sess-row hist"
+        data-testid="chat-session-history-row"
+        role="button"
+        tabindex="0"
+        :title="`${s.title} · ${stateLabel(s.state)}`"
+        @click="emit('open-conversation', s.conversationId || s.id)"
+        @keydown.enter.prevent="emit('open-conversation', s.conversationId || s.id)"
+      >
+        <span class="sn">{{ s.title }}</span>
+        <span class="sess-meta">
+          {{ s.messageCount !== null ? `${s.messageCount} 条` : "" }}
+          {{ s.timeLabel ? ` · ${s.timeLabel}` : "" }}
+          <span class="state-badge" :class="`state-${s.state}`">{{ stateLabel(s.state) }}</span>
+        </span>
+        <button
+          type="button"
+          class="more-btn"
+          data-testid="chat-session-history-more"
+          title="更多操作"
+          aria-label="更多操作"
+          @click.stop="historyMenuOpen = s.id"
+          @keydown.enter.prevent="historyMenuOpen = s.id"
+        >
+          ⋯
+        </button>
+        <div
+          v-if="historyMenuOpen === s.id"
+          class="sess-menu"
+          data-testid="chat-session-history-menu"
+        >
+          <button
+            v-if="s.state !== 'deleted'"
+            type="button"
+            class="mi"
+            data-a="archive"
+            @click="runAction('archive', s.id)"
+          >
+            {{ s.state === 'archived' ? '取消归档' : '归档' }}
+          </button>
+          <button
+            type="button"
+            class="mi"
+            data-a="rename"
+            @click="promptRename(s.id, s.title)"
+          >
+            重命名
+          </button>
+          <button
+            type="button"
+            class="mi out"
+            data-a="delete"
+            @click="runAction('delete', s.id)"
+          >
+            {{ s.state === 'deleted' ? '彻底删除' : '删除（可恢复）' }}
+          </button>
+          <button
+            v-if="s.state === 'deleted'"
+            type="button"
+            class="mi"
+            data-a="undelete"
+            @click="runAction('undelete', s.id)"
+          >
+            恢复删除
+          </button>
+        </div>
+      </li>
     </ul>
 
     <!-- 当前存活会话（真实：conversationId 来自 POST /api/chat done 事件回传） -->
@@ -60,54 +130,60 @@
           data-testid="chat-session-more"
           title="更多操作"
           aria-label="更多操作"
-          @click.stop="menuOpen = !menuOpen"
+          @click.stop="menuOpen = menuOpen === 'current' ? null : 'current'"
         >
           ⋯
         </button>
-        <div v-if="menuOpen" class="sess-menu" data-testid="chat-session-menu">
+        <div v-if="menuOpen === 'current'" class="sess-menu" data-testid="chat-session-menu">
           <button
             type="button"
             class="mi"
-            data-a="arch"
-            data-testid="chat-session-archive"
-            @click="runAction('arch')"
+            data-a="archive"
+            @click="runAction('archive', conversationId)"
           >
-            归档
+            {{ currentArchived ? '取消归档' : '归档' }}
+          </button>
+          <button
+            type="button"
+            class="mi"
+            data-a="rename"
+            @click="promptRename(conversationId, '')"
+          >
+            重命名
           </button>
           <button
             type="button"
             class="mi out"
-            data-a="del"
-            data-testid="chat-session-delete"
-            @click="runAction('del')"
+            data-a="delete"
+            @click="runAction('delete', conversationId)"
           >
-            删除会话
+            删除会话（可恢复）
           </button>
         </div>
       </div>
     </div>
 
-    <!-- 动作结果回执：ok:false ⇒ 明说「未生效」+ 重试；任何情况下不出现成功口径 -->
+    <!-- 动作结果回执：ok:false ⇒ 明说「未生效」+ 重试；ok:true 明示真实结果，不伪造 -->
     <div
       v-if="feedback.text"
       class="sess-feedback"
-      :class="feedback.pending ? 'is-pending' : 'is-error'"
+      :class="feedback.pending ? 'is-pending' : (feedback.ok ? 'is-ok' : 'is-error')"
       role="status"
       data-testid="chat-session-feedback"
     >
       <span>{{ feedback.text }}</span>
       <button
-        v-if="feedback.action"
+        v-if="feedback.action && !feedback.ok"
         type="button"
         class="sess-feedback-retry"
         data-testid="chat-session-action-retry"
-        @click="runAction(feedback.action)"
+        @click="runAction(feedback.action, feedback.sessionId)"
       >
         重试
       </button>
     </div>
 
-    <!-- 归档区（原型 L2213 arch-bar：可展开恢复）。计数只认真实数据，数据未就绪显示「暂不可用」 -->
+    <!-- 归档区：来自 /api/admin/session-archive?archived=true -->
     <div
       class="arch-bar"
       data-testid="chat-arch-bar"
@@ -136,10 +212,48 @@
         </button>
       </div>
       <ul v-else class="sess-rows">
-        <li v-for="s in archivedSessions" :key="s.id" class="sess-row archd">
+        <li
+          v-for="s in archivedSessions"
+          :key="s.id"
+          class="sess-row archd"
+          data-testid="chat-session-archive-row"
+          role="button"
+          tabindex="0"
+          :title="`${s.title} · ${stateLabel(s.state)}`"
+          @click="emit('open-conversation', s.conversationId || s.id)"
+          @keydown.enter.prevent="emit('open-conversation', s.conversationId || s.id)"
+        >
           <span class="sn">{{ s.title }}</span>
-          <button type="button" class="mi" data-a="restore" @click="runAction('restore', s.id)">恢复</button>
-          <button type="button" class="mi out" data-a="del" @click="runAction('del', s.id)">删除</button>
+          <span class="sess-meta">
+            {{ s.messageCount !== null ? `${s.messageCount} 条` : "" }}
+            {{ s.timeLabel ? ` · ${s.timeLabel}` : "" }}
+            <span class="state-badge" :class="`state-${s.state}`">{{ stateLabel(s.state) }}</span>
+          </span>
+          <button
+            type="button"
+            class="mi"
+            data-a="restore"
+            @click="runAction('restore', s.id)"
+          >
+            恢复
+          </button>
+          <button
+            type="button"
+            class="mi out"
+            data-a="delete"
+            @click="runAction('delete', s.id)"
+          >
+            {{ s.state === 'deleted' ? '彻底删除' : '删除（可恢复）' }}
+          </button>
+          <button
+            v-if="s.state === 'deleted'"
+            type="button"
+            class="mi"
+            data-a="undelete"
+            @click="runAction('undelete', s.id)"
+          >
+            恢复删除
+          </button>
         </li>
       </ul>
     </div>
@@ -148,23 +262,34 @@
 
 <script setup lang="ts">
 /**
- * 会话列表面板（WORKBENCH-10 · 区域 C 第 6 项）
+ * 会话列表面板（WORKBENCH-AI-SESSION-ARCHIVE-WIRING-01）
  *
- * 诚实约束：归档 / 删除 / 恢复 / 重命名在 `api/ai.ts` 无对应端点（见 wb-chat-sessions.ts 头注），
- * 所以所有动作的真实结果恒为「未生效 · 暂不可用」。本组件：
- *   - 不弹成功 toast、不删行、不打「已归档」标记（原型里是本地数组假动作，这里不复制该行为）；
- *   - 结果回执原样展示适配器 message，并给「重试」入口（端点就绪后重试即生效）；
- *   - 「新对话」是真实动作（clearChat 重置上下文），由父级接线，不走本适配器的伪链。
+ * 数据全部来自 wb-chat-sessions 适配器 → AI 底座真实端点：
+ *   - 列表：GET /api/admin/session-archive（默认排除软删，支持 archived/includeDeleted）
+ *   - 归档：POST /api/admin/session-archive/:sessionId/archive
+ *   - 恢复：POST /api/admin/session-archive/:sessionId/restore
+ *   - 软删：DELETE /api/admin/session-archive/:sessionId
+ *   - 恢复删除：POST /api/admin/session-archive/:sessionId/undelete
+ *   - 重命名：PATCH /api/admin/session-archive/:sessionId {title}
+ *
+ * 诚实约束：结果只信适配器 ok 字段；ok:false 时明说「未生效」+ 原因，绝不改动本地
+ * 行状态；任何情况下不出现成功口径冒充（端点未就绪前也不显示「已归档」等假标记）。
+ * 「新对话」是真实动作（clearChat 重置上下文），由父级接线，不走本适配器的伪链。
  */
 import { onMounted, ref } from "vue";
 import {
   archiveChatSession,
+  ChatSessionArchiveState,
   deleteChatSession,
   loadArchivedChatSessions,
   loadChatSessions,
+  renameChatSession,
   restoreChatSession,
+  type ChatSessionAction,
   type ChatSessionEntry,
+  type ChatSessionMutationResult,
   type ChatSessionState,
+  undeleteChatSession,
 } from "../../shared/workbench/wb-chat-sessions";
 
 const props = defineProps<{
@@ -174,9 +299,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: "new-conversation"): void;
+  (event: "open-conversation", conversationId: string): void;
 }>();
 
-type ActionKind = "arch" | "del" | "restore";
+/** 当前会话是否已归档（用于当前行菜单显示） */
+const currentArchived = ref(false);
 
 const listState = ref<ChatSessionState>("loading");
 const listMessage = ref("");
@@ -186,11 +313,20 @@ const archMessage = ref("");
 const archivedSessions = ref<ChatSessionEntry[]>([]);
 const listLoading = ref(false);
 const archOpen = ref(false);
-const menuOpen = ref(false);
-const feedback = ref<{ text: string; pending: boolean; action: ActionKind | null }>({
+const menuOpen = ref<string | null>(null);
+const historyMenuOpen = ref<string | null>(null);
+const feedback = ref<{
+  text: string;
+  pending: boolean;
+  ok: boolean;
+  action: ChatSessionAction | null;
+  sessionId: string | null;
+}>({
   text: "",
   pending: false,
+  ok: false,
   action: null,
+  sessionId: null,
 });
 
 async function reloadLists(): Promise<void> {
@@ -207,34 +343,78 @@ async function reloadLists(): Promise<void> {
   listLoading.value = false;
 }
 
+/** 状态标签文案 */
+function stateLabel(state: ChatSessionArchiveState): string {
+  if (state === "archived") return "已归档";
+  if (state === "deleted") return "已删除";
+  return "活跃";
+}
+
 /** 动作统一入口：结果只信适配器 ok 字段；ok:false 时明说「未生效」，绝不改动本地行状态 */
-async function runAction(kind: ActionKind, sessionId?: string): Promise<void> {
+async function runAction(
+  kind: ChatSessionAction,
+  sessionId?: string | null,
+  renameTitle?: string,
+): Promise<void> {
   const targetId = sessionId || props.conversationId || "current";
   const call =
-    kind === "arch"
+    kind === "archive"
       ? archiveChatSession(targetId)
-      : kind === "del"
-        ? deleteChatSession(targetId)
-        : restoreChatSession(targetId);
-  menuOpen.value = false;
+      : kind === "restore"
+        ? restoreChatSession(targetId)
+        : kind === "delete"
+          ? deleteChatSession(targetId)
+          : kind === "undelete"
+            ? undeleteChatSession(targetId)
+            : renameChatSession(targetId, renameTitle ?? "");
+  menuOpen.value = null;
+  historyMenuOpen.value = null;
   feedback.value = {
-    text: kind === "arch" ? "归档处理中…" : kind === "del" ? "删除处理中…" : "恢复处理中…",
+    text: `${label(kind)}处理中…`,
     pending: true,
+    ok: false,
     action: kind,
+    sessionId: targetId,
   };
   const res = await call;
-  if (res.ok) {
-    // 当前无端点支撑，此分支不可达；保留：端点接入后由刷新列表驱动状态，而不是本地猜测
-    feedback.value = { text: res.message || "操作已生效", pending: false, action: null };
-    await reloadLists();
-    return;
-  }
-  const verb = kind === "arch" ? "归档" : kind === "del" ? "删除" : "恢复";
+  const actionText = label(kind);
+  const baseText = res.ok
+    ? `${actionText}${res.changed ? "" : "（重复操作，未改变状态）"}`
+    : `${actionText}未生效：${res.message}`;
   feedback.value = {
-    text: `${verb}未生效：${res.message}`,
-    pending: true,
-    action: kind,
+    text: baseText,
+    pending: false,
+    ok: res.ok,
+    action: (res.ok ? res.action : kind) ?? null,
+    sessionId: targetId,
   };
+  if (res.ok) {
+    void reloadLists();
+  }
+}
+
+/** 动作名 → 中文 */
+function label(kind: ChatSessionAction): string {
+  const m: Record<ChatSessionAction, string> = {
+    archive: "归档",
+    restore: "恢复",
+    delete: "删除",
+    undelete: "恢复删除",
+    rename: "重命名",
+  };
+  return m[kind];
+}
+
+/** 提示输入新标题后执行重命名 */
+async function promptRename(sessionId: string | null | undefined, currentTitle: string): Promise<void> {
+  const title = prompt(`请输入新会话标题（当前：${currentTitle || "（未命名）"}）`, currentTitle || "");
+  if (title === null) return; // 用户取消
+  await runAction("rename", sessionId, title.trim());
+}
+
+/** 当前会话归档态（用于当前行菜单） */
+function setCurrentArchived(archived: boolean): void {
+  currentArchived.value = archived;
 }
 
 onMounted(() => {
@@ -345,17 +525,53 @@ onMounted(() => {
   color: var(--color-primary, #2563eb);
 }
 
+.sess-row.hist {
+  cursor: pointer;
+}
+
+.sess-row.hist:hover {
+  background: var(--bg-soft, #f9fafb);
+}
+
 .sess-row .sn {
   flex-shrink: 0;
 }
 
-.sess-cid {
+.sess-meta {
   flex: 1;
   font-size: 11px;
   color: var(--text-muted, #6b7280);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.state-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.state-badge.state-active {
+  background: #e5f7e5;
+  color: #2f855a;
+}
+
+.state-badge.state-archived {
+  background: #fdf3e5;
+  color: #c05621;
+}
+
+.state-badge.state-deleted {
+  background: #fdeaea;
+  color: #c53030;
 }
 
 .more-btn {
@@ -432,6 +648,12 @@ onMounted(() => {
   background: #fffbeb;
   color: #92400e;
   border: 1px solid #fde68a;
+}
+
+.sess-feedback.is-ok {
+  background: #f0fdf4;
+  color: #2f855a;
+  border: 1px solid #bbf7d0;
 }
 
 .sess-feedback.is-error {

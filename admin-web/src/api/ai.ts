@@ -99,11 +99,78 @@ export interface AiSessionArchiveItem {
   ended_at?: string | null;
   createdAt?: string | null;
   created_at?: string | null;
+  /** AI-SESSION-ARCHIVE-MANAGEMENT-01：会话标题（可重命名；NULL=未命名） */
+  title?: string | null;
+  /** 是否已归档（0/1） */
+  archived?: number;
+  archivedAt?: string | null;
+  /** 是否已软删（0/1；软删可 undelete 恢复，不物理删） */
+  deleted?: number;
+  deletedAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface AiSessionArchiveResponse {
   total?: number;
   items?: AiSessionArchiveItem[];
+}
+
+/** 会话归档状态（AI-SESSION-ARCHIVE-MANAGEMENT-01 冻结契约） */
+export type AiSessionArchiveState = "active" | "archived" | "deleted";
+
+/** 会话归档动作 */
+export type AiSessionArchiveAction =
+  | "archive"
+  | "restore"
+  | "delete"
+  | "undelete"
+  | "rename";
+
+/** 对外视图（详情/动作返回；不含 messages_json 大字段） */
+export interface AiSessionArchiveView {
+  sessionId?: string;
+  tenantId?: string;
+  title?: string | null;
+  state?: AiSessionArchiveState;
+  archived?: boolean;
+  deleted?: boolean;
+  archivedAt?: string | null;
+  deletedAt?: string | null;
+  updatedAt?: string | null;
+}
+
+/** 状态变更结果（7 条动作端点的统一响应） */
+export interface AiSessionArchiveMutation {
+  success?: boolean;
+  action?: AiSessionArchiveAction;
+  /** 本次调用是否真的改了状态（false = 幂等 no-op） */
+  changed?: boolean;
+  /** 是否为重复操作被幂等吸收 */
+  idempotent?: boolean;
+  session?: AiSessionArchiveView;
+}
+
+/** 归档动作端点统一调用（POST/DELETE/PATCH → SessionArchiveMutation） */
+async function aiSessionArchiveAction(
+  sessionId: string,
+  method: "POST" | "DELETE" | "PATCH",
+  actionPath: string,
+  body?: unknown,
+): Promise<AiSessionArchiveMutation> {
+  const resp = await fetch(
+    `${AI_BASE_URL}/api/admin/session-archive/${encodeURIComponent(sessionId)}${actionPath}`,
+    {
+      method,
+      headers: aiHeaders(),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    },
+  );
+  if (!resp.ok) throw await readError(resp, `会话归档操作失败（HTTP ${resp.status}）`);
+  const json: unknown = await resp.json();
+  if (!json || typeof json !== "object") {
+    throw new Error("会话归档操作返回形状异常（非对象）");
+  }
+  return json as AiSessionArchiveMutation;
 }
 
 /**
@@ -117,11 +184,18 @@ export interface AiSessionArchiveResponse {
 export async function fetchAiSessionArchive(options?: {
   sessionId?: string;
   limit?: number;
+  /** 是否包含已软删会话（默认排除） */
+  includeDeleted?: boolean;
+  /** 归档过滤：true=只看已归档，false=只看未归档，undefined=全部 */
+  archived?: boolean;
   signal?: AbortSignal;
 }): Promise<AiSessionArchiveResponse> {
   const params = new URLSearchParams();
   params.set("limit", String(Math.max(1, Math.min(options?.limit ?? 40, 100))));
   if (options?.sessionId) params.set("sessionId", options.sessionId);
+  if (options?.includeDeleted) params.set("includeDeleted", "1");
+  if (options?.archived === true) params.set("archived", "1");
+  else if (options?.archived === false) params.set("archived", "0");
   const resp = await fetch(`${AI_BASE_URL}/api/admin/session-archive?${params.toString()}`, {
     method: "GET",
     headers: aiHeaders(),
@@ -133,6 +207,56 @@ export async function fetchAiSessionArchive(options?: {
     throw new Error("历史会话返回形状异常（非对象）");
   }
   return json as AiSessionArchiveResponse;
+}
+
+// ==================== 会话归档管理（AI-SESSION-ARCHIVE-MANAGEMENT-01 冻结契约） ====================
+
+/** 会话归档详情：GET /api/admin/session-archive/:sessionId */
+export async function fetchAiSessionArchiveDetail(
+  sessionId: string,
+  options?: { includeDeleted?: boolean },
+): Promise<AiSessionArchiveView> {
+  const params = new URLSearchParams();
+  if (options?.includeDeleted) params.set("includeDeleted", "1");
+  const qs = params.toString();
+  const resp = await fetch(
+    `${AI_BASE_URL}/api/admin/session-archive/${encodeURIComponent(sessionId)}${qs ? `?${qs}` : ""}`,
+    { headers: aiHeaders() },
+  );
+  if (!resp.ok) throw await readError(resp, `获取会话详情失败（HTTP ${resp.status}）`);
+  const json: unknown = await resp.json();
+  if (!json || typeof json !== "object") {
+    throw new Error("会话详情返回形状异常（非对象）");
+  }
+  return json as AiSessionArchiveView;
+}
+
+/** 归档会话：POST /api/admin/session-archive/:sessionId/archive */
+export async function archiveAiSession(sessionId: string): Promise<AiSessionArchiveMutation> {
+  return aiSessionArchiveAction(sessionId, "POST", "/archive");
+}
+
+/** 恢复（取消归档）：POST /api/admin/session-archive/:sessionId/restore */
+export async function restoreAiSession(sessionId: string): Promise<AiSessionArchiveMutation> {
+  return aiSessionArchiveAction(sessionId, "POST", "/restore");
+}
+
+/** 软删（可恢复）：DELETE /api/admin/session-archive/:sessionId */
+export async function deleteAiSession(sessionId: string): Promise<AiSessionArchiveMutation> {
+  return aiSessionArchiveAction(sessionId, "DELETE", "");
+}
+
+/** 恢复删除：POST /api/admin/session-archive/:sessionId/undelete */
+export async function undeleteAiSession(sessionId: string): Promise<AiSessionArchiveMutation> {
+  return aiSessionArchiveAction(sessionId, "POST", "/undelete");
+}
+
+/** 重命名：PATCH /api/admin/session-archive/:sessionId，body { title }（trim 后 1..200 字符） */
+export async function renameAiSession(
+  sessionId: string,
+  title: string,
+): Promise<AiSessionArchiveMutation> {
+  return aiSessionArchiveAction(sessionId, "PATCH", "", { title });
 }
 
 /** 判断是否为用户主动中断（AbortController.abort 触发） */

@@ -11,6 +11,9 @@
         <small v-else>统一调度数字员工 · 当前会话持续保留</small>
       </span>
       <span class="ai-agent-kind">{{ activeEmployee ? "数字员工" : "总负责人" }}</span>
+      <span class="ai-agent-session" data-testid="chat-session-id">
+        {{ conversationId ? `会话 ${conversationId}` : "会话未创建" }}
+      </span>
       <span v-if="activeEmployee" class="ai-agent-collab">
         {{ activeEmployee.collaborators.length ? `可协同：${activeEmployee.collaborators.map((e) => e.name).join("、")}` : "独立执行" }}
       </span>
@@ -49,6 +52,12 @@
         @open-form="openNativeForm"
       />
     </div>
+
+    <!-- 会话列表：真实归档端点，归档/恢复/删除/重命名均走底座 -->
+    <AiSessionList
+      :conversation-id="conversationId"
+      @open-conversation="loadConversation"
+    />
 
     <!-- 输入区 -->
     <div class="ai-input-area">
@@ -153,6 +162,7 @@ import {
   Close,
 } from "@element-plus/icons-vue";
 import AiMessageCard from "./AiMessageCard.vue";
+import AiSessionList from "./AiSessionList.vue";
 import AiEmployeePicker from "../workbench/AiEmployeePicker.vue";
 import { createMessageId, type AiChatMessage } from "./types";
 import {
@@ -707,10 +717,10 @@ onBeforeUnmount(() => {
 .ai-agent-head {
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "avatar copy kind"
-    "avatar collab collab";
+    "avatar copy kind session"
+    "avatar collab collab collab";
   align-items: center;
   gap: 2px 10px;
   padding: 10px 14px;
@@ -760,6 +770,20 @@ onBeforeUnmount(() => {
   color: #4338ca;
   font-size: 10px;
   font-weight: 600;
+}
+
+.ai-agent-session {
+  grid-area: session;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-agent-collab {
