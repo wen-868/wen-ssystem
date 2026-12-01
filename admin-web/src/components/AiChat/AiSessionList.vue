@@ -50,6 +50,8 @@
         v-for="s in historySessions"
         :key="s.id"
         class="sess-row hist"
+        :class="{ active: s.conversationId === conversationId || s.id === conversationId }"
+        :aria-current="s.conversationId === conversationId || s.id === conversationId ? 'true' : undefined"
         data-testid="chat-session-history-row"
         role="button"
         tabindex="0"
@@ -119,7 +121,7 @@
 
     <!-- 当前存活会话（真实：conversationId 来自 POST /api/chat done 事件回传） -->
     <div class="sess-rows">
-      <div class="sess-row on" data-testid="chat-session-current">
+      <div class="sess-row on" aria-current="true" data-testid="chat-session-current">
         <span class="sn">当前对话</span>
         <span class="sess-cid">
           {{ conversationId ? `会话 ${conversationId}` : "尚未获得服务端会话 ID" }}
@@ -216,6 +218,8 @@
           v-for="s in archivedSessions"
           :key="s.id"
           class="sess-row archd"
+          :class="{ active: s.conversationId === conversationId || s.id === conversationId }"
+          :aria-current="s.conversationId === conversationId || s.id === conversationId ? 'true' : undefined"
           data-testid="chat-session-archive-row"
           role="button"
           tabindex="0"
@@ -592,6 +596,12 @@ onMounted(() => {
 .sess-row.on {
   background: var(--color-primary-bg, #eff6ff);
   color: var(--color-primary, #2563eb);
+  box-shadow: inset 3px 0 0 var(--color-primary, #2563eb);
+}
+.sess-row.active {
+  background: var(--color-primary-bg, #eff6ff);
+  color: var(--color-primary, #2563eb);
+  box-shadow: inset 3px 0 0 var(--color-primary, #2563eb);
 }
 
 .sess-row.hist {

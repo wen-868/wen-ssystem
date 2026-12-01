@@ -206,7 +206,11 @@
                 v-for="s in g.staffs"
                 :key="s.employeeUid || s.id"
                 class="sn-staff"
-                :class="{ clickable: Boolean(s.conversationId || s.employeeUid) }"
+                :class="{
+                  clickable: Boolean(s.conversationId || s.employeeUid),
+                  active: sideTab === '对话' && Boolean(s.conversationId) && s.conversationId === activeConversationId,
+                }"
+                :aria-current="sideTab === '对话' && s.conversationId === activeConversationId ? 'true' : undefined"
                 :title="`${s.name} · ${s.post}`"
                 :role="sideTab === '对话' || s.employeeUid ? 'button' : undefined"
                 :tabindex="sideTab === '对话' || s.employeeUid ? 0 : undefined"
@@ -1295,6 +1299,14 @@ defineExpose({ keyword });
 }
 .sn-staff:hover {
   background: var(--wb-hover, #f4f6f8);
+}
+.sn-staff.active {
+  background: var(--wb-primary-soft, #eef2ff);
+  color: var(--wb-primary, #4f46e5);
+}
+.sn-staff.active .sn-staff-nm,
+.sn-staff.active .sn-staff-sub {
+  color: var(--wb-primary, #4f46e5);
 }
 .sn-staff.clickable:focus-visible {
   outline: 2px solid var(--wb-primary, #4f46e5);

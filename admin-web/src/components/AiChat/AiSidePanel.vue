@@ -861,8 +861,8 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 5;
   padding: 10px 18px 16px;
-  border-top: 1px solid var(--border-light, #e5e7eb);
-  background: var(--gray-0, #fff);
+  border-top: 0;
+  background: transparent;
   flex-shrink: 0;
   pointer-events: auto;
 }
