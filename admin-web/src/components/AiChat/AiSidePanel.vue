@@ -11,9 +11,16 @@
         <small v-else>统一调度数字员工 · 当前会话持续保留</small>
       </span>
       <span class="ai-agent-kind">{{ activeEmployee ? "数字员工" : "总负责人" }}</span>
-      <span class="ai-agent-session" data-testid="chat-session-id">
+      <button
+        type="button"
+        class="ai-agent-session"
+        data-testid="chat-session-id"
+        :aria-expanded="sessionPanelOpen"
+        title="打开会话管理"
+        @click="sessionPanelOpen = !sessionPanelOpen"
+      >
         {{ conversationId ? `会话 ${conversationId}` : "会话未创建" }}
-      </span>
+      </button>
       <span v-if="activeEmployee" class="ai-agent-collab">
         {{ activeEmployee.collaborators.length ? `可协同：${activeEmployee.collaborators.map((e) => e.name).join("、")}` : "独立执行" }}
       </span>
@@ -53,11 +60,13 @@
       />
     </div>
 
-    <!-- 会话列表：真实归档端点，归档/恢复/删除/重命名均走底座 -->
-    <AiSessionList
-      :conversation-id="conversationId"
-      @open-conversation="loadConversation"
-    />
+    <!-- 会话管理浮层：真实归档端点；默认不占消息工作区 -->
+    <div v-if="sessionPanelOpen" class="ai-session-drawer" data-testid="chat-session-drawer">
+      <AiSessionList
+        :conversation-id="conversationId"
+        @open-conversation="loadConversation"
+      />
+    </div>
 
     <!-- 输入区 -->
     <div class="ai-input-area">
@@ -193,6 +202,7 @@ const abortController = ref<AbortController | null>(null);
 const listEl = ref<HTMLElement | null>(null);
 const activeEmployee = computed(() => props.employee ?? null);
 const employeeGroups = computed(() => props.employeeGroups ?? []);
+const sessionPanelOpen = ref(false);
 const inputExpanded = computed(
   () => inputFocused.value || hasInput.value || attMenuOpen.value,
 );
@@ -440,6 +450,7 @@ async function loadConversation(sessionId: string, options?: { silentEmpty?: boo
         conversationId.value = sessionId;
         messages.value = [];
         briefingSent = true;
+        sessionPanelOpen.value = false;
         emit("conversation", sessionId);
         emit("status", { state: "idle" });
         return;
@@ -449,6 +460,7 @@ async function loadConversation(sessionId: string, options?: { silentEmpty?: boo
     conversationId.value = sessionId;
     messages.value = history;
     briefingSent = true;
+    sessionPanelOpen.value = false;
     emit("conversation", sessionId);
     emit("status", { state: "idle" });
     scrollToBottom();
@@ -773,6 +785,8 @@ onBeforeUnmount(() => {
 }
 
 .ai-agent-session {
+  appearance: none;
+  border: 0;
   grid-area: session;
   padding: 2px 7px;
   border-radius: 999px;
@@ -784,6 +798,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .ai-agent-collab {
@@ -797,8 +812,9 @@ onBeforeUnmount(() => {
 
 .ai-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 24px 16px 220px;
+  padding: 24px 16px 16px;
 }
 
 .ai-empty {
@@ -842,16 +858,28 @@ onBeforeUnmount(() => {
 }
 
 .ai-input-area {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
   z-index: 5;
   padding: 10px 18px 16px;
-  border-top: 0;
-  background: transparent;
+  border-top: 1px solid var(--border-light, #e5e7eb);
+  background: var(--gray-0, #fff);
   flex-shrink: 0;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.ai-session-drawer {
+  position: absolute;
+  z-index: 12;
+  top: 68px;
+  right: 16px;
+  bottom: 86px;
+  width: min(520px, calc(100% - 32px));
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border-light, #e5e7eb);
+  border-radius: 12px;
+  background: var(--gray-0, #fff);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
 }
 
 .ai-input-box {
