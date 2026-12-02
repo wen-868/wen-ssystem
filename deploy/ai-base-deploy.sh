@@ -472,10 +472,22 @@ fi
 if [ -z "${NGINX_SITE}" ]; then
   echo "==> [AI底座] 未找到 admin.onepan.cn 的 nginx 配置文件（跳过；请手动配置 /ai-api/ 反代，模板见 deploy/nginx-production.conf）"
 elif grep -q "location /ai-api/" "${NGINX_SITE}"; then
+  if ! grep -q 'map $http_upgrade $connection_upgrade' "${NGINX_SITE}"; then
+    cp "${NGINX_SITE}" "${NGINX_SITE}.bak-ai-api-map"
+    {
+      echo 'map $http_upgrade $connection_upgrade {'
+      echo "    default upgrade;"
+      echo "    ''      '';"
+      echo '}'
+      echo
+      cat "${NGINX_SITE}"
+    } > "${NGINX_SITE}.ai-api-map.tmp"
+    mv "${NGINX_SITE}.ai-api-map.tmp" "${NGINX_SITE}"
+  fi
   AI_BLOCKS=$(grep -c "location /ai-api/" "${NGINX_SITE}")
   HAS_HTTP11=$(grep -c "proxy_http_version 1.1" "${NGINX_SITE}")
   HAS_UPGRADE=$(grep -c "proxy_set_header Upgrade" "${NGINX_SITE}")
-  HAS_CONN=$(grep -c 'proxy_set_header Connection "upgrade"' "${NGINX_SITE}")
+  HAS_CONN=$(grep -c 'proxy_set_header Connection $connection_upgrade' "${NGINX_SITE}")
   # 每个 /ai-api/ 块都须含三要素才算完整
   if [ "${HAS_HTTP11}" -ge "${AI_BLOCKS}" ] && [ "${HAS_UPGRADE}" -ge "${AI_BLOCKS}" ] && [ "${HAS_CONN}" -ge "${AI_BLOCKS}" ]; then
     echo "==> [AI底座] /ai-api/ 反代已完整（proxy_http_version 1.1 + Upgrade + Connection），跳过"
@@ -488,12 +500,12 @@ elif grep -q "location /ai-api/" "${NGINX_SITE}"; then
         # 块结束前检查三项是否齐全，缺失则补齐（幂等）
         if (!seen_http11) print "        proxy_http_version 1.1;"
         if (!seen_upgrade) print "        proxy_set_header Upgrade $http_upgrade;"
-        if (!seen_conn) print "        proxy_set_header Connection \"upgrade\";"
+        if (!seen_conn) print "        proxy_set_header Connection $connection_upgrade;"
         in_ai=0; seen_http11=0; seen_upgrade=0; seen_conn=0
       }
       in_ai && /proxy_http_version 1.1/ { seen_http11=1 }
       in_ai && /proxy_set_header Upgrade/ { seen_upgrade=1 }
-      in_ai && /proxy_set_header Connection/ { seen_conn=1 }
+      in_ai && /proxy_set_header Connection/ { print "        proxy_set_header Connection $connection_upgrade;"; seen_conn=1; next }
       { print }
     ' "${NGINX_SITE}" > "${NGINX_SITE}.ai-api.tmp"
     if nginx -t >/dev/null 2>&1; then
@@ -507,6 +519,17 @@ elif grep -q "location /ai-api/" "${NGINX_SITE}"; then
   fi
 else
   cp "${NGINX_SITE}" "${NGINX_SITE}.bak-ai-api"
+  if ! grep -q 'map $http_upgrade $connection_upgrade' "${NGINX_SITE}"; then
+    {
+      echo 'map $http_upgrade $connection_upgrade {'
+      echo "    default upgrade;"
+      echo "    ''      '';"
+      echo '}'
+      echo
+      cat "${NGINX_SITE}"
+    } > "${NGINX_SITE}.ai-api-map.tmp"
+    mv "${NGINX_SITE}.ai-api-map.tmp" "${NGINX_SITE}"
+  fi
   awk '
     /location \/api\/ \{/ { in_api=1 }
     in_api && /^    \}$/ {
@@ -520,7 +543,7 @@ else
       print "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"
       print "        proxy_set_header X-Forwarded-Proto $scheme;"
       print "        proxy_set_header Upgrade $http_upgrade;"
-      print "        proxy_set_header Connection \"\";"
+      print "        proxy_set_header Connection $connection_upgrade;"
       print "        proxy_set_header Accept-Encoding \"\";"
       print "        proxy_buffering off;"
       print "        proxy_request_buffering off;"
