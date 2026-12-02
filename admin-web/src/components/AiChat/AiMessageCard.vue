@@ -16,7 +16,7 @@
       </div>
       <div v-else class="ai-text">
         <template v-for="(seg, i) in contentSegments" :key="i">
-          <span v-if="seg.type === 'text'" class="ai-text-seg">{{ seg.value }}</span>
+          <AiRichText v-if="seg.type === 'text'" :content="seg.value" />
           <AiChart v-else-if="seg.type === 'chart'" :content="seg.value" />
         </template>
         <el-button
@@ -46,7 +46,7 @@
           {{ priorityLabel(message.priority) }}
         </el-tag>
       </div>
-      <div class="proactive-content">{{ message.content }}</div>
+      <AiRichText class="proactive-content" :content="message.content ?? ''" />
     </div>
 
     <!-- 工具调用 / 写操作预览 -->
@@ -130,6 +130,7 @@ import { Loading, CircleCheck, CircleClose, WarningFilled, Bell } from "@element
 import { computed, onBeforeUnmount, ref } from "vue";
 import AiPreviewCard from "./AiPreviewCard.vue";
 import AiChart from "./AiChart.vue";
+import AiRichText from "./AiRichText.vue";
 import type { AiChatMessage } from "./types";
 import {
   resolveAiNativeFormActions,
