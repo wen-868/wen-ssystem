@@ -1731,10 +1731,6 @@ html[data-wb-theme="dark"] .wb-shell {
 .wb-shell.tc-collapsed .wb-view {
   border-radius: 16px;
 }
-/* 对话页不重复顶部员工卡；员工身份在每条消息上呈现 */
-.wb-view[data-view="chat"] :deep(.ai-agent-head) {
-  display: none;
-}
 .wb-view-manual.shown {
   overflow: auto;
 }

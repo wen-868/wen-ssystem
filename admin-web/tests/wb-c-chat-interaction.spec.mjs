@@ -31,6 +31,7 @@ const card = read("components/AiChat/AiMessageCard.vue");
 const preview = read("components/AiChat/AiPreviewCard.vue");
 const composer = read("components/workbench/AiChatComposer.vue");
 const types = read("components/AiChat/types.ts");
+const shell = read("layouts/WorkbenchShell.vue");
 
 function codeOf(text) {
   return text
@@ -135,6 +136,8 @@ await run("主动中止静默收口：切换员工/清空/载入历史不得误�
   assert.ok(side.includes("requestController.signal.aborted || isAbortLike(err)"), "中止必须按当前请求信号判定");
   assert.ok(side.includes('emit("status", { state: "idle" })'), "主动中止应收敛为 idle");
   assert.ok(!side.includes("BodyStreamBuffer was aborted\");"), "不得把中断文本写回错误气泡");
+  assert.ok(side.includes('title="打开会话管理"'), "会话管理入口必须保留");
+  assert.ok(!shell.includes(":deep(.ai-agent-head)"), "对话页不得整体隐藏会话头与会话管理入口");
   return "请求级 abort 静默 + idle 收口";
 });
 
