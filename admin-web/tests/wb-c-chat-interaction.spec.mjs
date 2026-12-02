@@ -138,6 +138,7 @@ await run("主动中止静默收口：切换员工/清空/载入历史不得误�
   assert.ok(!side.includes("BodyStreamBuffer was aborted\");"), "不得把中断文本写回错误气泡");
   assert.ok(side.includes('title="打开会话管理"'), "会话管理入口必须保留");
   assert.ok(!shell.includes(":deep(.ai-agent-head)"), "对话页不得整体隐藏会话头与会话管理入口");
+  assert.ok(side.includes("props.active === false || props.employee"), "隐藏对话面或数字员工会话不得预发晨报");
   return "请求级 abort 静默 + idle 收口";
 });
 

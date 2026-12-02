@@ -13,6 +13,7 @@
       ref="panelRef"
       :employee="employee"
       :employee-groups="employeeGroups"
+      :active="active"
       @status="handleStatus"
       @conversation="emit('conversation', $event)"
       @employee-change="emit('employee-change', $event)"
@@ -29,6 +30,7 @@ import type { ActiveAiEmployee, DirectoryGroup } from "../../shared/workbench/ag
 defineProps<{
   employee?: ActiveAiEmployee | null;
   employeeGroups?: readonly DirectoryGroup[];
+  active?: boolean;
 }>();
 
 const emit = defineEmits<{

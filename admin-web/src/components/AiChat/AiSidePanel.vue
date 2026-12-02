@@ -191,6 +191,7 @@ import type { ActiveAiEmployee, DirectoryGroup } from "../../shared/workbench/ag
 const props = defineProps<{
   employee?: ActiveAiEmployee | null;
   employeeGroups?: readonly DirectoryGroup[];
+  active?: boolean;
 }>();
 
 const input = ref("");
@@ -706,15 +707,25 @@ watch(messages, () => scrollToBottom(), { deep: true });
  */
 const BRIEFING_PROMPT = "今日晨报";
 let briefingSent = false;
+function maybeSendBriefing(): void {
+  if (props.active === false || props.employee) return;
+  if (briefingSent || messages.value.length > 0) return;
+  briefingSent = true;
+  void sendSuggestion(BRIEFING_PROMPT);
+}
+
 onMounted(() => {
   if (!conversationId.value) {
     conversationId.value = createAiConversationId();
     emit("conversation", conversationId.value);
   }
-  if (briefingSent || messages.value.length > 0) return;
-  briefingSent = true;
-  void sendSuggestion(BRIEFING_PROMPT);
+  maybeSendBriefing();
 });
+
+watch(
+  [() => props.active, () => props.employee?.employeeUid],
+  () => maybeSendBriefing(),
+);
 
 onBeforeUnmount(() => {
   abortCurrent();

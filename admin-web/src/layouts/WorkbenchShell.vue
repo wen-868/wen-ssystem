@@ -214,6 +214,7 @@
             style="width: 100%; flex: 1"
             :employee="activeAiEmployee"
             :employee-groups="aiEmployeeDirectory.groups"
+            :active="effectiveMode === 'ai' && face === 'chat' && !isCashierRoute"
             @status="handleAiStatus"
             @conversation="handleAiConversation"
             @employee-change="selectAiEmployeeByUid"
