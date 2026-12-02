@@ -992,7 +992,7 @@ const topTitle = computed(() => {
   // 人工层顶栏跟随一级模块，页面自身标题由业务表单承担；
   // 若继续用 route.meta.title，会与二级栏激活卡、业务页头形成三重同名标题。
   if (effectiveMode.value === "human") return selectedGroupLabel.value;
-  if (face.value === "chat") return chatViewTitle.value || "总负责人";
+  if (face.value === "chat") return activeAiEmployee.value?.name || chatViewTitle.value || "总负责人";
   // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作台。
   // 进入具体二级业务页后 effectiveMode=human，继续由 route.meta.title 提供页面标题。
   // 工作台位的二级栏已有「工作台/收银台」模式胶囊，顶栏再叫「工作台」会形成重复标题。
@@ -1099,7 +1099,7 @@ async function loadAiEmployees(): Promise<void> {
 const chatPanel = ref<{
   sendQuickCommand?: (text: string) => void;
   newConversation?: () => void;
-  loadConversation?: (conversationId: string) => void;
+  loadConversation?: (conversationId: string, options?: { silentEmpty?: boolean }) => void;
 } | null>(null);
 
 function handleAiStatus(payload: { state: "idle" | "streaming" | "error" }): void {
@@ -1109,20 +1109,43 @@ function handleAiStatus(payload: { state: "idle" | "streaming" | "error" }): voi
 
 function handleAiConversation(conversationId: string): void {
   if (!conversationId) return;
+  const previous = currentAiConversationId.value;
   currentAiConversationId.value = conversationId;
+  const employee = activeAiEmployee.value;
+  if (employee) {
+    employeeConversationMap.value = {
+      ...employeeConversationMap.value,
+      [employee.employeeUid]: { conversationId, employeeName: employee.name },
+    };
+  }
+  if (previous !== conversationId) persistChatState();
 }
 
 function startNewConversation(): void {
   setWorkbenchMode("ai");
   face.value = "chat";
   activeAiEmployee.value = null;
+  setChatViewTitle("总负责人");
   chatPanel.value?.newConversation?.();
+}
+
+async function resolveConversationTitle(conversationId: string): Promise<string> {
+  for (const entry of Object.values(employeeConversationMap.value)) {
+    if (entry?.conversationId === conversationId && entry.employeeName) return entry.employeeName;
+  }
+  try {
+    const detail = await fetchAiSessionArchiveDetail(conversationId);
+    return String(detail.title ?? "").trim() || "历史会话";
+  } catch {
+    return "历史会话";
+  }
 }
 
 function openAiConversation(conversationId: string): void {
   setWorkbenchMode("ai");
   face.value = "chat";
   activeAiEmployee.value = null;
+  void resolveConversationTitle(conversationId).then((title) => setChatViewTitle(title));
   nextTick(() => chatPanel.value?.loadConversation?.(conversationId));
 }
 
@@ -1130,10 +1153,13 @@ function openAiEmployee(employee: ActiveAiEmployee): void {
   setWorkbenchMode("ai");
   face.value = "chat";
   activeAiEmployee.value = employee;
+  setChatViewTitle(employee.name);
+  const remembered = employeeConversationMap.value[employee.employeeUid]?.conversationId;
   nextTick(() => {
-    // 仅在对话面板已挂载时重置会话；首次挂载由 AiSidePanel.onMounted 创建初始会话，
-    // 避免 mount->briefing 与 newConversation 的竞态导致流被中断（BodyStreamBuffer aborted）。
-    if (chatPanel.value) chatPanel.value.newConversation?.();
+    // 同一员工复用已有会话；仅首次进入该员工时新建，避免每次点击都重复建会话。
+    if (!chatPanel.value) return;
+    if (remembered) chatPanel.value.loadConversation?.(remembered, { silentEmpty: true });
+    else chatPanel.value.newConversation?.();
   });
 }
 

@@ -400,7 +400,7 @@ function clearChat(): void {
 }
 
 /** 从底座真实会话归档恢复一段对话；只恢复用户/助手文本，过滤工具执行过程。 */
-async function loadConversation(sessionId: string, options?: { silentEmpty?: boolean }): Promise<void> {
+async function loadConversation(sessionId: string, options?: { silentEmpty?: boolean; silent?: boolean }): Promise<void> {
   if (!sessionId) return;
   if (streaming.value) abortCurrent();
   try {
@@ -451,6 +451,7 @@ async function loadConversation(sessionId: string, options?: { silentEmpty?: boo
     scrollToBottom();
   } catch (err) {
     const message = err instanceof Error ? err.message : "历史会话加载失败";
+    if (options?.silent) return;
     emit("status", { state: "error", message });
     ElMessage.error(message);
   }
@@ -698,17 +699,40 @@ function maybeSendBriefing(): void {
   void sendSuggestion(BRIEFING_PROMPT);
 }
 
+const RESTORE_CONVERSATION_KEY = "wb.ai.current.conversation";
+let restoreAttempted = false;
+
+function restoreLastConversation(): boolean {
+  if (restoreAttempted || props.active === false || props.employee) return false;
+  restoreAttempted = true;
+  let stored = "";
+  try {
+    stored = localStorage.getItem(RESTORE_CONVERSATION_KEY) ?? "";
+  } catch {
+    stored = "";
+  }
+  if (!stored) return false;
+  conversationId.value = stored;
+  emit("conversation", stored);
+  void loadConversation(stored, { silentEmpty: true, silent: true });
+  return true;
+}
+
+function enterChatSurface(): void {
+  if (!restoreLastConversation()) maybeSendBriefing();
+}
+
 onMounted(() => {
   if (!conversationId.value) {
     conversationId.value = createAiConversationId();
     emit("conversation", conversationId.value);
   }
-  maybeSendBriefing();
+  enterChatSurface();
 });
 
 watch(
   [() => props.active, () => props.employee?.employeeUid],
-  () => maybeSendBriefing(),
+  () => enterChatSurface(),
 );
 
 onBeforeUnmount(() => {
