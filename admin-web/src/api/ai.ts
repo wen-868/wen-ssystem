@@ -261,7 +261,9 @@ export async function renameAiSession(
 
 /** 判断是否为用户主动中断（AbortController.abort 触发） */
 function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === "AbortError";
+  if (err instanceof DOMException && err.name === "AbortError") return true;
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /abort|BodyStreamBuffer was aborted/i.test(msg);
 }
 
 // ==================== SSE 流式对话 ====================

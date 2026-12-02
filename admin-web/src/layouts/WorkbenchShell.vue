@@ -1048,7 +1048,11 @@ function openAiEmployee(employee: ActiveAiEmployee): void {
   setWorkbenchMode("ai");
   face.value = "chat";
   activeAiEmployee.value = employee;
-  nextTick(() => chatPanel.value?.newConversation?.());
+  nextTick(() => {
+    // 仅在对话面板已挂载时重置会话；首次挂载由 AiSidePanel.onMounted 创建初始会话，
+    // 避免 mount->briefing 与 newConversation 的竞态导致流被中断（BodyStreamBuffer aborted）。
+    if (chatPanel.value) chatPanel.value.newConversation?.();
+  });
 }
 
 /** 底部输入区 / feed 提问：切 AI 会话面并发送（原型：信息流态直接发消息） */

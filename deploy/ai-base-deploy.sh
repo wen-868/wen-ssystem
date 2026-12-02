@@ -520,11 +520,14 @@ else
       print "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"
       print "        proxy_set_header X-Forwarded-Proto $scheme;"
       print "        proxy_set_header Upgrade $http_upgrade;"
-      print "        proxy_set_header Connection \"upgrade\";"
+      print "        proxy_set_header Connection \"\";"
+      print "        proxy_set_header Accept-Encoding \"\";"
       print "        proxy_buffering off;"
+      print "        proxy_request_buffering off;"
       print "        proxy_cache off;"
-      print "        proxy_read_timeout 300s;"
-      print "        proxy_send_timeout 300s;"
+      print "        proxy_read_timeout 3600s;"
+      print "        proxy_send_timeout 3600s;"
+      print "        chunked_transfer_encoding on;"
       print "    }"
       in_api=0
       next

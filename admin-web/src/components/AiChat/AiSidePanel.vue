@@ -488,6 +488,12 @@ function abortCurrent(): void {
   abortController.value = null;
 }
 
+function isAbortLike(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === "AbortError") return true;
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  return /abort|BodyStreamBuffer was aborted/i.test(message);
+}
+
 function scrollToBottom(): void {
   nextTick(() => {
     if (listEl.value) {
@@ -514,7 +520,8 @@ async function sendMessage(): Promise<void> {
   });
   const assistant = pushMessage({ role: "assistant", kind: "text", content: "" });
   streaming.value = true;
-  abortController.value = new AbortController();
+  const requestController = new AbortController();
+  abortController.value = requestController;
   emit("status", { state: "streaming" });
 
   try {
@@ -554,16 +561,21 @@ async function sendMessage(): Promise<void> {
           reportStreamError(assistant, message, text);
         },
       },
-      abortController.value.signal,
+      requestController.signal,
       undefined, // 模型参数：已移除模型选择，使用租户/平台默认
       image ?? undefined,
       activeEmployee.value?.employeeUid,
     );
   } catch (err) {
     streaming.value = false;
+    if (requestController.signal.aborted || isAbortLike(err)) {
+      emit("status", { state: "idle" });
+      return;
+    }
     const message = err instanceof Error ? err.message : "AI 服务调用失败";
     reportStreamError(assistant, message, text);
   } finally {
+    if (abortController.value === requestController) abortController.value = null;
     scrollToBottom();
   }
 }

@@ -130,6 +130,14 @@ await run("重试链：retryText 保留原文 →「重试」走同一真实发�
   return "原文保留 + 卡内按钮 + 同链重发";
 });
 
+await run("主动中止静默收口：切换员工/清空/载入历史不得误报发送失败", () => {
+  assert.ok(side.includes("function isAbortLike"), "侧栏应有中止错误识别");
+  assert.ok(side.includes("requestController.signal.aborted || isAbortLike(err)"), "中止必须按当前请求信号判定");
+  assert.ok(side.includes('emit("status", { state: "idle" })'), "主动中止应收敛为 idle");
+  assert.ok(!side.includes("BodyStreamBuffer was aborted\");"), "不得把中断文本写回错误气泡");
+  return "请求级 abort 静默 + idle 收口";
+});
+
 // ═══ ⑤ 附件菜单与语音录制态（原型 .input-zone L976 / #micBtn L981） ═══
 
 await run("附件菜单：图片走真实链（image 参数），文件无端点 ⇒ 明示暂不支持、不放回假附件", () => {
