@@ -712,13 +712,18 @@ function restoreLastConversation(): boolean {
     stored = "";
   }
   if (!stored) return false;
+  if (conversationId.value === stored && messages.value.length > 0) return true;
   conversationId.value = stored;
   emit("conversation", stored);
   void loadConversation(stored, { silentEmpty: true, silent: true });
   return true;
 }
 
+let lastActiveState: boolean | null = null;
 function enterChatSurface(): void {
+  const nowActive = props.active !== false;
+  if (!nowActive && lastActiveState === true) return;
+  lastActiveState = nowActive;
   if (!restoreLastConversation()) maybeSendBriefing();
 }
 

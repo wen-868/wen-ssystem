@@ -192,11 +192,11 @@
         <p v-if="directoryState === 'loading'" class="sn-empty">正在加载{{ dirNoun }}…</p>
         <p v-else-if="directoryState === 'unavailable'" class="sn-empty sn-unavailable">
           {{ directoryMessage }}
-          <button type="button" class="sn-retry" data-testid="second-nav-dir-retry" @click="reloadDirectory">重试</button>
+          <button type="button" class="sn-retry" data-testid="second-nav-dir-retry" @click="reloadDirectory()">重试</button>
         </p>
         <p v-else-if="directoryState === 'error'" class="sn-empty sn-unavailable">
           {{ directoryMessage }}
-          <button type="button" class="sn-retry" @click="reloadDirectory">重试</button>
+          <button type="button" class="sn-retry" @click="reloadDirectory()">重试</button>
         </p>
         <div v-else-if="visibleDirectory.length === 0" class="sn-empty">
           {{ keyword.trim() ? `没有匹配「${keyword.trim()}」的${dirNoun}` : `暂无${dirNoun}` }}
@@ -664,7 +664,7 @@ async function submitEmployee(): Promise<void> {
       dispatchUids: [],
     };
     sideTab.value = "员工";
-    await reloadDirectory();
+    await reloadDirectory({ silent: true });
     ElMessage.success("数字员工已创建");
   } catch (err) {
     employeeError.value = err instanceof Error ? err.message : "创建数字员工失败";
@@ -673,9 +673,19 @@ async function submitEmployee(): Promise<void> {
   }
 }
 
+const directoryCache = new Map<SideTab, DirectoryGroup[]>();
+
 function selectSideTab(tab: SideTab): void {
+  if (sideTab.value === tab) return;
   sideTab.value = tab;
-  void reloadDirectory();
+  const cached = directoryCache.get(tab);
+  if (cached && cached.length > 0) {
+    directory.value = cached;
+    directoryState.value = "ready";
+  } else if (directory.value.length === 0) {
+    directoryState.value = "loading";
+  }
+  void reloadDirectory({ silent: Boolean(cached && cached.length > 0) });
 }
 
 /** 搜索框：默认隐藏（原型口径），由横栏的图标钮唤出并聚焦 */
@@ -730,7 +740,7 @@ async function renameDirectoryItem(staff: DirectoryStaff): Promise<void> {
         kind: "renamed",
         title: value.trim(),
       });
-      await reloadDirectory();
+      await reloadDirectory({ silent: true });
       ElMessage.success(result.message);
     } catch (err) {
       if (err === "cancel" || err === "close") return;
@@ -753,7 +763,7 @@ async function renameDirectoryItem(staff: DirectoryStaff): Promise<void> {
       kind: "renamed",
       name: value.trim(),
     });
-    await reloadDirectory();
+    await reloadDirectory({ silent: true });
     ElMessage.success("数字员工已重命名");
   } catch (err) {
     if (err === "cancel" || err === "close") return;
@@ -776,7 +786,7 @@ async function archiveDirectoryItem(staff: DirectoryStaff): Promise<void> {
         conversationId: staff.conversationId,
         kind: "archived",
       });
-      await reloadDirectory();
+      await reloadDirectory({ silent: true });
       ElMessage.success(result.message);
     } catch (err) {
       if (err === "cancel" || err === "close") return;
@@ -797,7 +807,7 @@ async function archiveDirectoryItem(staff: DirectoryStaff): Promise<void> {
       employeeUid: staff.employeeUid,
       kind: "archived",
     });
-    await reloadDirectory();
+    await reloadDirectory({ silent: true });
     ElMessage.success("数字员工已归档");
   } catch (err) {
     if (err === "cancel" || err === "close") return;
@@ -824,7 +834,7 @@ async function deleteConversationItem(staff: DirectoryStaff): Promise<void> {
       conversationId: staff.conversationId,
       kind: "deleted",
     });
-    await reloadDirectory();
+    await reloadDirectory({ silent: true });
     ElMessage.success(result.message);
   } catch (err) {
     if (err === "cancel" || err === "close") return;
@@ -868,19 +878,24 @@ const visibleDirectory = computed<DirectoryGroup[]>(() => {
     .filter((g) => g.staffs.length > 0);
 });
 
-async function reloadDirectory(): Promise<void> {
-  directoryState.value = "loading";
+async function reloadDirectory(options?: { silent?: boolean }): Promise<void> {
+  const hadData = directory.value.length > 0;
+  if (!options?.silent && !hadData) directoryState.value = "loading";
   const result = sideTab.value === "员工" ? await loadAgentDirectory() : await loadHistoryConversations();
+  if (options?.silent && hadData && result.state !== "ready") return;
   directory.value = result.groups;
   directoryState.value = result.state;
   directoryMessage.value = result.message;
+  if (result.state === "ready") {
+    directoryCache.set(sideTab.value, result.groups);
+  }
 }
 void reloadDirectory();
 
 watch(
   () => props.historyRevision,
   () => {
-    if (sideTab.value === "对话") void reloadDirectory();
+    if (sideTab.value === "对话") void reloadDirectory({ silent: true });
   },
 );
 
