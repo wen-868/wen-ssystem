@@ -1,31 +1,5 @@
 <template>
   <aside class="ai-side-panel">
-    <!-- 对话主体：明确当前是与总台助手还是某位数字员工沟通 -->
-    <header class="ai-agent-head" data-testid="chat-agent-identity">
-      <span class="ai-agent-avatar">{{ activeEmployee ? activeEmployee.name.slice(0, 1) : "总" }}</span>
-      <span class="ai-agent-copy">
-        <strong>{{ activeEmployee?.name || "总负责人" }}</strong>
-        <small v-if="activeEmployee">
-          {{ activeEmployee.post }}<template v-if="activeEmployee.department"> · {{ activeEmployee.department }}</template>
-        </small>
-        <small v-else>统一调度数字员工 · 当前会话持续保留</small>
-      </span>
-      <span class="ai-agent-kind">{{ activeEmployee ? "数字员工" : "总负责人" }}</span>
-      <button
-        type="button"
-        class="ai-agent-session"
-        data-testid="chat-session-id"
-        :aria-expanded="sessionPanelOpen"
-        title="打开会话管理"
-        @click="sessionPanelOpen = !sessionPanelOpen"
-      >
-        {{ conversationId ? `会话 ${conversationId}` : "会话未创建" }}
-      </button>
-      <span v-if="activeEmployee" class="ai-agent-collab">
-        {{ activeEmployee.collaborators.length ? `可协同：${activeEmployee.collaborators.map((e) => e.name).join("、")}` : "独立执行" }}
-      </span>
-    </header>
-
     <!-- 消息区 -->
     <div ref="listEl" class="ai-messages">
       <!-- 新对话空状态（原型 .empty-chat L547 / emptyHTML L1256：「新对话已开启」+「问我任何经营问题…」） -->
@@ -60,7 +34,6 @@
       />
     </div>
 
-    <!-- 会话管理浮层：真实归档端点；默认不占消息工作区 -->
     <div v-if="sessionPanelOpen" class="ai-session-drawer" data-testid="chat-session-drawer">
       <AiSessionList
         :conversation-id="conversationId"
@@ -126,6 +99,16 @@
                 </button>
               </div>
             </div>
+            <button
+              type="button"
+              class="ai-tb-btn"
+              title="打开会话管理"
+              aria-label="打开会话管理"
+              :aria-expanded="sessionPanelOpen"
+              @click="sessionPanelOpen = !sessionPanelOpen"
+            >
+              <el-icon :size="14"><Clock /></el-icon>
+            </button>
             <AiEmployeePicker
               :employee="activeEmployee"
               :groups="employeeGroups"
@@ -169,6 +152,7 @@ import {
   Loading,
   Plus,
   Close,
+  Clock,
 } from "@element-plus/icons-vue";
 import AiMessageCard from "./AiMessageCard.vue";
 import AiSessionList from "./AiSessionList.vue";
@@ -749,90 +733,6 @@ onBeforeUnmount(() => {
   min-height: 100vh;
 }
 
-.ai-agent-head {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "avatar copy kind session"
-    "avatar collab collab collab";
-  align-items: center;
-  gap: 2px 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-light, #e5e7eb);
-  background: #fafbff;
-}
-
-.ai-agent-avatar {
-  grid-area: avatar;
-  width: 34px;
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: var(--color-primary, #4f46e5);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.ai-agent-copy {
-  grid-area: copy;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.ai-agent-copy strong {
-  font-size: 13px;
-  color: var(--text-primary, #111827);
-}
-
-.ai-agent-copy small {
-  overflow: hidden;
-  color: var(--text-muted, #6b7280);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-agent-kind {
-  grid-area: kind;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #eef2ff;
-  color: #4338ca;
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.ai-agent-session {
-  appearance: none;
-  border: 0;
-  grid-area: session;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #eef2ff;
-  color: #4338ca;
-  font-size: 10px;
-  font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.ai-agent-collab {
-  grid-area: collab;
-  overflow: hidden;
-  color: var(--text-secondary, #4b5563);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .ai-messages {
   flex: 1;
   min-height: 0;
@@ -880,20 +780,10 @@ onBeforeUnmount(() => {
   color: var(--color-primary);
 }
 
-.ai-input-area {
-  position: relative;
-  z-index: 5;
-  padding: 10px 18px 16px;
-  border-top: 0;
-  background: transparent;
-  flex-shrink: 0;
-  pointer-events: auto;
-}
-
 .ai-session-drawer {
   position: absolute;
   z-index: 12;
-  top: 68px;
+  top: 14px;
   right: 16px;
   bottom: 86px;
   width: min(520px, calc(100% - 32px));
@@ -903,6 +793,59 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   background: var(--gray-0, #fff);
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
+}
+
+.ai-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-light, #e5e7eb);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text-secondary, #4b5563);
+  cursor: pointer;
+}
+
+.ai-session-drawer {
+  position: absolute;
+  z-index: 12;
+  top: 14px;
+  right: 16px;
+  bottom: 86px;
+  width: min(520px, calc(100% - 32px));
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border-light, #e5e7eb);
+  border-radius: 12px;
+  background: var(--gray-0, #fff);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
+}
+
+.ai-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted, #6b7280);
+  cursor: pointer;
+}
+
+.ai-input-area {
+  position: relative;
+  z-index: 5;
+  padding: 10px 18px 16px;
+  border-top: 0;
+  background: transparent;
+  flex-shrink: 0;
+  pointer-events: auto;
 }
 
 .ai-input-box {

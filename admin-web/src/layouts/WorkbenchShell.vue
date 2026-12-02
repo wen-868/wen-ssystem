@@ -122,6 +122,8 @@
       @new-chat="startNewConversation"
       @open-conversation="openAiConversation"
       @open-employee="openAiEmployee"
+      @conversation-mutated="handleConversationMutated"
+      @employee-mutated="handleEmployeeMutated"
       @collapse="sideCollapsed = !sideCollapsed"
     />
 
@@ -357,7 +359,7 @@ import { checkWebUpdate } from "../modules/update/checker";
 import { useAuthStore } from "../stores/auth";
 import { getErrorMessage } from "../api/request";
 import { fetchUserMenus } from "../api/workbench-menu";
-import { fetchAiConfirmations } from "../api/ai";
+import { fetchAiConfirmations, fetchAiSessionArchiveDetail } from "../api/ai";
 import {
   ALL_MANIFEST_ITEMS,
   ALL_MANIFEST_ROUTE_NAMES,
@@ -877,9 +879,10 @@ const railKey = computed(() => {
 
 const currentNavMode = computed<"quick" | "module" | "pos">(() => {
   if (isCashierRoute.value) return "pos";
-  // （UI-PARITY-BASE）默认主面恒为 AI 日常经营对话 ⇒ quick 态只看 rail 是否处于「工作台」位，
-  // 不再依赖旧 feed 面（face==="feed" 已不可达）。
-  return effectiveMode.value === "ai" && railKey.value === "desk" ? "quick" : "module";
+  if (selectedGroupCode.value) return "module";
+  // 路由已落在具体业务模块时保持模块目录，避免二级页面“看似未接线”。
+  if (railKey.value !== "desk" && railKey.value !== "set" && railKey.value !== "pos") return "module";
+  return "quick";
 });
 
 const GROUP_ICONS: Record<string, Component> = {
@@ -906,11 +909,90 @@ const selectedGroupLabel = computed(() => {
   return railGroups.value.find((group) => group.groupCode === selectedGroupCode.value)?.title ?? "工作台";
 });
 
+const AI_LAST_CONVERSATION_KEY = "wb.ai.current.conversation";
+const AI_LAST_TITLE_KEY = "wb.ai.current.title";
+const AI_EMPLOYEE_CONVERSATION_KEY = "wb.ai.employee.conversations";
+
+function readStoredString(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function readEmployeeConversationMap(): Record<string, { conversationId: string; employeeName: string }> {
+  try {
+    const raw = localStorage.getItem(AI_EMPLOYEE_CONVERSATION_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Record<string, { conversationId: string; employeeName: string }>;
+  } catch {
+    return {};
+  }
+}
+
+const chatViewTitle = ref(readStoredString(AI_LAST_TITLE_KEY));
+const currentAiConversationId = ref(readStoredString(AI_LAST_CONVERSATION_KEY));
+const employeeConversationMap = ref(readEmployeeConversationMap());
+
+type ConversationMutation = {
+  conversationId: string;
+  kind: "archived" | "deleted" | "renamed";
+  title?: string;
+};
+type EmployeeMutation = {
+  employeeUid: string;
+  kind: "renamed" | "archived";
+  name?: string;
+};
+
+async function handleConversationMutated(payload: ConversationMutation): Promise<void> {
+  if (payload.kind === "archived" && payload.conversationId === currentAiConversationId.value) {
+    startNewConversation();
+  }
+  if (payload.kind === "deleted" && payload.conversationId === currentAiConversationId.value) {
+    startNewConversation();
+  }
+  if (payload.kind === "renamed" && payload.conversationId === currentAiConversationId.value && payload.title) {
+    setChatViewTitle(payload.title);
+  }
+  aiHistoryRevision.value += 1;
+}
+
+function handleEmployeeMutated(payload: EmployeeMutation): void {
+  aiHistoryRevision.value += 1;
+  if (payload.kind === "renamed" && payload.name) {
+    const employee = activeAiEmployee.value;
+    if (employee && employee.employeeUid === payload.employeeUid) {
+      activeAiEmployee.value = { ...employee, name: payload.name };
+      setChatViewTitle(payload.name);
+    }
+  }
+}
+
+function persistChatState(): void {
+  try {
+    localStorage.setItem(AI_LAST_CONVERSATION_KEY, currentAiConversationId.value);
+    localStorage.setItem(AI_LAST_TITLE_KEY, chatViewTitle.value);
+    localStorage.setItem(AI_EMPLOYEE_CONVERSATION_KEY, JSON.stringify(employeeConversationMap.value));
+  } catch {
+    /* 本机存储不可用时，本次会话仍按内存状态工作。 */
+  }
+}
+
+function setChatViewTitle(title: string): void {
+  chatViewTitle.value = title.trim();
+  persistChatState();
+}
+
 const topTitle = computed(() => {
   if (isCashierRoute.value) return "收银台";
   // 人工层顶栏跟随一级模块，页面自身标题由业务表单承担；
   // 若继续用 route.meta.title，会与二级栏激活卡、业务页头形成三重同名标题。
   if (effectiveMode.value === "human") return selectedGroupLabel.value;
+  if (face.value === "chat") return chatViewTitle.value || "总负责人";
   // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作台。
   // 进入具体二级业务页后 effectiveMode=human，继续由 route.meta.title 提供页面标题。
   // 工作台位的二级栏已有「工作台/收银台」模式胶囊，顶栏再叫「工作台」会形成重复标题。
@@ -954,7 +1036,6 @@ const settingsAccount = computed(() =>
 );
 
 const aiSessionState = ref<"idle" | "streaming" | "error">("idle");
-const currentAiConversationId = ref("");
 const aiHistoryRevision = ref(0);
 const aiEmployeeDirectory = ref<AgentDirectory>({
   state: "loading",
@@ -1212,7 +1293,7 @@ function openSystemManagementEntry(entry: { path: string | null }): void {
 
 /** 顶部胶囊：工作台 ⇄ 收银台 */
 function goDesk(): void {
-  if (isCashierRoute.value) goDeskHome();
+  goDeskHome();
 }
 function goPos(): void {
   if (!isCashierRoute.value) router.push("/pos/dashboard");

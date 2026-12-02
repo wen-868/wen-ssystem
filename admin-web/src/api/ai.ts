@@ -419,6 +419,17 @@ export interface AiEmployeeCreateInput {
   dispatchUids?: string[];
 }
 
+export interface AiEmployeeUpdateInput {
+  name?: string;
+  post?: string;
+  department?: string;
+  personaPrompt?: string;
+  toolCategories?: string[];
+  replyStyle?: string;
+  dispatchUids?: string[];
+  status?: number;
+}
+
 /** 新建数字员工；成功后由调用方刷新联系人目录。 */
 export async function createAiEmployee(
   input: AiEmployeeCreateInput,
@@ -429,6 +440,24 @@ export async function createAiEmployee(
     body: JSON.stringify(input),
   });
   if (!resp.ok) throw await readError(resp, `创建数字员工失败（HTTP ${resp.status}）`);
+  const json: unknown = await resp.json();
+  return json && typeof json === "object"
+    ? (json as Record<string, unknown>)
+    : { success: true };
+}
+
+/** 更新数字员工（底座 PUT /api/ai/employees/:id）；重命名与 status=0 归档均走此真实端点。 */
+export async function updateAiEmployee(
+  id: number,
+  input: AiEmployeeUpdateInput,
+): Promise<Record<string, unknown>> {
+  if (!Number.isInteger(id) || id <= 0) throw new Error("数字员工 ID 无效");
+  const resp = await fetch(`${AI_BASE_URL}/api/ai/employees/${id}`, {
+    method: "PUT",
+    headers: aiHeaders(),
+    body: JSON.stringify(input),
+  });
+  if (!resp.ok) throw await readError(resp, `更新数字员工失败（HTTP ${resp.status}）`);
   const json: unknown = await resp.json();
   return json && typeof json === "object"
     ? (json as Record<string, unknown>)
