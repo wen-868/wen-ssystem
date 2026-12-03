@@ -15,10 +15,10 @@
         class="wb-rail-item"
         :class="{ on: railKey === 'desk', alert: feedAlert }"
         data-rail-key="desk"
-        :title="feedAlert ? '工作台 · 有新动态，点开查看' : '工作台 · 信息流'"
+        :title="feedAlert ? '工作流 · 有新动态，点开查看' : '工作流 · 信息流'"
         @click="goDeskHome"
       >
-        <el-icon :size="17"><MagicStick /></el-icon><span>工作台</span>
+        <el-icon :size="17"><MagicStick /></el-icon><span>工作流</span>
       </button>
       <!-- 11 个一级业务模块：顺序与文案一律取原型真相源，可见性仍由 meta.roles 派生 -->
       <button
@@ -906,7 +906,7 @@ function groupIcon(groupCode: string): Component {
 const selectedGroupLabel = computed(() => {
   const decorated = railModules.value.find((group) => group.groupCode === selectedGroupCode.value);
   if (decorated) return decorated.protoLabel;
-  return railGroups.value.find((group) => group.groupCode === selectedGroupCode.value)?.title ?? "工作台";
+  return railGroups.value.find((group) => group.groupCode === selectedGroupCode.value)?.title ?? "工作流";
 });
 
 const AI_LAST_CONVERSATION_KEY = "wb.ai.current.conversation";
@@ -993,15 +993,15 @@ const topTitle = computed(() => {
   // 若继续用 route.meta.title，会与二级栏激活卡、业务页头形成三重同名标题。
   if (effectiveMode.value === "human") return selectedGroupLabel.value;
   if (face.value === "chat") return activeAiEmployee.value?.name || chatViewTitle.value || "总负责人";
-  // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作台。
+  // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作流。
   // 进入具体二级业务页后 effectiveMode=human，继续由 route.meta.title 提供页面标题。
-  // 工作台位的二级栏已有「工作台/收银台」模式胶囊，顶栏再叫「工作台」会形成重复标题。
-  return selectedGroupLabel.value === "工作台" ? "经营总览" : selectedGroupLabel.value;
+  // 工作台位的二级栏已有「工作流/收银台」模式胶囊，顶栏再叫「工作流」会形成重复标题。
+  return (selectedGroupLabel.value === "工作流" || selectedGroupLabel.value === "工作台") ? "经营总览" : selectedGroupLabel.value;
 });
 
 const pageTitle = computed(() => {
   const metaTitle = route.meta?.title;
-  return typeof metaTitle === "string" && metaTitle ? metaTitle : "工作台";
+  return typeof metaTitle === "string" && metaTitle ? metaTitle : "工作流";
 });
 
 /**

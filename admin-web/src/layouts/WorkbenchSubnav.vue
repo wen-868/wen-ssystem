@@ -18,7 +18,7 @@
       >
         <WorkbenchChromeToggleIcon :mirrored="collapsed" />
       </button>
-      <div v-if="!collapsed" class="sn-mode-seg" role="group" aria-label="工作台/收银台切换" data-testid="mode-seg">
+      <div v-if="!collapsed" class="sn-mode-seg" role="group" aria-label="工作流/收银台切换" data-testid="mode-seg">
         <button
           type="button"
           class="sn-mode-seg-item"
@@ -38,25 +38,26 @@
           收银台
         </button>
       </div>
-    </div>
 
-    <!-- 折叠态：只留可点的一级模块缩略条（原型 .side 折叠后仍可见 56px） -->
-    <div v-if="collapsed" class="sn-collapsed" data-testid="second-nav-collapsed-strip">
-      <button
-        v-for="row in stripModules"
-        :key="row.code"
-        type="button"
-        class="sn-strip-item"
-        :class="{ on: row.code === activeGroupCode }"
-        :title="row.label"
-        @click="$emit('pick-group', row.code)"
-      >
-        {{ row.short }}
-      </button>
-    </div>
-
-    <template v-else>
-      <!--
+      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->
+      <div v-if="showAiOfficeZone" class="sn-ai-office" data-testid="ai-office-zone">
+        <div class="sn-title sn-ai-office-title">AI 办公</div>
+        <div class="sn-grid sn-ai-office-grid">
+          <button
+            v-for="tool in AI_OFFICE_TOOLS"
+            :key="tool.key"
+            type="button"
+            class="sn-card sn-ai-office-card"
+            :data-ai-office="tool.key"
+            :title="tool.desc"
+            @click="handleAiOffice(tool.key)"
+          >
+            <el-icon class="sn-card-ic" :size="16"><component :is="aiOfficeIcon(tool.icon)" /></el-icon>
+            <span class="sn-card-tx">{{ tool.label }}</span>
+          </button>
+        </div>
+      </div>
+<!--
         ══ 常用功能区（原型 #subZone · L130）══
         原型 quick 态的列内次序是硬约束：
           常用功能卡（.qk-t + .sub-grid）→ 员工/对话栏（#alV21Sidehd）→ 目录（#sessList）
@@ -504,6 +505,26 @@ const dedupedRealEntries = computed(() => {
 });
 const shownRealEntries = computed(() => (expanded.value ? dedupedRealEntries.value : dedupedRealEntries.value.slice(0, 8)));
 
+// ── AI 办公入口（R2：工作流下二级菜单，与现有布局融合；缺能力 fail-closed） ──
+const AI_OFFICE_TOOLS = [
+  { key: "chat" as const, label: "AI 对话/数字员工", icon: "ChatDotRound", desc: "与数字员工对话协作" },
+  { key: "doc" as const, label: "文档助手", icon: "Document", desc: "Word/报告生成（后端能力就绪后接入）" },
+  { key: "sheet" as const, label: "表格助手", icon: "Grid", desc: "Excel/表格分析（后端能力就绪后接入）" },
+  { key: "report" as const, label: "汇报助手", icon: "DataAnalysis", desc: "汇总分析输出（后端能力就绪后接入）" },
+] as const;
+const showAiOfficeZone = computed(() => props.mode !== "pos");
+function aiOfficeIcon(icon: string) {
+  return (CARD_ICONS as any)[icon] || Grid;
+}
+function handleAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
+  if (tool === "chat") {
+    selectSideTab("对话");
+    emit("new-chat");
+    return;
+  }
+  emit("open-ai-office", tool);
+}
+
 // ── 折叠态缩略条 ──
 const stripModules = computed(() =>
   props.groups.map((g) => ({ code: g.groupCode, label: g.title, short: g.title.slice(0, 2) })),
@@ -521,6 +542,7 @@ const CARD_ICONS: Record<string, Component> = {
   今日晨报: Sunny,
   批量对账: Tickets,
   打印模板: Printer,
+  工作流: Sunny,
   工作台: Sunny,
   订单列表: Tickets,
   订单看板: DataAnalysis,

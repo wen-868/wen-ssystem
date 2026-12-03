@@ -41,7 +41,7 @@ export interface RailPrototypeItem {
  * 本表以实测 DOM 为准，差异在回传卡显式报备。
  */
 export const PROTOTYPE_RAIL_ITEMS: readonly RailPrototypeItem[] = [
-  { key: "desk", label: "工作台", title: "工作台 · 信息流", groupCode: "wb.dashboard", kind: "desk" },
+  { key: "desk", label: "工作流", title: "工作流 · 信息流", groupCode: "wb.dashboard", kind: "desk" },
   { key: "sales", label: "销售管理", title: "销售管理", groupCode: "wb.sales", kind: "module" },
   { key: "order", label: "订单管理", title: "订单管理", groupCode: "wb.order", kind: "module" },
   { key: "purchase", label: "采购管理", title: "采购管理", groupCode: "wb.purchase", kind: "module" },
