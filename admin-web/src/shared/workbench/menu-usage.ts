@@ -73,6 +73,15 @@ export function recordMenuUsage(
   return current;
 }
 
+const DEFAULT_FREQUENT_ROUTE_NAMES = [
+  "sales-order-create",
+  "inventory",
+  "sales-reports",
+  "dashboard",
+  "finance-reconciliation",
+  "system-print",
+] as const;
+
 export function rankFrequentMenuItems(
   items: readonly ManifestItem[],
   usage: MenuUsageMap,
@@ -83,12 +92,28 @@ export function rankFrequentMenuItems(
     if (!item.routeName || !item.path) continue;
     if (!unique.has(item.routeName)) unique.set(item.routeName, item);
   }
-  return [...unique.values()]
+  const ranked = [...unique.values()]
     .filter((item) => (usage[item.routeName as string]?.count ?? 0) > 0)
     .sort((a, b) => {
       const ua = usage[a.routeName as string];
       const ub = usage[b.routeName as string];
       return ub.count - ua.count || ub.lastUsedAt - ua.lastUsedAt || a.title.localeCompare(b.title, "zh-CN");
-    })
-    .slice(0, Math.max(0, Math.floor(limit)));
+    });
+  const max = Math.max(0, Math.floor(limit));
+  if (ranked.length >= max) return ranked.slice(0, max);
+  const seen = new Set(ranked.map((item) => item.routeName));
+  for (const routeName of DEFAULT_FREQUENT_ROUTE_NAMES) {
+    if (ranked.length >= max) break;
+    const fallback = unique.get(routeName);
+    if (!fallback || seen.has(routeName)) continue;
+    seen.add(routeName);
+    ranked.push(fallback);
+  }
+  for (const item of unique.values()) {
+    if (ranked.length >= max) break;
+    if (!item.routeName || seen.has(item.routeName)) continue;
+    seen.add(item.routeName);
+    ranked.push(item);
+  }
+  return ranked.slice(0, max);
 }

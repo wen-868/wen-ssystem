@@ -1,5 +1,12 @@
 <template>
-  <aside class="wb-subnav" :class="{ hidden: collapsed }" aria-label="二级导航" data-testid="second-nav">
+  <aside
+    ref="rootEl"
+    class="wb-subnav"
+    :class="{ hidden: collapsed }"
+    aria-label="二级导航"
+    data-testid="second-nav"
+    @pointerdown="handleShellPointerDown"
+  >
     <div class="sn-brand">
       <button
         type="button"
@@ -56,7 +63,7 @@
         因此这里只承载「标题 + 卡片网格」，不再兼作整列的滚动容器；
         滚动权交给 .sn-dir（目录），列高恒等于视口高（见 .wb-subnav / .sn-acct）。
       -->
-      <div class="sn-subzone" data-testid="second-nav-sub-zone">
+      <div class="sn-subzone" :class="{ 'is-module': mode === 'module' }" data-testid="second-nav-sub-zone">
         <div class="sn-title" data-testid="second-nav-sub-title">{{ sectionTitle }}</div>
 
         <div class="sn-grid">
@@ -185,11 +192,11 @@
         <p v-if="directoryState === 'loading'" class="sn-empty">正在加载{{ dirNoun }}…</p>
         <p v-else-if="directoryState === 'unavailable'" class="sn-empty sn-unavailable">
           {{ directoryMessage }}
-          <button type="button" class="sn-retry" data-testid="second-nav-dir-retry" @click="reloadDirectory">重试</button>
+          <button type="button" class="sn-retry" data-testid="second-nav-dir-retry" @click="reloadDirectory()">重试</button>
         </p>
         <p v-else-if="directoryState === 'error'" class="sn-empty sn-unavailable">
           {{ directoryMessage }}
-          <button type="button" class="sn-retry" @click="reloadDirectory">重试</button>
+          <button type="button" class="sn-retry" @click="reloadDirectory()">重试</button>
         </p>
         <div v-else-if="visibleDirectory.length === 0" class="sn-empty">
           {{ keyword.trim() ? `没有匹配「${keyword.trim()}」的${dirNoun}` : `暂无${dirNoun}` }}
@@ -224,6 +231,35 @@
                 </span>
                 <span v-if="s.unread" class="sn-badge">{{ s.unread }}</span>
                 <span v-if="s.online !== null" class="sn-dot" :class="{ off: !s.online }" />
+                <button
+                  type="button"
+                  class="sn-staff-more"
+                  :data-testid="`second-nav-more-${s.id}`"
+                  title="更多设置"
+                  aria-label="更多设置"
+                  :aria-expanded="activeActionMenuId === actionMenuKey(s)"
+                  @pointerdown.stop
+                  @click.stop="toggleActionMenu(s)"
+                >
+                  ⋯
+                </button>
+                <div
+                  v-if="activeActionMenuId === actionMenuKey(s)"
+                  class="sn-staff-menu"
+                  :data-testid="`second-nav-menu-${s.id}`"
+                  @pointerdown.stop
+                >
+                  <button type="button" @click.stop="renameDirectoryItem(s)">重命名</button>
+                  <button type="button" @click.stop="archiveDirectoryItem(s)">归档</button>
+                  <button
+                    v-if="sideTab === '对话'"
+                    type="button"
+                    class="danger"
+                    @click.stop="deleteConversationItem(s)"
+                  >
+                    删除（可恢复）
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -301,7 +337,7 @@
  * 合计恰好 1000，列本身不滚动、页面不出现纵向滚动条。
  */
 import { computed, nextTick, ref, watch, type Component } from "vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import {
   Bell,
   Box,
@@ -356,7 +392,12 @@ import {
 } from "../shared/workbench/agent-directory";
 import { rankFrequentMenuItems, type MenuUsageMap } from "../shared/workbench/menu-usage";
 import WorkbenchChromeToggleIcon from "../components/workbench/WorkbenchChromeToggleIcon.vue";
-import { createAiEmployee } from "../api/ai";
+import { createAiEmployee, updateAiEmployee } from "../api/ai";
+import {
+  archiveChatSession,
+  deleteChatSession,
+  renameChatSession,
+} from "../shared/workbench/wb-chat-sessions";
 
 const props = defineProps<{
   mode: "quick" | "module" | "pos";
@@ -383,6 +424,16 @@ const emit = defineEmits<{
   (event: "openCashier", entry: ManifestItem): void;
   (event: "new-chat"): void;
   (event: "open-conversation", conversationId: string): void;
+  (event: "conversation-mutated", payload: {
+    conversationId: string;
+    kind: "archived" | "deleted" | "renamed";
+    title?: string;
+  }): void;
+  (event: "employee-mutated", payload: {
+    employeeUid: string;
+    kind: "renamed" | "archived";
+    name?: string;
+  }): void;
   (event: "open-employee", employee: {
     employeeUid: string;
     name: string;
@@ -613,7 +664,7 @@ async function submitEmployee(): Promise<void> {
       dispatchUids: [],
     };
     sideTab.value = "员工";
-    await reloadDirectory();
+    await reloadDirectory({ silent: true });
     ElMessage.success("数字员工已创建");
   } catch (err) {
     employeeError.value = err instanceof Error ? err.message : "创建数字员工失败";
@@ -622,9 +673,19 @@ async function submitEmployee(): Promise<void> {
   }
 }
 
+const directoryCache = new Map<SideTab, DirectoryGroup[]>();
+
 function selectSideTab(tab: SideTab): void {
+  if (sideTab.value === tab) return;
   sideTab.value = tab;
-  void reloadDirectory();
+  const cached = directoryCache.get(tab);
+  if (cached && cached.length > 0) {
+    directory.value = cached;
+    directoryState.value = "ready";
+  } else if (directory.value.length === 0) {
+    directoryState.value = "loading";
+  }
+  void reloadDirectory({ silent: Boolean(cached && cached.length > 0) });
 }
 
 /** 搜索框：默认隐藏（原型口径），由横栏的图标钮唤出并聚焦 */
@@ -639,6 +700,147 @@ const directory = ref<AgentDirectory["groups"]>([]);
 const directoryState = ref<AgentDirectory["state"]>("loading");
 const directoryMessage = ref("");
 const dirNoun = computed(() => (sideTab.value === "员工" ? "数字员工" : "历史会话"));
+const rootEl = ref<HTMLElement | null>(null);
+const activeActionMenuId = ref("");
+
+function actionMenuKey(staff: DirectoryStaff): string {
+  return `${sideTab.value}:${staff.id}`;
+}
+
+function toggleActionMenu(staff: DirectoryStaff): void {
+  activeActionMenuId.value =
+    activeActionMenuId.value === actionMenuKey(staff) ? "" : actionMenuKey(staff);
+}
+
+function handleShellPointerDown(event: PointerEvent): void {
+  const target = event.target;
+  if (!activeActionMenuId.value || !(target instanceof Element)) return;
+  if (target.closest(".sn-staff-more") || target.closest(".sn-staff-menu")) return;
+  activeActionMenuId.value = "";
+}
+
+watch(sideTab, () => {
+  activeActionMenuId.value = "";
+});
+
+async function renameDirectoryItem(staff: DirectoryStaff): Promise<void> {
+  activeActionMenuId.value = "";
+  if (sideTab.value === "对话" && staff.conversationId) {
+    try {
+      const { value } = await ElMessageBox.prompt("输入新的会话名称", "重命名会话", {
+        inputValue: staff.name,
+        confirmButtonText: "保存",
+        cancelButtonText: "取消",
+        inputValidator: (v) => Boolean(v?.trim()) || "名称不能为空",
+      });
+      const result = await renameChatSession(staff.conversationId, value.trim());
+      if (!result.ok) throw new Error(result.message);
+      emit("conversation-mutated", {
+        conversationId: staff.conversationId,
+        kind: "renamed",
+        title: value.trim(),
+      });
+      await reloadDirectory({ silent: true });
+      ElMessage.success(result.message);
+    } catch (err) {
+      if (err === "cancel" || err === "close") return;
+      ElMessage.error(err instanceof Error ? err.message : "重命名会话失败");
+    }
+    return;
+  }
+  if (!staff.employeeUid) return;
+  const id = Number(staff.id);
+  try {
+    const { value } = await ElMessageBox.prompt("输入新的数字员工名称", "重命名数字员工", {
+      inputValue: staff.name,
+      confirmButtonText: "保存",
+      cancelButtonText: "取消",
+      inputValidator: (v) => Boolean(v?.trim()) || "名称不能为空",
+    });
+    await updateAiEmployee(id, { name: value.trim() });
+    emit("employee-mutated", {
+      employeeUid: staff.employeeUid,
+      kind: "renamed",
+      name: value.trim(),
+    });
+    await reloadDirectory({ silent: true });
+    ElMessage.success("数字员工已重命名");
+  } catch (err) {
+    if (err === "cancel" || err === "close") return;
+    ElMessage.error(err instanceof Error ? err.message : "重命名数字员工失败");
+  }
+}
+
+async function archiveDirectoryItem(staff: DirectoryStaff): Promise<void> {
+  activeActionMenuId.value = "";
+  if (sideTab.value === "对话" && staff.conversationId) {
+    try {
+      await ElMessageBox.confirm("归档后该会话会从最近会话中隐藏。", "归档会话", {
+        confirmButtonText: "归档",
+        cancelButtonText: "取消",
+        type: "warning",
+      });
+      const result = await archiveChatSession(staff.conversationId);
+      if (!result.ok) throw new Error(result.message);
+      emit("conversation-mutated", {
+        conversationId: staff.conversationId,
+        kind: "archived",
+      });
+      await reloadDirectory({ silent: true });
+      ElMessage.success(result.message);
+    } catch (err) {
+      if (err === "cancel" || err === "close") return;
+      ElMessage.error(err instanceof Error ? err.message : "归档会话失败");
+    }
+    return;
+  }
+  if (!staff.employeeUid) return;
+  const id = Number(staff.id);
+  try {
+    await ElMessageBox.confirm("归档后该数字员工会从员工列表隐藏。", "归档数字员工", {
+      confirmButtonText: "归档",
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+    await updateAiEmployee(id, { status: 0 });
+    emit("employee-mutated", {
+      employeeUid: staff.employeeUid,
+      kind: "archived",
+    });
+    await reloadDirectory({ silent: true });
+    ElMessage.success("数字员工已归档");
+  } catch (err) {
+    if (err === "cancel" || err === "close") return;
+    ElMessage.error(err instanceof Error ? err.message : "归档数字员工失败");
+  }
+}
+
+async function deleteConversationItem(staff: DirectoryStaff): Promise<void> {
+  activeActionMenuId.value = "";
+  if (!staff.conversationId) return;
+  try {
+    await ElMessageBox.confirm(
+      "删除后可恢复，会话会移到已删除区。",
+      "删除会话",
+      {
+        confirmButtonText: "删除",
+        cancelButtonText: "取消",
+        type: "warning",
+      },
+    );
+    const result = await deleteChatSession(staff.conversationId);
+    if (!result.ok) throw new Error(result.message);
+    emit("conversation-mutated", {
+      conversationId: staff.conversationId,
+      kind: "deleted",
+    });
+    await reloadDirectory({ silent: true });
+    ElMessage.success(result.message);
+  } catch (err) {
+    if (err === "cancel" || err === "close") return;
+    ElMessage.error(err instanceof Error ? err.message : "删除会话失败");
+  }
+}
 
 /**
  * 目录的本地过滤：只在上限内已加载的分组/条目里做字符串匹配，
@@ -676,19 +878,24 @@ const visibleDirectory = computed<DirectoryGroup[]>(() => {
     .filter((g) => g.staffs.length > 0);
 });
 
-async function reloadDirectory(): Promise<void> {
-  directoryState.value = "loading";
+async function reloadDirectory(options?: { silent?: boolean }): Promise<void> {
+  const hadData = directory.value.length > 0;
+  if (!options?.silent && !hadData) directoryState.value = "loading";
   const result = sideTab.value === "员工" ? await loadAgentDirectory() : await loadHistoryConversations();
+  if (options?.silent && hadData && result.state !== "ready") return;
   directory.value = result.groups;
   directoryState.value = result.state;
   directoryMessage.value = result.message;
+  if (result.state === "ready") {
+    directoryCache.set(sideTab.value, result.groups);
+  }
 }
 void reloadDirectory();
 
 watch(
   () => props.historyRevision,
   () => {
-    if (sideTab.value === "对话") void reloadDirectory();
+    if (sideTab.value === "对话") void reloadDirectory({ silent: true });
   },
 );
 
@@ -869,6 +1076,16 @@ defineExpose({ keyword });
   flex-shrink: 0;
   margin: 12px 14px 6px;
   padding: 0 4px 14px;
+}
+
+.sn-subzone.is-module {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.sn-subzone.is-module + .sn-zone {
+  margin-top: 0;
+  padding-top: 0;
 }
 
 /* 小标题（原型 .sub-zone .qk-t · L131，V37 起为 flex 行） */
@@ -1288,6 +1505,7 @@ defineExpose({ keyword });
 /* 员工行（原型 .al-v14-ct L9018 + .al-v14-av L9021：209×45 · radius 10 · padding 7px 10px） */
 .sn-staff {
   box-sizing: border-box;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1307,6 +1525,55 @@ defineExpose({ keyword });
 .sn-staff.active .sn-staff-nm,
 .sn-staff.active .sn-staff-sub {
   color: var(--wb-primary, #4f46e5);
+}
+.sn-staff-more {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wb-ink2, #8a8f98);
+  font: inherit;
+  line-height: 20px;
+  cursor: pointer;
+}
+.sn-staff-more:hover,
+.sn-staff-more[aria-expanded="true"] {
+  background: var(--wb-panel, #fff);
+  color: var(--wb-primary, #2563eb);
+}
+.sn-staff-menu {
+  position: absolute;
+  z-index: 30;
+  top: 38px;
+  right: 8px;
+  display: flex;
+  min-width: 112px;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--wb-line, #eceef1);
+  border-radius: 9px;
+  background: var(--wb-panel, #fff);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+.sn-staff-menu button {
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wb-ink, #16181d);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.sn-staff-menu button:hover {
+  background: var(--wb-hover, #f4f6f8);
+}
+.sn-staff-menu button.danger {
+  color: var(--wb-danger, #dc2626);
 }
 .sn-staff.clickable:focus-visible {
   outline: 2px solid var(--wb-primary, #4f46e5);
