@@ -26,7 +26,7 @@
           data-mode-seg="desk"
           @click="$emit('go-desk')"
         >
-          工作台
+          工作流
         </button>
         <button
           type="button"
@@ -38,7 +38,24 @@
           收银台
         </button>
       </div>
+    </div>
 
+    <!-- 折叠态：只留可点的一级模块缩略条（原型 .side 折叠后仍可见 56px） -->
+    <div v-if="collapsed" class="sn-collapsed" data-testid="second-nav-collapsed-strip">
+      <button
+        v-for="row in stripModules"
+        :key="row.code"
+        type="button"
+        class="sn-strip-item"
+        :class="{ on: row.code === activeGroupCode }"
+        :title="row.label"
+        @click="$emit('pick-group', row.code)"
+      >
+        {{ row.short }}
+      </button>
+    </div>
+
+    <template v-else>
       <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->
       <div v-if="showAiOfficeZone" class="sn-ai-office" data-testid="ai-office-zone">
         <div class="sn-title sn-ai-office-title">AI 办公</div>
@@ -57,7 +74,7 @@
           </button>
         </div>
       </div>
-<!--
+      <!--
         ══ 常用功能区（原型 #subZone · L130）══
         原型 quick 态的列内次序是硬约束：
           常用功能卡（.qk-t + .sub-grid）→ 员工/对话栏（#alV21Sidehd）→ 目录（#sessList）
@@ -442,6 +459,7 @@ const emit = defineEmits<{
     department?: string;
     collaborators: Array<{ employeeUid: string; name: string; post: string }>;
   }): void;
+  (event: "open-ai-office", tool: "chat" | "doc" | "sheet" | "report"): void;
   (event: "collapse"): void;
   (event: "pick-group", groupCode: string): void;
   (event: "go-desk"): void;

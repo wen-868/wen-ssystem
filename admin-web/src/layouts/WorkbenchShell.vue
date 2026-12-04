@@ -124,6 +124,7 @@
       @open-employee="openAiEmployee"
       @conversation-mutated="handleConversationMutated"
       @employee-mutated="handleEmployeeMutated"
+      @open-ai-office="handleOpenAiOffice"
       @collapse="sideCollapsed = !sideCollapsed"
     />
 
@@ -970,6 +971,21 @@ function handleEmployeeMutated(payload: EmployeeMutation): void {
       setChatViewTitle(payload.name);
     }
   }
+}
+
+/**
+ * AI 办公二级菜单（R2）：文档/表格/汇报助手后端能力尚未交付，
+ * 按卡面 fail-closed 明确标注「未接入」，不静默成功、不伪造会话。
+ * AI 对话由 Subnav 内部切到「对话」页签并新建会话处理，不发到此。
+ */
+const AI_OFFICE_CAPABILITY_LABEL: Record<"doc" | "sheet" | "report", string> = {
+  doc: "文档助手",
+  sheet: "表格助手",
+  report: "汇报助手",
+};
+function handleOpenAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
+  if (tool === "chat") return;
+  ElMessage.warning(`${AI_OFFICE_CAPABILITY_LABEL[tool]}尚未接入后端能力，暂不可用（未生效）`);
 }
 
 function persistChatState(): void {
