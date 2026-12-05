@@ -245,7 +245,7 @@ export const PROTOTYPE_STAFF_GROUPS: readonly { name: string; count: number }[] 
  * 两种可能：(a) 原型自身缺陷（回切未复位视图）；(b) 探针点击后未等待过渡动画即取值。
  * **结论待第四阶段复测定性**，本阶段不写代码掩盖、也不假装已双向可用。
  */
-export const PROTOTYPE_MODES: readonly string[] = ["工作台", "收银台"];
+export const PROTOTYPE_MODES: readonly string[] = ["工作流", "收银台"];
 
 /** 第二栏切换开关（员工 / 对话） */
 export const PROTOTYPE_SIDE_TABS: readonly string[] = ["员工", "对话"];
@@ -398,3 +398,4 @@ export function planProductionSubnav(
 export function toggleRailSelection(selected: string | null, clicked: string): string | null {
   return selected === clicked ? null : clicked;
 }
+
