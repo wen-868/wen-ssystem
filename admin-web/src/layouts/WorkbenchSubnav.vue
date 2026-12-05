@@ -40,22 +40,7 @@
       </div>
     </div>
 
-    <!-- 折叠态：只留可点的一级模块缩略条（原型 .side 折叠后仍可见 56px） -->
-    <div v-if="collapsed" class="sn-collapsed" data-testid="second-nav-collapsed-strip">
-      <button
-        v-for="row in stripModules"
-        :key="row.code"
-        type="button"
-        class="sn-strip-item"
-        :class="{ on: row.code === activeGroupCode }"
-        :title="row.label"
-        @click="$emit('pick-group', row.code)"
-      >
-        {{ row.short }}
-      </button>
-    </div>
-
-    <template v-else>
+    <template>
       <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->
       <div v-if="showAiOfficeZone" class="sn-ai-office" data-testid="ai-office-zone">
         <div class="sn-title sn-ai-office-title">AI 办公</div>
@@ -496,7 +481,8 @@ const productionCards = computed<ProductionCard[]>(() => {
   const eligible = props.groups
     .flatMap((group) => group.items)
     .filter((item) => Boolean(item.routeName && props.productionSnapshot.routeNames.has(item.routeName)));
-  return rankFrequentMenuItems(eligible, props.menuUsage ?? {}).map((item) => ({
+  // F01：常用功能固定展示 6 项（原型六宫格上限），仍受 S2 生产集合约束 + 真实使用频率排序
+  return rankFrequentMenuItems(eligible, props.menuUsage ?? {}).slice(0, 6).map((item) => ({
     label: item.title,
     routeName: item.routeName as string,
     path: item.path ?? null,
@@ -543,10 +529,6 @@ function handleAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
   emit("open-ai-office", tool);
 }
 
-// ── 折叠态缩略条 ──
-const stripModules = computed(() =>
-  props.groups.map((g) => ({ code: g.groupCode, label: g.title, short: g.title.slice(0, 2) })),
-);
 
 /**
  * 常用功能卡图标：原型 QUICK 每项带 16px 图标（融合版 L2268 起 · renderSubZone L2313），
@@ -1694,3 +1676,8 @@ defineExpose({ keyword });
 }
 
 </style>
+
+
+
+
+
