@@ -1066,15 +1066,6 @@ defineExpose({ keyword });
   box-shadow: 0 1px 4px rgba(10, 12, 16, 0.08);
 }
 
-/* ══ 折叠缩略条 ══ */
-.sn-collapsed {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 .sn-strip-item {
   border: 0;
   background: transparent;
@@ -1676,6 +1667,7 @@ defineExpose({ keyword });
 }
 
 </style>
+
 
 
 
