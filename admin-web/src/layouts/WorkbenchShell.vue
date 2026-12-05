@@ -1409,7 +1409,7 @@ html[data-wb-theme="dark"] .wb-shell {
 /* 折叠态保留 56px 可见条（原型 .side 折叠后实测 56，不是 0）—— collapsing 到 0 会让
    二级入口彻底不可达，与原型「可折叠但仍在」的语义不符。 */
 .wb-shell.side-hidden {
-  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 56px) minmax(0, 1fr) var(--wb-task-center-w, 300px);
+  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-w, 300px);
 }
 /* 任务中心收起：第 4 列收成 **0px**（UI-PARITY-BASE 卡 §四.1.4 明确「不是 56px 窄条」）。
    与二级栏折叠（56px）口径刻意不同：任务中心重开入口由顶栏 task-center-toggle 承担
@@ -1419,7 +1419,7 @@ html[data-wb-theme="dark"] .wb-shell {
   grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-w, 230px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
 }
 .wb-shell.side-hidden.tc-collapsed {
-  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 56px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
+  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
 }
 /* 收起态：内容溢出裁掉 + 不做 visibility 切换，保证过渡期间可见滑出 */
 .wb-shell :deep(.wb-subnav.hidden) {
@@ -1683,7 +1683,7 @@ html[data-wb-theme="dark"] .wb-shell {
 }
 .wb-main :deep(.ai-side-panel),
 .wb-view-manual {
-  border-top-left-radius: 16px;
+  border-top-left-radius: 0;
   overflow: hidden;
 }
 /* 原型 header.top 实测（Prototype-12 卡面 §三.3：顶栏 42px）；
@@ -1849,11 +1849,11 @@ html[data-wb-theme="dark"] .wb-shell {
 /* 工作区画布与右侧任务中心拼成一体：中间接缝必须方角，圆角只留在最外侧。
    任务中心展开时，工作区只圆左侧；任务中心收起后，工作区成为最右列，再恢复右侧圆角。 */
 .wb-view {
-  border-radius: 16px 0 0 16px;
+  border-radius: 0;
   overflow: hidden;
 }
 .wb-shell.tc-collapsed .wb-view {
-  border-radius: 16px;
+  border-radius: 0 16px 16px 0;
 }
 .wb-view-manual.shown {
   overflow: auto;
@@ -2033,3 +2033,6 @@ html[data-wb-theme="dark"] .wb-shell {
   pointer-events: none;
 }
 </style>
+
+
+
