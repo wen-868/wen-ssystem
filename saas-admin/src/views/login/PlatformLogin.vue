@@ -1,6 +1,8 @@
 <template>
   <!-- 登录页为独立全屏页（无后台框架），严格对齐设计稿 sec-login（行 1902~1942） -->
   <div class="login">
+    <!-- 启动 splash：冻结令牌 + logo + 14 点阵 + 转场；不碰真实认证/验证码/MFA -->
+    <StartupSplash />
     <!-- 左：品牌区（logo + slogan + 抽象网格装饰） -->
     <div class="lg-brand">
       <svg class="deco" viewBox="0 0 600 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -158,6 +160,7 @@ import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../../stores/auth'
+import StartupSplash from '../../components/StartupSplash.vue'
 import {
   getCaptchaApi,
   initialMfaChallengeState,
