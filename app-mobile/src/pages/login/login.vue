@@ -1,5 +1,7 @@
 <template>
   <view class="login-page">
+    <!-- 启动 splash：仅展示冻结令牌 + 14 点阵 + 转场；不碰 authApi / DEMO_* / demo 状态机 / route -->
+    <StartupSplash />
     <!-- 品牌区（Atlas 蓝渐变 + 装饰光斑） -->
     <view class="brand-section">
       <view class="brand-glow brand-glow--a"></view>
@@ -134,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import StartupSplash from '@/components/StartupSplash.vue'
 import { ref, reactive, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
