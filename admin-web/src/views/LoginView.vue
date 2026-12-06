@@ -1,5 +1,7 @@
 <template>
   <div class="login-page">
+    <!-- F01 启动 splash：冻结稿视觉 + 14 位数字员工点阵 + 转场；不改真实登录链，不做任何认证 -->
+    <StartupSplash />
     <!-- 左侧品牌区（对标设计稿 p02） -->
     <div class="brand-panel">
       <div class="brand-glow brand-glow--a" />
@@ -159,6 +161,7 @@ import { useRouter } from "vue-router";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { ChatDotRound, Goods, OfficeBuilding, Van } from "@element-plus/icons-vue";
 import { adminLogin } from "../api";
+import StartupSplash from "../components/StartupSplash.vue";
 import { useAuthStore } from "../stores/auth";
 import { resolveLandingPath } from "../router/landing";
 
