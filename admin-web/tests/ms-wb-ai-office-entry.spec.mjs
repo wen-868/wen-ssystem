@@ -123,15 +123,61 @@ await run("R4 对话列表选中态 + 空态文案（非成功口径）", () => 
   return "选中态 + 空态文案 + 重试";
 });
 
+// ── F01：常用功能固定 6 项 + 二级导航结构（模板包裹 bug 回归） ──
+await run("F01 常用功能固定 6 项：菜单桥为空时回落角色可见入口，不再空态", () => {
+  const sub = read("layouts/WorkbenchSubnav.vue");
+  assert.ok(
+    sub.includes("const source = bridged.length > 0 ? bridged : manifestEntries;"),
+    "常用功能未在空菜单桥时回落角色可见入口（会复现「暂无常用功能」空态）",
+  );
+  assert.ok(sub.includes("slice(0, 6)"), "常用功能未固定 6 项上限");
+  assert.ok(!sub.includes('"暂无常用功能"'), "仍残留「暂无常用功能」空态字符串");
+  // quick 态不再渲染空态段落：sn-empty 只在 module 且无真实入口时出现
+  assert.ok(
+    /v-if="productionCards\.length === 0 && mode === 'module' && realEntries\.length === 0"/.test(sub),
+    "sn-empty 条件未收窄到 module 真空态",
+  );
+  return "bridged→manifestEntries 回落 + slice(0,6) + quick 无空态";
+});
+
+await run("F01 二级导航结构：AI 办公区未被多余 <template> 包裹（display:none 回归）", () => {
+  const sub = read("layouts/WorkbenchSubnav.vue");
+  const zoneIdx = sub.indexOf('data-testid="ai-office-zone"');
+  assert.ok(zoneIdx > 0, "缺少 AI 办公区");
+  const before = sub.slice(0, zoneIdx);
+  const brandEnd = before.lastIndexOf('class="sn-brand"');
+  assert.ok(brandEnd > 0, "缺少 sn-brand 定位锚点");
+  const between = sub.slice(brandEnd, zoneIdx);
+  assert.ok(!/<template>\s*$/m.test(between), "AI 办公区前存在裸 <template> 包裹（会导致整块 display:none）");
+  // 全文件只允许根 <template> 与具名插槽模板
+  const bareTemplates = (sub.match(/^\s*<template>\s*$/gm) || []).length;
+  assert.equal(bareTemplates, 1, `裸 <template> 数量应为 1（根），实际 ${bareTemplates}`);
+  return "无嵌套裸 template，AI 办公区可渲染";
+});
+
+await run("F01 刷新恢复会话：挂载先读回持久化 conversationId，不重复新建", () => {
+  const s = read("components/AiChat/AiSidePanel.vue");
+  const start = s.indexOf("onMounted(() => {");
+  assert.ok(start > 0, "缺少 onMounted");
+  const block = s.slice(start, s.indexOf("enterChatSurface();", start));
+  assert.ok(block.includes("localStorage.getItem(RESTORE_CONVERSATION_KEY)"), "挂载未读取持久化会话 ID");
+  assert.ok(block.includes("stored || createAiConversationId()"), "仍无条件新建会话（刷新会覆盖历史）");
+  return "restore-before-create";
+});
+
 // ── 契约台账守恒（R1 越界防护） ──
-await run("台账守恒：manifest-manual/parity-manual/prototype-nav 未被改名污染", () => {
+// F01 裁定：用户文案统一“工作流”覆盖三份台账的 dashboard 展示标题；routeName/groupCode 不得漂移。
+await run("台账守恒：dashboard 展示标题统一工作流，routeName/groupCode 不漂移", () => {
   const m = read("shared/workbench/manifest-manual-a.ts");
   const p = read("shared/workbench/parity-manual-gen.ts");
   const n = read("shared/workbench/prototype-nav.ts");
-  assert.ok(m.includes('title: "工作台"'), "manifest-manual 契约台账被改名");
-  assert.ok(p.includes('title: "工作台"'), "parity-manual 契约台账被改名");
-  assert.ok(n.includes('label: "工作台"'), "prototype-nav 原型 heading 被改名");
-  return "3 份契约台账保持工作台";
+  assert.ok(m.includes('title: "工作流"'), "manifest-manual dashboard 标题未统一");
+  assert.ok(m.includes('item("web.dashboard", "dashboard", "/dashboard", "工作流"'), "manifest-manual dashboard 条目文案未统一");
+  assert.ok(m.includes('groupCode: "wb.dashboard"'), "manifest-manual group code 漂移");
+  assert.ok(p.includes('menuCode: "web.dashboard", title: "工作流"'), "parity-manual dashboard 标题未统一");
+  assert.ok(n.includes('label: "工作流"'), "prototype-nav desk 标签未统一");
+  assert.ok(n.includes('groupCode: "wb.dashboard"'), "prototype-nav group code 漂移");
+  return "3 份台账文案=工作流，code/path 守恒";
 });
 
 const failed = results.filter((r) => !r.ok);

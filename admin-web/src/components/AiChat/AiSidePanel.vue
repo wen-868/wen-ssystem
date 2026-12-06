@@ -729,7 +729,15 @@ function enterChatSurface(): void {
 
 onMounted(() => {
   if (!conversationId.value) {
-    conversationId.value = createAiConversationId();
+    // F01 §必做4：刷新/重登恢复上次会话——挂载时先读回持久化会话 ID，
+    // 只有确实没有历史时才新建，避免每次刷新都生成新会话并覆盖 last-conversation。
+    let stored = "";
+    try {
+      stored = localStorage.getItem(RESTORE_CONVERSATION_KEY) ?? "";
+    } catch {
+      stored = "";
+    }
+    conversationId.value = stored || createAiConversationId();
     emit("conversation", conversationId.value);
   }
   enterChatSurface();

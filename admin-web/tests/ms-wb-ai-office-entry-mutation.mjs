@@ -57,10 +57,31 @@ const cases = [
   },
   {
     id: "M5",
-    name: "台账守恒破坏：契约台账 title 被改名凑数",
+    name: "台账守恒破坏：groupCode 漂移",
     file: path.join(ROOT, "src", "shared", "workbench", "manifest-manual-a.ts"),
-    from: 'title: "工作台",',
-    to: 'title: "工作流",',
+    from: 'groupCode: "wb.dashboard",',
+    to: 'groupCode: "wb.dashboard_x",',
+  },
+  {
+    id: "M6",
+    name: "常用功能回退：slice(0,6) 被破坏（空菜单桥下会塌成空态）",
+    file: SUBNAV,
+    from: '.slice(0, 6).map((item) => ({',
+    to: '.slice(0, 0).map((item) => ({',
+  },
+  {
+    id: "M7",
+    name: "刷新恢复破坏：挂载无条件新建会话（覆盖历史）",
+    file: path.join(ROOT, "src", "components", "AiChat", "AiSidePanel.vue"),
+    from: "conversationId.value = stored || createAiConversationId();",
+    to: "conversationId.value = createAiConversationId();",
+  },
+  {
+    id: "M8",
+    name: "二级导航结构回退：AI 办公区被裸 <template> 包裹（整块 display:none）",
+    file: SUBNAV,
+    from: '      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->',
+    to: '      <template>\n      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->',
   },
 ];
 

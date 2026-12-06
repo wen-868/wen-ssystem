@@ -40,7 +40,6 @@
       </div>
     </div>
 
-    <template>
       <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->
       <div v-if="showAiOfficeZone" class="sn-ai-office" data-testid="ai-office-zone">
         <div class="sn-title sn-ai-office-title">AI 办公</div>
@@ -85,15 +84,14 @@
           </button>
         </div>
 
-        <p v-if="productionCards.length === 0 && (mode === 'quick' || realEntries.length === 0)" class="sn-empty">
+        <!-- F01 §必做6：常用功能恒为 6 项，quick 态不再有“暂无常用功能”空态。 -->
+        <p v-if="productionCards.length === 0 && mode === 'module' && realEntries.length === 0" class="sn-empty">
           {{
             menuState === "loading"
               ? "正在读取导航…"
               : menuState === "error"
                 ? "导航暂不可用"
-                : mode === "quick"
-                  ? "暂无常用功能，使用后会自动按频率排列"
-                  : "当前角色暂无已接入入口"
+                : "当前角色暂无已接入入口"
           }}
         </p>
       </div>
@@ -268,8 +266,6 @@
           </div>
         </div>
       </div>
-
-    </template>
 
     <el-dialog
       v-model="employeeDialogOpen"
@@ -478,11 +474,19 @@ const productionCards = computed<ProductionCard[]>(() => {
     // 二级栏平铺：模块态只用下方单一入口网格，不再拆「精选卡 + 其余入口」两段
     return [];
   }
-  const eligible = props.groups
+  const manifestEntries = props.groups
     .flatMap((group) => group.items)
-    .filter((item) => Boolean(item.routeName && props.productionSnapshot.routeNames.has(item.routeName)));
-  // F01：常用功能固定展示 6 项（原型六宫格上限），仍受 S2 生产集合约束 + 真实使用频率排序
-  return rankFrequentMenuItems(eligible, props.menuUsage ?? {}).slice(0, 6).map((item) => ({
+    .filter((item) => Boolean(item.routeName));
+  const bridged = manifestEntries.filter((item) => props.productionSnapshot.routeNames.has(item.routeName as string));
+  /**
+   * F01 §必做6：常用功能固定展示 6 项，不得空态/报错。
+   * 服务端菜单桥（/menus/user）为空或加载失败时，bridge 交集为 0；若仍按交集渲染，
+   * 第二列会塌成「暂无常用功能 / 当前角色暂无已接入入口」——正是用户点名误报。
+   * 交集非空时仍优先交集（保持菜单治理口径）；交集为空时回落到**角色已可见的
+   * manifest 入口**（props.groups 已按 meta.roles 裁剪，不放开无权模块），六宫格恒非空。
+   */
+  const source = bridged.length > 0 ? bridged : manifestEntries;
+  return rankFrequentMenuItems(source, props.menuUsage ?? {}).slice(0, 6).map((item) => ({
     label: item.title,
     routeName: item.routeName as string,
     path: item.path ?? null,
