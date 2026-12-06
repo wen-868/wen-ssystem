@@ -1,68 +1,19 @@
 <template>
   <!-- 登录页为独立全屏页（无后台框架），严格对齐设计稿 sec-login（行 1902~1942） -->
-  <div class="login">
+  <div class="login zxql-frozen-login">
     <!-- 启动 splash：冻结令牌 + logo + 14 点阵 + 转场；不碰真实认证/验证码/MFA -->
     <StartupSplash />
-    <!-- 左：品牌区（logo + slogan + 抽象网格装饰） -->
-    <div class="lg-brand">
-      <svg class="deco" viewBox="0 0 600 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <g stroke="#ffffff" stroke-opacity=".14" stroke-width="1">
-          <path d="M-20,120 L620,60" />
-          <path d="M-20,240 L620,180" />
-          <path d="M-20,360 L620,300" />
-          <path d="M-20,480 L620,420" />
-          <path d="M80,-20 L240,580" />
-          <path d="M220,-20 L380,580" />
-          <path d="M360,-20 L520,580" />
-          <path d="M500,-20 L660,580" />
-        </g>
-        <g fill="#ffffff" fill-opacity=".1">
-          <circle cx="470" cy="120" r="70" />
-          <circle cx="120" cy="430" r="46" />
-          <circle cx="380" cy="330" r="24" />
-        </g>
-        <!-- 六边形链路符号：描边色取 --chart-1-soft（#93c5fd） -->
-        <g :stroke="decoStroke" stroke-width="2" fill="none" stroke-opacity=".8">
-          <polyline points="300,140 400,200 400,320 300,380 200,320 200,200 300,140" />
-          <polyline points="300,180 364,218 364,302 300,340 236,302 236,218 300,180" />
-        </g>
-        <circle cx="300" cy="260" r="10" fill="#fff" fill-opacity=".9" />
-        <g stroke="#fff" stroke-width="2" stroke-opacity=".65" stroke-linecap="round">
-          <line x1="300" y1="140" x2="300" y2="90" />
-          <line x1="400" y1="200" x2="448" y2="176" />
-          <line x1="400" y1="320" x2="448" y2="344" />
-          <line x1="300" y1="380" x2="300" y2="430" />
-          <line x1="200" y1="320" x2="152" y2="344" />
-          <line x1="200" y1="200" x2="152" y2="176" />
-        </g>
-      </svg>
-
-      <div class="lg-logo">
-        <span class="lg">智</span>
-        <span>
-          <b>智享全链</b>
-          <i>ZHIXIANG QUANLIAN</i>
-        </span>
-      </div>
-
-      <div class="lg-slogan">
-        <p class="lg-sl">让批零生意，<br />全链路智能运转。</p>
-        <p>进销存 × 线下批零 × 小程序商城 × 即时零售 —— 一个平台，四端协同，为中小批零商户而生。</p>
-        <div class="lg-feats">
-          <span>多租户安全隔离</span>
-          <span>配额硬拦截引擎</span>
-          <span>AI 全链路赋能</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 右：登录表单 -->
+    <!-- 无外框画布；原业务表单与认证逻辑保持不变 -->
     <div class="lg-form">
       <div class="lg-box">
+        <div class="login-brand">
+          <div class="login-logo-slot"><img class="brand-logo visible" src="/zxql-frozen-logo.png" alt="智享全链" /></div>
+          <div class="login-brand-name">智享全链</div>
+          <div class="login-brand-line"></div>
+        </div>
         <!-- ═══ 第一步：账号 + 密码 + 图形验证码 ═══ -->
         <template v-if="mfa.step !== 'challenge'">
-          <div class="pt4">欢迎登录总后台</div>
-          <p class="ls">智享全链 · 平台运营中枢（仅限平台管理员）</p>
+          <div class="pt4">欢迎回来</div>
 
           <el-form ref="formRef" :model="form" :rules="rules" class="lg-form-el" @keyup.enter="handleLogin">
             <div class="lg-fld">
@@ -169,7 +120,6 @@ import {
 } from '../../api/auth'
 
 /* 装饰描边色：读设计令牌 --chart-1-soft，避免在组件内写死色值 */
-const decoStroke = getComputedStyle(document.documentElement).getPropertyValue('--chart-1-soft').trim()
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -505,3 +455,16 @@ function onForgot() {
   }
 }
 </style>
+
+<style scoped>
+.zxql-frozen-login { height: 100vh; overflow-y: auto; background: #fafafa; }
+.zxql-frozen-login .lg-form { width: 100%; min-height: 100%; padding: 48px; }
+.zxql-frozen-login .lg-box { width: 400px; max-width: calc(100vw - 48px); }
+.zxql-frozen-login .login-brand { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-bottom: 28px; }
+.zxql-frozen-login .login-logo-slot { width: 108px; height: 76px; }
+.zxql-frozen-login .login-logo-slot .brand-logo { width: 100%; height: 100%; object-fit: contain; }
+.zxql-frozen-login .login-brand-name { font-size: 23px; font-weight: 800; letter-spacing: .22em; }
+.zxql-frozen-login .login-brand-line { width: 72px; height: 2px; border-radius: 2px; opacity: .9; background: linear-gradient(90deg,transparent,#818cf8 30%,#4f46e5 50%,#818cf8 70%,transparent); }
+@media (max-width: 720px) { .zxql-frozen-login .lg-form { padding: 32px; } }
+</style>
+

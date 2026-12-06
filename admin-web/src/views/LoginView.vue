@@ -1,70 +1,17 @@
 <template>
-  <div class="login-page">
+  <div class="login-page zxql-frozen-login">
     <!-- F01 启动 splash：冻结稿视觉 + 14 位数字员工点阵 + 转场；不改真实登录链，不做任何认证 -->
     <StartupSplash />
-    <!-- 左侧品牌区（对标设计稿 p02） -->
-    <div class="brand-panel">
-      <div class="brand-glow brand-glow--a" />
-      <div class="brand-glow brand-glow--b" />
-      <div class="brand-grid" />
-      <div class="brand-inner">
-        <div class="brand-logo">
-          <div class="logo-mark">智</div>
-          <span class="logo-name">智享全链</span>
+    <!-- 无外框画布：真实登录链不变，仅采用冻结原型结构 -->
+    <div class="login-card-wrap visible">
+      <div class="login-card">
+        <div class="login-brand">
+          <div class="login-logo-slot"><img class="brand-logo visible" src="/zxql-frozen-logo.png" alt="智享全链" /></div>
+          <div class="login-brand-name">智享全链</div>
+          <div class="login-brand-line"></div>
         </div>
-
-        <h1 class="brand-title">批零一体 SaaS 即时零售中台</h1>
-        <p class="brand-subtitle">一个账号，工作台与收银台一体贯通</p>
-
-        <div class="brand-features">
-          <div class="feature-item">
-            <div class="feature-icon"><el-icon><Goods /></el-icon></div>
-            <div>
-              <div class="feature-title">批零一体营销</div>
-              <div class="feature-desc">批发、零售、线上商城一套系统打通，库存订单实时同步</div>
-            </div>
-          </div>
-          <div class="feature-item">
-            <div class="feature-icon"><el-icon><Van /></el-icon></div>
-            <div>
-              <div class="feature-title">即时零售履约</div>
-              <div class="feature-desc">对接美团、达达、顺丰，最快 30 分钟送达门店周边</div>
-            </div>
-          </div>
-          <div class="feature-item">
-            <div class="feature-icon"><el-icon><ChatDotRound /></el-icon></div>
-            <div>
-              <div class="feature-title">本地 AI 轻营助手</div>
-              <div class="feature-desc">本地推理、数据不出店，开口即办对账、发券、查欠</div>
-            </div>
-          </div>
-          <div class="feature-item">
-            <div class="feature-icon"><el-icon><OfficeBuilding /></el-icon></div>
-            <div>
-              <div class="feature-title">多门店连锁管控</div>
-              <div class="feature-desc">连锁总部与门店统一管控，权限按岗位精细分配</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 玻璃拟态经营数据卡（视觉装饰） -->
-      <div class="float-card float-card--sales">
-        <div class="float-card-label">今日销售额</div>
-        <div class="float-card-value">¥ 12,860</div>
-        <div class="float-card-trend up">↑ 12.5%</div>
-      </div>
-      <div class="float-card float-card--orders">
-        <div class="float-card-label">待处理订单</div>
-        <div class="float-card-value">18 单</div>
-        <div class="float-card-trend">实时同步中</div>
-      </div>
-    </div>
-
-    <!-- 右侧登录表单 -->
-    <div class="login-panel">
-      <div class="login-box">
-        <h2 class="login-title">登录工作台</h2>
+        <div class="auth-view active-view">
+        <h1 class="login-title">欢迎回来</h1>
 
         <el-form
           ref="loginFormRef"
@@ -77,7 +24,7 @@
           <el-form-item prop="username">
             <el-input
               v-model="loginForm.username"
-              placeholder="账号"
+placeholder="请输入账号"
               autocomplete="username"
               clearable
             >
@@ -88,7 +35,7 @@
             <el-input
               v-model="loginForm.password"
               type="password"
-              placeholder="密码"
+placeholder="请输入密码"
               show-password
               autocomplete="current-password"
             >
@@ -106,12 +53,12 @@
             :loading="loading"
             @click="handleLogin"
           >
-            立即登录
+            进入工作台
           </el-button>
         </el-form>
 
         <div class="register-hint">
-          还没账号？<span class="register-link" @click="router.push('/register')">立即注册</span>
+          还没有账号？<button class="login-switch-link" type="button" @click="router.push('/register')">立即注册</button>
         </div>
         <div class="icp-line">
           <a href="https://beian.miit.gov.cn/" target="_blank" rel="nofollow noopener">
@@ -123,6 +70,7 @@
             <img src="/gongan.png" alt="粤公网安备" class="beian-icon" />
             <span>粤公网安备44030002015715号</span>
           </a>
+        </div>
         </div>
       </div>
     </div>
@@ -159,7 +107,6 @@
 import { reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
-import { ChatDotRound, Goods, OfficeBuilding, Van } from "@element-plus/icons-vue";
 import { adminLogin } from "../api";
 import StartupSplash from "../components/StartupSplash.vue";
 import { useAuthStore } from "../stores/auth";
@@ -217,6 +164,17 @@ async function handleLogin() {
 }
 
 </script>
+
+<style scoped>
+.zxql-frozen-login { min-height: 100vh; height: 100vh; overflow: hidden; background: #fafafa; }
+.zxql-frozen-login .login-card-wrap { width: 100%; height: 100%; }
+.zxql-frozen-login .login-card { width: 400px; max-width: calc(100vw - 48px); }
+.zxql-frozen-login .login-brand { align-items: center; }
+.zxql-frozen-login .login-logo-slot { width: 108px; height: 76px; }
+.zxql-frozen-login .login-logo-slot .brand-logo { width: 100%; height: 100%; object-fit: contain; opacity: 1; }
+.zxql-frozen-login .register-hint, .zxql-frozen-login .icp-line { margin-top: 16px; text-align: center; font-size: 12px; }
+@media (max-width: 720px) { .zxql-frozen-login .login-card { width: calc(100vw - 32px); } }
+</style>
 
 <style scoped>
 .login-page {

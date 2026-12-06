@@ -173,6 +173,8 @@ export const useAuthStore = defineStore('auth', () => {
     adminInfo.value = null
     localStorage.removeItem('platform_token')
     localStorage.removeItem('platform_csrf_token')
+    // 退出即退出凭证：清除本机记住的账号口令，避免启动页再次自动带出/自动进入
+    localStorage.removeItem('platform_cred')
   }
 
   return { token, csrfToken, adminInfo, rehydrating, login, verifyMfa, fetchAdminInfo, rehydrate, logout }

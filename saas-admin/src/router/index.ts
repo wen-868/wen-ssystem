@@ -335,6 +335,13 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
+  // 平台登录统一使用原型启动登录页（静态成品稿，图形验证码在后端强制校验）。
+  // 未登录进入 /login 时直接跳转静态页；带 native=1 时保留内置页（MFA 二次验证在原生页完成）。
+  if (to.path === "/login" && !token && to.query.native !== "1") {
+    window.location.replace("/zxql-startup-login.html");
+    return;
+  }
+
   if (to.meta.requiresAuth !== false && !token) {
     next("/login");
     return;

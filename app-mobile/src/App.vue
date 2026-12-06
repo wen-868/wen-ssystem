@@ -12,11 +12,22 @@ onLaunch(() => {
   // 原生 tabBar 的 custom:true 只有微信小程序认（App 与 H5 都不认），原生栏会与自绘
   // app-tab-bar 叠成双栏；启动即隐藏原生栏（页面组件挂载后还会兜底隐藏一次）。
   // 口径与 components/app-tab-bar.vue 保持一致：#ifndef MP-WEIXIN，不是只盖 APP-PLUS。
-  try { uni.hideTabBar({ animation: false }) } catch { /* tabBar 未就绪时忽略 */ }
+  try {
+    // uni 的异步 API 在非 TabBar 页面会 reject（{errMsg:'hideTabBar:fail not TabBar page'}），
+    // try/catch 抓不到 Promise 拒绝，必须显式 catch，避免控制台未处理拒绝噪音。
+    const hideResult = uni.hideTabBar({ animation: false }) as unknown as Promise<void> | undefined
+    if (hideResult && typeof (hideResult as any).catch === 'function') (hideResult as any).catch(() => {})
+  } catch { /* tabBar 未就绪时忽略 */ }
   // #endif
   // 检查登录状态
   const token = uni.getStorageSync('merchant_token')
   if (!token) {
+    // #ifdef H5
+    // H5 端统一使用原型启动登录页（成品稿：启动动画 + 自动登录 + 注册）
+    // 直接替换为静态页，避免旧登录页一闪而过
+    window.location.replace('/static/zxql-startup-login.html')
+    return
+    // #endif
     // 未登录，跳转登录页
     uni.reLaunch({ url: '/pages/login/login' })
     return

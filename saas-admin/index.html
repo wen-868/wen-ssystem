@@ -8,6 +8,18 @@
     <title>智享全链管理系统 - 平台总后台</title>
   </head>
   <body>
+    <script>
+      // 平台启动页统一：未登录直接进入原型启动登录页（MFA 原生页与商户注册页除外）
+      (function () {
+        try {
+          var h = window.location.hash || "";
+          if (localStorage.getItem("platform_token")) return;
+          if (h.indexOf("native=1") > -1) return;
+          if (h.indexOf("/register") > -1) return;
+          window.location.replace("/zxql-startup-login.html");
+        } catch (e) {}
+      })();
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

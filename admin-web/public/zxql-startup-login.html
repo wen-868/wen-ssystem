@@ -1,0 +1,1253 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#fafafa">
+<title>智享全链 · 启动登录</title>
+<style>
+/* ============================================================
+   智享全链 · 启动登录整合页（Splash → Gate → Login/Register）
+   基于 Coze 三态页升级：
+   · logo 两阶段动画：① 全笔画描边生长+轮廓停顿 ② 逐笔填充成蓝色实体 → 渐变紫光沿笔画内部逐笔流动
+   · 启动→登录：Logo 与标题收缩回归过渡；登录页无外框，字体直呈画布；输入框独立原设计
+   · 令牌化动效 + WAAPI 合成线程 + 三档降级
+   · 多层光晕 / 噪点 / 14 位数字员工
+   ============================================================ */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --brand-50:#eef2ff;
+  --brand-400:#818cf8;--brand-600:#4f46e5;--brand-700:#4338ca;
+  --gray-50:#fafafa;--gray-100:#f5f5f5;--gray-200:#e5e5e5;--gray-300:#d4d4d4;
+  --gray-400:#a3a3a3;--gray-500:#737373;--gray-600:#525252;--gray-700:#404040;
+  --gray-800:#262626;--gray-900:#171717;--violet-500:#8b5cf6;
+  --red-400:#f87171;--red-500:#ef4444;--green-500:#22c55e;
+  /* 动效令牌（唯一真值） */
+  --t-enter:280ms;--t-stagger:35ms;--t-fade:180ms;--t-switch:280ms;--t-shrink:860ms;
+  --t-micro:120ms;--t-fast:80ms;--t-slow:450ms;--t-bg:400ms;--t-shake:150ms;--t-shine:2200ms;
+  --t-draw:620ms;--t-draw-gap:90ms;--t-draw-fill:260ms;--t-draw-fill-gap:110ms;--t-draw-hold:260ms;
+  --spring:cubic-bezier(.34,1.56,.64,1);
+  --ease-out:cubic-bezier(.16,1,.3,1);--ease-in-out:cubic-bezier(.65,0,.35,1);
+  --glass-blur:36px;--glass-saturate:220%;
+  /* 工作台对齐：侧栏 224px，前景内容中心右移 112px，与工作台主内容区一致 */
+}
+html,body{width:100%;height:100%;overflow:hidden;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:var(--gray-50);color:var(--gray-900);
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+button,input{font-family:inherit}
+
+/* ── 背景层：浅紫渐变 + 四层光晕漂移 ── */
+.splash-bg{position:fixed;inset:0;z-index:0;
+  background:
+    radial-gradient(120% 80% at 58% 8%,rgba(255,255,255,.92) 0%,rgba(255,255,255,0) 46%),
+    radial-gradient(100% 70% at 42% 100%,rgba(239,236,255,.75) 0%,rgba(255,255,255,0) 52%),
+    linear-gradient(168deg,#fbfbfe 0%,#f5f4ff 24%,#f0efff 46%,#f6f4ff 66%,#fcfcfe 100%);
+  opacity:0;transition:opacity 280ms var(--ease-out)}
+.splash-bg.visible{opacity:1}
+/* 中心柔光：随 logo 呼吸，凸显视觉重心 */
+.splash-bg .core-glow{position:absolute;top:42%;left:58%;width:760px;height:560px;transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,rgba(129,140,248,.10),rgba(167,139,250,.05) 42%,transparent 72%);
+  filter:blur(6px);opacity:0;animation:coreBreathe 8s var(--ease-in-out) infinite alternate}
+.splash-bg.visible .core-glow{opacity:1}
+@keyframes coreBreathe{0%{opacity:.55;transform:translate(-50%,-50%) scale(.94)}100%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}}
+.splash-bg::before,.splash-bg::after,.bg-glow-3,.bg-glow-4{content:'';position:absolute;border-radius:50%;opacity:0;transition:opacity var(--t-bg) var(--ease-out)}
+.splash-bg::before{top:15%;left:50%;width:720px;height:720px;transform:translate(-50%,-40%);
+  background:radial-gradient(ellipse at center,rgba(79,70,229,.10),rgba(79,70,229,.05) 30%,rgba(79,70,229,.02) 55%,transparent 75%);
+  animation:bgDrift1 75s ease-in-out infinite}
+.splash-bg.visible::before{opacity:1}
+.splash-bg::after{top:30%;left:58%;width:560px;height:560px;transform:translate(-50%,-30%);
+  background:radial-gradient(ellipse at center,rgba(139,92,246,.07),rgba(167,139,250,.04) 35%,rgba(196,181,253,.02) 60%,transparent 75%);
+  transition-delay:80ms;animation:bgDrift2 85s ease-in-out infinite}
+.splash-bg.visible::after{opacity:1}
+.bg-glow-3{top:58%;left:38%;width:440px;height:440px;transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,rgba(99,102,241,.06),rgba(79,70,229,.03) 40%,transparent 80%);
+  transition-delay:140ms;animation:bgDrift3 65s ease-in-out infinite}
+.splash-bg.visible .bg-glow-3{opacity:1}
+.bg-glow-4{top:10%;left:72%;width:320px;height:320px;transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,rgba(196,181,253,.05),rgba(167,139,250,.02) 50%,transparent 75%);
+  transition-delay:200ms;animation:bgDrift4 90s ease-in-out infinite}
+.splash-bg.visible .bg-glow-4{opacity:1}
+@keyframes bgDrift1{0%,100%{transform:translate(-50%,-40%) scale(1) rotate(0)}33%{transform:translate(-47%,-43%) scale(1.06) rotate(2deg)}66%{transform:translate(-53%,-37%) scale(.94) rotate(-1.5deg)}}
+@keyframes bgDrift2{0%,100%{transform:translate(-50%,-30%) scale(1) rotate(0)}40%{transform:translate(-53%,-27%) scale(1.08) rotate(-2.5deg)}70%{transform:translate(-47%,-33%) scale(.95) rotate(1.5deg)}}
+@keyframes bgDrift3{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-46%,-54%) scale(1.1)}}
+@keyframes bgDrift4{0%,100%{transform:translate(-50%,-50%) scale(1) rotate(0)}35%{transform:translate(-54%,-46%) scale(1.07) rotate(3deg)}65%{transform:translate(-46%,-54%) scale(.93) rotate(-2deg)}}
+
+/* ── 噪点层 ── */
+.splash-noise{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity 300ms var(--ease-out)}
+.splash-noise.visible{opacity:.05}
+.splash-noise svg{width:100%;height:100%}
+
+/* ── 浮动粒子（14颗，克制）── */
+.splash-particles{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.particle{position:absolute;border-radius:50%;opacity:0}
+.splash-particles.active .particle{animation:particleFloat var(--pd,8s) var(--ease-in-out) infinite alternate,particleBreathe var(--pb,3s) ease-in-out infinite alternate}
+@keyframes particleFloat{0%{opacity:0;transform:translateY(0) translateX(0)}15%{opacity:.6}50%{transform:translateY(-18px) translateX(8px);opacity:.9}85%{opacity:.6}100%{opacity:0;transform:translateY(-32px) translateX(-6px)}}
+@keyframes particleBreathe{0%{opacity:1}100%{opacity:.35}}
+
+/* ── 主容器 ── */
+.splash-container{position:relative;z-index:10;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+
+/* ── Logo 光影系统：透明 logo + 深紫阴影沿笔画内部逐笔流动（multiply 内阴影，无外发光） ── */
+/* 唯一 logo 尺寸源：--logo-h 一处驱动 stage/描边/实体/流光四层，收缩时整体 FLIP 不变形 */
+.brand-logo-wrap{--logo-h:120px;position:relative;width:auto;height:var(--logo-h);margin-bottom:24px;
+  transform:translateY(0);animation:logoBreath 4s var(--ease-in-out) infinite alternate}
+.brand-logo-wrap.breath-active{animation:logoBreath 4s var(--ease-in-out) infinite alternate,logoFloat 7s ease-in-out infinite}
+.logo-stage{position:relative;height:var(--logo-h,120px);display:inline-flex;align-items:center;justify-content:center;line-height:0}
+/* 描边层：矢量路径按笔画生长 */
+.logo-svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;z-index:1;opacity:1;
+  pointer-events:none;transform-origin:center center;transition:opacity var(--t-fade) var(--ease-out)}
+.logo-svg.done{opacity:0}
+.stroke-path{stroke-dasharray:1;stroke-dashoffset:1;fill:#22289a;fill-opacity:0}
+/* 实体层：透明 logo 本体（深蓝原色，无白底），描边完成后淡入 */
+.brand-logo{height:100%;width:auto;display:block;object-fit:contain;background:transparent;
+  filter:drop-shadow(0 6px 18px rgba(34,40,156,.18));
+  opacity:0;transform:scale(.96);transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--ease-out)}
+.brand-logo.visible{opacity:1;transform:scale(1)}
+/* 光晕：双层柔光，随呼吸脉动 */
+.logo-halo{position:absolute;top:50%;left:50%;width:300px;height:210px;transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,rgba(79,70,229,.16),rgba(139,92,246,.08) 42%,rgba(167,139,250,.03) 62%,transparent 74%);
+  border-radius:50%;opacity:0;pointer-events:none;z-index:0;filter:blur(2px);
+  transition:opacity var(--t-enter) var(--ease-out)}
+.logo-halo::after{content:'';position:absolute;top:50%;left:50%;width:150px;height:110px;transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,rgba(255,255,255,.7),transparent 70%)}
+/* 光晕静态呈现，不做呼吸脉动（脉动会被感知为 logo 一直闪） */
+.brand-logo-wrap.lit .logo-halo{opacity:1;animation:none}
+/* 液态流层：光带沿笔画【内部】流动（内路径）——加宽光带填满笔画，再用 clipPath 裁进笔画填充形状内，
+   整组加 blur 柔化裁剪硬边；光带为比本体稍亮的深蓝，一点淡紫阴影跟随，首尾渐隐无硬截断、无扫光无白光 */
+.flow-svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;z-index:3;
+  pointer-events:none;opacity:0;transition:opacity var(--t-fade) var(--ease-out)}
+.flow-svg.active{opacity:1}
+/* 裁剪组：clipPath 把光带锁进笔画内部后，对整组加模糊 → 裁剪硬边被羽化，流动柔和自然 */
+.flow-clip-g{filter:blur(13px)}
+/* 流动光带：宽度覆盖整个笔画（860 原始单位），裁进内部后只显笔画内部分；深蓝渐变首尾透明 */
+.flow-path{fill:none;stroke:url(#flowGrad);stroke-width:860;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:.52 .48;stroke-dashoffset:1;
+  filter:drop-shadow(0 0 2px rgba(139,92,246,.35))}
+@keyframes logoBreath{0%{transform:translateY(3px)}100%{transform:translateY(-3px)}}
+@keyframes logoFloat{0%,100%{transform:translateX(0)}50%{transform:translateX(2px)}}
+
+/* ── 品牌字标 ── */
+.brand-title-wrap{position:relative}
+/* 标题逐字：从 logo 中心向下飞出落位（JS 拆字，水平偏移=各字到标题中心的距离） */
+.brand-title .t-ch{display:inline-block;opacity:0;transform:translate(var(--fx,0px),-46px) scale(.4) rotate(var(--rs,-540deg));
+  background-image:
+    linear-gradient(105deg,transparent 20%,rgba(139,92,246,.62) 40%,rgba(196,181,253,.85) 50%,rgba(139,92,246,.62) 60%,transparent 80%),
+    linear-gradient(180deg,#6366f1 0%,#4f46e5 52%,#3730a3 100%);
+  background-size:300% 100%,100% 100%;
+  background-position:125% 0,0 0;background-repeat:no-repeat;
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 6px rgba(79,70,229,.35));
+  animation:titleInkFlow 2.4s linear calc(var(--gi,0)*-.6s) infinite;
+  transition:opacity var(--t-slow) var(--ease-out),transform 720ms var(--ease-out)}
+.brand-title-wrap.visible .brand-title .t-ch{opacity:1;transform:translate(0,0) scale(1) rotate(0deg)}
+.brand-title{font-size:40px;font-weight:700;letter-spacing:.08em;user-select:none;
+  background:linear-gradient(180deg,#262640 0%,#1b1b33 60%,#2d2d4f 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+/* 启动页字标：渐变紫沿笔画内部持续循环流动。首/尾光带完全离开字形（125%→-25%），回绕处无跳变 */
+@keyframes titleInkFlow{0%{background-position:125% 0,0 0}100%{background-position:-25% 0,0 0}}
+
+/* ── 副标 ── */
+.brand-subtitle{margin-top:60px;font-size:14px;font-weight:400;color:var(--gray-600);letter-spacing:.12em;
+  opacity:0;transform:translateY(10px);transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring)}
+.brand-subtitle.visible{opacity:1;transform:translateY(0)}
+.brand-subtitle .dot-sep{display:inline-block;width:3px;height:3px;background:var(--gray-300);border-radius:50%;margin:0 10px;vertical-align:middle;position:relative;top:-1px}
+
+/* ── 14 数字员工 + 磨砂面板 ── */
+.agent-dots-wrap{margin-top:18px;position:relative;opacity:0;transform:translateY(14px);
+  transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring)}
+.agent-dots-wrap.visible{opacity:1;transform:translateY(0)}
+.agent-dots{display:flex;align-items:center;justify-content:center;gap:10px;position:relative}
+/* 圆点列本身即进度：逐点点亮，不另设横向进度条 */
+.agent-dot{width:12px;height:12px;border-radius:50%;background:rgba(15,23,42,.07);position:relative;
+  transition:background var(--t-micro) var(--ease-out),box-shadow var(--t-micro) var(--ease-out),transform var(--t-micro) var(--spring)}
+.agent-dot.lit{background:linear-gradient(145deg,#8b93ff,var(--brand-600) 55%,#4338ca);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.55),0 0 10px rgba(79,70,229,.45),0 0 3px rgba(79,70,229,.3);transform:scale(1.18)}
+.agent-dot.lit.violet{background:linear-gradient(145deg,#c4b5fd,var(--violet-500) 55%,#7c3aed);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.55),0 0 10px rgba(139,92,246,.45),0 0 3px rgba(139,92,246,.3)}
+.agent-dot.lit::after{content:'';position:absolute;inset:-3px;border-radius:50%;
+  background:radial-gradient(circle at center,rgba(79,70,229,.12),transparent 70%);animation:dotBreathe 2s var(--ease-in-out) infinite}
+.agent-dot.lit.violet::after{background:radial-gradient(circle at center,rgba(139,92,246,.12),transparent 70%)}
+@keyframes dotBreathe{0%{opacity:.4;transform:scale(1)}50%{opacity:1;transform:scale(1.4)}100%{opacity:.4;transform:scale(1)}}
+.agent-dots.dots-float .agent-dot.lit{animation:dotFloat var(--float-dur,3s) var(--ease-in-out) infinite alternate;animation-delay:var(--float-delay,0ms)}
+.agent-dot.lit:nth-child(1){--float-delay:0ms;--float-dur:2.8s}.agent-dot.lit:nth-child(2){--float-delay:120ms;--float-dur:3.1s}
+.agent-dot.lit:nth-child(3){--float-delay:240ms;--float-dur:2.6s}.agent-dot.lit:nth-child(4){--float-delay:360ms;--float-dur:3.3s}
+.agent-dot.lit:nth-child(5){--float-delay:480ms;--float-dur:2.9s}.agent-dot.lit:nth-child(6){--float-delay:600ms;--float-dur:3.5s}
+.agent-dot.lit:nth-child(7){--float-delay:720ms;--float-dur:2.7s}.agent-dot.lit:nth-child(8){--float-delay:840ms;--float-dur:3.2s}
+.agent-dot.lit:nth-child(9){--float-delay:960ms;--float-dur:3s}.agent-dot.lit:nth-child(10){--float-delay:1080ms;--float-dur:2.5s}
+.agent-dot.lit:nth-child(11){--float-delay:1200ms;--float-dur:3.4s}.agent-dot.lit:nth-child(12){--float-delay:1320ms;--float-dur:2.8s}
+.agent-dot.lit:nth-child(13){--float-delay:1440ms;--float-dur:3.1s}.agent-dot.lit:nth-child(14){--float-delay:1560ms;--float-dur:2.6s}
+@keyframes dotFloat{0%{transform:scale(1.18) translateY(0)}100%{transform:scale(1.18) translateY(-2.5px)}}
+.agent-dot .dot-tip{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%) translateY(4px);white-space:nowrap;
+  font-size:11px;font-weight:500;color:var(--gray-700);background:rgba(255,255,255,.88);backdrop-filter:blur(16px) saturate(180%);
+  padding:4px 10px;border-radius:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.60),0 2px 8px rgba(0,0,0,.06);opacity:0;pointer-events:none;
+  transition:opacity var(--t-fast) var(--ease-out),transform var(--t-fast) var(--spring)}
+.agent-dot:hover .dot-tip{opacity:1;transform:translateX(-50%) translateY(0)}
+.agent-dots.all-lit{animation:dotsGlow 700ms var(--ease-out) 1}
+@keyframes dotsGlow{0%{filter:brightness(1)}45%{filter:brightness(1.38)}100%{filter:brightness(1)}}
+.agent-dots-label{text-align:center;margin-top:10px;font-size:12px;font-weight:500;color:var(--gray-500);letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;transition:color var(--t-micro) var(--ease-out)}
+
+/* ── 状态文案 ── */
+.status-text{margin-top:26px;font-size:13px;font-weight:500;color:var(--gray-400);letter-spacing:.02em;
+  height:22px;line-height:22px;text-align:center;opacity:0;transition:opacity var(--t-fade) var(--ease-out)}
+.status-text.visible{opacity:1}
+.status-text span{display:inline-block;transition:opacity var(--t-switch) var(--ease-out),transform var(--t-switch) var(--spring)}
+.status-text span.switching{opacity:0;transform:translateY(-8px)}
+.status-text::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--brand-400);
+  margin-right:8px;vertical-align:middle;position:relative;top:-1px;animation:statusDotPulse 1.2s var(--ease-in-out) infinite}
+@keyframes statusDotPulse{0%{opacity:.3;transform:scale(.8)}50%{opacity:1;transform:scale(1.2)}100%{opacity:.3;transform:scale(.8)}}
+.status-text.ready::before{background:var(--green-500);animation:none;opacity:1}
+
+/* ── 就绪分流态 ── */
+.ready-area{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;
+  transform:scale(.88) translateY(18px);pointer-events:none;
+  transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring)}
+.ready-area.visible{opacity:1;transform:scale(1) translateY(0);pointer-events:auto}
+.ready-panel{display:flex;flex-direction:column;align-items:center;gap:10px;padding:32px 48px;border-radius:24px;
+  background:rgba(255,255,255,.65);backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),0 2px 8px rgba(79,70,229,.04),0 8px 40px rgba(79,70,229,.08);
+  position:relative}
+.ready-panel::before{content:'';position:absolute;inset:0;border-radius:inherit;border:1px solid rgba(255,255,255,.45);pointer-events:none}
+.ready-brand{font-size:13px;font-weight:600;color:var(--brand-600);letter-spacing:.06em;margin-bottom:2px}
+.ready-divider{width:48px;height:1px;background:linear-gradient(90deg,transparent,var(--gray-200) 30%,var(--gray-200) 70%,transparent)}
+.ready-sub{font-size:13px;font-weight:400;color:var(--gray-400);opacity:0;transform:translateY(6px);
+  transition:opacity var(--t-enter) var(--ease-out) 200ms,transform var(--t-enter) var(--spring) 200ms}
+.ready-area.visible .ready-sub{opacity:1;transform:translateY(0)}
+.ready-spinner{width:18px;height:18px;border:2px solid var(--gray-200);border-top-color:var(--brand-600);border-radius:50%;animation:readySpin .8s linear infinite}
+@keyframes readySpin{to{transform:rotate(360deg)}}
+
+/* ── 隐藏动画阶段 ── */
+.anim-phase{display:flex;flex-direction:column;align-items:center;transition:opacity var(--t-fade) var(--ease-out),transform var(--t-fade) var(--ease-out)}
+.anim-phase.hidden{opacity:0!important;transform:translateY(-10px) scale(.98);pointer-events:none}
+
+/* ── 启动→登录 唯一 Logo 连续收缩过渡 ── */
+.morph-layer{position:fixed;inset:0;z-index:60;pointer-events:none}
+.morph-box{position:fixed;transform-origin:top left;will-change:transform}
+/* 飞行层 logo 内是完整 .logo-stage（含流光），沿用真身样式，不覆盖 .brand-logo */
+.morph-title-box{display:flex;align-items:center;justify-content:center}
+.morph-title{font-size:40px;font-weight:700;letter-spacing:.08em;white-space:nowrap;user-select:none;
+  background:linear-gradient(180deg,#262640 0%,#1b1b33 60%,#2d2d4f 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+@media(max-width:720px){.morph-title{font-size:30px}}
+/* 起飞瞬间：启动页 logo/标题立即隐藏（visibility 不可过渡），由飞行层无缝接管，杜绝重影 */
+.anim-phase.morphing .brand-logo-wrap,
+.anim-phase.morphing .brand-title-wrap{visibility:hidden}
+/* 测量登录目标位置：完全复刻 visible 终态（scale(1) translateY(0)），仅隐藏可见性；
+   切勿用 transform:none —— 那会让居中布局中心偏移 12px，导致飞行落点与真身错位跳闪 */
+.login-card-wrap.morph-measure{opacity:0!important;transform:scale(1) translateY(0)!important;transition:none!important}
+.login-card-wrap.morph-measure .login-brand{transform:none!important}
+.login-card-wrap.morph-measure .login-brand-name .t-lch{opacity:1!important;transform:none!important;transition:none!important;animation:none!important}
+.login-card-wrap.morph-measure .login-logo-slot{animation:none!important;transform:none!important}
+/* 飞行期间：登录页品牌区与表单全部隐藏，全程只保留飞行层一个 logo + 一个标题（杜绝叠字/重影） */
+.login-card-wrap.morph-flight .login-brand,
+.login-card-wrap.morph-flight .auth-view{visibility:hidden;opacity:0}
+/* 落地后：仅定格品牌区终态（无翻滚/呼吸/流光重置），与飞行层像素级重合；表单动画不受影响
+   注意：只作用于 active-view，绝不覆盖 hidden-view 的隐藏态，否则登录/注册两表单会叠加 */
+.login-card-wrap.morph-land .auth-view.active-view{opacity:1;transition:opacity var(--t-enter) var(--ease-out)}
+.login-card-wrap.morph-land .login-brand{opacity:1!important;transform:none!important;transition:none!important}
+/* 落地只定格位置与入场位移，不禁用字标流光与 logo 呼吸 —— 动画持续运行 */
+.login-card-wrap.morph-land .login-brand-name .t-lch{opacity:1!important;transform:none!important;transition:none!important}
+/* 落地后 logo 呼吸动画必须继续运行：切勿对 .login-logo-slot 加 transform:none!important，
+   否则 !important 会覆盖 loginLogoBreath 的 translateY，动画虽在跑但视觉静止 */
+
+/* ── 底部水印 ── */
+.splash-footer{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:11;
+  font-size:11px;font-weight:400;color:var(--gray-300);letter-spacing:.04em;opacity:0;
+  transition:opacity 500ms var(--ease-out) 600ms;user-select:none}
+.splash-footer.visible{opacity:1}
+
+/* ── 登录卡片 ── */
+.login-card-wrap{position:absolute;z-index:20;display:flex;align-items:center;justify-content:center;
+  width:100%;height:100%;pointer-events:none;opacity:0;transform:scale(.92) translateY(16px);
+  transition:opacity var(--t-switch) var(--ease-out),transform var(--t-switch) var(--spring)}
+.login-card-wrap.visible{opacity:1;transform:scale(1) translateY(0);pointer-events:auto}
+/* 无外框：字体与控件直接展现在画布上 */
+.login-card{position:relative;width:400px;max-width:calc(100vw - 48px);padding:12px 24px 16px;border-radius:0;
+  background:transparent;box-shadow:none}
+.login-brand{display:flex;flex-direction:column;align-items:center;gap:22px;margin-bottom:28px}
+/* 唯一 logo 槽位：启动页真实 logo 收缩飞入此槽，四层同高、无第二套 logo */
+.login-logo-slot{--logo-h:76px;position:relative;display:inline-flex;align-items:center;justify-content:center;
+  width:108px;height:var(--logo-h);line-height:0;
+  animation:loginLogoBreath 4.2s ease-in-out infinite alternate}
+.login-logo-slot .logo-stage{height:var(--logo-h)}
+@keyframes loginLogoBreath{0%{transform:translateY(2px)}100%{transform:translateY(-2px)}}
+.login-brand-name{font-size:23px;font-weight:800;letter-spacing:.22em;position:relative;left:.11em;user-select:none}
+/* 登录页四字：品牌蓝主体 + 紫色内阴影光带在字内流动（每字相位错开），翻滚飞出落定 */
+.login-brand-name .t-lch{display:inline-block;opacity:0;transform:translate(var(--fx,0px),-40px) scale(.4) rotate(var(--rs,-540deg));
+  background-image:
+    linear-gradient(105deg,transparent 18%,rgba(139,92,246,.60) 42%,rgba(196,181,253,.78) 50%,rgba(139,92,246,.60) 58%,transparent 82%),
+    linear-gradient(180deg,#6366f1 0%,#4f46e5 52%,#3730a3 100%);
+  background-size:320% 100%,100% 100%;
+  background-position:0 0,0 0;background-repeat:no-repeat;
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 6px rgba(79,70,229,.35));
+  animation:lchFlow 3.4s var(--ease-in-out) calc(var(--gi,0)*-.85s) infinite;
+  transition:opacity var(--t-slow) var(--ease-out),transform 720ms var(--spring)}
+.login-card-wrap.visible .login-brand-name .t-lch{opacity:1;transform:translate(0,0) scale(1) rotate(0deg)}
+/* 登录字标流光持续循环，不再定格；落地时飞行层渐隐交接，流光无缝延续 */
+@keyframes lchFlow{0%{background-position:112% 0,0 0}100%{background-position:-88% 0,0 0}}
+/* 飞行层直接复用登录页终态样式：字重/字距/渐变/阴影完全一致，落地零样式跳变 */
+/* 关键：飞行层定位框已取自真身 rect（含 left:.11em 补偿），此处不可再加 left，否则偏移叠加两次 → 落地重影 */
+.morph-title{font-size:23px;font-weight:800;letter-spacing:.22em;position:relative;left:0;white-space:nowrap;user-select:none;
+  background-image:linear-gradient(180deg,#6366f1 0%,#4f46e5 52%,#3730a3 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.morph-logo .brand-logo{filter:drop-shadow(0 4px 12px rgba(34,40,156,.18))}
+.login-brand-line{width:72px;height:2px;border-radius:2px;opacity:.9;
+  background:linear-gradient(90deg,transparent,var(--brand-400) 30%,var(--brand-600) 50%,var(--brand-400) 70%,transparent)}
+.login-title,.register-title{font-size:24px;font-weight:700;color:var(--gray-900);text-align:center;letter-spacing:.02em;margin-bottom:28px}
+.register-title{margin-bottom:6px}
+.register-subtitle{font-size:13px;font-weight:400;color:var(--gray-400);text-align:center;margin-bottom:24px;letter-spacing:.01em}
+.login-form{display:flex;flex-direction:column;gap:18px}
+.input-group{position:relative;display:flex;flex-direction:column;gap:6px}
+.input-label{font-size:13px;font-weight:500;color:var(--gray-600);letter-spacing:.01em}
+.input-field{width:100%;height:44px;padding:0 14px;font-size:15px;font-weight:400;color:var(--gray-800);
+  background:rgba(255,255,255,.70);border:1.5px solid var(--gray-200);border-radius:12px;outline:none;
+  transition:border-color var(--t-micro) var(--ease-out),box-shadow var(--t-micro) var(--ease-out),background var(--t-micro) var(--ease-out)}
+.input-field::placeholder{color:var(--gray-400)}
+.input-field:hover{border-color:var(--gray-300);background:rgba(255,255,255,.85)}
+.input-field:focus{border-color:var(--brand-400);box-shadow:0 0 0 3px rgba(79,70,229,.10);background:rgba(255,255,255,.90)}
+.input-field.has-error{border-color:var(--red-400);box-shadow:0 0 0 3px rgba(239,68,68,.08)}
+.input-field.has-error:focus{border-color:var(--red-500);box-shadow:0 0 0 3px rgba(239,68,68,.12)}
+.input-error{font-size:12px;color:var(--red-500);min-height:0;max-height:0;overflow:hidden;opacity:0;
+  transition:min-height var(--t-micro) var(--ease-out),max-height var(--t-micro) var(--ease-out),opacity var(--t-fast) var(--ease-out)}
+.input-error.visible{min-height:18px;max-height:24px;opacity:1}
+@keyframes inputShake{0%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}100%{transform:translateX(0)}}
+.input-field.shake{animation:inputShake var(--t-shake) ease-in-out 1}
+.login-btn-wrap{margin-top:8px;position:relative}
+.login-btn{display:flex;align-items:center;justify-content:center;width:100%;height:46px;font-size:15px;font-weight:600;
+  color:#fff;background:linear-gradient(135deg,var(--brand-600),var(--brand-700));border:none;border-radius:14px;cursor:pointer;
+  letter-spacing:.03em;box-shadow:0 4px 16px rgba(79,70,229,.25),0 8px 32px rgba(79,70,229,.08),inset 0 1px 0 rgba(255,255,255,.15);
+  transition:transform var(--t-micro) var(--spring),box-shadow var(--t-micro) var(--ease-out);
+  user-select:none;-webkit-tap-highlight-color:transparent;position:relative;overflow:hidden}
+.login-btn::before{content:'';position:absolute;top:0;left:-100%;width:50%;height:100%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.12) 50%,transparent);transition:left 400ms var(--ease-in-out)}
+.login-btn:hover::before{left:150%}
+.login-btn:hover{box-shadow:0 6px 24px rgba(79,70,229,.32),0 12px 48px rgba(79,70,229,.10)}
+.login-btn:active{transform:scale(.97);box-shadow:0 2px 8px rgba(79,70,229,.20)}
+.login-btn:focus-visible{outline:2px solid var(--brand-400);outline-offset:3px}
+.login-btn.loading{pointer-events:none;opacity:.85}
+.login-btn.success{background:linear-gradient(135deg,var(--green-500),#16a34a);pointer-events:none}
+.login-btn-text{display:inline-flex;align-items:center;gap:8px;transition:opacity var(--t-fast) var(--ease-out),transform var(--t-fast) var(--spring)}
+.login-btn-text.hide{opacity:0;transform:scale(.9)}
+.btn-arrow{display:inline-block;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;
+  border-left:6px solid rgba(255,255,255,.75);margin-left:2px;transition:transform var(--t-micro) var(--spring)}
+.login-btn:hover .btn-arrow{transform:translateX(3px)}
+.btn-spinner{display:none;width:18px;height:18px;border:2px solid rgba(255,255,255,.30);border-top-color:#fff;border-radius:50%;animation:btnSpin .7s linear infinite}
+.login-btn.loading .btn-spinner{display:block}
+@keyframes btnSpin{to{transform:rotate(360deg)}}
+.btn-check{display:none;width:20px;height:20px;position:relative}
+.login-btn.success .btn-check{display:block}
+.btn-check::after{content:'';position:absolute;top:50%;left:50%;width:8px;height:14px;
+  transform:translate(-50%,-60%) rotate(45deg);border:2.5px solid #fff;border-top-color:transparent;border-left-color:transparent;
+  animation:checkDraw 300ms var(--spring) 1 forwards}
+@keyframes checkDraw{0%{opacity:0;transform:translate(-50%,-60%) rotate(45deg) scale(.3)}100%{opacity:1;transform:translate(-50%,-60%) rotate(45deg) scale(1)}}
+.login-footer{margin-top:24px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.login-switch-wrap{margin-top:16px;text-align:center;font-size:13px;color:var(--gray-400)}
+.login-switch-link{color:var(--brand-600);font-weight:500;cursor:pointer;background:none;border:none;font-size:13px;
+  padding:2px 4px;border-radius:6px;transition:color var(--t-micro) var(--ease-out),background var(--t-micro) var(--ease-out)}
+.login-switch-link:hover{color:var(--brand-700);background:var(--brand-50)}
+.register-footer{margin-top:18px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.auth-view{transition:opacity var(--t-switch) var(--ease-out),transform var(--t-switch) var(--spring)}
+.auth-view.hidden-view{opacity:0;transform:translateY(8px);pointer-events:none;position:absolute;inset:0}
+.auth-view.active-view{opacity:1;transform:translateY(0);pointer-events:auto;position:relative}
+
+/* ── Toast ── */
+.toast{position:fixed;top:32px;left:50%;transform:translateX(-50%) translateY(-12px);z-index:1000;padding:10px 22px;
+  font-size:13px;font-weight:500;color:var(--gray-700);background:rgba(255,255,255,.82);backdrop-filter:blur(20px) saturate(180%);
+  border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.60),0 4px 20px rgba(0,0,0,.06);
+  border:1px solid rgba(255,255,255,.40);opacity:0;pointer-events:none;
+  transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring)}
+.toast.visible{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+.toast-icon{display:inline-block;margin-right:6px;vertical-align:middle;position:relative;top:-1px}
+.login-card.success-transition{animation:cardSuccessScale 400ms var(--spring) 1 forwards}
+@keyframes cardSuccessScale{0%{transform:scale(1);opacity:1}50%{transform:scale(1.02);opacity:1}100%{transform:scale(.98);opacity:0}}
+*:focus-visible{outline:2px solid var(--brand-400);outline-offset:3px}
+
+/* ── 动效仪表（可折叠）── */
+#meter{position:fixed;right:14px;bottom:14px;z-index:200;width:216px;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);
+  border:1px solid var(--gray-200);border-radius:11px;color:var(--gray-600);font-size:10.5px;overflow:hidden;box-shadow:0 8px 26px rgba(16,24,40,.10)}
+#meter .mh{display:flex;align-items:center;padding:8px 11px;cursor:pointer;justify-content:space-between;color:var(--gray-800);font-weight:600}
+#meter .mh span{font-size:10px;color:var(--gray-400);font-weight:400}
+#meter .mb{padding:0 11px 10px;display:grid;grid-template-columns:1fr 1fr;gap:6px 8px}
+#meter.hide .mb{display:none}
+#meter .mi{display:flex;justify-content:space-between;gap:6px}
+#meter .mi b{color:var(--brand-600);font-weight:600;font-variant-numeric:tabular-nums}
+#meter .mi b.bad{color:var(--red-500)}
+#meter .mt{grid-column:1/-1;border-top:1px solid var(--gray-200);padding-top:7px;margin-top:2px;color:var(--gray-400);line-height:1.5}
+#meter .mbtns{grid-column:1/-1;display:flex;gap:6px;margin-top:2px}
+#meter .mbtns button{flex:1;border:1px solid var(--gray-200);border-radius:6px;color:var(--gray-600);padding:5px 0;font-size:10px;background:#fff;cursor:pointer}
+#meter .mbtns button:hover{background:var(--gray-100)}
+
+/* ── 精致化追加：副标逐字 / 卡片错峰 / 常态流光 / 按钮光环 / spinner 双圈 ── */
+/* 描边发光上收：拆笔后每笔单独投影开销大，整组一次计算 */
+/* 描边加载期：关闭 SVG 发光滤镜与笔尖光珠，杜绝笔画生长时的一闪一闪（描边本身干净呈现） */
+.logo-svg{filter:none}
+.pen-tip{display:none!important}
+/* 描边完成后才启用柔和发光，与实体层淡入同步 */
+.logo-svg.glow{filter:drop-shadow(0 0 4px rgba(99,102,241,.45)) drop-shadow(0 0 12px rgba(79,70,229,.20))}
+/* 副标逐字浮现（JS 拆字后逐个过渡） */
+.brand-subtitle .ch{display:inline-block;white-space:pre;opacity:0;transform:translateY(-10px);filter:blur(3px);
+  transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring),filter var(--t-enter) var(--ease-out)}
+.brand-subtitle .dot-sep{opacity:0;transform:translateY(-10px);filter:blur(3px);
+  transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring),filter var(--t-enter) var(--ease-out)}
+.brand-subtitle.visible .ch,.brand-subtitle.visible .dot-sep{opacity:1;transform:translateY(0);filter:blur(0)}
+/* 登录卡片内容错峰进场 */
+.login-card .st-el{opacity:0;transform:translateY(12px);
+  transition:opacity var(--t-enter) var(--ease-out),transform var(--t-enter) var(--spring);transition-delay:var(--sd,0ms)}
+/* 仅激活视图的错峰元素显示；隐藏视图（注册/登录切换）必须保持隐藏，杜绝两表单叠加 */
+.login-card-wrap.visible .login-card .active-view .st-el,
+.login-card-wrap.visible .login-card > .login-brand.st-el{opacity:1;transform:translateY(0)}
+/* 登录按钮成功光环 */
+.login-btn.success{animation:btnSuccessGlow 700ms var(--ease-out) 1}
+@keyframes btnSuccessGlow{0%{box-shadow:0 4px 16px rgba(34,197,94,.30),0 0 0 0 rgba(34,197,94,.35)}
+  100%{box-shadow:0 4px 16px rgba(34,197,94,.25),0 0 0 14px rgba(34,197,94,0)}}
+/* 就绪 spinner 双圈反转 */
+.ready-spinner{position:relative}
+.ready-spinner::after{content:'';position:absolute;inset:3px;border:2px solid transparent;
+  border-bottom-color:rgba(79,70,229,.35);border-radius:50%;animation:readySpin 1.1s linear infinite reverse}
+/* 输入聚焦联动 label */
+.input-label{transition:color var(--t-micro) var(--ease-out)}
+.input-group:focus-within .input-label{color:var(--brand-600)}
+/* 状态文案：上出下入，双向滑动更柔和 */
+.status-text span.entering{transition:none!important;opacity:0!important;transform:translateY(8px)!important}
+/* ── 进入 gate/login 后暂停装饰动画（省资源）── */
+body.phase-gate .splash-particles.active .particle,
+body.phase-gate .brand-logo-wrap,
+body.phase-gate .logo-halo,
+body.phase-gate .agent-dot.lit::after,
+body.phase-gate .splash-bg::before,
+body.phase-gate .splash-bg::after,
+body.phase-gate .bg-glow-3,
+body.phase-gate .bg-glow-4{animation-play-state:paused}
+
+/* ── prefers-reduced-motion ── */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .brand-logo{opacity:1!important}
+  .logo-svg{display:none!important}
+  .flow-svg{opacity:0!important}
+  .splash-particles{display:none!important}
+  .brand-subtitle .ch,.brand-subtitle .dot-sep,.brand-title .t-ch,.login-brand-name .t-lch{transition-delay:0ms!important}
+  .login-card .st-el{transition-delay:0ms!important}
+  
+}
+@media(max-width:720px){
+  .brand-title{font-size:30px}.brand-subtitle{font-size:13px}
+  .brand-logo-wrap{--logo-h:96px}
+  .agent-dots{gap:7px}.agent-dot{width:10px;height:10px}
+  #meter{width:180px;right:8px;bottom:8px}
+}
+</style>
+<style>
+#meter{display:none!important}
+/* 统一输入框样式：浅底无边框 + 左侧图标（账号/密码一致） */
+.input-group{position:relative;gap:0}
+.input-label{display:none}
+.input-field{height:56px!important;padding:0 16px 0 50px!important;background:#F5F7FC!important;border:none!important;border-radius:14px!important;font-size:16px}
+.input-field::placeholder{color:#9AA3B5}
+.input-field:hover{background:#F1F4FA!important}
+.input-field:focus{background:#FFFFFF!important;box-shadow:0 0 0 2px rgba(74,98,232,.20)!important}
+.input-field.has-error,.input-field.has-error:focus{box-shadow:0 0 0 2px rgba(239,68,68,.28)!important}
+.ipt-ico{position:absolute;left:16px;top:0;width:22px;height:56px;display:flex;align-items:center;justify-content:center;pointer-events:none;color:#4A62E8}
+.ipt-ico svg{width:22px;height:22px;stroke:#4A62E8;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.forgot-link{position:absolute;right:16px;top:0;height:56px;display:flex;align-items:center;font-size:12px;line-height:1;color:var(--brand-600);background:none;border:0;padding:0;cursor:pointer;z-index:1}
+.forgot-link:hover{text-decoration:underline}
+.input-error{margin-top:6px}
+#passwordInput{padding-right:132px!important}
+.eye-btn{position:absolute;right:88px;top:0;width:30px;height:56px;display:flex;align-items:center;justify-content:center;background:none;border:0;padding:0;cursor:pointer;z-index:1}
+.eye-btn{display:none}
+.eye-btn.show{display:flex}
+.input-field::-ms-reveal,.input-field::-ms-clear{display:none!important;width:0;height:0}
+.eye-btn svg{width:20px;height:20px;stroke:#8A93A6;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.eye-btn.is-on svg{stroke:#4A62E8}
+</style>
+</head>
+<body>
+
+<svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <defs><filter id="noiseFilter"><feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="4" stitchTiles="stitch" result="noise"></feTurbulence><feColorMatrix type="saturate" values="0" in="noise"></feColorMatrix></filter></defs>
+</svg>
+
+<div class="splash-bg" id="splashBg"><div class="core-glow"></div><div class="bg-glow-3"></div><div class="bg-glow-4"></div></div>
+<div class="splash-noise" id="splashNoise"><svg aria-hidden="true"><rect width="100%" height="100%" filter="url(#noiseFilter)"></rect></svg></div>
+<div class="splash-particles" id="splashParticles"></div>
+<div class="splash-container" id="splashContainer">
+  <div class="anim-phase" id="animPhase">
+    <div class="brand-logo-wrap" id="brandLogoWrap">
+      <div class="logo-halo"></div>
+      <div class="logo-stage" id="logoStage">
+        <svg class="logo-svg" viewBox="0 0 556 392" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+<g transform="translate(0.000000,392.000000) scale(0.100000,-0.100000)" fill="#22289a" stroke="#6366f1" stroke-width="110" stroke-linejoin="round" stroke-linecap="round"><path class="stroke-path" data-i="0" pathLength="1" d="M600 3781 c-19 -10 -47 -36 -63 -57 -26 -37 -113 -312 -328 -1029
+-33 -110 -67 -218 -75 -240 -28 -79 -37 -75 176 -75 206 0 228 4 288 55 47 39
+58 66 128 303 35 117 73 231 86 254 13 23 43 56 66 73 44 30 44 30 365 33 379
+4 404 1 475 -64 56 -50 88 -109 98 -181 6 -50 6 -50 53 -32 71 26 202 49 328
+56 111 6 111 6 106 42 -12 89 -37 164 -85 261 -44 88 -66 118 -143 196 -78 79
+-103 98 -186 138 -147 71 -181 76 -577 76 -343 0 -343 0 -337 23 4 12 14 45
+22 72 8 28 19 60 24 73 5 13 9 27 9 32 0 6 -79 10 -198 10 -173 0 -202 -2
+-232 -19z"/><path class="stroke-path" data-i="1" pathLength="1" d="M3445 3687 l-60 -112 -517 -3 c-517 -2 -517 -2 -512 -35 31 -188 132
+-359 244 -411 42 -20 60 -21 272 -19 228 3 228 3 200 -35 -71 -98 -156 -204
+-220 -277 -71 -80 -71 -80 -24 -109 165 -103 325 -141 410 -97 69 36 226 218
+363 423 l59 87 747 3 c748 3 748 3 805 31 70 34 118 89 162 182 35 73 66 182
+66 228 0 27 0 27 -755 27 l-755 0 55 110 c30 60 55 112 55 115 0 3 -120 5
+-267 5 l-268 0 -60 -113z"/><path class="stroke-path" data-i="2" pathLength="1" d="M3830 2685 l0 -225 -68 0 c-38 0 -135 -14 -218 -31 -133 -28 -162
+-31 -264 -26 -63 3 -144 13 -180 23 -70 18 -230 81 -350 137 -474 220 -942
+151 -1293 -192 -195 -190 -297 -407 -297 -632 0 -158 41 -260 144 -357 134
+-127 317 -153 461 -66 l56 33 -3 -262 c-3 -298 -8 -317 -88 -397 -82 -82 -96
+-85 -415 -85 -280 0 -280 0 -330 27 -64 34 -110 79 -143 143 -27 50 -27 50
+-27 360 0 303 1 311 23 352 32 61 75 107 119 127 38 17 38 17 35 131 -4 136
+17 237 75 355 21 41 39 79 41 83 6 13 -114 -2 -197 -24 -84 -22 -194 -75 -262
+-125 -68 -50 -182 -174 -221 -241 -45 -76 -83 -172 -98 -248 -8 -40 -13 -174
+-13 -405 0 -321 2 -351 21 -425 76 -284 305 -515 580 -586 66 -17 111 -19 386
+-19 327 0 381 6 497 49 174 66 348 236 434 425 67 147 68 153 72 663 5 514 1
+563 -49 663 -45 88 -97 125 -178 125 -82 0 -104 -19 -166 -144 -91 -184 -153
+-250 -242 -259 -44 -4 -51 -1 -85 31 -65 61 -51 169 43 309 84 129 202 224
+340 277 209 80 386 64 668 -60 241 -106 349 -149 419 -165 54 -13 143 -17 421
+-21 l352 -5 0 -184 0 -184 -555 0 -555 0 0 -230 0 -230 555 0 555 0 2 -217 c3
+-218 3 -218 38 -217 19 1 135 2 258 3 l222 1 0 215 0 215 398 0 c396 0 397 0
+447 24 125 59 195 186 195 359 l0 77 -520 0 -520 0 0 185 0 185 268 0 c269 0
+269 0 330 30 33 17 77 49 97 72 64 70 105 192 105 310 0 48 0 48 -400 48
+l-400 0 0 225 0 225 -260 0 -260 0 0 -225z"/><path class="stroke-path" data-i="3" pathLength="1" d="M2573 569 c-87 -17 -129 -55 -247 -222 -38 -54 -103 -130 -144 -168
+l-74 -69 1538 2 c1539 3 1539 3 1579 24 116 63 225 256 225 399 0 41 0 41
+-1417 42 -780 0 -1437 -3 -1460 -8z"/><circle class="pen-tip" r="130" fill="#a5b4fc" style="opacity:0"/></g>
+</svg>
+        <img class="brand-logo" id="brandLogo" src="data:image/png;base64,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" alt="智享全链">
+        <svg class="flow-svg" id="flowSvg" viewBox="0 0 556 392" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs><linearGradient id="flowGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#22289a" stop-opacity="0"/>
+            <stop offset="7%" stop-color="#282f9e" stop-opacity=".45"/>
+            <stop offset="15%" stop-color="#3037a4" stop-opacity=".9"/>
+            <stop offset="24%" stop-color="#2b32a0" stop-opacity=".7"/>
+            <stop offset="33%" stop-color="#353ca7" stop-opacity="1"/>
+            <stop offset="42%" stop-color="#2d34a2" stop-opacity=".75"/>
+            <stop offset="50%" stop-color="#363da9" stop-opacity=".95"/>
+            <stop offset="58%" stop-color="#2d34a2" stop-opacity=".75"/>
+            <stop offset="67%" stop-color="#353ca7" stop-opacity="1"/>
+            <stop offset="76%" stop-color="#2b32a0" stop-opacity=".7"/>
+            <stop offset="85%" stop-color="#3037a4" stop-opacity=".9"/>
+            <stop offset="93%" stop-color="#282f9e" stop-opacity=".45"/>
+            <stop offset="100%" stop-color="#22289a" stop-opacity="0"/>
+          </linearGradient></defs>
+        </svg>
+      </div>
+    </div>
+    <div class="brand-title-wrap" id="brandTitleWrap"><div class="brand-title">智享全链</div></div>
+    <div class="brand-subtitle" id="brandSubtitle">AI 数字员工<span class="dot-sep"></span>正在为你开工</div>
+    <div class="status-text" id="statusText"><span id="statusSpan">正在唤醒 AI 底座</span></div>
+    <div class="agent-dots-wrap" id="agentDotsWrap">
+      <div class="agent-dots" id="agentDots"></div>
+      <div class="agent-dots-label" id="agentLabel">数字员工唤醒中</div>
+    </div>
+  </div>
+
+  <div class="ready-area" id="readyArea">
+    <div class="ready-panel">
+      <div class="ready-brand">智享全链</div>
+      <div class="ready-divider"></div>
+      <div class="ready-spinner" id="readySpinner"></div>
+      <div class="ready-sub" id="readySub">正在为你准备工位…</div>
+    </div>
+  </div>
+
+  <div class="login-card-wrap" id="loginCardWrap">
+    <div class="login-card" id="loginCard">
+      <div class="login-brand">
+        <div class="login-logo-slot" id="loginLogoSlot"></div>
+        <div class="login-brand-name">智享全链</div>
+        <div class="login-brand-line"></div>
+      </div>
+      <div class="auth-view active-view" id="loginView">
+        <h1 class="login-title">欢迎回来</h1>
+        <div class="login-form">
+          <div class="input-group"><label class="input-label" for="accountInput">账号</label>
+            <span class="ipt-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c0-3.6 3.2-6.4 7.2-6.4s7.2 2.8 7.2 6.4"/></svg></span>
+            <input class="input-field" id="accountInput" type="text" placeholder="请输入账号" autocomplete="username" value="" spellcheck="false">
+            <div class="input-error" id="accountError">请输入账号</div></div>
+          <div class="input-group"><label class="input-label" for="passwordInput">密码</label>
+            <button type="button" class="eye-btn" id="eyeBtn" aria-label="显示密码" title="显示密码"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button type="button" class="forgot-link" id="forgotLink">忘记密码</button>
+            <span class="ipt-ico"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/><circle cx="12" cy="15.2" r="1.1" fill="#4A62E8" stroke="none"/></svg></span>
+            <input class="input-field" id="passwordInput" type="password" placeholder="请输入密码" autocomplete="current-password">
+            <div class="input-error" id="passwordError">请输入密码</div></div>
+          <div class="login-btn-wrap"><button class="login-btn" id="loginBtn" type="button">
+            <span class="login-btn-text" id="btnText">进入工作台<span class="btn-arrow"></span></span>
+            <span class="btn-spinner" id="btnSpinner"></span><span class="btn-check" id="btnCheck"></span></button></div>
+        </div>
+        <div class="login-footer">
+          <div class="login-switch-wrap"><span>还没有账号？</span><button class="login-switch-link" id="toRegisterBtn" type="button">立即注册</button></div>
+        </div>
+      </div>
+      <div class="auth-view hidden-view" id="registerView">
+        <h1 class="register-title">创建账号</h1>
+        <p class="register-subtitle">开通你的智享全链工作台</p>
+        <div class="login-form">
+          <div class="input-group"><label class="input-label" for="regAccountInput">账号</label>
+            <span class="ipt-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c0-3.6 3.2-6.4 7.2-6.4s7.2 2.8 7.2 6.4"/></svg></span>
+            <input class="input-field" id="regAccountInput" type="text" placeholder="商户名 / 手机号" autocomplete="username" spellcheck="false">
+            <div class="input-error" id="regAccountError">请输入账号</div></div>
+          <div class="input-group"><label class="input-label" for="regPasswordInput">密码</label>
+            <span class="ipt-ico"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/><circle cx="12" cy="15.2" r="1.1" fill="#4A62E8" stroke="none"/></svg></span>
+            <input class="input-field" id="regPasswordInput" type="password" placeholder="请输入密码" autocomplete="new-password">
+            <div class="input-error" id="regPasswordError">请输入密码</div></div>
+          <div class="input-group"><label class="input-label" for="regConfirmInput">确认密码</label>
+            <span class="ipt-ico"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/><circle cx="12" cy="15.2" r="1.1" fill="#4A62E8" stroke="none"/></svg></span>
+            <input class="input-field" id="regConfirmInput" type="password" placeholder="请再次输入密码" autocomplete="new-password">
+            <div class="input-error" id="regConfirmError">两次密码不一致</div></div>
+          <div class="login-btn-wrap"><button class="login-btn" id="registerBtn" type="button">
+            <span class="login-btn-text" id="regBtnText">注册并进入<span class="btn-arrow"></span></span>
+            <span class="btn-spinner" id="regBtnSpinner"></span><span class="btn-check" id="regBtnCheck"></span></button></div>
+        </div>
+        <div class="register-footer">
+          <button class="login-switch-link" id="toLoginBtn" type="button">返回登录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span class="toast-icon" id="toastIcon"></span><span id="toastText"></span></div>
+<div class="splash-footer" id="splashFooter">智享全链 · AI 数字员工平台</div>
+
+<div id="meter" class="hide">
+  <div class="mh" id="meterH">动效仪表 <span>点击折叠</span></div>
+  <div class="mb">
+    <div class="mi"><span>描边时长</span><b id="mEnter">620ms</b></div>
+    <div class="mi"><span>流光时长</span><b id="mShine">2200ms</b></div>
+    <div class="mi"><span>错峰间隔</span><b id="mStagger">35ms</b></div>
+    <div class="mi"><span>降级模式</span><b id="mMode">正常</b></div>
+    <div class="mt">令牌来自 CSS 变量 · ①全笔画描边停顿 ②逐笔填充实体 ③紫光沿笔画流动<br>近 8 帧 ≥2 帧超 28ms 自动降级</div>
+    <div class="mbtns"><button id="rmBtn">减弱动效</button><button id="replayBtn">重播</button></div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+/* ============ 配置 ============ */
+var AUTH_KEY='zxql_auth',WORKBENCH='/dashboard';
+var STAGGER_MS=75,DOT_COUNT=14,READY_DELAY=400,REDIRECT_DELAY=350;
+var LOADING_MS=600,SUCCESS_MS=500,TOAST_MS=2200;
+var STATUS_STEPS=['正在唤醒 AI 底座','数字员工就位','工作区准备完毕'];
+var READY_TEXTS={auth:'正在为你准备工位…',workbench:'检测到已保存账号，正在进入…',login:'即将前往登录…'};
+var AGENTS=['销售助理','采购助理','库存助理','财务助理','客户助理','营销助理','数据助理','调度助理','客服助理','风控助理','报表助理','运营助理','供应链助理','决策助理'];
+var PHASE={SPLASH:'splash',GATE:'gate',LOGIN:'login'};
+var state={phase:PHASE.SPLASH,jumping:false,completed:false,running:false,redirected:false,submitting:false,timers:[],anims:[],flowAnims:[],reducedMotion:false,RM:false,autoFade:false};
+var PARAMS=new URLSearchParams(location.search);
+var FORCE=PARAMS.get('account'), NO_DIRECT=PARAMS.has('nodirect');
+
+var motionQuery=window.matchMedia('(prefers-reduced-motion: reduce)');
+state.reducedMotion=motionQuery.matches;
+try{motionQuery.addEventListener('change',function(e){state.reducedMotion=e.matches})}catch(_e){}
+
+var dom={};
+function cacheDom(){
+  ['bg:splashBg','noise:splashNoise','splashParticles:splashParticles','brandLogoWrap:brandLogoWrap','brandLogo:brandLogo','flowSvg:flowSvg','logoStage:logoStage',
+   'titleWrap:brandTitleWrap','subtitle:brandSubtitle','dotsWrap:agentDotsWrap',
+   'agentDots:agentDots','agentLabel:agentLabel','statusText:statusText','statusSpan:statusSpan','animPhase:animPhase',
+   'readyArea:readyArea','readySpinner:readySpinner','readySub:readySub','loginWrap:loginCardWrap','card:loginCard',
+   'loginLogoSlot:loginLogoSlot','accountInput:accountInput','passwordInput:passwordInput','accountError:accountError','passwordError:passwordError',
+   'loginView:loginView','registerView:registerView','loginBtn:loginBtn','btnText:btnText','btnSpinner:btnSpinner','btnCheck:btnCheck',
+   'toRegisterBtn:toRegisterBtn','toLoginBtn:toLoginBtn','registerBtn:registerBtn','regBtnText:regBtnText',
+   'regBtnSpinner:regBtnSpinner','regBtnCheck:regBtnCheck','regAccountInput:regAccountInput','regPasswordInput:regPasswordInput',
+   'regConfirmInput:regConfirmInput','regAccountError:regAccountError','regPasswordError:regPasswordError','regConfirmError:regConfirmError',
+   'toast:toast','toastIcon:toastIcon','toastText:toastText','container:splashContainer','footer:splashFooter','meterH:meterH','meter:meter',
+   'rmBtn:rmBtn','replayBtn:replayBtn','mEnter:mEnter','mShine:mShine','mStagger:mStagger','mMode:mMode'
+  ].forEach(function(p){var a=p.split(':');dom[a[0]]=document.getElementById(a[1])});
+  dom.logoSvg=dom.logoStage.querySelector('.logo-svg');
+  dom.logoStageHome=dom.logoStage.parentNode; /* 唯一 logo 的原始父级，replay 时归位用 */
+  dom.strokePaths=dom.logoSvg?Array.prototype.slice.call(dom.logoSvg.querySelectorAll('.stroke-path')):[];
+  // 累积长度，用于按笔画总长分配时长（长笔画画得久一些）
+  dom.strokeLens=dom.strokePaths.map(function(p){return p.getTotalLength?p.getTotalLength():1});
+  // 液态流层（内路径）：加宽光带填满笔画，再用 clipPath 裁进 logo 笔画填充形状【内部】，
+  // 裁剪组加 blur 羽化硬边 → 光在笔画内部柔和流动，绝不溢出笔画间隙。
+  // 坐标系关键：clipPath 内容用原始路径（不带 transform），组带 logo 的 transform —— 二者精确对齐。
+  function buildFlowPaths(svg){
+    var arr=[];
+    if(!svg||!dom.logoSvg)return arr;
+    var NS='http://www.w3.org/2000/svg';
+    var tr=dom.logoSvg.querySelector('g').getAttribute('transform');
+    var defs=svg.querySelector('defs');
+    // ① 裁剪区：logo 笔画的填充形状（与 logo 同一组路径），不带 transform。
+    var clip=document.createElementNS(NS,'clipPath');
+    clip.id='logoInkClip'+(svg.id==='flowSvg'?'':'-'+svg.id);
+    clip.setAttribute('clipPathUnits','userSpaceOnUse');
+    dom.strokePaths.forEach(function(p){
+      var cp=document.createElementNS(NS,'path');
+      cp.setAttribute('d',p.getAttribute('d'));
+      cp.setAttribute('fill','#fff');
+      clip.appendChild(cp);
+    });
+    if(defs)defs.appendChild(clip);
+    // ② 裁剪组：带 logo transform，clip 作用于本组，blur 柔化裁剪硬边。
+    var g=document.createElementNS(NS,'g');
+    g.setAttribute('transform',tr);
+    g.setAttribute('class','flow-clip-g');
+    g.setAttribute('clip-path','url(#'+clip.id+')');
+    dom.strokePaths.forEach(function(p){
+      var fp=p.cloneNode(true);
+      fp.setAttribute('class','flow-path');
+      fp.removeAttribute('data-i');
+      fp.removeAttribute('style');
+      g.appendChild(fp);arr.push(fp);
+    });
+    svg.appendChild(g);return arr;
+  }
+  dom.flowPaths=buildFlowPaths(dom.flowSvg);
+}
+
+/* ============ 动效工具：WAAPI 只动 transform/opacity ============ */
+function an(el,kf,o){if(el&&typeof el.animate==='function'){try{return el.animate(kf,o)}catch(e){}}
+  /* 降级：无 WAAPI 或调用异常时直接落到终值，保证内容可见（含描边/填充属性） */
+  if(el){var L=kf[kf.length-1]||{};for(var p in L)try{el.style[p]=String(L[p])}catch(e2){}}
+  return {finished:Promise.resolve(),cancel:function(){}}}
+function track(a){if(a&&a.cancel)state.anims.push(a);return a}
+function clearAnims(){state.anims.forEach(function(a){try{a.cancel()}catch(e){}});state.anims=[]}
+function commitAnims(){state.anims.forEach(function(a){try{a.commitStyles()}catch(e){}})}
+
+/* ============ 降级：滑动窗口帧预算 ============ */
+var WIN_N=8,WIN_HIT=2,win=[],okRun=0,jank=0,lastT=0,rafId=null;
+function budgetHit(dt){if(dt>28){jank++;okRun=0}else{okRun++}
+  win.push(dt>28?1:0);if(win.length>WIN_N)win.shift();
+  var hit=win.reduce(function(a,b){return a+b},0)>=WIN_HIT;
+  if(hit){state.autoFade=true;okRun=0}
+  else if(okRun>=120&&!state.running)state.autoFade=false;
+  return hit}
+function meter(now){if(lastT)budgetHit(now-lastT);lastT=now;updateMeter();rafId=requestAnimationFrame(meter)}
+function reduced(){return state.RM||state.autoFade||state.reducedMotion}
+/* logo 书写动画只被手动“减弱动效”跳过；自动降级/系统设置不再吞掉核心动画（修复“经常变静态”） */
+function logoReduced(){return state.RM}
+function updateMeter(){
+  var r=reduced();dom.mEnter.textContent=(r?'0':(drawPlan?Math.round(drawPlan.strokeEnd):1480))+'ms';
+  dom.mShine.textContent=(r?'0':cssVar('--t-shine','1600'))+'ms';
+  dom.mStagger.textContent=(r?'0':cssVar('--t-stagger','35'))+'ms';
+  var m=dom.mMode;m.textContent=state.RM?'减弱动效':state.autoFade?'自动降级':state.reducedMotion?'系统减弱':'正常';
+  m.className=r?'bad':''}
+function cssVar(k,d){var v=getComputedStyle(document.documentElement).getPropertyValue(k).trim();return v?parseInt(v):d}
+
+/* ============ 工具 ============ */
+function safeTimer(fn,delay){var id=setTimeout(function(){var i=state.timers.indexOf(id);if(i>-1)state.timers.splice(i,1);if(!state.redirected)fn()},delay);state.timers.push(id);return id}
+function clearAllTimers(){for(var i=0;i<state.timers.length;i++)clearTimeout(state.timers[i]);state.timers=[]}
+function addClass($el,cls){if($el&&$el.classList&&!$el.classList.contains(cls))$el.classList.add(cls)}
+function removeClass($el,cls){if($el&&$el.classList&&$el.classList.contains(cls))$el.classList.remove(cls)}
+function savedCred(){try{var raw=localStorage.getItem('zxql_cred');if(!raw)return null;var d=JSON.parse(raw);return(d&&d.u&&d.p)?d:null}catch(e){return null}}
+function readAuth(){return savedCred()?{user:'saved'}:null}
+function writeAuth(u){try{localStorage.setItem(AUTH_KEY,JSON.stringify({user:u,savedAt:new Date().toISOString()}));return true}catch(e){return false}}
+function jumpTo(url){if(state.redirected)return;state.redirected=true;state.jumping=true;clearAllTimers();window.location.href=url}
+
+/* ============ 启动动画 ============ */
+function switchStatus(idx){if(idx>=STATUS_STEPS.length)return;var s=dom.statusSpan;addClass(s,'switching');
+  safeTimer(function(){s.textContent=STATUS_STEPS[idx];removeClass(s,'switching');addClass(s,'entering');
+    void s.offsetWidth;safeTimer(function(){removeClass(s,'entering')},30)},150)}
+function updateAgentLabel(n){if(n>=DOT_COUNT){dom.agentLabel.textContent='数字员工准备到位';dom.agentLabel.style.color='var(--brand-600)'}
+  else dom.agentLabel.textContent='数字员工唤醒中'}
+
+/* ── 两阶段：① 逐笔书写式描边生长（一笔接一笔）；② 轮廓停顿后逐笔填充成蓝色实体 ── */
+/* 书写编排：一笔画到 82% 时下一笔起笔（湿笔衔接），笔间提笔停顿；长笔慢、短笔快 */
+var drawPlan=null;
+function buildDrawPlan(){
+  var paths=dom.strokePaths;
+  if(!paths.length)return null;
+  var lens=dom.strokeLens,n=paths.length,total=0,i;
+  for(i=0;i<n;i++)total+=lens[i];
+  var avg=total/n||1;
+  var base=cssVar('--t-draw',620),pause=Math.max(90,Math.round(cssVar('--t-draw-gap',90)*1.2));
+  var fillDur=cssVar('--t-draw-fill',260),fillGap=cssVar('--t-draw-fill-gap',110);
+  var outlineHold=cssVar('--t-draw-hold',260);
+  var steps=[],cursor=0,strokeEnd=0;
+  for(i=0;i<n;i++){
+    var dur=Math.max(420,Math.min(1050,Math.round(base*1.3*(lens[i]/avg))));
+    var delay=Math.round(cursor);
+    cursor=delay+dur*0.82+pause;                     /* 上一笔将收笔时下一笔落笔，笔间提笔 */
+    strokeEnd=Math.max(strokeEnd,delay+dur);
+    steps.push({p:paths[i],len:lens[i],dur:dur,delay:delay});
+  }
+  var fillCursor=strokeEnd+outlineHold,allEnd=fillCursor,fills=[];
+  for(i=0;i<n;i++){
+    var delay2=Math.round(fillCursor);
+    fillCursor=delay2+fillGap+fillDur*0.3;
+    allEnd=Math.max(allEnd,delay2+fillDur);
+    fills.push({p:paths[i],delay:delay2});
+  }
+  return {steps:steps,fills:fills,strokeEnd:strokeEnd,hold:outlineHold,allEnd:allEnd};
+}
+/* 笔尖墨珠：getPointAtLength 跟随当前运笔位置，收笔淡出——让“写字”看得见笔在走 */
+var penRaf=0;
+function penRun(steps){
+  if(logoReduced())return;
+  var pen=dom.logoSvg&&dom.logoSvg.querySelector('.pen-tip');
+  if(!pen)return;
+  var last=steps[steps.length-1],t0=performance.now();
+  if(penRaf)cancelAnimationFrame(penRaf);
+  function frame(now){
+    if(logoReduced()){pen.style.opacity='0';penRaf=0;return}
+    var t=now-t0,active=null,prog=0;
+    for(var i=0;i<steps.length;i++){var s=steps[i];
+      if(t>=s.delay&&t<=s.delay+s.dur){active=s;prog=(t-s.delay)/s.dur;break}
+      if(t<s.delay){active=s;prog=0;break}}
+    if(active){
+      try{var pt=active.p.getPointAtLength(Math.max(0,Math.min(1,prog))*active.len);
+        pen.setAttribute('cx',pt.x);pen.setAttribute('cy',pt.y);
+        pen.style.opacity=prog<0.03?'0':'0.9'}catch(e){pen.style.opacity='0'}
+    }else pen.style.opacity='0';
+    if(t<last.delay+last.dur+80)penRaf=requestAnimationFrame(frame);
+    else{pen.style.opacity='0';penRaf=0}
+  }
+  penRaf=requestAnimationFrame(frame);
+}
+function playStrokeDraw(done){
+  var paths=dom.strokePaths;
+  if(!paths.length||logoReduced()){if(done)done();return}
+  if(!drawPlan)drawPlan=buildDrawPlan();
+  if(!drawPlan){if(done)done();return}
+  try{
+  var P=drawPlan,fillDur=cssVar('--t-draw-fill',260);
+  P.steps.forEach(function(s){
+    var p=s.p;
+    p.style.strokeDasharray='1';p.style.strokeDashoffset='1';p.style.fillOpacity='0';p.style.strokeOpacity='1';
+    /* 逐笔书写：只动 stroke-dashoffset，近匀速运笔 + 起收笔轻重 */
+    track(an(p,[{strokeDashoffset:1},{strokeDashoffset:0}],
+      {duration:s.dur,delay:s.delay,easing:'cubic-bezier(.45,.05,.55,.95)',fill:'forwards'}));
+  });
+  penRun(P.steps);
+  /* 轮廓完整停顿后，逐笔填充成实体；填充时该笔描边淡出 */
+  P.fills.forEach(function(s){
+    track(an(s.p,[{fillOpacity:0},{fillOpacity:1}],
+      {duration:fillDur,delay:s.delay,easing:'cubic-bezier(.16,1,.3,1)',fill:'forwards'}));
+    track(an(s.p,[{strokeOpacity:1},{strokeOpacity:0}],
+      {duration:fillDur,delay:s.delay,easing:'ease-out',fill:'forwards'}));
+  });
+  safeTimer(function(){if(done)done()},P.allEnd+80);
+  }catch(e){/* 编排异常：立即以静态实体呈现，绝不留白 */if(done)done()}
+}
+/* 全部笔画填充完成：SVG 已是完整实体 logo，直接接续光影沿笔画滚动（无弹跳） */
+function onDrawComplete(){
+  /* 填充完成：SVG 矢量层淡出、PNG 实体层淡入（原版质感）；动画链路异常时同样保证 logo 呈现 */
+  addClass(dom.logoSvg,'done');addClass(dom.brandLogo,'visible');
+  addClass(dom.logoSvg,'glow'); /* 描边完成才启用柔和发光，加载期不闪 */
+  playFlow();
+}
+/* 液态紫光流：沿每条笔画路径 dashoffset 循环流动（原黑色滚动描边的运行机制），
+   光带与 logo 同色、紫色仅作 drop-shadow 阴影；dash 周期归一化为 1，位移 1→0 循环无缝。
+   唯一 logo 贯穿启动页→登录页，流光全程同一条 svg、收缩落地不中断。 */
+var splashFlowToken={t:0};
+var FLOW_DASH='.52 .48'; /* 52% 光带 + 48% 空隙，配合细腻波纹渐变形成柔和液体流 */
+function resetFlowPaths(paths){
+  if(paths)paths.forEach(function(p){p.style.strokeDasharray=FLOW_DASH;p.style.strokeDashoffset='0'});
+}
+/* 停止：先让流光层快速淡出（循环动画位置冻结，不跳变），淡出后再清动画 */
+function flowStop(svg,animKey,paths,tokenRef){
+  if(!svg)return;
+  tokenRef.t++;
+  var anims=state[animKey]||[];state[animKey]=[];
+  anims.forEach(function(a){try{a.pause()}catch(e){}}); /* 冻结当前位置，杜绝跳变 */
+  removeClass(svg,'active');
+  var token=tokenRef.t;
+  setTimeout(function(){
+    if(token!==tokenRef.t)return;
+    anims.forEach(function(a){try{a.cancel()}catch(e){}});
+    resetFlowPaths(paths);
+  },cssVar('--t-fade',180)+30)
+}
+function flowPlay(svg,animKey,paths,tokenRef){
+  if(logoReduced()||!svg||!paths||!paths.length)return;
+  tokenRef.t++;
+  var cur=state[animKey]||[];cur.forEach(function(a){try{a.cancel()}catch(e){}});state[animKey]=[];
+  var d=cssVar('--t-shine',2200),gap=55;
+  addClass(svg,'active');
+  var anims=[];
+  paths.forEach(function(p,i){
+    p.style.strokeDasharray=FLOW_DASH;p.style.strokeDashoffset='0';
+    /* 位移一个归一化周期(1) + linear + Infinity → 光带沿笔画循环无缝 */
+    var a=an(p,[{strokeDashoffset:1},{strokeDashoffset:0}],
+      {duration:d,delay:Math.round(i*gap),iterations:Infinity,easing:'linear'});
+    track(a);anims.push(a);
+  });
+  state[animKey]=anims;
+}
+/* 唯一 logo 的流光入口：收缩/落地全程连续，不重启不闪 */
+function stopFlow(){flowStop(dom.flowSvg,'flowAnims',dom.flowPaths,splashFlowToken)}
+function playFlow(){flowPlay(dom.flowSvg,'flowAnims',dom.flowPaths,splashFlowToken)}
+
+function buildDots(){
+  var html='';for(var i=0;i<DOT_COUNT;i++)html+='<div class="agent-dot"><span class="dot-tip">'+AGENTS[i]+'</span></div>';
+  dom.agentDots.innerHTML=html;
+}
+function buildParticles(){
+  var html='';for(var i=0;i<14;i++){
+    var size=2+(i%3),top=5+((i*37)%88),left=6+((i*53)%88);
+    var color=['rgba(79,70,229,.10)','rgba(139,92,246,.09)','rgba(99,102,241,.08)','rgba(167,139,250,.07)'][i%4];
+    html+='<div class="particle" style="width:'+size+'px;height:'+size+'px;top:'+top+'%;left:'+left+'%;background:'+color+';--pd:'+(6.5+(i%5)*1.1)+'s;--pb:'+(2.5+(i%4)*.5)+'s;animation-delay:'+((i*0.4)%3)+'s"></div>';
+  }
+  dom.splashParticles.innerHTML=html;
+}
+
+/* ── 精致化：副标逐字拆分 / 卡片内容错峰标记 / 鼠标视差 ── */
+/* 标题拆字：四字从 logo 中心向下飞出，散开落回各自位置；每字错峰 95ms spring */
+function splitTitle(){
+  var el=document.querySelector('.brand-title');
+  if(!el||el.dataset.split)return;el.dataset.split='1';
+  var text=el.textContent||'',frag=document.createDocumentFragment(),spans=[],i;
+  for(i=0;i<text.length;i++){
+    var sp=document.createElement('span');sp.className='t-ch';sp.textContent=text.charAt(i);
+    sp.style.transitionDelay=(i*95)+'ms';sp.style.setProperty('--rs',(i%2?420:-540)+'deg');sp.style.setProperty('--gi',String(i));frag.appendChild(sp);spans.push(sp)}
+  el.textContent='';el.appendChild(frag);
+  /* 布局稳定后计算水平偏移（此时 t-ch 初始 transform 的 x 分量恒为 0，中心可测） */
+  requestAnimationFrame(function(){requestAnimationFrame(function(){
+    var r0=el.getBoundingClientRect(),cx=r0.left+r0.width/2;
+    spans.forEach(function(sp){
+      var r=sp.getBoundingClientRect();
+      sp.style.setProperty('--fx',(cx-(r.left+r.width/2)).toFixed(1)+'px')});
+  })});
+}
+/* 登录页品牌四字：同款拆字翻滚飞出，进入登录视图时逐字落定 */
+function splitLoginTitle(){
+  var el=document.querySelector('.login-brand-name');
+  if(!el||el.dataset.split)return;el.dataset.split='1';
+  var text=el.textContent||'',frag=document.createDocumentFragment(),spans=[],i;
+  for(i=0;i<text.length;i++){
+    var sp=document.createElement('span');sp.className='t-lch';sp.textContent=text.charAt(i);
+    sp.style.transitionDelay=(i*90)+'ms';sp.style.setProperty('--rs',(i%2?420:-540)+'deg');
+    sp.style.setProperty('--gi',i);frag.appendChild(sp);spans.push(sp)}
+  el.textContent='';el.appendChild(frag);
+  requestAnimationFrame(function(){requestAnimationFrame(function(){
+    var r0=el.getBoundingClientRect(),cx=r0.left+r0.width/2;
+    spans.forEach(function(sp){
+      var r=sp.getBoundingClientRect();
+      sp.style.setProperty('--fx',(cx-(r.left+r.width/2)).toFixed(1)+'px')});
+  })});
+}
+function splitSubtitle(){if(!dom.subtitle||dom.subtitle.dataset.split)return;dom.subtitle.dataset.split='1';
+  var nodes=Array.prototype.slice.call(dom.subtitle.childNodes),frag=document.createDocumentFragment(),ci=0;
+  nodes.forEach(function(n){
+    if(n.nodeType===3){var t=n.textContent||'';
+      for(var i=0;i<t.length;i++){var sp=document.createElement('span');sp.className='ch';sp.textContent=t.charAt(i);
+        sp.style.transitionDelay=(ci*22)+'ms';frag.appendChild(sp);ci++}}
+    else{try{n.style.transitionDelay=(ci*22)+'ms'}catch(e){}frag.appendChild(n);ci++}
+  });
+  dom.subtitle.textContent='';dom.subtitle.appendChild(frag)}
+function buildCardStagger(){
+  var card=dom.card;if(!card)return;
+  function mark(el,d){if(!el)return;el.classList.add('st-el');el.style.setProperty('--sd',d+'ms')}
+  mark(card.querySelector('.login-brand'),0);mark(card.querySelector('.login-title'),70);
+  var lg=card.querySelectorAll('#loginView .input-group');
+  for(var i=0;i<lg.length;i++)mark(lg[i],120+i*55);
+  mark(card.querySelector('#loginView .login-btn-wrap'),120+lg.length*55);
+  mark(card.querySelector('.login-footer'),120+lg.length*55+70);
+  mark(card.querySelector('.register-title'),50);mark(card.querySelector('.register-subtitle'),90);
+  var rg=card.querySelectorAll('#registerView .input-group');
+  for(var j=0;j<rg.length;j++)mark(rg[j],130+j*55);
+  mark(card.querySelector('#registerView .login-btn-wrap'),130+rg.length*55);
+  mark(card.querySelector('.register-footer'),130+rg.length*55+70)}
+var par={x:0,y:0,tx:0,ty:0};
+function initParallax(){
+  var fine=false;
+  try{fine=window.matchMedia('(pointer:fine)').matches}catch(e){}
+  if(!fine)return;
+  document.addEventListener('mousemove',function(e){
+    if(reduced())return;
+    par.tx=((e.clientX/window.innerWidth)-.5)*9;par.ty=((e.clientY/window.innerHeight)-.5)*7});
+  document.addEventListener('mouseleave',function(){par.tx=0;par.ty=0});
+  parTick()}
+function parTick(){
+  if(!reduced()){
+    par.x+=(par.tx-par.x)*.055;par.y+=(par.ty-par.y)*.055;
+    dom.container.style.transform='translate3d('+par.x.toFixed(2)+'px,'+par.y.toFixed(2)+'px,0)'}
+  requestAnimationFrame(parTick)}
+
+function enterReady(){
+  if(state.completed)return;state.completed=true;state.running=false;state.phase=PHASE.GATE;clearAllTimers();
+  /* 液态流光持续循环，不在就绪阶段中断；仅在收缩起飞时停止 */
+  /* 圆点加载即过渡：点亮完成后直接进入，不再弹出中间跳转面板 */
+  addClass(dom.statusText,'ready');dom.statusSpan.textContent='一切就绪';
+  safeTimer(function(){
+    var auth=readAuth();
+    if(auth){
+      autoEnter()
+    }else enterLogin()
+  },760)
+}
+/* 测量元素在视口中的矩形 */
+function rectOf($el){var r=$el.getBoundingClientRect();return {l:r.left,t:r.top,w:r.width,h:r.height}}
+/* 启动→登录：唯一 Logo 元素连续收缩回归位。
+   logo(含流光 svg) 从启动页原地被提升到 fixed 飞行层，FLIP 收缩到登录槽位后落回 DOM；
+   全程只有这一个 logo 元素，流光不重启、无重影、无第二套 logo 对齐问题。 */
+function morphToLogin(onArrive){
+  var stage=dom.logoStage, titleEl=dom.titleWrap.querySelector('.brand-title')||dom.titleWrap;
+  var slot=dom.loginLogoSlot, loginTitle=dom.loginWrap.querySelector('.login-brand-name');
+  if(state.reducedMotion||state.RM||!stage||!titleEl||!slot||!loginTitle){onArrive();return}
+  /* 测量源（启动页 logo 视觉矩形：用 brand-logo 本体，排除 halo/float）与目标（登录槽位终态矩形） */
+  var srcLogo=rectOf(dom.brandLogo),srcTitle=rectOf(titleEl);
+  var brandEl=dom.loginWrap.querySelector('.login-brand');
+  var prevBrandT=brandEl?brandEl.style.transform:'';
+  addClass(dom.loginWrap,'morph-measure');
+  if(brandEl)brandEl.style.setProperty('transform','none','important');
+  void dom.loginWrap.offsetWidth;
+  var dstLogo=rectOf(slot),dstTitle=rectOf(loginTitle);
+  if(brandEl){if(prevBrandT)brandEl.style.transform=prevBrandT;else brandEl.style.removeProperty('transform')}
+  removeClass(dom.loginWrap,'morph-measure');
+  if(!srcLogo.w||!dstLogo.w){onArrive();return}
+
+  /* ① 起飞：隐藏启动页 logo 容器与标题、登录页品牌区 */
+  addClass(dom.animPhase,'morphing');
+  addClass(dom.animPhase,'hidden');
+  removeClass(dom.statusText,'visible');
+  addClass(dom.loginWrap,'morph-flight');
+
+  /* 飞行层：唯一 logo 提升为 fixed（脱离呼吸父级），标题仍用 clone */
+  var layer=document.createElement('div');layer.className='morph-layer';layer.id='morphLayer';
+  document.body.appendChild(layer);
+  /* logo 用绝对定位盒子承载，落在 dst 尺寸；stage 放入其中并 inline 锁定为 100%，
+     逆变换放大摆回 src，再收缩归位到 dst（scale 1）→ 落地 pixel-perfect */
+  var lb=document.createElement('div');
+  lb.className='morph-box morph-logo';
+  lb.style.left=dstLogo.l+'px';lb.style.top=dstLogo.t+'px';
+  lb.style.width=dstLogo.w+'px';lb.style.height=dstLogo.h+'px';
+  lb.appendChild(stage); /* 唯一 logo 从启动页移入飞行层，流光 svg 随之而来 */
+  stage.style.width='100%';stage.style.height='100%';
+  layer.appendChild(lb);
+  var tb=document.createElement('div');
+  tb.className='morph-box morph-title-box';
+  tb.style.left=dstTitle.l+'px';tb.style.top=dstTitle.t+'px';
+  tb.style.width=dstTitle.w+'px';tb.style.height=dstTitle.h+'px';
+  tb.innerHTML='<span class="morph-title">智享全链</span>';
+  layer.appendChild(tb);
+
+  var D=cssVar('--t-shrink',860), ease='cubic-bezier(.65,0,.35,1)';
+  var flyAnims=[];
+  function fly(box,src,dst){
+    var sx=src.w/dst.w, sy=src.h/dst.h;
+    var tx=src.l-dst.l, ty=src.t-dst.t;
+    box.style.transform='translate('+tx+'px,'+ty+'px) scale('+sx+','+sy+')';
+    var a=an(box,[
+      {transform:'translate('+tx+'px,'+ty+'px) scale('+sx+','+sy+')'},
+      {transform:'translate(0px,0px) scale(1,1)'}
+    ],{duration:D,easing:ease,fill:'forwards'});
+    track(a);flyAnims.push(a);
+  }
+  fly(lb,srcLogo,dstLogo);
+  fly(tb,srcTitle,dstTitle);
+
+  addClass(dom.loginWrap,'visible');
+
+  /* ② 落地：唯一 logo 从飞行层移入登录槽位（清除 inline 尺寸，槽位 --logo-h:76px 接管），
+     标题飞行层钉到真身后淡出。流光 svg 全程未被移除 → 连续流动不闪。 */
+  safeTimer(function(){
+    addClass(dom.loginWrap,'morph-land');
+    removeClass(dom.loginWrap,'morph-flight');
+    /* logo 真身归位：重新读取槽位矩形，抵消飞行层残余 scale 差异后落位 */
+    try{flyAnims[0].commitStyles()}catch(e){}
+    try{flyAnims[0].cancel()}catch(e){}
+    var br=lb.getBoundingClientRect(),rr=slot.getBoundingClientRect();
+    var dx=rr.left-br.left,dy=rr.top-br.top;
+    if(Math.abs(dx)>0.3||Math.abs(dy)>0.3){
+      lb.style.transform='translate('+dx.toFixed(2)+'px,'+dy.toFixed(2)+'px)';
+    }
+    /* 把唯一 logo 落回槽位：清除飞行 inline 样式，恢复由槽位 CSS 控制尺寸 */
+    stage.style.width='';stage.style.height='';
+    slot.appendChild(stage);
+    /* 标题飞行层钉到真身后淡出 */
+    try{flyAnims[1].commitStyles()}catch(e){}
+    try{flyAnims[1].cancel()}catch(e){}
+    var tbr=tb.getBoundingClientRect(),trr=loginTitle.getBoundingClientRect();
+    var tdx=trr.left-tbr.left,tdy=trr.top-tbr.top;
+    if(Math.abs(tdx)>0.3||Math.abs(tdy)>0.3)tb.style.transform='translate('+tdx.toFixed(2)+'px,'+tdy.toFixed(2)+'px)';
+    layer.style.transition='opacity 280ms var(--ease-out)';layer.style.opacity='0';
+    safeTimer(function(){if(layer.parentNode)layer.parentNode.removeChild(layer)},290);
+    onArrive();
+  },Math.round(D+20));
+}
+function enterLogin(){
+  removeClass(dom.readyArea,'visible');
+  morphToLogin(function(){
+    state.phase=PHASE.LOGIN;
+    safeTimer(function(){dom.passwordInput.focus()},220)
+  });
+}
+
+/* 登录/注册成功：以数字员工圆点加载代替跳转过渡 */
+function enterDotsBridge(){
+  state.redirected=true;state.jumping=true;clearAllTimers();
+  stopFlow();
+  removeClass(dom.loginWrap,'visible');
+  var dots=dom.agentDots.children,i;
+  for(i=0;i<DOT_COUNT;i++){removeClass(dots[i],'lit');removeClass(dots[i],'violet')}
+  removeClass(dom.agentDots,'all-lit');removeClass(dom.agentDots,'dots-float');
+  dom.agentLabel.textContent='数字员工唤醒中';dom.agentLabel.style.color='';
+  addClass(dom.dotsWrap,'visible');addClass(dom.statusText,'visible');
+  dom.statusSpan.textContent='正在进入工作台';
+  for(i=0;i<DOT_COUNT;i++){(function(idx){safeTimer(function(){
+    addClass(dots[idx],'lit');updateAgentLabel(idx+1)
+  },idx*45)})(i)}
+  safeTimer(function(){window.location.href=WORKBENCH},DOT_COUNT*45+520)
+}
+
+function runSequence(){
+  if(state.running)return;state.running=true;
+  commitAnims();clearAnims();
+  if(reduced()){
+    addClass(dom.bg,'visible');addClass(dom.noise,'visible');addClass(dom.brandLogo,'visible');addClass(dom.logoSvg,'done');
+    addClass(dom.brandLogoWrap,'lit');addClass(dom.titleWrap,'visible');addClass(dom.subtitle,'visible');
+    addClass(dom.dotsWrap,'visible');addClass(dom.statusText,'visible');addClass(dom.footer,'visible');
+    for(var i=0;i<DOT_COUNT;i++)addClass(dom.agentDots.children[i],'lit');
+    addClass(dom.agentDots,'all-lit');updateAgentLabel(14);safeTimer(function(){enterReady()},100);return}
+  /* 背景与装饰 */
+  addClass(dom.bg,'visible');addClass(dom.noise,'visible');
+  safeTimer(function(){addClass(dom.splashParticles,'active')},200);
+  safeTimer(function(){addClass(dom.footer,'visible')},400);
+  /* logo 点亮：先矢量描边生长，完成实体淡入 + 光影滚动；其余元素等描边完成后依次进场 */
+  if(!drawPlan)drawPlan=buildDrawPlan();
+  var DRAW_END=220+Math.round(drawPlan?drawPlan.strokeEnd+drawPlan.hold:1740)+150; // 220 起始余量 + 逐笔书写 + 轮廓停顿 + 150 缓冲
+  safeTimer(function(){addClass(dom.brandLogoWrap,'lit');addClass(dom.brandLogoWrap,'breath-active');playStrokeDraw(onDrawComplete)},220);
+  safeTimer(function(){addClass(dom.titleWrap,'visible')},DRAW_END);
+  safeTimer(function(){addClass(dom.subtitle,'visible')},DRAW_END+260);
+  safeTimer(function(){addClass(dom.dotsWrap,'visible');addClass(dom.statusText,'visible');
+    switchStatus(0);
+    for(var i=0;i<DOT_COUNT;i++){(function(idx){safeTimer(function(){
+      var dot=dom.agentDots.children[idx];addClass(dot,'lit');
+      updateAgentLabel(idx+1);
+      if(idx===4)switchStatus(1);
+      if(idx===DOT_COUNT-1)safeTimer(function(){switchStatus(2);addClass(dom.agentDots,'all-lit');addClass(dom.agentDots,'dots-float')},120)
+    },idx*STAGGER_MS)})(i)}
+  },DRAW_END+360);
+  safeTimer(function(){enterReady()},DRAW_END+360+(DOT_COUNT*STAGGER_MS)+420);
+  /* 安全网：书写/填充动画异常中断时，确保 logo 实体最终呈现 */
+  safeTimer(function(){if(dom.logoSvg&&!dom.logoSvg.classList.contains('done')){addClass(dom.logoSvg,'done');addClass(dom.brandLogo,'visible')}},DRAW_END+1100)
+}
+
+/* ============ 表单 ============ */
+var toastTimer=null;
+function showToast(text,icon){if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
+  dom.toastText.textContent=text;dom.toastIcon.textContent=icon||'\u2713';addClass(dom.toast,'visible');
+  toastTimer=setTimeout(function(){removeClass(dom.toast,'visible');toastTimer=null},TOAST_MS)}
+function shakeField($i){if(!$i)return;removeClass($i,'shake');void $i.offsetWidth;addClass($i,'shake');addClass($i,'has-error')}
+function clearError($i,$e){removeClass($i,'has-error');removeClass($i,'shake');removeClass($e,'visible')}
+function showError($i,$e,msg){if(msg)$e.textContent=msg;shakeField($i);setTimeout(function(){addClass($e,'visible')},50)}
+function handleLogin(){
+  if(state.submitting||state.redirected)return;
+  var acc=(dom.accountInput.value||'').trim(),pwd=(dom.passwordInput.value||'').trim(),err=false;
+  clearError(dom.accountInput,dom.accountError);clearError(dom.passwordInput,dom.passwordError);
+  if(!acc){showError(dom.accountInput,dom.accountError,'请输入账号');err=true}
+  if(!pwd){showError(dom.passwordInput,dom.passwordError,'请输入密码');err=true}
+  if(err)return;
+  state.submitting=true;state.phase=PHASE.LOGIN;addClass(dom.loginBtn,'loading');addClass(dom.btnText,'hide');
+  setTimeout(function(){realLogin(acc,pwd)},LOADING_MS)}
+function realLogin(acc,pwd){
+  fetch('https://api.onepan.cn/api/admin/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:acc,password:pwd})})
+    .then(function(r){return r.json().then(function(j){return {ok:r.ok,body:j}}).catch(function(){return {ok:r.ok,body:{}}})})
+    .then(function(res){
+      var b=res.body||{},d=b.data||{};
+      var token=d.token,buser=d.user;
+      if(!res.ok||!token){throw new Error(b.message||b.msg||'账号或密码错误')}
+      try{localStorage.setItem('zxql_cred',JSON.stringify({u:acc,p:pwd}))}catch(e){}
+      try{localStorage.setItem('admin_auth',JSON.stringify({token:token,user:buser}))}catch(e){}
+      removeClass(dom.loginBtn,'loading');addClass(dom.loginBtn,'success');
+      setTimeout(function(){addClass(dom.card,'success-transition')},200);setTimeout(function(){window.location.href=WORKBENCH},1200)
+    })
+    .catch(function(err){
+      removeClass(dom.loginBtn,'loading');removeClass(dom.btnText,'hide');state.submitting=false;
+      showToast((err&&err.message)?err.message:'登录失败，请稍后重试','\u2715')
+    })}
+function autoEnter(){
+  var c=savedCred();
+  if(!c){enterLogin();return}
+  dom.statusSpan.textContent='检测到已保存账号，正在进入…';
+  fetch('https://api.onepan.cn/api/admin/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:c.u,password:c.p})})
+    .then(function(r){return r.json().then(function(j){return {ok:r.ok,body:j}}).catch(function(){return {ok:r.ok,body:{}}})})
+    .then(function(res){var b=res.body||{},d=b.data||{},tk=d.token;if(!res.ok||!tk){throw new Error('auth failed')}try{localStorage.setItem('admin_auth',JSON.stringify({token:tk,user:d.user}))}catch(e){}window.location.href=WORKBENCH})
+    .catch(function(){try{localStorage.removeItem('zxql_cred')}catch(e){}enterLogin()})
+}
+function handleRegister(){
+  if(state.submitting||state.redirected)return;
+  var acc=(dom.regAccountInput.value||'').trim(),pwd=(dom.regPasswordInput.value||'').trim(),cfm=(dom.regConfirmInput.value||'').trim(),err=false;
+  clearError(dom.regAccountInput,dom.regAccountError);clearError(dom.regPasswordInput,dom.regPasswordError);clearError(dom.regConfirmInput,dom.regConfirmError);
+  if(!acc){showError(dom.regAccountInput,dom.regAccountError,'请输入账号');err=true}
+  if(!pwd){showError(dom.regPasswordInput,dom.regPasswordError,'请输入密码');err=true}
+  if(!cfm){showError(dom.regConfirmInput,dom.regConfirmError,'请确认密码');err=true}
+  if(pwd&&cfm&&pwd!==cfm){showError(dom.regConfirmInput,dom.regConfirmError,'两次密码不一致');err=true}
+  if(err)return;
+  state.submitting=true;addClass(dom.registerBtn,'loading');addClass(dom.regBtnText,'hide');
+  setTimeout(function(){realRegister(acc,pwd)},LOADING_MS)}
+function realRegister(acc,pwd){
+  function fail(msg){removeClass(dom.registerBtn,'loading');removeClass(dom.regBtnText,'hide');state.submitting=false;showToast(msg||'注册失败，请稍后重试','\u2715')}
+  if(!/^1\d{10}$/.test(acc)){fail('请输入 11 位手机号作为注册账号');return}
+  fetch('https://api.onepan.cn/api/tenant/register/config')
+    .then(function(r){return r.json()})
+    .then(function(cfg){
+      if(cfg&&cfg.data&&cfg.data.smsVerifyEnabled){fail('当前开启短信验证，请前往完整注册页');setTimeout(function(){window.location.href='/register'},1600);return}
+      return fetch('https://api.onepan.cn/api/tenant/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({companyName:acc+'商户',contactMobile:acc,adminUsername:acc,adminPassword:pwd,contactPerson:acc})})
+        .then(function(r){return r.json().then(function(j){return {ok:r.ok,body:j}}).catch(function(){return {ok:r.ok,body:{}}})})
+        .then(function(res){var b=res.body||{};if(!res.ok||b.success===false){fail(b.message||b.msg||'注册失败');return}
+          removeClass(dom.registerBtn,'loading');addClass(dom.registerBtn,'success');showToast('申请已提交，等待平台审核','\u2713');setTimeout(function(){switchToLogin()},1800)})
+    })
+    .catch(function(){fail('网络异常，请稍后重试')})
+}
+function switchToRegister(){addClass(dom.loginView,'hidden-view');removeClass(dom.loginView,'active-view');removeClass(dom.registerView,'hidden-view');addClass(dom.registerView,'active-view');safeTimer(function(){dom.regAccountInput.focus()},300)}
+function switchToLogin(){addClass(dom.registerView,'hidden-view');removeClass(dom.registerView,'active-view');removeClass(dom.loginView,'hidden-view');addClass(dom.loginView,'active-view');safeTimer(function(){dom.passwordInput.focus()},300)}
+/* 小眼睛只在密码框有内容时出现（空态隐藏） */
+function syncEye(){var e=document.getElementById('eyeBtn');if(!e)return;if((dom.passwordInput.value||'').length){addClass(e,'show')}else{removeClass(e,'show')}}
+function bindEvents(){
+  dom.loginBtn.addEventListener('click',function(e){e.preventDefault();handleLogin()});
+  [dom.accountInput,dom.passwordInput].forEach(function(i){i.addEventListener('keydown',function(e){if(e.key==='Enter')handleLogin()})});
+  dom.accountInput.addEventListener('input',function(){clearError(dom.accountInput,dom.accountError)});
+  dom.passwordInput.addEventListener('input',function(){clearError(dom.passwordInput,dom.passwordError);syncEye()});
+  dom.registerBtn.addEventListener('click',function(e){e.preventDefault();handleRegister()});
+  [dom.regAccountInput,dom.regPasswordInput,dom.regConfirmInput].forEach(function(i){i.addEventListener('keydown',function(e){if(e.key==='Enter')handleRegister()})});
+  dom.regAccountInput.addEventListener('input',function(){clearError(dom.regAccountInput,dom.regAccountError)});
+  dom.regPasswordInput.addEventListener('input',function(){clearError(dom.regPasswordInput,dom.regPasswordError)});
+  dom.regConfirmInput.addEventListener('input',function(){clearError(dom.regConfirmInput,dom.regConfirmError)});
+  dom.toRegisterBtn.addEventListener('click',function(e){e.preventDefault();switchToRegister()});
+  dom.toLoginBtn.addEventListener('click',function(e){e.preventDefault();switchToLogin()});
+  var eye=document.getElementById('eyeBtn');if(eye)eye.addEventListener('click',function(e){e.preventDefault();var on=dom.passwordInput.type==='password';dom.passwordInput.type=on?'text':'password';if(on){eye.classList.add('is-on')}else{eye.classList.remove('is-on')}eye.setAttribute('aria-label',on?'隐藏密码':'显示密码');eye.title=on?'隐藏密码':'显示密码'});
+  var fl=document.getElementById('forgotLink');if(fl)fl.addEventListener('click',function(e){e.preventDefault();showToast('请联系租户管理员重置密码','\u2139')});
+  dom.meterH.addEventListener('click',function(){dom.meter.classList.toggle('hide')});
+  dom.rmBtn.addEventListener('click',function(){state.RM=!state.RM;dom.rmBtn.textContent=state.RM?'恢复正常':'减弱动效';updateMeter();replay()});
+  dom.replayBtn.addEventListener('click',function(){replay()});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!state.completed)enterReady();if(e.key==='r'&&state.completed)replay()});
+  setTimeout(syncEye,0);
+}
+function replay(){
+  clearAllTimers();commitAnims();clearAnims();
+  state.completed=false;state.running=false;state.redirected=false;state.phase=PHASE.SPLASH;document.body.classList.remove('phase-gate');
+  /* 复位所有阶段 */
+  ['brandLogo','titleWrap','subtitle','dotsWrap','statusText','footer'].forEach(function(k){removeClass(dom[k],'visible')});
+  removeClass(dom.bg,'visible');removeClass(dom.noise,'visible');removeClass(dom.splashParticles,'active');
+  removeClass(dom.animPhase,'hidden');removeClass(dom.animPhase,'morphing');removeClass(dom.readyArea,'visible');removeClass(dom.loginWrap,'visible');
+  removeClass(dom.loginWrap,'morph-measure');removeClass(dom.loginWrap,'morph-flight');removeClass(dom.loginWrap,'morph-land');
+  var _ml=document.getElementById('morphLayer');if(_ml&&_ml.parentNode)_ml.parentNode.removeChild(_ml);
+  /* 唯一 logo 归位：从登录槽移回启动页原始父级，清除飞行 inline 样式 */
+  if(dom.logoStage&&dom.logoStageHome&&dom.logoStage.parentNode!==dom.logoStageHome){
+    dom.logoStage.style.width='';dom.logoStage.style.height='';dom.logoStage.style.transform='';
+    dom.logoStageHome.appendChild(dom.logoStage)
+  }
+  removeClass(dom.statusText,'ready');removeClass(dom.brandLogoWrap,'lit');removeClass(dom.brandLogoWrap,'breath-active');
+  /* 复位描边层：SVG 显示、描边归零、填充清空、描边恢复 */
+  stopFlow();
+  if(penRaf){cancelAnimationFrame(penRaf);penRaf=0}
+  var _pt=dom.logoSvg&&dom.logoSvg.querySelector('.pen-tip');if(_pt)_pt.style.opacity='0';
+  removeClass(dom.logoSvg,'done');
+  dom.strokePaths.forEach(function(p){p.style.strokeDashoffset='1';p.style.fillOpacity='0';p.style.strokeOpacity='1'});
+  for(var i=0;i<dom.agentDots.children.length;i++){var d=dom.agentDots.children[i];removeClass(d,'lit');removeClass(d,'violet')}
+  removeClass(dom.agentDots,'all-lit');removeClass(dom.agentDots,'dots-float');dom.agentLabel.textContent='数字员工唤醒中';dom.agentLabel.style.color='';
+  dom.statusSpan.textContent=STATUS_STEPS[0];
+  safeTimer(runSequence,80)
+}
+
+function init(){
+  cacheDom();drawPlan=buildDrawPlan();buildDots();buildParticles();splitTitle();splitLoginTitle();splitSubtitle();buildCardStagger();bindEvents();updateMeter();initParallax();
+  rafId=requestAnimationFrame(meter);
+  safeTimer(runSequence,60)
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+
+/* 测试钩子 */
+window.__splash={
+  get state(){return {phase:state.phase,completed:state.completed,running:state.running,redirected:state.redirected,
+    RM:state.RM,autoFade:state.autoFade,reducedMotion:state.reducedMotion,logged:!!readAuth(),
+    target:readAuth()?WORKBENCH:'(页内登录视图)',NO_DIRECT:NO_DIRECT}},
+  play:replay,finish:enterReady,budgetHit:function(dt){win.length=0;return (function(){var hit=false;if(dt>28)hit=true;return hit})()},
+  resetBudget:function(){win.length=0;okRun=0;jank=0;state.autoFade=false}};
+})();
+</script>
+</body>
+</html>

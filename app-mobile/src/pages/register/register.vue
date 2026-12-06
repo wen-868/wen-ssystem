@@ -1,12 +1,10 @@
 <template>
-  <view class="register-page">
-    <!-- 顶部品牌区 -->
+  <view class="register-page zxql-frozen-login">
     <view class="brand-section">
-      <view class="brand-logo-wrap">
-        <image class="brand-logo" src="/static/logo.png" mode="aspectFit" />
-      </view>
-      <text class="brand-title">注册智享全链</text>
-      <text class="brand-subtitle">开通商户账号，开启数字化经营</text>
+      <image class="brand-logo" src="/static/logo.png" mode="aspectFit" />
+      <text class="brand-title">智享全链</text>
+      <text class="brand-subtitle">创建账号</text>
+      <text class="brand-register-subtitle">开通你的智享全链工作台</text>
     </view>
 
     <!-- 表单区域 -->
@@ -18,7 +16,7 @@
             class="form-input"
             v-model="registerForm.mobile"
             type="number"
-            placeholder="手机号"
+            placeholder="商户名 / 手机号"
             placeholder-class="input-placeholder"
             maxlength="11"
             @input="clearError('mobile')"
@@ -34,7 +32,7 @@
             class="form-input"
             v-model="registerForm.password"
             :type="showPassword ? 'text' : 'password'"
-            placeholder="设置密码（8-32位）"
+            placeholder="请输入密码"
             placeholder-class="input-placeholder"
             @input="clearError('password')"
           />
@@ -63,7 +61,7 @@
             class="form-input"
             v-model="registerForm.confirmPassword"
             :type="showConfirmPassword ? 'text' : 'password'"
-            placeholder="确认密码"
+            placeholder="请再次输入密码"
             placeholder-class="input-placeholder"
             @input="clearError('confirmPassword')"
           />
@@ -80,9 +78,7 @@
             <image v-if="registerForm.agreement" class="checkbox-icon ic" src="/static/icons/ic/check.svg" mode="aspectFit"/>
           </view>
           <text class="agreement-text">我已阅读并同意</text>
-          <text class="agreement-link">《用户服务协议》</text>
-          <text class="agreement-text">和</text>
-          <text class="agreement-link">《隐私政策》</text>
+          <text class="agreement-link">《用户服务协议》和《隐私政策》</text>
         </view>
         <view class="field-error" v-if="errors.agreement">
           <text class="error-text">{{ errors.agreement }}</text>
@@ -227,6 +223,13 @@ function goLogin() {
 </script>
 
 <style lang="scss" scoped>
+.zxql-frozen-login { background: #fafafa; }
+.zxql-frozen-login .brand-section { padding-top: 64rpx; padding-bottom: 24rpx; }
+.zxql-frozen-login .brand-logo { width: 216rpx; height: 152rpx; margin-bottom: 12rpx; }
+.zxql-frozen-login .brand-title { color: #171717; letter-spacing: 8rpx; margin-bottom: 8rpx; }
+.zxql-frozen-login .brand-subtitle { color: #171717; font-weight: 700; }
+.zxql-frozen-login .brand-register-subtitle { font-size: 24rpx; color: #a3a3a3; margin-top: 8rpx; }
+.zxql-frozen-login .form-card { border-radius: 0; background: transparent; box-shadow: none; }
 .register-page {
   min-height: 100vh;
   background: linear-gradient(180deg, $uni-color-primary-active 0%, $uni-color-primary 52%, $uni-color-primary-soft 100%);
