@@ -4,9 +4,9 @@ import { item, type ManifestGroup } from "./types";
 export const MANUAL_GROUPS_A: ManifestGroup[] = [
   {
     groupCode: "wb.dashboard",
-    title: "工作台",
+    title: "工作流",
     items: [
-      item("web.dashboard", "dashboard", "/dashboard", "工作台", () => import("../../views/dashboard/Dashboard.vue")),
+      item("web.dashboard", "dashboard", "/dashboard", "工作流", () => import("../../views/dashboard/Dashboard.vue")),
     ],
   },
   {

@@ -6,7 +6,7 @@ import type { ParityManualEntry } from "./capability-types";
 export const PARITY_BASELINE = "45b8cf1507dc6706ce512c1647770555d2da9234";
 
 export const PARITY_MANUAL_ENTRIES: readonly ParityManualEntry[] = [
-  { menuCode: "web.dashboard", title: "工作台", routeName: "dashboard", ownerDomain: "工作台", page: "views/dashboard/Dashboard.vue", actionCount: 0, actionIds: [], status: "PLANNED" },
+  { menuCode: "web.dashboard", title: "工作流", routeName: "dashboard", ownerDomain: "工作流", page: "views/dashboard/Dashboard.vue", actionCount: 0, actionIds: [], status: "PLANNED" },
   { menuCode: "web.order.list", title: "订单列表", routeName: "orders", ownerDomain: "订单管理", page: "views/order/Orders.vue", actionCount: 0, actionIds: [], status: "PLANNED" },
   { menuCode: "web.order.board", title: "订单看板", routeName: "order-board", ownerDomain: "订单管理", page: "views/order/OrderBoardView.vue", actionCount: 0, actionIds: [], status: "PLANNED" },
   { menuCode: "web.order.aftersale", title: "订单售后", routeName: "order-aftersale", ownerDomain: "订单管理", page: "views/order/OrderAftersaleView.vue", actionCount: 3, actionIds: ["aftersale.approve_create","aftersale.complete_create","aftersale.reject_create"], status: "PLANNED" },

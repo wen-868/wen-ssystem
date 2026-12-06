@@ -568,7 +568,7 @@ async function approveCard(card: WbApprovalCard): Promise<void> {
       ...executedApprovals.value,
     ];
     await refreshApprovals();
-    approvalNotice.value = `已通过「${card.title}」${operationId ? `（操作号 ${operationId}）` : ""} · 结果已回流工作台`;
+    approvalNotice.value = `已通过「${card.title}」${operationId ? `（操作号 ${operationId}）` : ""} · 结果已回流工作流`;
   } catch (err) {
     approvalActionError.value = `确认执行失败：${err instanceof Error ? err.message : String(err)}（操作未生效，可重试）`;
   } finally {

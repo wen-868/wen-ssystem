@@ -12,7 +12,7 @@
         </div>
 
         <h1 class="brand-title">批零一体 SaaS 即时零售中台</h1>
-        <p class="brand-subtitle">一个账号，工作台与收银台一体贯通</p>
+        <p class="brand-subtitle">一个账号，工作流与收银台一体贯通</p>
 
         <div class="brand-features">
           <div class="feature-item">
@@ -62,7 +62,7 @@
     <!-- 右侧登录表单 -->
     <div class="login-panel">
       <div class="login-box">
-        <h2 class="login-title">登录工作台</h2>
+        <h2 class="login-title">登录工作流</h2>
 
         <el-form
           ref="loginFormRef"

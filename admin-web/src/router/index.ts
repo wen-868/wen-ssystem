@@ -97,7 +97,7 @@ const routes = [
     meta: { requiresAuth: true },
     children: [
       // 1. 工作台
-      { path: "dashboard", name: "dashboard", component: () => import("../views/dashboard/Dashboard.vue"), meta: { roles: ["SUPER_ADMIN", "STORE_MANAGER"], title: "工作台", icon: DataAnalysis } },
+      { path: "dashboard", name: "dashboard", component: () => import("../views/dashboard/Dashboard.vue"), meta: { roles: ["SUPER_ADMIN", "STORE_MANAGER"], title: "工作流", icon: DataAnalysis } },
       { path: "todo-list", name: "todo-list", component: () => import("../views/dashboard/TodoList.vue"), meta: { roles: ["SUPER_ADMIN", "STORE_MANAGER"], title: "待办事项", icon: List } },
       { path: "quick-entries", name: "quick-entry-config", component: () => import("../views/dashboard/QuickEntryConfig.vue"), meta: { roles: ["SUPER_ADMIN"], title: "快捷入口配置", icon: Grid } },
       { path: "messages", name: "message-center", component: () => import("../views/dashboard/MessageCenter.vue"), meta: { roles: ["SUPER_ADMIN", "STORE_MANAGER"], title: "消息中心", icon: Bell } },

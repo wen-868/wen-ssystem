@@ -15,10 +15,10 @@
         class="wb-rail-item"
         :class="{ on: railKey === 'desk', alert: feedAlert }"
         data-rail-key="desk"
-        :title="feedAlert ? '工作台 · 有新动态，点开查看' : '工作台 · 信息流'"
+        :title="feedAlert ? '工作流 · 有新动态，点开查看' : '工作流 · 信息流'"
         @click="goDeskHome"
       >
-        <el-icon :size="17"><MagicStick /></el-icon><span>工作台</span>
+        <el-icon :size="17"><MagicStick /></el-icon><span>工作流</span>
       </button>
       <!-- 11 个一级业务模块：顺序与文案一律取原型真相源，可见性仍由 meta.roles 派生 -->
       <button
@@ -124,6 +124,7 @@
       @open-employee="openAiEmployee"
       @conversation-mutated="handleConversationMutated"
       @employee-mutated="handleEmployeeMutated"
+      @open-ai-office="handleOpenAiOffice"
       @collapse="sideCollapsed = !sideCollapsed"
     />
 
@@ -906,7 +907,7 @@ function groupIcon(groupCode: string): Component {
 const selectedGroupLabel = computed(() => {
   const decorated = railModules.value.find((group) => group.groupCode === selectedGroupCode.value);
   if (decorated) return decorated.protoLabel;
-  return railGroups.value.find((group) => group.groupCode === selectedGroupCode.value)?.title ?? "工作台";
+  return railGroups.value.find((group) => group.groupCode === selectedGroupCode.value)?.title ?? "工作流";
 });
 
 const AI_LAST_CONVERSATION_KEY = "wb.ai.current.conversation";
@@ -972,6 +973,21 @@ function handleEmployeeMutated(payload: EmployeeMutation): void {
   }
 }
 
+/**
+ * AI 办公二级菜单（R2）：文档/表格/汇报助手后端能力尚未交付，
+ * 按卡面 fail-closed 明确标注「未接入」，不静默成功、不伪造会话。
+ * AI 对话由 Subnav 内部切到「对话」页签并新建会话处理，不发到此。
+ */
+const AI_OFFICE_CAPABILITY_LABEL: Record<"doc" | "sheet" | "report", string> = {
+  doc: "文档助手",
+  sheet: "表格助手",
+  report: "汇报助手",
+};
+function handleOpenAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
+  if (tool === "chat") return;
+  ElMessage.warning(`${AI_OFFICE_CAPABILITY_LABEL[tool]}尚未接入后端能力，暂不可用（未生效）`);
+}
+
 function persistChatState(): void {
   try {
     localStorage.setItem(AI_LAST_CONVERSATION_KEY, currentAiConversationId.value);
@@ -993,15 +1009,15 @@ const topTitle = computed(() => {
   // 若继续用 route.meta.title，会与二级栏激活卡、业务页头形成三重同名标题。
   if (effectiveMode.value === "human") return selectedGroupLabel.value;
   if (face.value === "chat") return activeAiEmployee.value?.name || chatViewTitle.value || "总负责人";
-  // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作台。
+  // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作流。
   // 进入具体二级业务页后 effectiveMode=human，继续由 route.meta.title 提供页面标题。
-  // 工作台位的二级栏已有「工作台/收银台」模式胶囊，顶栏再叫「工作台」会形成重复标题。
-  return selectedGroupLabel.value === "工作台" ? "经营总览" : selectedGroupLabel.value;
+  // 工作台位的二级栏已有「工作流/收银台」模式胶囊，顶栏再叫「工作流」会形成重复标题。
+  return (selectedGroupLabel.value === "工作流" || selectedGroupLabel.value === "工作台") ? "经营总览" : selectedGroupLabel.value;
 });
 
 const pageTitle = computed(() => {
   const metaTitle = route.meta?.title;
-  return typeof metaTitle === "string" && metaTitle ? metaTitle : "工作台";
+  return typeof metaTitle === "string" && metaTitle ? metaTitle : "工作流";
 });
 
 /**
@@ -1393,7 +1409,7 @@ html[data-wb-theme="dark"] .wb-shell {
 /* 折叠态保留 56px 可见条（原型 .side 折叠后实测 56，不是 0）—— collapsing 到 0 会让
    二级入口彻底不可达，与原型「可折叠但仍在」的语义不符。 */
 .wb-shell.side-hidden {
-  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 56px) minmax(0, 1fr) var(--wb-task-center-w, 300px);
+  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-w, 300px);
 }
 /* 任务中心收起：第 4 列收成 **0px**（UI-PARITY-BASE 卡 §四.1.4 明确「不是 56px 窄条」）。
    与二级栏折叠（56px）口径刻意不同：任务中心重开入口由顶栏 task-center-toggle 承担
@@ -1403,7 +1419,7 @@ html[data-wb-theme="dark"] .wb-shell {
   grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-w, 230px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
 }
 .wb-shell.side-hidden.tc-collapsed {
-  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 56px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
+  grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
 }
 /* 收起态：内容溢出裁掉 + 不做 visibility 切换，保证过渡期间可见滑出 */
 .wb-shell :deep(.wb-subnav.hidden) {
@@ -1667,7 +1683,7 @@ html[data-wb-theme="dark"] .wb-shell {
 }
 .wb-main :deep(.ai-side-panel),
 .wb-view-manual {
-  border-top-left-radius: 16px;
+  border-top-left-radius: 0;
   overflow: hidden;
 }
 /* 原型 header.top 实测（Prototype-12 卡面 §三.3：顶栏 42px）；
@@ -1833,11 +1849,11 @@ html[data-wb-theme="dark"] .wb-shell {
 /* 工作区画布与右侧任务中心拼成一体：中间接缝必须方角，圆角只留在最外侧。
    任务中心展开时，工作区只圆左侧；任务中心收起后，工作区成为最右列，再恢复右侧圆角。 */
 .wb-view {
-  border-radius: 16px 0 0 16px;
+  border-radius: 0;
   overflow: hidden;
 }
 .wb-shell.tc-collapsed .wb-view {
-  border-radius: 16px;
+  border-radius: 0 16px 16px 0;
 }
 .wb-view-manual.shown {
   overflow: auto;
@@ -2017,3 +2033,6 @@ html[data-wb-theme="dark"] .wb-shell {
   pointer-events: none;
 }
 </style>
+
+
+

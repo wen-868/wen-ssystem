@@ -18,7 +18,7 @@
       >
         <WorkbenchChromeToggleIcon :mirrored="collapsed" />
       </button>
-      <div v-if="!collapsed" class="sn-mode-seg" role="group" aria-label="工作台/收银台切换" data-testid="mode-seg">
+      <div v-if="!collapsed" class="sn-mode-seg" role="group" aria-label="工作流/收银台切换" data-testid="mode-seg">
         <button
           type="button"
           class="sn-mode-seg-item"
@@ -26,7 +26,7 @@
           data-mode-seg="desk"
           @click="$emit('go-desk')"
         >
-          工作台
+          工作流
         </button>
         <button
           type="button"
@@ -40,22 +40,24 @@
       </div>
     </div>
 
-    <!-- 折叠态：只留可点的一级模块缩略条（原型 .side 折叠后仍可见 56px） -->
-    <div v-if="collapsed" class="sn-collapsed" data-testid="second-nav-collapsed-strip">
-      <button
-        v-for="row in stripModules"
-        :key="row.code"
-        type="button"
-        class="sn-strip-item"
-        :class="{ on: row.code === activeGroupCode }"
-        :title="row.label"
-        @click="$emit('pick-group', row.code)"
-      >
-        {{ row.short }}
-      </button>
-    </div>
-
-    <template v-else>
+      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->
+      <div v-if="showAiOfficeZone" class="sn-ai-office" data-testid="ai-office-zone">
+        <div class="sn-title sn-ai-office-title">AI 办公</div>
+        <div class="sn-grid sn-ai-office-grid">
+          <button
+            v-for="tool in AI_OFFICE_TOOLS"
+            :key="tool.key"
+            type="button"
+            class="sn-card sn-ai-office-card"
+            :data-ai-office="tool.key"
+            :title="tool.desc"
+            @click="handleAiOffice(tool.key)"
+          >
+            <el-icon class="sn-card-ic" :size="16"><component :is="aiOfficeIcon(tool.icon)" /></el-icon>
+            <span class="sn-card-tx">{{ tool.label }}</span>
+          </button>
+        </div>
+      </div>
       <!--
         ══ 常用功能区（原型 #subZone · L130）══
         原型 quick 态的列内次序是硬约束：
@@ -82,15 +84,14 @@
           </button>
         </div>
 
-        <p v-if="productionCards.length === 0 && (mode === 'quick' || realEntries.length === 0)" class="sn-empty">
+        <!-- F01 §必做6：常用功能恒为 6 项，quick 态不再有“暂无常用功能”空态。 -->
+        <p v-if="productionCards.length === 0 && mode === 'module' && realEntries.length === 0" class="sn-empty">
           {{
             menuState === "loading"
               ? "正在读取导航…"
               : menuState === "error"
                 ? "导航暂不可用"
-                : mode === "quick"
-                  ? "暂无常用功能，使用后会自动按频率排列"
-                  : "当前角色暂无已接入入口"
+                : "当前角色暂无已接入入口"
           }}
         </p>
       </div>
@@ -266,8 +267,6 @@
         </div>
       </div>
 
-    </template>
-
     <el-dialog
       v-model="employeeDialogOpen"
       title="新增数字员工"
@@ -441,6 +440,7 @@ const emit = defineEmits<{
     department?: string;
     collaborators: Array<{ employeeUid: string; name: string; post: string }>;
   }): void;
+  (event: "open-ai-office", tool: "chat" | "doc" | "sheet" | "report"): void;
   (event: "collapse"): void;
   (event: "pick-group", groupCode: string): void;
   (event: "go-desk"): void;
@@ -474,10 +474,19 @@ const productionCards = computed<ProductionCard[]>(() => {
     // 二级栏平铺：模块态只用下方单一入口网格，不再拆「精选卡 + 其余入口」两段
     return [];
   }
-  const eligible = props.groups
+  const manifestEntries = props.groups
     .flatMap((group) => group.items)
-    .filter((item) => Boolean(item.routeName && props.productionSnapshot.routeNames.has(item.routeName)));
-  return rankFrequentMenuItems(eligible, props.menuUsage ?? {}).map((item) => ({
+    .filter((item) => Boolean(item.routeName));
+  const bridged = manifestEntries.filter((item) => props.productionSnapshot.routeNames.has(item.routeName as string));
+  /**
+   * F01 §必做6：常用功能固定展示 6 项，不得空态/报错。
+   * 服务端菜单桥（/menus/user）为空或加载失败时，bridge 交集为 0；若仍按交集渲染，
+   * 第二列会塌成「暂无常用功能 / 当前角色暂无已接入入口」——正是用户点名误报。
+   * 交集非空时仍优先交集（保持菜单治理口径）；交集为空时回落到**角色已可见的
+   * manifest 入口**（props.groups 已按 meta.roles 裁剪，不放开无权模块），六宫格恒非空。
+   */
+  const source = bridged.length > 0 ? bridged : manifestEntries;
+  return rankFrequentMenuItems(source, props.menuUsage ?? {}).slice(0, 6).map((item) => ({
     label: item.title,
     routeName: item.routeName as string,
     path: item.path ?? null,
@@ -504,10 +513,26 @@ const dedupedRealEntries = computed(() => {
 });
 const shownRealEntries = computed(() => (expanded.value ? dedupedRealEntries.value : dedupedRealEntries.value.slice(0, 8)));
 
-// ── 折叠态缩略条 ──
-const stripModules = computed(() =>
-  props.groups.map((g) => ({ code: g.groupCode, label: g.title, short: g.title.slice(0, 2) })),
-);
+// ── AI 办公入口（R2：工作流下二级菜单，与现有布局融合；缺能力 fail-closed） ──
+const AI_OFFICE_TOOLS = [
+  { key: "chat" as const, label: "AI 对话/数字员工", icon: "ChatDotRound", desc: "与数字员工对话协作" },
+  { key: "doc" as const, label: "文档助手", icon: "Document", desc: "Word/报告生成（后端能力就绪后接入）" },
+  { key: "sheet" as const, label: "表格助手", icon: "Grid", desc: "Excel/表格分析（后端能力就绪后接入）" },
+  { key: "report" as const, label: "汇报助手", icon: "DataAnalysis", desc: "汇总分析输出（后端能力就绪后接入）" },
+] as const;
+const showAiOfficeZone = computed(() => props.mode !== "pos");
+function aiOfficeIcon(icon: string) {
+  return (CARD_ICONS as any)[icon] || Grid;
+}
+function handleAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
+  if (tool === "chat") {
+    selectSideTab("对话");
+    emit("new-chat");
+    return;
+  }
+  emit("open-ai-office", tool);
+}
+
 
 /**
  * 常用功能卡图标：原型 QUICK 每项带 16px 图标（融合版 L2268 起 · renderSubZone L2313），
@@ -521,6 +546,7 @@ const CARD_ICONS: Record<string, Component> = {
   今日晨报: Sunny,
   批量对账: Tickets,
   打印模板: Printer,
+  工作流: Sunny,
   工作台: Sunny,
   订单列表: Tickets,
   订单看板: DataAnalysis,
@@ -1044,15 +1070,6 @@ defineExpose({ keyword });
   box-shadow: 0 1px 4px rgba(10, 12, 16, 0.08);
 }
 
-/* ══ 折叠缩略条 ══ */
-.sn-collapsed {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 .sn-strip-item {
   border: 0;
   background: transparent;
@@ -1654,3 +1671,9 @@ defineExpose({ keyword });
 }
 
 </style>
+
+
+
+
+
+

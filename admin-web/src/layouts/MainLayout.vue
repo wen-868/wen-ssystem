@@ -27,7 +27,7 @@
             class="mode-switch-item"
             :class="{ active: !isCashierMode }"
             @click="exitCashierMode"
-          >工作台</span>
+          >工作流</span>
           <span
             class="mode-switch-item"
             :class="{ active: isCashierMode }"
@@ -94,7 +94,7 @@
         <div class="nav-group">
           <div class="nav-item" :class="{ active: isActive('/dashboard') }" @click="navTo('/dashboard')">
             <el-icon class="nav-icon"><HomeFilled /></el-icon>
-            <span v-show="!isMenuCollapsed" class="nav-label">工作台</span>
+            <span v-show="!isMenuCollapsed" class="nav-label">工作流</span>
           </div>
         </div>
 
