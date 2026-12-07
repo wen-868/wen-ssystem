@@ -300,6 +300,61 @@ await run("模式状态：默认 AI 信息流主面，human ⇄ ai 双向持久�
   return "human ⇄ ai 可持久化";
 });
 
+await run("侧栏开关语义：Subnav 头按钮收一级 rail，顶栏按钮收二级 side，互不重复", () => {
+  const shellSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchShell.vue"), "utf8");
+  const subSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchSubnav.vue"), "utf8");
+  assert.ok(shellSrc.includes("'rail-hidden': railCollapsed"), "Shell 未绑定一级 rail 收起态");
+  assert.ok(shellSrc.includes(':rail-collapsed="railCollapsed"'), "Subnav 未接收 railCollapsed");
+  assert.ok(shellSrc.includes('@toggle-rail="railCollapsed = !railCollapsed"'), "Subnav 头按钮未接一级 rail");
+  assert.ok(shellSrc.includes('@click="sideCollapsed = !sideCollapsed"'), "顶栏按钮未保留二级 side 收起");
+  assert.ok(subSrc.includes(`@click="$emit('toggle-rail')"`), "Subnav 头按钮未发出 toggle-rail");
+  assert.ok(!subSrc.includes(`@click="$emit('collapse')"`), "Subnav 头按钮仍在重复控制二级 side");
+  return "rail ← Subnav 头按钮 / side ← 顶栏按钮";
+});
+
+await run("工作区圆角：展开态只圆左侧，任务中心收起后四角 16px", () => {
+  const shellSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchShell.vue"), "utf8");
+  assert.match(
+    shellSrc,
+    /\.wb-view\s*\{\s*border-radius:\s*16px 0 0 16px;/,
+    "工作区左侧圆角丢失（被回改成方角）",
+  );
+  assert.match(
+    shellSrc,
+    /\.wb-shell\.tc-collapsed \.wb-view\s*\{\s*border-radius:\s*16px;/,
+    "任务中心收起后工作区未恢复四角圆角",
+  );
+  return "16px 0 0 16px / tc-collapsed 16px";
+});
+
+await run("AI 办公二级菜单不得回流（能力归数字员工）", () => {
+  const shellSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchShell.vue"), "utf8");
+  const subSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchSubnav.vue"), "utf8");
+  assert.ok(!subSrc.includes('data-testid="ai-office-zone"'), "AI 办公二级菜单回流");
+  assert.ok(!subSrc.includes("open-ai-office"), "Subnav 仍声明 open-ai-office");
+  assert.ok(!shellSrc.includes("handleOpenAiOffice"), "Shell 仍保留 AI 办公处理器");
+  return "ai-office-zone / handler 零残留";
+});
+
+await run("标题规范：业务页顶栏显示 route.meta.title，页内不再重复页级标题", () => {
+  const shellSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchShell.vue"), "utf8");
+  const cardSrc = readFileSync(path.join(SRC, "components", "PageCard.vue"), "utf8");
+  assert.ok(
+    shellSrc.includes('if (effectiveMode.value === "human") return pageTitle.value;'),
+    "人工业务页顶栏未跟随 route.meta.title（仍显示一级模块名）",
+  );
+  assert.ok(
+    shellSrc.includes('provide("wb-hide-page-card-title", true)'),
+    "Shell 未向 PageCard 下发页级标题去重信号",
+  );
+  assert.ok(cardSrc.includes('inject<boolean>("wb-hide-page-card-title", false)'), "PageCard 未接页级标题去重信号");
+  assert.ok(
+    /\.wb-view-manual\.shown :deep\(\.page-title\)\s*\{\s*display:\s*none;/.test(shellSrc),
+    "业务页内 h2.page-title 未统一隐藏",
+  );
+  return "顶栏承载页面标题，PageCard/.page-title 去重";
+});
+
 const failed = results.filter((result) => !result.ok);
 console.log(`\n小结：${results.length - failed.length} passed / ${failed.length} failed`);
 process.exitCode = failed.length === 0 ? 0 : 1;

@@ -1,9 +1,9 @@
 <template>
   <el-card shadow="never" class="page-card">
-    <template v-if="title || $slots.extra" #header>
+    <template v-if="showTitle || description || $slots.extra" #header>
       <div class="card-header">
         <div class="card-title-wrap">
-          <span v-if="title" class="card-title">{{ title }}</span>
+          <span v-if="showTitle" class="card-title">{{ title }}</span>
           <span v-if="description" class="card-desc">{{ description }}</span>
         </div>
         <div v-if="$slots.extra" class="header-extra">
@@ -16,10 +16,11 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{
-  title?: string;
-  description?: string;
-}>();
+import { computed, inject } from "vue";
+
+const props = defineProps<{ title?: string; description?: string }>();
+const hidePageTitle = inject<boolean>("wb-hide-page-card-title", false);
+const showTitle = computed(() => Boolean(props.title) && !hidePageTitle);
 </script>
 
 <style scoped>

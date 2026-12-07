@@ -12,11 +12,11 @@
         type="button"
         class="sn-collapse"
         data-testid="second-nav-collapse"
-        :aria-label="collapsed ? '展开导航' : '收起导航'"
-        :title="collapsed ? '展开导航' : '收起导航'"
-        @click="$emit('collapse')"
+        :aria-label="railCollapsed ? '展开一级导航' : '收起一级导航'"
+        :title="railCollapsed ? '展开一级导航' : '收起一级导航'"
+        @click="$emit('toggle-rail')"
       >
-        <WorkbenchChromeToggleIcon :mirrored="collapsed" />
+        <WorkbenchChromeToggleIcon :mirrored="railCollapsed" />
       </button>
       <div v-if="!collapsed" class="sn-mode-seg" role="group" aria-label="工作流/收银台切换" data-testid="mode-seg">
         <button
@@ -40,232 +40,214 @@
       </div>
     </div>
 
-      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->
-      <div v-if="showAiOfficeZone" class="sn-ai-office" data-testid="ai-office-zone">
-        <div class="sn-title sn-ai-office-title">AI 办公</div>
-        <div class="sn-grid sn-ai-office-grid">
-          <button
-            v-for="tool in AI_OFFICE_TOOLS"
-            :key="tool.key"
-            type="button"
-            class="sn-card sn-ai-office-card"
-            :data-ai-office="tool.key"
-            :title="tool.desc"
-            @click="handleAiOffice(tool.key)"
-          >
-            <el-icon class="sn-card-ic" :size="16"><component :is="aiOfficeIcon(tool.icon)" /></el-icon>
-            <span class="sn-card-tx">{{ tool.label }}</span>
-          </button>
-        </div>
-      </div>
-      <!--
+    <!--
         ══ 常用功能区（原型 #subZone · L130）══
         原型 quick 态的列内次序是硬约束：
           常用功能卡（.qk-t + .sub-grid）→ 员工/对话栏（#alV21Sidehd）→ 目录（#sessList）
         因此这里只承载「标题 + 卡片网格」，不再兼作整列的滚动容器；
         滚动权交给 .sn-dir（目录），列高恒等于视口高（见 .wb-subnav / .sn-acct）。
       -->
-      <div class="sn-subzone" :class="{ 'is-module': mode === 'module' }" data-testid="second-nav-sub-zone">
-        <div class="sn-title" data-testid="second-nav-sub-title">{{ sectionTitle }}</div>
+    <div class="sn-subzone" :class="{ 'is-module': mode === 'module' }" data-testid="second-nav-sub-zone">
+      <div class="sn-title" data-testid="second-nav-sub-title">{{ sectionTitle }}</div>
 
-        <div class="sn-grid">
-          <button
-            v-for="entry in productionCards"
-            :key="entry.routeName"
-            type="button"
-            class="sn-card"
-            :class="{ active: isActive(entry) }"
-            :data-subnav-route="entry.routeName"
-            :title="entry.label"
-            @click="emitEntry(entry)"
-          >
-            <el-icon class="sn-card-ic" :size="16"><component :is="cardIcon(entry.label)" /></el-icon>
-            <span class="sn-card-tx">{{ entry.label }}</span>
-          </button>
-        </div>
-
-        <!-- F01 §必做6：常用功能恒为 6 项，quick 态不再有“暂无常用功能”空态。 -->
-        <p v-if="productionCards.length === 0 && mode === 'module' && realEntries.length === 0" class="sn-empty">
-          {{
-            menuState === "loading"
-              ? "正在读取导航…"
-              : menuState === "error"
-                ? "导航暂不可用"
-                : "当前角色暂无已接入入口"
-          }}
-        </p>
+      <div class="sn-grid">
+        <button
+          v-for="entry in productionCards"
+          :key="entry.routeName"
+          type="button"
+          class="sn-card"
+          :class="{ active: isActive(entry) }"
+          :data-subnav-route="entry.routeName"
+          :title="entry.label"
+          @click="emitEntry(entry)"
+        >
+          <el-icon class="sn-card-ic" :size="16"><component :is="cardIcon(entry.label)" /></el-icon>
+          <span class="sn-card-tx">{{ entry.label }}</span>
+        </button>
       </div>
 
-      <!--
+      <!-- F01 §必做6：常用功能恒为 6 项，quick 态不再有“暂无常用功能”空态。 -->
+      <p v-if="productionCards.length === 0 && mode === 'module' && realEntries.length === 0" class="sn-empty">
+        {{
+          menuState === "loading"
+            ? "正在读取导航…"
+            : menuState === "error"
+              ? "导航暂不可用"
+              : "当前角色暂无已接入入口"
+        }}
+      </p>
+    </div>
+
+    <!--
         ══ 已接线真实入口（manifest 派生的可用清单）══
         quick 态下它不属于原型列内结构（原型 quick 只有上面四段），会顶掉
         #subZone→#alV21Sidehd→#sessList 的实测坐标，所以这里只在 module / pos 渲染：
         模块态仍需「原型目录之外、本角色实际已接线的入口」可达，能力不因对齐原型结构而退化。
         区域与其 testid（second-nav-real-zone / second-nav-real-toggle）原样保留，未删除。
       -->
-      <div v-if="mode !== 'quick' && realEntries.length > 0" class="sn-zone" data-testid="second-nav-real-zone">
-        <div class="sn-grid sn-grid-real">
-          <button
+    <div v-if="mode !== 'quick' && realEntries.length > 0" class="sn-zone" data-testid="second-nav-real-zone">
+      <div class="sn-grid sn-grid-real">
+        <button
           v-for="entry in shownRealEntries"
-            :key="entry.menuCode"
-            type="button"
-            class="sn-card sn-card-real"
-            :class="{ active: isActive(entry) }"
-            :data-subnav-route="entry.routeName"
-            :title="entry.title"
-            @click="$emit('open', entry)"
-          >
-            <el-icon class="sn-card-ic" :size="16"><component :is="cardIcon(entry.title)" /></el-icon>
-            <span class="sn-card-tx">{{ entry.title }}</span>
-          </button>
-        </div>
-        <button v-if="dedupedRealEntries.length > 8" type="button" class="sn-more" data-testid="second-nav-real-toggle" @click="expanded = !expanded">
-          {{ expanded ? "收起" : `展开全部 ${dedupedRealEntries.length} 项` }}
+          :key="entry.menuCode"
+          type="button"
+          class="sn-card sn-card-real"
+          :class="{ active: isActive(entry) }"
+          :data-subnav-route="entry.routeName"
+          :title="entry.title"
+          @click="$emit('open', entry)"
+        >
+          <el-icon class="sn-card-ic" :size="16"><component :is="cardIcon(entry.title)" /></el-icon>
+          <span class="sn-card-tx">{{ entry.title }}</span>
         </button>
       </div>
+      <button v-if="dedupedRealEntries.length > 8" type="button" class="sn-more" data-testid="second-nav-real-toggle" @click="expanded = !expanded">
+        {{ expanded ? "收起" : `展开全部 ${dedupedRealEntries.length} 项` }}
+      </button>
+    </div>
 
-      <!--
+    <!--
         ══ 员工 / 对话 横栏（原型 #alV21Sidehd · V36 重设计 L18304）══
         V36 把 .t「员工列表」改为 sr-only（节点在 DOM、读屏可达，视觉让位给分段控件），
         新对话按钮由全宽渐变条改成 32×32 描边图标钮并移到栏末位——本列同口径。
       -->
-      <div class="sn-sidehd" data-testid="second-nav-tabs">
-        <span class="sn-sidehd-t">员工列表</span>
-        <div class="sn-seg" role="group" aria-label="员工/对话切换">
-          <button
-            v-for="tab in PROTOTYPE_SIDE_TABS"
-            :key="tab"
-            type="button"
-            class="sn-seg-btn"
-            :class="{ on: sideTab === tab }"
-            :data-side-tab="tab"
-            :aria-pressed="sideTab === tab ? 'true' : 'false'"
-            :title="tab === '员工' ? '员工视图' : '对话视图'"
-            @click="selectSideTab(tab)"
-          >
-            <el-icon class="sn-seg-ic" :size="13"><component :is="segIcon(tab)" /></el-icon><span>{{ tab }}</span>
-          </button>
-        </div>
+    <div class="sn-sidehd" data-testid="second-nav-tabs">
+      <span class="sn-sidehd-t">员工列表</span>
+      <div class="sn-seg" role="group" aria-label="员工/对话切换">
         <button
+          v-for="tab in PROTOTYPE_SIDE_TABS"
+          :key="tab"
           type="button"
-          class="sn-tool"
-          :class="{ on: searchOpen }"
-          data-testid="second-nav-search-toggle"
-          :aria-expanded="searchOpen ? 'true' : 'false'"
-          :aria-label="searchOpen ? '收起搜索' : '搜索'"
-          :title="searchOpen ? '收起搜索' : '搜索'"
-          @click="toggleSearch"
+          class="sn-seg-btn"
+          :class="{ on: sideTab === tab }"
+          :data-side-tab="tab"
+          :aria-pressed="sideTab === tab ? 'true' : 'false'"
+          :title="tab === '员工' ? '员工视图' : '对话视图'"
+          @click="selectSideTab(tab)"
         >
-          <el-icon :size="14"><Search /></el-icon>
-        </button>
-        <button
-          type="button"
-          class="sn-newchat"
-          data-testid="second-nav-new-chat"
-          :aria-label="sideTab === '员工' ? '新增数字员工' : '新对话'"
-          :title="sideTab === '员工' ? '新增数字员工' : '新对话'"
-          @click="handlePlusAction"
-        >
-          <el-icon :size="16"><Plus /></el-icon>
-          <span class="sn-sr">{{ sideTab === "员工" ? "新增数字员工" : "新对话" }}</span>
+          <el-icon class="sn-seg-ic" :size="13"><component :is="segIcon(tab)" /></el-icon><span>{{ tab }}</span>
         </button>
       </div>
+      <button
+        type="button"
+        class="sn-tool"
+        :class="{ on: searchOpen }"
+        data-testid="second-nav-search-toggle"
+        :aria-expanded="searchOpen ? 'true' : 'false'"
+        :aria-label="searchOpen ? '收起搜索' : '搜索'"
+        :title="searchOpen ? '收起搜索' : '搜索'"
+        @click="toggleSearch"
+      >
+        <el-icon :size="14"><Search /></el-icon>
+      </button>
+      <button
+        type="button"
+        class="sn-newchat"
+        data-testid="second-nav-new-chat"
+        :aria-label="sideTab === '员工' ? '新增数字员工' : '新对话'"
+        :title="sideTab === '员工' ? '新增数字员工' : '新对话'"
+        @click="handlePlusAction"
+      >
+        <el-icon :size="16"><Plus /></el-icon>
+        <span class="sn-sr">{{ sideTab === "员工" ? "新增数字员工" : "新对话" }}</span>
+      </button>
+    </div>
 
-      <!-- 搜索框：原型 .al-v14-search 默认 display:none（V21 L10871），但节点与事件链保留，由上面的开关唤出 -->
-      <input
-        ref="searchInputEl"
-        v-model="keyword"
-        class="sn-search"
-        :class="{ 'is-open': searchOpen }"
-        type="search"
-        :placeholder="sideTab === '员工' ? '搜索员工（姓名/岗位/部门）' : '搜索会话'"
-        :aria-label="sideTab === '员工' ? '搜索员工' : '搜索会话'"
-        data-testid="second-nav-search"
-      />
+    <!-- 搜索框：原型 .al-v14-search 默认 display:none（V21 L10871），但节点与事件链保留，由上面的开关唤出 -->
+    <input
+      ref="searchInputEl"
+      v-model="keyword"
+      class="sn-search"
+      :class="{ 'is-open': searchOpen }"
+      type="search"
+      :placeholder="sideTab === '员工' ? '搜索员工（姓名/岗位/部门）' : '搜索会话'"
+      :aria-label="sideTab === '员工' ? '搜索员工' : '搜索会话'"
+      data-testid="second-nav-search"
+    />
 
-      <!-- 目录区：本列唯一的滚动容器；无端点 ⇒ 明确 unavailable，不造数据 -->
-      <div class="sn-dir" data-testid="second-nav-directory" :data-dir-state="directoryState">
-        <!--
+    <!-- 目录区：本列唯一的滚动容器；无端点 ⇒ 明确 unavailable，不造数据 -->
+    <div class="sn-dir" data-testid="second-nav-directory" :data-dir-state="directoryState">
+      <!--
           生产口径下二级栏只渲染「已接线 ∧ 命中集合」的条目（S2 唯一口径投影），
           不存在 pending 项 ⇒ 原「接线度说明」（已接线 x/y · 其余 pending 文案）随之移除，
           生产 DOM 不出现黑名单占位词（S3 §三.6 / S5 COPY_BLACKLIST 口径）。
         -->
-        <p v-if="directoryState === 'loading'" class="sn-empty">正在加载{{ dirNoun }}…</p>
-        <p v-else-if="directoryState === 'unavailable'" class="sn-empty sn-unavailable">
-          {{ directoryMessage }}
-          <button type="button" class="sn-retry" data-testid="second-nav-dir-retry" @click="reloadDirectory()">重试</button>
-        </p>
-        <p v-else-if="directoryState === 'error'" class="sn-empty sn-unavailable">
-          {{ directoryMessage }}
-          <button type="button" class="sn-retry" @click="reloadDirectory()">重试</button>
-        </p>
-        <div v-else-if="visibleDirectory.length === 0" class="sn-empty">
-          {{ keyword.trim() ? `没有匹配「${keyword.trim()}」的${dirNoun}` : `暂无${dirNoun}` }}
-        </div>
-        <div v-else class="sn-groups">
-          <div v-for="g in visibleDirectory" :key="g.name" class="sn-group">
-            <button type="button" class="sn-group-hd" :aria-expanded="!folded.has(g.name)" @click="toggleGroup(g.name)">
-              <span class="sn-group-arr">{{ folded.has(g.name) ? "›" : "⌄" }}</span>
-              <span>{{ g.name }}</span>
-              <em>{{ g.staffs.length }}</em>
-            </button>
-            <div v-if="!folded.has(g.name)" class="sn-group-bd">
-              <div
-                v-for="s in g.staffs"
-                :key="s.employeeUid || s.id"
-                class="sn-staff"
-                :class="{
-                  clickable: Boolean(s.conversationId || s.employeeUid),
-                  active: sideTab === '对话' && Boolean(s.conversationId) && s.conversationId === activeConversationId,
-                }"
-                :aria-current="sideTab === '对话' && s.conversationId === activeConversationId ? 'true' : undefined"
-                :title="`${s.name} · ${s.post}`"
-                :role="sideTab === '对话' || s.employeeUid ? 'button' : undefined"
-                :tabindex="sideTab === '对话' || s.employeeUid ? 0 : undefined"
-                @pointerdown.stop="openDirectoryItem(s)"
-                @keydown.enter.prevent="openDirectoryItem(s)"
+      <p v-if="directoryState === 'loading'" class="sn-empty">正在加载{{ dirNoun }}…</p>
+      <p v-else-if="directoryState === 'unavailable'" class="sn-empty sn-unavailable">
+        {{ directoryMessage }}
+        <button type="button" class="sn-retry" data-testid="second-nav-dir-retry" @click="reloadDirectory()">重试</button>
+      </p>
+      <p v-else-if="directoryState === 'error'" class="sn-empty sn-unavailable">
+        {{ directoryMessage }}
+        <button type="button" class="sn-retry" @click="reloadDirectory()">重试</button>
+      </p>
+      <div v-else-if="visibleDirectory.length === 0" class="sn-empty">
+        {{ keyword.trim() ? `没有匹配「${keyword.trim()}」的${dirNoun}` : `暂无${dirNoun}` }}
+      </div>
+      <div v-else class="sn-groups">
+        <div v-for="g in visibleDirectory" :key="g.name" class="sn-group">
+          <button type="button" class="sn-group-hd" :aria-expanded="!folded.has(g.name)" @click="toggleGroup(g.name)">
+            <span class="sn-group-arr">{{ folded.has(g.name) ? "›" : "⌄" }}</span>
+            <span>{{ g.name }}</span>
+            <em>{{ g.staffs.length }}</em>
+          </button>
+          <div v-if="!folded.has(g.name)" class="sn-group-bd">
+            <div
+              v-for="s in g.staffs"
+              :key="s.employeeUid || s.id"
+              class="sn-staff"
+              :class="{
+                clickable: Boolean(s.conversationId || s.employeeUid),
+                active: sideTab === '对话' && Boolean(s.conversationId) && s.conversationId === activeConversationId,
+              }"
+              :aria-current="sideTab === '对话' && s.conversationId === activeConversationId ? 'true' : undefined"
+              :title="`${s.name} · ${s.post}`"
+              :role="sideTab === '对话' || s.employeeUid ? 'button' : undefined"
+              :tabindex="sideTab === '对话' || s.employeeUid ? 0 : undefined"
+              @pointerdown.stop="openDirectoryItem(s)"
+              @keydown.enter.prevent="openDirectoryItem(s)"
+            >
+              <span class="sn-staff-av">{{ s.name.slice(0, 1) }}</span>
+              <span class="sn-staff-mid">
+                <span class="sn-staff-nm">{{ s.name }}<i class="sn-staff-post">{{ s.post }}</i></span>
+                <span class="sn-staff-sub">{{ s.summary }}</span>
+              </span>
+              <span v-if="s.unread" class="sn-badge">{{ s.unread }}</span>
+              <span v-if="s.online !== null" class="sn-dot" :class="{ off: !s.online }" />
+              <button
+                type="button"
+                class="sn-staff-more"
+                :data-testid="`second-nav-more-${s.id}`"
+                title="更多设置"
+                aria-label="更多设置"
+                :aria-expanded="activeActionMenuId === actionMenuKey(s)"
+                @pointerdown.stop
+                @click.stop="toggleActionMenu(s)"
               >
-                <span class="sn-staff-av">{{ s.name.slice(0, 1) }}</span>
-                <span class="sn-staff-mid">
-                  <span class="sn-staff-nm">{{ s.name }}<i class="sn-staff-post">{{ s.post }}</i></span>
-                  <span class="sn-staff-sub">{{ s.summary }}</span>
-                </span>
-                <span v-if="s.unread" class="sn-badge">{{ s.unread }}</span>
-                <span v-if="s.online !== null" class="sn-dot" :class="{ off: !s.online }" />
+                ⋯
+              </button>
+              <div
+                v-if="activeActionMenuId === actionMenuKey(s)"
+                class="sn-staff-menu"
+                :data-testid="`second-nav-menu-${s.id}`"
+                @pointerdown.stop
+              >
+                <button type="button" @click.stop="renameDirectoryItem(s)">重命名</button>
+                <button type="button" @click.stop="archiveDirectoryItem(s)">归档</button>
                 <button
+                  v-if="sideTab === '对话'"
                   type="button"
-                  class="sn-staff-more"
-                  :data-testid="`second-nav-more-${s.id}`"
-                  title="更多设置"
-                  aria-label="更多设置"
-                  :aria-expanded="activeActionMenuId === actionMenuKey(s)"
-                  @pointerdown.stop
-                  @click.stop="toggleActionMenu(s)"
+                  class="danger"
+                  @click.stop="deleteConversationItem(s)"
                 >
-                  ⋯
+                  删除（可恢复）
                 </button>
-                <div
-                  v-if="activeActionMenuId === actionMenuKey(s)"
-                  class="sn-staff-menu"
-                  :data-testid="`second-nav-menu-${s.id}`"
-                  @pointerdown.stop
-                >
-                  <button type="button" @click.stop="renameDirectoryItem(s)">重命名</button>
-                  <button type="button" @click.stop="archiveDirectoryItem(s)">归档</button>
-                  <button
-                    v-if="sideTab === '对话'"
-                    type="button"
-                    class="danger"
-                    @click.stop="deleteConversationItem(s)"
-                  >
-                    删除（可恢复）
-                  </button>
-                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+    </div>
 
     <el-dialog
       v-model="employeeDialogOpen"
@@ -412,6 +394,8 @@ const props = defineProps<{
   /** 当前账号的本机功能使用频率；无记录时不预置常用项 */
   menuUsage?: MenuUsageMap;
   collapsed?: boolean;
+  /** 一级导航（最左 rail）是否收起；Subnav 头部按钮只控制它 */
+  railCollapsed?: boolean;
   /** 当前 AI 会话 ID；新对话一生成即由 Shell 传入，用于“对话”目录的当前会话行 */
   activeConversationId?: string;
   /** 每轮对话完成后递增，驱动历史归档刷新 */
@@ -440,8 +424,7 @@ const emit = defineEmits<{
     department?: string;
     collaborators: Array<{ employeeUid: string; name: string; post: string }>;
   }): void;
-  (event: "open-ai-office", tool: "chat" | "doc" | "sheet" | "report"): void;
-  (event: "collapse"): void;
+  (event: "toggle-rail"): void;
   (event: "pick-group", groupCode: string): void;
   (event: "go-desk"): void;
   (event: "go-pos"): void;
@@ -512,27 +495,6 @@ const dedupedRealEntries = computed(() => {
   return realEntries.value.filter((entry) => !entry.routeName || !shown.has(entry.routeName));
 });
 const shownRealEntries = computed(() => (expanded.value ? dedupedRealEntries.value : dedupedRealEntries.value.slice(0, 8)));
-
-// ── AI 办公入口（R2：工作流下二级菜单，与现有布局融合；缺能力 fail-closed） ──
-const AI_OFFICE_TOOLS = [
-  { key: "chat" as const, label: "AI 对话/数字员工", icon: "ChatDotRound", desc: "与数字员工对话协作" },
-  { key: "doc" as const, label: "文档助手", icon: "Document", desc: "Word/报告生成（后端能力就绪后接入）" },
-  { key: "sheet" as const, label: "表格助手", icon: "Grid", desc: "Excel/表格分析（后端能力就绪后接入）" },
-  { key: "report" as const, label: "汇报助手", icon: "DataAnalysis", desc: "汇总分析输出（后端能力就绪后接入）" },
-] as const;
-const showAiOfficeZone = computed(() => props.mode !== "pos");
-function aiOfficeIcon(icon: string) {
-  return (CARD_ICONS as any)[icon] || Grid;
-}
-function handleAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
-  if (tool === "chat") {
-    selectSideTab("对话");
-    emit("new-chat");
-    return;
-  }
-  emit("open-ai-office", tool);
-}
-
 
 /**
  * 常用功能卡图标：原型 QUICK 每项带 16px 图标（融合版 L2268 起 · renderSubZone L2313），
@@ -996,6 +958,10 @@ defineExpose({ keyword });
 /* 折叠态不使用 display:none（会瞬隐并让入口彻底不可达），改为裁掉溢出后渲染缩略条 */
 .wb-subnav.hidden {
   overflow: hidden;
+  width: 0;
+  min-width: 0;
+  border-right: 0;
+  flex-basis: 0;
 }
 
 /* ══ 品牌区（原型 .brand-side · V30 终值 L15207）══ */
@@ -1440,7 +1406,7 @@ defineExpose({ keyword });
   padding: 8px 10px;
   border: 1px solid var(--wb-line, #eceef1);
   border-radius: 10px;
-  background: var(--wb-panel, #ffffff);
+  background: transparent;
   color: var(--wb-ink, #16181d);
   font-family: inherit;
   font-size: 12px;

@@ -312,7 +312,7 @@ function submit(): void {
   border: 1px solid var(--wb-line-strong, #dde2e9);
   border-radius: 22px;
   padding: 5px 8px 7px;
-  background: var(--wb-panel, #fff);
+  background: transparent;
   box-shadow: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   pointer-events: auto;

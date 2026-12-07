@@ -2,7 +2,7 @@
   <!-- 灰度回滚路径：特征开关关闭时直接使用旧壳，行为与改动前一致 -->
   <MainLayout v-if="!shellEnabled" />
 
-  <div v-else class="wb-shell" data-wb-scope="workbench" :class="{ 'is-ai': effectiveMode === 'ai', 'is-cashier': isCashierRoute, 'side-hidden': sideCollapsed, 'tc-collapsed': taskCenterCollapsed, 'is-narrow': isNarrow }" :data-uiux-inject="uiuxInjected ? 'on' : 'off'" data-testid="wb-shell">
+  <div v-else class="wb-shell" data-wb-scope="workbench" :class="{ 'is-ai': effectiveMode === 'ai', 'is-cashier': isCashierRoute, 'side-hidden': sideCollapsed, 'rail-hidden': railCollapsed, 'tc-collapsed': taskCenterCollapsed, 'is-narrow': isNarrow }" :data-uiux-inject="uiuxInjected ? 'on' : 'off'" data-testid="wb-shell">
     <!-- 注入态水印：截图即自证这不是生产权限态（仅 ?wb_uiux=12-groups 的开发态渲染） -->
     <div v-if="uiuxInjected" class="wb-uiux-flag" data-testid="uiux-inject-flag">{{ WB_UIUX_INJECT_WATERMARK }}</div>
     <!-- ══ 一级模块图标栏（最左 · 常驻）＝原型 .rail（renderRail L2293）══ -->
@@ -103,6 +103,7 @@
     <WorkbenchSubnav
       :class="{ hidden: sideCollapsed }"
       :collapsed="sideCollapsed"
+      :rail-collapsed="railCollapsed"
       :mode="currentNavMode"
       :groups="railGroups"
       :active-group-code="selectedGroupCode"
@@ -124,8 +125,7 @@
       @open-employee="openAiEmployee"
       @conversation-mutated="handleConversationMutated"
       @employee-mutated="handleEmployeeMutated"
-      @open-ai-office="handleOpenAiOffice"
-      @collapse="sideCollapsed = !sideCollapsed"
+      @toggle-rail="railCollapsed = !railCollapsed"
     />
 
     <!-- 窄视口抽屉遮罩：点空白处收起二级导航（仅 ≤390px 渲染） -->
@@ -323,7 +323,7 @@
  * 数据纪律：feed/待审阅只用真实端点（GET /admin/notifications、AI /api/chat/confirmations）；
  *   端点失败 ⇒ 诚实错误态；无数据源的项（如「在线数」）不展示、不编造（登记回传卡）。
  */
-import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
@@ -407,6 +407,8 @@ import type { AiNativeFormAction } from "../shared/workbench/ai-form-bridge";
 
 const route = useRoute();
 const router = useRouter();
+/** 新壳内业务页标题统一由顶栏承载，PageCard 不再重复渲染页级标题。 */
+provide("wb-hide-page-card-title", true);
 const auth = useAuthStore();
 
 /** 特征开关在壳层装配时读取；切换后刷新页面生效（灰度回滚：localStorage wb.shell.v2=0） */
@@ -483,6 +485,8 @@ const menuUsage = ref(readMenuUsage());
 type MainFace = "chat" | "feed";
 const face = ref<MainFace>("feed");
 const sideCollapsed = ref(false);
+/** 一级导航（最左 rail）收起态：Subnav 头部按钮只控制这一层，与二级栏独立。 */
+const railCollapsed = ref(false);
 
 /**
  * 任务中心收起态（卡面 §四.1.4：收起 = 整列 0px，不是 56px 窄条；顶栏开关是唯一常驻重开入口）。
@@ -973,21 +977,6 @@ function handleEmployeeMutated(payload: EmployeeMutation): void {
   }
 }
 
-/**
- * AI 办公二级菜单（R2）：文档/表格/汇报助手后端能力尚未交付，
- * 按卡面 fail-closed 明确标注「未接入」，不静默成功、不伪造会话。
- * AI 对话由 Subnav 内部切到「对话」页签并新建会话处理，不发到此。
- */
-const AI_OFFICE_CAPABILITY_LABEL: Record<"doc" | "sheet" | "report", string> = {
-  doc: "文档助手",
-  sheet: "表格助手",
-  report: "汇报助手",
-};
-function handleOpenAiOffice(tool: "chat" | "doc" | "sheet" | "report"): void {
-  if (tool === "chat") return;
-  ElMessage.warning(`${AI_OFFICE_CAPABILITY_LABEL[tool]}尚未接入后端能力，暂不可用（未生效）`);
-}
-
 function persistChatState(): void {
   try {
     localStorage.setItem(AI_LAST_CONVERSATION_KEY, currentAiConversationId.value);
@@ -1005,12 +994,9 @@ function setChatViewTitle(title: string): void {
 
 const topTitle = computed(() => {
   if (isCashierRoute.value) return "收银台";
-  // 人工层顶栏跟随一级模块，页面自身标题由业务表单承担；
-  // 若继续用 route.meta.title，会与二级栏激活卡、业务页头形成三重同名标题。
-  if (effectiveMode.value === "human") return selectedGroupLabel.value;
+  // 统一标题规范：业务页标题只由顶栏承载，页内不再重复页级标题。
+  if (effectiveMode.value === "human") return pageTitle.value;
   if (face.value === "chat") return activeAiEmployee.value?.name || chatViewTitle.value || "总负责人";
-  // AI 模式顶栏跟随当前一级选择：一级模块显示模块名，工作台位显示工作流。
-  // 进入具体二级业务页后 effectiveMode=human，继续由 route.meta.title 提供页面标题。
   // 工作台位的二级栏已有「工作流/收银台」模式胶囊，顶栏再叫「工作流」会形成重复标题。
   return (selectedGroupLabel.value === "工作流" || selectedGroupLabel.value === "工作台") ? "经营总览" : selectedGroupLabel.value;
 });
@@ -1421,6 +1407,24 @@ html[data-wb-theme="dark"] .wb-shell {
 }
 .wb-shell.side-hidden.tc-collapsed {
   grid-template-columns: var(--wb-rail-w, 60px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
+}
+/* 一级导航收起：最左 rail 列 0px，与二级栏（side-hidden）互不影响。 */
+.wb-shell.rail-hidden {
+  grid-template-columns: var(--wb-rail-collapsed-w, 0px) var(--wb-side-w, 230px) minmax(0, 1fr) var(--wb-task-center-w, 300px);
+}
+.wb-shell.rail-hidden.side-hidden {
+  grid-template-columns: var(--wb-rail-collapsed-w, 0px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-w, 300px);
+}
+.wb-shell.rail-hidden.tc-collapsed {
+  grid-template-columns: var(--wb-rail-collapsed-w, 0px) var(--wb-side-w, 230px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
+}
+.wb-shell.rail-hidden.side-hidden.tc-collapsed {
+  grid-template-columns: var(--wb-rail-collapsed-w, 0px) var(--wb-side-collapsed-w, 0px) minmax(0, 1fr) var(--wb-task-center-collapsed-w, 0px);
+}
+.wb-shell.rail-hidden :deep(.wb-rail) {
+  border-right: 0;
+  padding: 0;
+  overflow: hidden;
 }
 /* 收起态：内容溢出裁掉 + 不做 visibility 切换，保证过渡期间可见滑出 */
 .wb-shell :deep(.wb-subnav.hidden) {
@@ -1850,14 +1854,18 @@ html[data-wb-theme="dark"] .wb-shell {
 /* 工作区画布与右侧任务中心拼成一体：中间接缝必须方角，圆角只留在最外侧。
    任务中心展开时，工作区只圆左侧；任务中心收起后，工作区成为最右列，再恢复右侧圆角。 */
 .wb-view {
-  border-radius: 0;
+  border-radius: 16px 0 0 16px;
   overflow: hidden;
 }
 .wb-shell.tc-collapsed .wb-view {
-  border-radius: 0 16px 16px 0;
+  border-radius: 16px;
 }
 .wb-view-manual.shown {
   overflow: auto;
+}
+/* 页级标题统一由顶栏承载；业务页内 h2.page-title 属重复标题，统一隐藏。 */
+.wb-view-manual.shown :deep(.page-title) {
+  display: none;
 }
 .wb-view-manual > :deep(*) {
   flex: 1;

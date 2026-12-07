@@ -36,17 +36,17 @@ const cases = [
   },
   {
     id: "M2",
-    name: "R2 删除：AI 办公四入口之一（report）被移除",
+    name: "R2 回退：员工目录点击接线被移除",
     file: SUBNAV,
-    from: '  { key: "report" as const,',
-    to: '  { key: "report_disabled" as const,',
+    from: '@pointerdown.stop="openDirectoryItem(s)"',
+    to: '@pointerdown.stop="noop(s)"',
   },
   {
     id: "M3",
-    name: "R2 fail-closed 破坏：缺能力改弹成功 toast",
-    file: SHELL,
-    from: 'ElMessage.warning(`${AI_OFFICE_CAPABILITY_LABEL[tool]}尚未接入后端能力，暂不可用（未生效）`);',
-    to: 'ElMessage.success(AI_OFFICE_CAPABILITY_LABEL[tool]);',
+    name: "R2 回退：员工点击不再打开数字员工会话",
+    file: SUBNAV,
+    from: 'emit("open-employee"',
+    to: 'emit("open-employee-disabled"',
   },
   {
     id: "M4",
@@ -78,10 +78,10 @@ const cases = [
   },
   {
     id: "M8",
-    name: "二级导航结构回退：AI 办公区被裸 <template> 包裹（整块 display:none）",
+    name: "二级导航结构回退：常用功能区被裸 <template> 包裹",
     file: SUBNAV,
-    from: '      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->',
-    to: '      <template>\n      <!-- ══ AI 办公入口（R2：工作流下二级菜单） ══ -->',
+    from: '    <div class="sn-subzone"',
+    to: '    <template>\n    <div class="sn-subzone"',
   },
 ];
 
