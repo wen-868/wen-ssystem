@@ -1123,9 +1123,22 @@ function handleAiConversation(conversationId: string): void {
   if (previous !== conversationId) persistChatState();
 }
 
-function startNewConversation(): void {
+/**
+ * 进入 AI 会话统一入口：业务路由会强制 human，仅在内存里改 face 会被路由判定压回去。
+ * 因此先切回工作台宿主（/dashboard），再打开会话面。
+ */
+async function ensureChatSurface(): Promise<void> {
   setWorkbenchMode("ai");
   face.value = "chat";
+  if (route.path !== "/dashboard") {
+    await router.push({ name: "dashboard" });
+    setWorkbenchMode("ai");
+    face.value = "chat";
+  }
+}
+
+async function startNewConversation(): Promise<void> {
+  await ensureChatSurface();
   activeAiEmployee.value = null;
   setChatViewTitle("总负责人");
   chatPanel.value?.newConversation?.();
@@ -1143,17 +1156,15 @@ async function resolveConversationTitle(conversationId: string): Promise<string>
   }
 }
 
-function openAiConversation(conversationId: string): void {
-  setWorkbenchMode("ai");
-  face.value = "chat";
+async function openAiConversation(conversationId: string): Promise<void> {
+  await ensureChatSurface();
   activeAiEmployee.value = null;
   void resolveConversationTitle(conversationId).then((title) => setChatViewTitle(title));
   nextTick(() => chatPanel.value?.loadConversation?.(conversationId));
 }
 
-function openAiEmployee(employee: ActiveAiEmployee): void {
-  setWorkbenchMode("ai");
-  face.value = "chat";
+async function openAiEmployee(employee: ActiveAiEmployee): Promise<void> {
+  await ensureChatSurface();
   activeAiEmployee.value = employee;
   setChatViewTitle(employee.name);
   const remembered = employeeConversationMap.value[employee.employeeUid]?.conversationId;
@@ -1166,14 +1177,12 @@ function openAiEmployee(employee: ActiveAiEmployee): void {
 }
 
 /** 底部输入区 / feed 提问：切 AI 会话面并发送（原型：信息流态直接发消息） */
-function enterChatAndSend(prompt: string): void {
-  setWorkbenchMode("ai");
-  face.value = "chat";
+async function enterChatAndSend(prompt: string): Promise<void> {
+  await ensureChatSurface();
   nextTick(() => chatPanel.value?.sendQuickCommand?.(prompt));
 }
-function enterChat(): void {
-  setWorkbenchMode("ai");
-  face.value = "chat";
+async function enterChat(): Promise<void> {
+  await ensureChatSurface();
 }
 
 const currentItem = computed<ManifestItem | null>(() => {

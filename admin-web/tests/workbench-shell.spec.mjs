@@ -355,6 +355,22 @@ await run("标题规范：业务页顶栏显示 route.meta.title，页内不再�
   return "顶栏承载页面标题，PageCard/.page-title 去重";
 });
 
+await run("会话入口：业务页点击对话/员工必须先回 /dashboard 再打开 chat", () => {
+  const shellSrc = readFileSync(path.join(SRC, "layouts", "WorkbenchShell.vue"), "utf8");
+  assert.ok(shellSrc.includes("async function ensureChatSurface()"), "缺少统一会话入口 ensureChatSurface");
+  assert.ok(
+    shellSrc.includes('await router.push({ name: "dashboard" })'),
+    "业务页进入会话未切回工作台宿主",
+  );
+  for (const fn of ["startNewConversation", "openAiConversation", "openAiEmployee", "enterChat"]) {
+    const start = shellSrc.indexOf(`async function ${fn}`);
+    assert.ok(start > 0, `${fn} 未改为统一会话入口`);
+    const block = shellSrc.slice(start, start + 260);
+    assert.ok(block.includes("await ensureChatSurface();"), `${fn} 未先调用 ensureChatSurface`);
+  }
+  return "业务页 → /dashboard → chat";
+});
+
 const failed = results.filter((result) => !result.ok);
 console.log(`\n小结：${results.length - failed.length} passed / ${failed.length} failed`);
 process.exitCode = failed.length === 0 ? 0 : 1;
