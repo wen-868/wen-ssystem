@@ -9,6 +9,27 @@
     <link rel="icon" href="/static/logo.png" />
   </head>
   <body>
+    <script>
+      // 启动页统一：无登录态时先进入原型启动登录页，避免旧登录页闪屏与无谓的应用初始化
+      (function () {
+        try {
+          var tok = "";
+          var legacy = localStorage.getItem("merchant_token");
+          if (legacy) {
+            try { tok = JSON.parse(legacy); } catch (e) { tok = legacy; }
+          }
+          if (!tok) {
+            var raw = localStorage.getItem("enc_merchant_token");
+            if (raw && raw.indexOf("b64:") === 0) {
+              try { tok = JSON.parse(atob(raw.slice(4))); } catch (e) { tok = ""; }
+            }
+          }
+          if (tok) return;
+          if (location.pathname.indexOf("zxql-startup-login") > -1) return;
+          location.replace("/static/zxql-startup-login.html");
+        } catch (e) {}
+      })();
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

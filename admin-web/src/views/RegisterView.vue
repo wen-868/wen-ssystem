@@ -1,48 +1,41 @@
 <template>
-  <div class="register-page">
-    <!-- 品牌区（与登录页一致风格） -->
-    <div class="brand-panel">
-      <div class="brand-glow brand-glow--a" />
-      <div class="brand-glow brand-glow--b" />
-      <div class="brand-inner">
-        <div class="brand-logo">
-          <div class="logo-mark">智</div>
-          <span class="logo-name">智享全链</span>
+  <div class="register-page zxql-frozen-login">
+    <div class="login-card-wrap visible">
+      <div class="login-card">
+        <div class="login-brand">
+          <div class="login-logo-slot"><img class="brand-logo visible" src="/zxql-frozen-logo.png" alt="智享全链" /></div>
+          <div class="login-brand-name">智享全链</div>
+          <div class="login-brand-line"></div>
         </div>
-        <h1 class="brand-title">注册商户账号</h1>
-        <p class="brand-subtitle">用老板手机号 + 密码即可开通，无需其他资料</p>
-      </div>
-    </div>
-
-    <!-- 注册表单 -->
-    <div class="login-panel">
-      <div class="login-box">
-        <h2 class="login-title">注册</h2>
+        <div class="auth-view active-view register-view">
+        <h1 class="register-title">创建账号</h1>
+        <p class="register-subtitle">开通你的智享全链工作台</p>
         <el-form ref="formRef" :model="form" :rules="rules" size="large" class="login-form" @submit.prevent>
           <el-form-item prop="mobile">
-            <el-input v-model="form.mobile" placeholder="老板手机号" maxlength="11" clearable>
-              <template #prefix><span class="input-prefix">手机号</span></template>
+            <el-input v-model="form.mobile" placeholder="商户名 / 手机号" maxlength="11" clearable>
+              <template #prefix><span class="input-prefix">账号</span></template>
             </el-input>
           </el-form-item>
           <el-form-item prop="password">
-            <el-input v-model="form.password" type="password" placeholder="设置密码（8-32位）" show-password>
+            <el-input v-model="form.password" type="password" placeholder="请输入密码" show-password>
               <template #prefix><span class="input-prefix">密 码</span></template>
             </el-input>
           </el-form-item>
           <el-form-item prop="confirmPassword">
-            <el-input v-model="form.confirmPassword" type="password" placeholder="确认密码" show-password>
+            <el-input v-model="form.confirmPassword" type="password" placeholder="请再次输入密码" show-password>
               <template #prefix><span class="input-prefix">确认</span></template>
             </el-input>
           </el-form-item>
           <div class="register-agreement">
             <el-checkbox v-model="form.agreement">我已阅读并同意</el-checkbox>
-            <a class="agreement-link" @click.prevent>《用户服务协议》与《隐私政策》</a>
+            <span class="agreement-link">《用户服务协议》与《隐私政策》</span>
           </div>
-          <el-button type="primary" :loading="loading" class="submit-btn" @click="handleRegister">注册</el-button>
-          <div class="register-hint">
-            已有账号？<span class="register-link" @click="router.push('/login')">立即登录</span>
+          <el-button type="primary" :loading="loading" class="submit-btn login-btn" @click="handleRegister">注册并进入</el-button>
+          <div class="register-footer">
+            <button class="login-switch-link" type="button" @click="router.push('/login')">返回登录</button>
           </div>
         </el-form>
+        </div>
       </div>
     </div>
   </div>
@@ -111,6 +104,16 @@ async function handleRegister() {
 </script>
 
 <style scoped>
+.zxql-frozen-login { min-height: 100vh; height: 100vh; overflow-y: auto; background: #fafafa; }
+.zxql-frozen-login .login-card-wrap { width: 100%; min-height: 100%; }
+.zxql-frozen-login .login-card { width: 400px; max-width: calc(100vw - 48px); }
+.zxql-frozen-login .login-brand { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-bottom: 28px; }
+.zxql-frozen-login .login-logo-slot { width: 108px; height: 76px; }
+.zxql-frozen-login .login-logo-slot .brand-logo { width: 100%; height: 100%; object-fit: contain; }
+.zxql-frozen-login .login-brand-name { font-size: 23px; font-weight: 800; letter-spacing: .22em; color: #171717; }
+.zxql-frozen-login .login-brand-line { width: 72px; height: 2px; border-radius: 2px; opacity: .9; background: linear-gradient(90deg,transparent,#818cf8 30%,#4f46e5 50%,#818cf8 70%,transparent); }
+.zxql-frozen-login .register-title { margin-bottom: 6px; }
+.zxql-frozen-login .register-footer { text-align: center; margin-top: 16px; }
 .register-page { display: flex; min-height: 100vh; background: #f0f2f5; }
 .brand-panel {
   flex: 1;

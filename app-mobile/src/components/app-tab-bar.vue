@@ -105,7 +105,11 @@ defineProps<{
 // tabBar 配置本身保留，uni.switchTab 跳转不受影响。
 // #ifndef MP-WEIXIN
 onMounted(() => {
-  try { uni.hideTabBar({ animation: false }) } catch { /* 未就绪时忽略 */ }
+  try {
+    // 同 App.vue：异步 reject 需显式 catch（非 TabBar 页面 h5 会失败）
+    const hideResult = uni.hideTabBar({ animation: false }) as unknown as Promise<void> | undefined
+    if (hideResult && typeof (hideResult as any).catch === 'function') (hideResult as any).catch(() => {})
+  } catch { /* 未就绪时忽略 */ }
 })
 // #endif
 

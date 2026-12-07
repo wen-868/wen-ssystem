@@ -1,22 +1,17 @@
 <template>
-  <view class="login-page">
-    <!-- 品牌区（Atlas 蓝渐变 + 装饰光斑） -->
-    <view class="brand-section">
-      <view class="brand-glow brand-glow--a"></view>
-      <view class="brand-glow brand-glow--b"></view>
-      <view class="brand-logo-wrap">
-        <image class="brand-logo" src="/static/logo.png" mode="aspectFit" />
-      </view>
-      <text class="brand-title">智享全链</text>
-      <text class="brand-subtitle">酒水经营一体化工作台</text>
-    </view>
-
-    <!-- 登录表单（悬浮白卡） -->
+  <view class="login-page zxql-frozen-login">
+    <!-- 启动 splash：仅展示冻结令牌 + 14 点阵 + 转场；不碰 authApi / DEMO_* / demo 状态机 / route -->
+    <StartupSplash />
+    <!-- 无外框画布；保留 authApi.login / verifyMfa / demo 状态机 -->
     <view class="form-section">
       <view class="form-card">
+        <view class="login-brand">
+        <image class="login-logo" src="/static/logo.png" mode="aspectFit" />
+          <text class="login-brand-name">智享全链</text>
+          <view class="login-brand-line"></view>
+        </view>
         <view class="card-head">
-          <text class="card-title">登录</text>
-          <text class="card-sub">欢迎回来，请登录继续经营</text>
+        <text class="card-title">欢迎回来</text>
         </view>
 
         <view class="form-item">
@@ -25,7 +20,7 @@
             class="form-input"
             v-model="loginForm.username"
             type="text"
-            placeholder="账号 / 手机号"
+            placeholder="请输入账号"
             placeholder-class="input-placeholder"
             @input="clearError('username')"
           />
@@ -40,7 +35,7 @@
             class="form-input"
             v-model="loginForm.password"
             :type="showPassword ? 'text' : 'password'"
-            placeholder="密码"
+            placeholder="请输入密码"
             placeholder-class="input-placeholder"
             @input="clearError('password')"
           />
@@ -134,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+import StartupSplash from '@/components/StartupSplash.vue'
 import { ref, reactive, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
@@ -146,9 +142,25 @@ const userStore = useUserStore()
 
 // 已登录（如跳转失败后刷新/重新显示本页）时自动进入系统
 onLoad(() => {
+  // #ifdef H5
+  // H5 端统一使用原型启动登录页（静态成品稿，含启动动画/自动登录/注册）
+  // 未登录时直接跳转原型页，旧 uni 登录页不再展示
+  if (!userStore.isLoggedIn) {
+    window.location.replace('/static/zxql-startup-login.html')
+    return
+  }
+  // #endif
   restoreSavedCredentials()
   if (userStore.isLoggedIn) goHome()
+  else if (rememberMe.value && loginForm.username && loginForm.password) autoLogin()
 })
+
+/** 已记住账号口令时直接自动登录，用户无需再次输入 */
+async function autoLogin() {
+  if (loading.value) return
+  await nextTick()
+  handleLogin()
+}
 
 /**
  * S3-161：把「记住我」保存的账号/口令自动带出（用户零输入）
@@ -318,6 +330,20 @@ function goRegister() {
 </script>
 
 <style lang="scss" scoped>
+/* 冻结原型无外框画布；原业务表单与真实认证链不变 */
+.zxql-frozen-login {
+  min-height: 100vh;
+  background: #fafafa;
+  padding-top: var(--safe-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.zxql-frozen-login .form-section { flex: 1; justify-content: center; margin-top: 0; }
+.zxql-frozen-login .form-card { border-radius: 0; background: transparent; box-shadow: none; padding: 44rpx 48rpx 34rpx; }
+.zxql-frozen-login .login-brand { display: flex; flex-direction: column; align-items: center; margin-bottom: 34rpx; }
+.zxql-frozen-login .login-logo { width: 216rpx; height: 152rpx; margin-bottom: 24rpx; }
+.zxql-frozen-login .login-brand-name { font-size: 46rpx; font-weight: 800; letter-spacing: 8rpx; color: #171717; }
+.zxql-frozen-login .login-brand-line { width: 144rpx; height: 4rpx; margin-top: 24rpx; border-radius: 4rpx; background: linear-gradient(90deg,transparent,#818cf8 30%,#4f46e5 50%,#818cf8 70%,transparent); }
+
 /* ── 登录页（UI1.2 设计语言：蓝渐变品牌区 + 悬浮白卡） ── */
 .login-page {
   min-height: 100vh;

@@ -1347,6 +1347,7 @@ function backToWorkbench(): void {
 
 function handleLogout(): void {
   auth.clearAuth();
+  try { localStorage.removeItem("zxql_cred"); } catch { /* 清理本地记住的凭据，避免退出后被自动登录 */ }
   ElMessage.success("已退出登录");
   router.push("/login");
 }
