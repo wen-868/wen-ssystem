@@ -22,14 +22,15 @@ onLaunch(() => {
   // 检查登录状态
   const token = uni.getStorageSync('merchant_token')
   if (!token) {
+    let redirectedToStartup = false
     // #ifdef H5
     // H5 端统一使用原型启动登录页（成品稿：启动动画 + 自动登录 + 注册）
     // 直接替换为静态页，避免旧登录页一闪而过
     window.location.replace('/static/zxql-startup-login.html')
-    return
+    redirectedToStartup = true
     // #endif
-    // 未登录，跳转登录页
-    uni.reLaunch({ url: '/pages/login/login' })
+    // 非 H5 端未登录，跳转原生登录页；H5 已替换为启动登录页。
+    if (!redirectedToStartup) uni.reLaunch({ url: '/pages/login/login' })
     return
   }
   // S3-161：本地已有 token ⇒ 恢复用户态（拉 /me 重建 user/initialized）。
