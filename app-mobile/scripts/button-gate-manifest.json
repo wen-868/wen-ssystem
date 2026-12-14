@@ -109,6 +109,40 @@
       "codeProof": "purchase.routes.ts:16 requirePermission(\"purchase:create\") [POST /admin/purchase-orders]"
     },
     {
+      "id": "cs-updatePurOrder",
+      "actionId": "cs-updatePurOrder",
+      "page": "create-sale",
+      "selector": "采购订单详情底部[保存]（handleDetailPrimary）",
+      "handler": "handleDetailPrimary",
+      "method": "PUT",
+      "endpoint": "/admin/purchase-orders/:orderNo",
+      "permissionCodes": [
+        "purchase:create"
+      ],
+      "gateVar": "gatePurchaseOrderUpdate",
+      "gateExpr": "savePurchaseOrderDetail 首行 gatePurchaseOrderUpdate.value.enabled",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "purchase.routes.ts:20 requirePermission(\"purchase:create\") [PUT /:orderNo]"
+    },
+    {
+      "id": "cs-purOrderInStock",
+      "actionId": "cs-purOrderInStock",
+      "page": "create-sale",
+      "selector": "采购订单详情底部[转入库单]",
+      "handler": "handlePurchaseOrderInStock",
+      "method": "POST",
+      "endpoint": "/admin/purchase-orders/:orderNo/in-stock",
+      "permissionCodes": [
+        "purchase:create"
+      ],
+      "gateVar": "gatePurchaseOrderInStock",
+      "gateExpr": "handlePurchaseOrderInStock 首行 gatePurchaseOrderInStock.value.enabled",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "purchase.routes.ts:22 requirePermission(\"purchase:create\") [POST /:orderNo/in-stock]"
+    },
+    {
       "id": "cs-convertPurPayment",
       "actionId": "cs-convertPurPayment",
       "page": "create-sale",
@@ -192,21 +226,21 @@
       "countedAsCompleted": true
     },
     {
-      "id": "cs-saveQuickAdd",
-      "actionId": "cs-saveQuickAdd",
+      "id": "cs-offlinePayment",
+      "actionId": "cs-offlinePayment",
       "page": "create-sale",
-      "selector": "view.qa-btn--primary[保存并选中]",
-      "handler": "saveQuickAdd",
+      "selector": "详情态底部[确认收款]（confirmSaleOrder）",
+      "handler": "confirmSaleOrder",
       "method": "POST",
-      "endpoint": "/admin/products",
+      "endpoint": "/store/sale-bills/:billNo/offline-payment",
       "permissionCodes": [
-        "goods:create"
+        "sale:create"
       ],
-      "gateVar": "gateGoodsCreate",
-      "gateExpr": "saveQuickAdd 首行 gateGoodsCreate.value.enabled",
+      "gateVar": "gateOfflinePayment",
+      "gateExpr": "confirmSaleOrder 首行 gateOfflinePayment.value.enabled",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "admin-product.routes.ts:48 requirePermission(\"goods:create\")（PERM_GOODS_CREATE = \"goods:create\"，定义见 backend/src/shared/goods-permission-codes.ts） [POST /admin/products]"
+      "codeProof": "store-sale-bill.routes.ts:19 requirePermission(\"sale:create\") [POST /:billNo/offline-payment]"
     },
     {
       "id": "cs-ui-toggles",

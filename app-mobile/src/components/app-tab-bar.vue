@@ -1,7 +1,7 @@
 <template>
   <view class="custom-tab-bar">
     <view class="tab-bar-inner">
-      <!-- 首页 -->
+      <!-- 经营 -->
       <view
         class="tab-item"
         :class="{ 'tab-item--active': current === 'home' }"
@@ -10,11 +10,11 @@
         <view class="tab-icon icon-home">
           <image
             class="tab-icon-img"
-            :src="current === 'home' ? '/static/tabbar/home-active.png' : '/static/tabbar/home.png'"
+            :src="current === 'home' ? '/static/tabbar/home-active.svg' : '/static/tabbar/home.svg'"
             mode="aspectFit"
           />
         </view>
-        <text class="tab-text">首页</text>
+        <text class="tab-text">经营</text>
       </view>
 
       <!-- 商品 -->
@@ -26,7 +26,7 @@
         <view class="tab-icon icon-box">
           <image
             class="tab-icon-img"
-            :src="current === 'products' ? '/static/tabbar/product-active.png' : '/static/tabbar/product.png'"
+            :src="current === 'products' ? '/static/tabbar/product-active.svg' : '/static/tabbar/product.svg'"
             mode="aspectFit"
           />
         </view>
@@ -148,7 +148,7 @@ function switchTab(url: string) {
   position: relative;
   display: flex;
   align-items: center;
-  height: 112rpx;
+  height: $zx-tabbar-height;
 }
 
 .tab-item {
@@ -162,20 +162,16 @@ function switchTab(url: string) {
   position: relative;
 }
 
-.tab-item:active .tab-icon-img {
-  transform: scale(0.86);
-}
-
 .tab-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   line-height: 1;
-  transition: all 0.25s ease;
 }
 
 .tab-item--active .tab-text {
   color: $uni-color-primary;
   font-weight: 600;
+  transform: translateY(-1rpx);
 }
 
 /* ─── 图标（外置 SVG，与各 tab 一致） ─── */
@@ -191,7 +187,10 @@ function switchTab(url: string) {
 .tab-icon-img {
   width: 44rpx;
   height: 44rpx;
-  transition: transform 0.2s ease;
+}
+
+.tab-item--active .tab-icon-img {
+  transform: translateY(-2rpx) scale(1.04);
 }
 
 /* ─── AI 圆形按钮（紫色渐变 + 呼吸光环，居中） ─── */
@@ -223,7 +222,7 @@ function switchTab(url: string) {
   transform: translate(-50%, -50%);
   /* App 端低端机 webview 上持续动画造成全局卡顿，装饰性动效仅 H5/小程序开启 */
   /* #ifndef APP-PLUS */
-  animation: aiRing 2.6s ease-out infinite;
+  animation: zxAiRing 2.6s ease-out infinite;
   /* #endif */
   pointer-events: none;
 }
@@ -238,7 +237,7 @@ function switchTab(url: string) {
   justify-content: center;
   box-shadow: 0 8rpx 32rpx $zx-violet2-350;
   /* #ifndef APP-PLUS */
-  animation: aiBreathe 2.6s ease-in-out infinite;
+  animation: zxAiBreathe 2.6s ease-in-out infinite;
   /* #endif */
   position: relative;
   z-index: 2;
@@ -250,7 +249,7 @@ function switchTab(url: string) {
 }
 
 .ai-btn-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 800;
   color: $ai-bg-page;
   letter-spacing: 0.5rpx;
@@ -262,29 +261,5 @@ function switchTab(url: string) {
   font-weight: 600;
 }
 
-/* ─── 呼吸动效 ─── */
-@keyframes aiBreathe {
-  0%,
-  100% {
-    box-shadow: 0 8rpx 32rpx $zx-violet2-320;
-  }
-  50% {
-    box-shadow: 0 12rpx 56rpx $zx-violet3-600;
-  }
-}
-
-@keyframes aiRing {
-  0% {
-    transform: translate(-50%, -50%) scale(0.88);
-    opacity: 0.85;
-  }
-  70% {
-    transform: translate(-50%, -50%) scale(1.38);
-    opacity: 0;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(1.38);
-    opacity: 0;
-  }
-}
+/* ─── 呼吸动效：主题中心统一提供 zxAiBreathe / zxAiRing ─── */
 </style>

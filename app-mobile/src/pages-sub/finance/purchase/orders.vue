@@ -35,7 +35,7 @@
 
     <!-- 订单列表 -->
     <scroll-view class="order-list" scroll-y v-if="list.length > 0">
-      <view class="order-card" v-for="item in list" :key="item.orderNo">
+      <view class="order-card" v-for="item in list" :key="item.orderNo" @tap="goDetail(item)">
         <view class="order-header">
           <text class="order-no">采购单号：{{ item.orderNo }}</text>
           <view class="order-status" :class="'status-' + item.status">
@@ -61,7 +61,7 @@
           </view>
         </view>
         <view class="order-actions" v-if="item.status === 'approved'">
-          <button class="action-btn stock-btn" @tap="handleInStock(item)">入库</button>
+          <button class="action-btn stock-btn" @tap.stop="handleInStock(item)">入库</button>
         </view>
       </view>
     </scroll-view>
@@ -108,6 +108,13 @@ function handleInStock(item: any) {
   uni.navigateTo({ url: `/pages-sub/finance/purchase/in-stock?orderNo=${item.orderNo}` })
 }
 
+function goDetail(item: any) {
+  if (!item.orderNo) return
+  uni.navigateTo({
+    url: `/pages-sub/order/document-detail?type=purchase_order&billNo=${encodeURIComponent(item.orderNo)}`,
+  })
+}
+
 async function loadOrders() {
   loading.value = true
   try {
@@ -132,15 +139,14 @@ onMounted(() => { loadOrders() })
 <style lang="scss" scoped>
 .purchase-orders-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -156,10 +162,10 @@ onMounted(() => { loadOrders() })
   border-radius: 36rpx;
   padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .tab-bar {
   display: flex;
   background: $uni-bg-color;
@@ -177,7 +183,7 @@ onMounted(() => { loadOrders() })
 }
 .tab-item--active { background: $uni-color-primary; }
 .tab-item--active .tab-text { color: $uni-text-color-inverse; }
-.tab-text { font-size: 24rpx; color: $uni-gray-500; }
+.tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .order-list { padding: $uni-spacing-sm $uni-spacing-lg; }
 .order-card {
   background: $uni-bg-color;
@@ -194,7 +200,7 @@ onMounted(() => { loadOrders() })
   padding-bottom: 16rpx;
   border-bottom: 1rpx solid $uni-gray-100;
 }
-.order-no { font-size: 26rpx; color: $uni-gray-700; font-weight: 600; }
+.order-no { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 600; }
 .order-status { padding: 4rpx 16rpx; border-radius: 20rpx; }
 .status-pending { background: $uni-color-warning-soft; }
 .status-pending .status-text { color: $uni-color-warning; }
@@ -204,18 +210,18 @@ onMounted(() => { loadOrders() })
 .status-stocked .status-text { color: $uni-color-success; }
 .status-cancelled { background: $uni-color-error-soft; }
 .status-cancelled .status-text { color: $uni-color-error; }
-.status-text { font-size: 22rpx; }
+.status-text { font-size: $zx-font-caption; }
 .order-body { display: flex; flex-direction: column; gap: $uni-spacing-sm; }
 .order-info { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; }
+.info-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; }
 .info-value--price { color: $uni-color-primary; font-weight: 600; }
 .order-actions { margin-top: $uni-spacing-sm; display: flex; gap: $uni-spacing-sm; }
 .action-btn {
   flex: 1;
   height: 64rpx;
   border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -229,7 +235,7 @@ onMounted(() => { loadOrders() })
   align-items: center;
   padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .safe-bottom { height: 40rpx; }
 </style>

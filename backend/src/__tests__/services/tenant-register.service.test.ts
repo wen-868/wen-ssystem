@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   sendSms: vi.fn(),
   resolveAttributionTarget: vi.fn(),
   writeTenantAttribution: vi.fn(),
+  syncApprovedLibraryProductsToTenant: vi.fn(),
 }));
 
 // S3-150-F1：判定"插入 t_tenant 本表"。表名后必须紧跟 `(`，
@@ -41,6 +42,10 @@ vi.mock("../../services/platform/platform-tenant-attribution.service", () => ({
   writeTenantAttribution: mocks.writeTenantAttribution,
 }));
 
+vi.mock("../../services/admin/library-copy.service", () => ({
+  syncApprovedLibraryProductsToTenant: mocks.syncApprovedLibraryProductsToTenant,
+}));
+
 vi.mock("../../services/sms.service", () => ({
   verifySmsCode: vi.fn().mockResolvedValue(undefined),
   isSmsVerifyEnabled: mocks.isSmsVerifyEnabled,
@@ -65,6 +70,11 @@ describe("tenant-register.service", () => {
     // S3-144：默认未携带邀请码/代理商（官网自注册，不写归因）
     mocks.resolveAttributionTarget.mockResolvedValue(null);
     mocks.writeTenantAttribution.mockResolvedValue({ id: 1 });
+    mocks.syncApprovedLibraryProductsToTenant.mockResolvedValue({
+      total: 2,
+      created: 2,
+      skipped: 0,
+    });
   });
 
   describe("applyTenantRegister", () => {
@@ -213,6 +223,10 @@ describe("tenant-register.service", () => {
       expect(sqlCalls.some((s) => s.includes("INSERT INTO t_price_level"))).toBe(true);
       expect(sqlCalls.some((s) => s.includes("INSERT INTO t_payment_method"))).toBe(true);
       expect(sqlCalls.some((s) => s.includes("UPDATE t_tenant_register_application"))).toBe(true);
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ operatorId: 99, operatorName: "租户开通初始化" })
+      );
       // 未携带邀请码/代理商 ⇒ 官网自注册，不写归因
       expect(mocks.writeTenantAttribution).not.toHaveBeenCalled();
 

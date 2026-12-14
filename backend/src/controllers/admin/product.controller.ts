@@ -5,6 +5,17 @@ import * as productService from "../../services/admin/product.service";
 
 // ── 辅助函数（集中分支逻辑，减少重复分支统计） ──
 
+/**
+ * 商品写接口同时兼容 `/products/:id` 与历史内部命名 `params.spuId`。
+ * 路由注册为 `:id` 时，直接读取 `params.spuId` 会得到 undefined，Number(undefined) 变成 NaN，
+ * 最终在租户查询里拼出 `Unknown column 'NaN' in 'where clause'` 的 500。
+ */
+function positiveProductId(req: { params?: Record<string, unknown> }): number | null {
+  const raw = req.params?.spuId ?? req.params?.id;
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 /** 从查询参数中提取分页参数（默认 page=1, pageSize=20） */
 function getPagination(req: any) {
   return {
@@ -104,8 +115,13 @@ export const createProduct = asyncHandler(async (req, res) => {
 
 export const updateProductStatus = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId!;
+  const spuId = positiveProductId(req);
+  if (spuId === null) {
+    res.status(400).json(fail("商品ID无效", "400"));
+    return;
+  }
   const body = z.object({ status: z.enum(["DRAFT", "ON_SALE", "OFF_SALE"]) }).parse(req.body);
-  const result = await productService.updateProductStatus(Number(req.params.spuId), body.status, tenantId);
+  const result = await productService.updateProductStatus(spuId, body.status, tenantId);
   if (!result) {
     res.status(404).json(fail("商品不存在", "404"));
     return;
@@ -115,7 +131,11 @@ export const updateProductStatus = asyncHandler(async (req, res) => {
 
 export const updateProduct = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId!;
-  const spuId = Number(req.params.spuId);
+  const spuId = positiveProductId(req);
+  if (spuId === null) {
+    res.status(400).json(fail("商品ID无效", "400"));
+    return;
+  }
   const body = z.object({
     name: z.string().optional(),
     barcode: z.string().optional(),
@@ -225,7 +245,11 @@ export const deleteSkuUnit = asyncHandler(async (req, res) => {
 
 export const disableProduct = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId!;
-  const spuId = Number(req.params.spuId);
+  const spuId = positiveProductId(req);
+  if (spuId === null) {
+    res.status(400).json(fail("商品ID无效", "400"));
+    return;
+  }
   const result = await productService.disableProduct(spuId, tenantId);
   res.json(ok(result));
 });

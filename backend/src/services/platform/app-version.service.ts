@@ -22,6 +22,8 @@ export interface AppVersionRow {
   isForce: number;
   updateUrl: string;
   packageUrl: string;
+  packageSha256: string | null;
+  packageSize: number | null;
   updateNote: string | null;
   enabled: number;
   /** C6-1A：发布状态 DRAFT/PUBLISHED/PAUSED/ARCHIVED（178 迁移加列） */
@@ -38,6 +40,57 @@ export interface AppVersionRow {
 export const APP_VERSION_STATUS = ["DRAFT", "PUBLISHED", "PAUSED", "ARCHIVED"] as const;
 export type AppVersionStatus = (typeof APP_VERSION_STATUS)[number];
 
+const PACKAGE_SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** 归一化下载包 SHA-256；空值返回 null，非空但不是 64 位 hex 时直接拒绝。 */
+function normalizePackageSha256(raw?: string | null): string | null {
+  if (raw === undefined || raw === null) return null;
+  const value = String(raw).trim().toLowerCase();
+  if (!value) return null;
+  if (!PACKAGE_SHA256_RE.test(value)) {
+    throw Object.assign(
+      new Error("packageSha256 必须是 64 位十六进制 SHA-256"),
+      { statusCode: 400 }
+    );
+  }
+  return value;
+}
+
+/** 包大小（原始字节数）只接受非负安全整数；未提供时返回 null。 */
+function normalizePackageSize(raw?: number | null): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (!Number.isSafeInteger(raw) || raw < 0) {
+    throw Object.assign(
+      new Error("packageSize 必须是非负整数（字节数）"),
+      { statusCode: 400 }
+    );
+  }
+  return raw;
+}
+
+/** app_mobile 的 .wgt 自动更新包必须同时具备摘要与大小，缺失时禁止发布为可直装版本。 */
+function assertPublishIntegrity(
+  platform: string,
+  packageUrl: string,
+  packageSha256: string | null,
+  packageSize: number | null
+) {
+  if (platform === "app_mobile" && packageUrl.trim()) {
+    if (!packageSha256) {
+      throw Object.assign(
+        new Error("app_mobile 发布 packageUrl 时必须同时提供 64 位 packageSha256"),
+        { statusCode: 400 }
+      );
+    }
+    if (packageSize === null || packageSize <= 0) {
+      throw Object.assign(
+        new Error("app_mobile 发布 packageUrl 时必须同时提供大于 0 的 packageSize"),
+        { statusCode: 400 }
+      );
+    }
+  }
+}
+
 /** 版本操作的操作人上下文（写 t_platform_audit_log 留痕用） */
 export interface AppVersionOperator {
   adminId: number;
@@ -51,6 +104,7 @@ export async function getLatestVersion(platform: string, arch?: string) {
     `SELECT platform, version_code AS versionCode, version_name AS versionName,
             min_version_code AS minVersionCode, is_force AS isForce,
             update_url AS updateUrl, package_url AS packageUrl,
+            package_sha256 AS packageSha256, package_size AS packageSize,
             update_url_x64 AS updateUrlX64, update_url_ia32 AS updateUrlIa32,
             update_url_arm64 AS updateUrlArm64,
             update_note AS updateNote, updated_at AS updatedAt
@@ -93,6 +147,8 @@ export async function getLatestVersion(platform: string, arch?: string) {
     updateUrlIa32: row.updateUrlIa32 || "",
     updateUrlArm64: row.updateUrlArm64 || "",
     packageUrl: row.packageUrl || "",
+    packageSha256: row.packageSha256 ? String(row.packageSha256).toLowerCase() : "",
+    packageSize: row.packageSize === null || row.packageSize === undefined ? null : Number(row.packageSize),
     updateNote: row.updateNote || "",
     updatedAt: row.updatedAt,
   };
@@ -103,6 +159,7 @@ export async function listVersions(platform?: string) {
   const sql = `SELECT id, platform, version_code AS versionCode, version_name AS versionName,
                       min_version_code AS minVersionCode, is_force AS isForce,
                       update_url AS updateUrl, package_url AS packageUrl,
+                      package_sha256 AS packageSha256, package_size AS packageSize,
                       update_note AS updateNote, enabled,
                       status, gray_ratio AS grayRatio, archived_at AS archivedAt,
                       created_at AS createdAt, updated_at AS updatedAt
@@ -124,9 +181,15 @@ export async function publishVersion(data: {
   updateUrlIa32?: string;
   updateUrlArm64?: string;
   packageUrl?: string;
+  packageSha256?: string | null;
+  packageSize?: number | null;
   updateNote?: string;
   enabled?: boolean;
 }) {
+  const packageUrl = data.packageUrl || "";
+  const packageSha256 = normalizePackageSha256(data.packageSha256);
+  const packageSize = normalizePackageSize(data.packageSize);
+  assertPublishIntegrity(data.platform, packageUrl, packageSha256, packageSize);
   const existing = await queryOne<Record<string, unknown>>(
     `SELECT id FROM t_app_version WHERE platform = ? AND version_code = ?`,
     [data.platform, data.versionCode]
@@ -141,7 +204,9 @@ export async function publishVersion(data: {
     data.updateUrlX64 || "",
     data.updateUrlIa32 || "",
     data.updateUrlArm64 || "",
-    data.packageUrl || "",
+    packageUrl,
+    packageSha256,
+    packageSize,
     data.updateNote || "",
     data.enabled === false ? 0 : 1,
   ];
@@ -149,17 +214,34 @@ export async function publishVersion(data: {
     await query(
       `UPDATE t_app_version SET platform=?, version_code=?, version_name=?, min_version_code=?,
               is_force=?, update_url=?, update_url_x64=?, update_url_ia32=?, update_url_arm64=?,
-              package_url=?, update_note=?, enabled=?, status='PUBLISHED', updated_at=NOW() WHERE id=?`,
+              package_url=?, package_sha256=?, package_size=?, update_note=?, enabled=?,
+              status='PUBLISHED', archived_at=NULL, updated_at=NOW() WHERE id=?`,
       [...values, existing.id]
     );
   } else {
     await query(
-      `INSERT INTO t_app_version (platform, version_code, version_name, min_version_code, is_force, update_url, update_url_x64, update_url_ia32, update_url_arm64, package_url, update_note, enabled, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')`,
+      `INSERT INTO t_app_version (platform, version_code, version_name, min_version_code, is_force,
+              update_url, update_url_x64, update_url_ia32, update_url_arm64, package_url,
+              package_sha256, package_size, update_note, enabled, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')`,
       values
     );
   }
-  return { success: true, platform: data.platform, versionCode: data.versionCode };
+  // 同一平台只允许一个“当前启用版本”；旧版本保留 PUBLISHED + enabled=0，供回滚目标查询。
+  if (data.enabled !== false) {
+    await query(
+      `UPDATE t_app_version SET enabled = 0, updated_at = NOW()
+       WHERE platform = ? AND version_code <> ?`,
+      [data.platform, data.versionCode]
+    );
+  }
+  return {
+    success: true,
+    platform: data.platform,
+    versionCode: data.versionCode,
+    packageSha256,
+    packageSize
+  };
 }
 
 /** 删除版本 */
@@ -236,6 +318,8 @@ export async function saveDraftVersion(data: {
   updateUrlIa32?: string;
   updateUrlArm64?: string;
   packageUrl?: string;
+  packageSha256?: string | null;
+  packageSize?: number | null;
   updateNote?: string;
 }) {
   const existing = await queryOne<{ id: number; status: string }>(
@@ -250,6 +334,8 @@ export async function saveDraftVersion(data: {
       { statusCode: 400 }
     );
   }
+  const packageSha256 = normalizePackageSha256(data.packageSha256);
+  const packageSize = normalizePackageSize(data.packageSize);
   const values = [
     data.versionName,
     data.minVersionCode || 0,
@@ -259,13 +345,16 @@ export async function saveDraftVersion(data: {
     data.updateUrlIa32 || "",
     data.updateUrlArm64 || "",
     data.packageUrl || "",
+    packageSha256,
+    packageSize,
     data.updateNote || ""
   ];
   if (existing) {
     await query(
       `UPDATE t_app_version SET version_name=?, min_version_code=?, is_force=?,
               update_url=?, update_url_x64=?, update_url_ia32=?, update_url_arm64=?,
-              package_url=?, update_note=?, enabled=0, status='DRAFT', updated_at=NOW()
+              package_url=?, package_sha256=?, package_size=?, update_note=?,
+              enabled=0, status='DRAFT', updated_at=NOW()
        WHERE id=?`,
       [...values, existing.id]
     );
@@ -273,9 +362,9 @@ export async function saveDraftVersion(data: {
   }
   const result = await query<{ insertId?: number }>(
     `INSERT INTO t_app_version (platform, version_code, version_name, min_version_code, is_force,
-            update_url, update_url_x64, update_url_ia32, update_url_arm64, package_url, update_note,
-            enabled, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'DRAFT')`,
+            update_url, update_url_x64, update_url_ia32, update_url_arm64, package_url,
+            package_sha256, package_size, update_note, enabled, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'DRAFT')`,
     [data.platform, data.versionCode, ...values]
   );
   return {

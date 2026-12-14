@@ -1,8 +1,9 @@
-import { query, queryOne } from "../../shared/db";
+import { query, queryOne, transaction } from "../../shared/db";
 import { randomUUID } from "node:crypto";
 import { makeBizNo } from "../../shared/id";
 import { AppError } from "../../shared/app-error";
 import { toTenantStatusValue } from "../platform-tenant.service";
+import { syncApprovedLibraryProductsToTenant } from "../admin/library-copy.service";
 
 export interface Tenant {
   id: number;
@@ -177,23 +178,30 @@ export async function createTenant(body: TenantCreateRequest): Promise<Tenant> {
   // 主链路也是同写，缺了会建出一个在清单里没有名字/联系人的租户。
   const tenantId = randomUUID();
 
-  await query(
-    `INSERT INTO t_tenant (
-      id, tenant_code, name, tenant_name, company_name, company_short_name,
-      contact_name, contact_person, contact_mobile, contact_email,
-      province, city, district, address,
-      business_license, legal_person, industry, company_scale,
-      source, status, remark
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    [
-      tenantId, tenantCode, body.companyName, body.companyName, body.companyName, body.companyShortName || null,
-      body.contactPerson, body.contactPerson, body.contactMobile, body.contactEmail || null,
-      body.province || null, body.city || null, body.district || null, body.address || null,
-      body.businessLicense || null, body.legalPerson || null,
-      body.industry || null, body.companyScale || null,
-      body.source || "MANUAL", body.remark || null
-    ]
-  );
+  await transaction(async (conn) => {
+    await conn.execute(
+      `INSERT INTO t_tenant (
+        id, tenant_code, name, tenant_name, company_name, company_short_name,
+        contact_name, contact_person, contact_mobile, contact_email,
+        province, city, district, address,
+        business_license, legal_person, industry, company_scale,
+        source, status, remark
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [
+        tenantId, tenantCode, body.companyName, body.companyName, body.companyName, body.companyShortName || null,
+        body.contactPerson, body.contactPerson, body.contactMobile, body.contactEmail || null,
+        body.province || null, body.city || null, body.district || null, body.address || null,
+        body.businessLicense || null, body.legalPerson || null,
+        body.industry || null, body.companyScale || null,
+        body.source || "MANUAL", body.remark || null
+      ]
+    );
+    await syncApprovedLibraryProductsToTenant(conn, {
+      tenantId,
+      operatorId: null,
+      operatorName: "SaaS开通租户",
+    });
+  });
 
   // 按**生成的主键**取回真实落库行：varchar 主键无 AUTO_INCREMENT ⇒ insertId 恒 0，
   // 沿用原写法会取不到行（接口 200 但 data 为 null）

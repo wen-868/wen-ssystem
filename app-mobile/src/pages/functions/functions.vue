@@ -1,5 +1,5 @@
 <template>
-  <view class="func-page">
+  <view class="func-page" :class="{ 'func-page--sorting': isSorting }" @touchmove="onPageTouchMove">
     <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
     <page-header title="功能" :show-back="false" />
     <!-- 搜索栏（UI1.2 打磨：头部区块删除，safe-area 移至顶部） -->
@@ -21,9 +21,54 @@
             <text class="func-banner-close" @tap="menuStore.dismissBanner()">×</text>
     </view>
 
+    <view class="func-sections">
+    <!-- 快捷入口（从经营页移入，置顶；长按卡片可拖动排序） -->
+    <view
+      class="func-quick"
+      :class="{ 'func-card--dragging': isDragging('quick') }"
+      :style="{ order: cardOrder('quick') }"
+      data-card-key="quick"
+      @touchstart="onCardTouchStart('quick', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
+      <view class="func-quick-head">
+        <view class="func-quick-bar"></view>
+        <text class="func-quick-title">开单入口</text>
+      </view>
+      <view class="hq-row">
+        <view
+          class="hq-item"
+          v-for="entry in visibleQuickEntries"
+          :key="entry.label"
+          @tap="goto(entry.path, $event)"
+        >
+          <view class="hq-ico">
+            <image class="hq-ico-img" :src="entry.icon" mode="aspectFit" />
+          </view>
+          <text class="hq-label">{{ entry.label }}</text>
+        </view>
+      </view>
+      </view>
+
     <!-- 高频宫格（真实搜索过滤） -->
-    <view class="func-grid" v-if="filteredHotActions.length > 0">
-      <view class="func-grid-item" v-for="item in filteredHotActions" :key="item.label" @tap="goto(item.path)">
+    <view
+      class="func-grid"
+      :class="{ 'func-card--dragging': isDragging('hot') }"
+      v-if="filteredHotActions.length > 0"
+      :style="{ order: cardOrder('hot') }"
+      data-card-key="hot"
+      @touchstart="onCardTouchStart('hot', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
+      <view class="func-grid-head">
+        <view class="func-quick-bar"></view>
+        <text class="func-quick-title">高频功能</text>
+      </view>
+      <view class="func-grid-item" v-for="item in filteredHotActions" :key="item.label" @tap="goto(item.path, $event)">
         <view class="fg-ico" :style="{ background: itemBg(item) }">
           <image v-if="item.icon.startsWith('/static')" class="fg-ico-img" :src="item.icon" mode="aspectFit" />
           <text v-else class="fg-ico-text">{{ item.icon }}</text>
@@ -38,40 +83,53 @@
     </view>
 
     <!-- 数据工具 -->
-    <view class="func-section" v-if="filteredDataTools.length > 0">
+    <view
+      class="func-section"
+      :class="{ 'func-card--dragging': isDragging('tools') }"
+      v-if="filteredDataTools.length > 0"
+      :style="{ order: cardOrder('tools') }"
+      data-card-key="tools"
+      @touchstart="onCardTouchStart('tools', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
       <text class="func-section-title">数据 · 工具</text>
-      <view class="func-list">
-        <view class="list-item" v-for="(item, idx) in filteredDataTools" :key="item.code" @tap="goto(item.path)">
-          <view class="li-ico" :style="{ background: itemBg(item, idx), color: itemColor(item, idx) }">
-            <image class="li-ico-img" :src="item.icon" mode="aspectFit" />
+      <view class="func-tile-grid">
+        <view class="func-tile" v-for="(item, idx) in filteredDataTools" :key="item.code" @tap="goto(item.path, $event)">
+          <view class="ft-ico" :style="{ background: itemBg(item, idx), color: itemColor(item, idx) }">
+            <image class="ft-ico-img" :src="item.icon" mode="aspectFit" />
           </view>
-          <view class="li-body">
-            <text class="li-title">{{ item.label }}</text>
-            <text class="li-desc">{{ item.sub }}</text>
-          </view>
-          <text class="li-arrow">›</text>
+          <text class="ft-label">{{ item.label }}</text>
         </view>
       </view>
     </view>
 
     <!-- 全部功能（数据驱动，自动排列系统全部功能） -->
-    <view class="func-section" v-if="filteredGroups.length > 0">
-      <text class="func-section-title">全部功能</text>
+    <view
+      class="func-section"
+      :class="{ 'func-card--dragging': isDragging('groups') }"
+      v-if="filteredGroups.length > 0"
+      :style="{ order: cardOrder('groups') }"
+      data-card-key="groups"
+      @touchstart="onCardTouchStart('groups', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
       <view class="func-group" v-for="g in filteredGroups" :key="g.id">
         <text class="func-group-title">{{ g.title }}</text>
-        <view class="func-list">
-          <view class="list-item" v-for="item in g.items" :key="item.code" @tap="goto(item.path)">
-            <view class="li-ico" :style="{ background: itemBg(item), color: itemColor(item) }">
-              <image class="li-ico-img" :src="item.icon" mode="aspectFit" />
+        <view class="func-tile-grid">
+          <view class="func-tile" v-for="item in g.items" :key="item.code" @tap="goto(item.path, $event)">
+            <view class="ft-ico" :style="{ background: itemBg(item), color: itemColor(item) }">
+              <image class="ft-ico-img" :src="item.icon" mode="aspectFit" />
             </view>
-            <view class="li-body">
-              <text class="li-title">{{ item.label }}</text>
-              <text class="li-desc" v-if="item.sub">{{ item.sub }}</text>
-            </view>
-            <text class="li-arrow">›</text>
+            <text class="ft-label">{{ item.label }}</text>
           </view>
         </view>
       </view>
+    </view>
+
     </view>
 
     <view class="safe-bottom"></view>
@@ -94,21 +152,73 @@ import {
 } from '@/config/function-menu'
 import { useMenuStore } from '@/stores/menu'
 import { usePermissionGate } from '@/composables/usePermissionGate'
+import { useLongPressSort } from '@/composables/useLongPressSort'
+import { revealFromElement } from '@/motion'
 import { AI_BG_SOFT, AI_TAB_ACTIVE, AI_WARNING, AI_WARNING_SOFT } from '@/constants/colors'
 
 const keyword = ref('')
 /**
- * 角色可见性：共用 stores/menu.ts（functions.vue 与 more-functions.vue 同一份，不再各拉一次）；
+ * 岗位可见性：共用 stores/menu.ts（functions.vue 与 more-functions.vue 同一份，不再各拉一次）；
  * 判定口径见 config/function-menu.ts 的 isPageVisible（兼容态：code 精确命中 + 前缀回落）
  */
 const menuStore = useMenuStore()
 const allowedVisibility = computed(() => menuStore.visibility)
 /**
  * 入口权限门（S3-230）：菜单 code 之外的第二道闸（该页写端点用的码，我持有吗）。
- * 两道都过才显示 —— 只过菜单闸时，角色进得去、点写按钮 403（B 类根因）。
+ * 两道都过才显示 —— 只过菜单闸时，岗位进得去、点写按钮 403（B 类根因）。
  */
-const { permissions: userPermissions } = usePermissionGate()
-/** 按角色（菜单 code）+ 权限门过滤后的高频 / 数据工具 */
+const { permissions: userPermissions, canEntry, canAnyEntry } = usePermissionGate()
+
+interface QuickEntry {
+  label: string
+  icon: string
+  path: string
+  visible: () => boolean
+}
+
+/** 快捷入口：4 个分组页，每组页内用两个标签承载两张单据 */
+const quickEntries: QuickEntry[] = [
+  {
+    label: '销售开单',
+    icon: '/static/icons/fn-open.svg',
+    path: '/pages/sales/sales-create',
+    visible: () => canAnyEntry(['sale-create-hold', 'sale-receipt-sub']),
+  },
+  {
+    label: '采购开单',
+    icon: '/static/icons/fn-purchase-order.svg',
+    path: '/pages/sales/purchase-create',
+    visible: () => canAnyEntry(['purchase-sub-order', 'purchase-sub-inbound']),
+  },
+  {
+    label: '收付款',
+    icon: '/static/icons/hp-payment.svg',
+    path: '/pages/sales/settlement',
+    visible: () => canAnyEntry(['sale-receipt-sub', 'purchase-sub-payment']),
+  },
+  {
+    label: '退货单',
+    icon: '/static/icons/fn-order.svg',
+    path: '/pages/sales/returns',
+    visible: () => canAnyEntry(['purchase-sub-return']) || canEntry('sale-create-hold'),
+  },
+]
+const visibleQuickEntries = computed(() => quickEntries.filter((entry) => entry.visible()))
+
+
+
+// 长按卡片直接拖动排序，松手自动保存；不增加独立设置入口
+const {
+  isSorting,
+  cardOrder,
+  isDragging,
+  onCardTouchStart,
+  onCardTouchMove,
+  onCardTouchEnd,
+  onCardMouseDown,
+  onPageTouchMove,
+} = useLongPressSort('functions')
+/** 按岗位（菜单 code）+ 权限门过滤后的高频 / 数据工具 */
 const roleHotActions = computed(() =>
   filterItemsByPermissionGate(filterItemsByCodes(hotActions, allowedVisibility.value), userPermissions.value)
 )
@@ -116,13 +226,7 @@ const roleDataTools = computed(() =>
   filterItemsByPermissionGate(filterItemsByCodes(dataTools, allowedVisibility.value), userPermissions.value)
 )
 
-const navigate = (path: string) => {
-  if (path) {
-    uni.navigateTo({ url: path })
-  }
-}
-
-const goto = (path: string) => navigate(path)
+const goto = (path: string, event?: Event) => revealFromElement(path, event, '.func-tile, .func-grid-item, .hq-item')
 
 /** 真实搜索：按关键词过滤宫格与工具列表，无匹配显示空态 */
 const filteredHotActions = computed(() => {
@@ -141,11 +245,19 @@ const filteredDataTools = computed(() => {
 
 const filteredGroups = computed(() => {
   // 排除 tool 项：「数据 · 工具」区块已单独展示（R96-07 去重复排列），避免同一功能两处出现
+  const hotCodes = new Set(roleHotActions.value.map((item) => item.code))
+  const quickPaths = new Set(visibleQuickEntries.value.map((entry) => entry.path))
+  // 快捷入口「采购开单」已覆盖：采购订单、采购入库
+  const quickCoveredCodes = new Set(['purchase:order', 'purchase:inbound'])
   const base = filterGroupsByPermissionGate(
     filterGroupsByCodes(allowedVisibility.value, false),
     userPermissions.value
   )
-    .map((g) => ({ ...g, items: g.items.filter((it) => !it.tool) }))
+    .map((g) => ({
+      ...g,
+      // 高频宫格、快捷入口已展示的入口不再在「更多功能」重复出现
+      items: g.items.filter((it) => !it.tool && !hotCodes.has(it.code) && !quickPaths.has(it.path) && !quickCoveredCodes.has(it.code)),
+    }))
     .filter((g) => g.items.length > 0)
   const k = keyword.value.trim().toLowerCase()
   if (!k) return base
@@ -194,8 +306,7 @@ onShow(() => {
 
 .func-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  padding-bottom: calc(136rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(136rpx + env(safe-area-inset-bottom));
 }
 
 /* 搜索栏（顶部承接状态栏 safe-area） */
@@ -223,7 +334,7 @@ onShow(() => {
 
 .search-input {
   flex: 1;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
 }
 
@@ -244,13 +355,13 @@ onShow(() => {
 
 .func-banner-text {
   flex: 1;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1.4;
 }
 
 .func-banner-retry {
   flex-shrink: 0;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
 }
 
@@ -258,14 +369,107 @@ onShow(() => {
 .func-banner-close {
   flex-shrink: 0;
   padding: 0 4rpx;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   line-height: 1;
   color: $uni-text-color-grey;
 }
 
 /* 高频宫格 */
+/* 卡片排序容器：顺序由全局卡片排列设置驱动 */
+.func-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  padding-top: 24rpx;
+}
+
+.func-page--sorting {
+  overflow: hidden;
+}
+
+/* 长按进入拖动时的卡片反馈 */
+.func-card--dragging {
+  position: relative;
+  z-index: 2;
+  outline: 2rpx solid $uni-color-primary;
+  outline-offset: -2rpx;
+  transform: scale(0.99);
+  opacity: 0.94;
+}
+
+/* 快捷入口（从经营页移入，功能页置顶卡片） */
+.func-quick {
+  margin: 0 $uni-spacing-base;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  padding: 36rpx $uni-spacing-lg $uni-spacing-sm;
+  box-shadow: $uni-shadow-card;
+  border: 1rpx solid $zx-black-30;
+}
+
+.func-quick-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: $uni-spacing-base;
+}
+
+.func-quick-bar {
+  width: 8rpx;
+  height: 28rpx;
+  border-radius: 4rpx;
+  background: $uni-color-primary;
+}
+
+.func-quick-title {
+  font-size: $zx-font-body;
+  font-weight: 600;
+  line-height: 1.35;
+  color: $uni-text-color;
+  letter-spacing: 0;
+}
+
+.hq-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: $uni-spacing-xs;
+}
+
+.hq-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $uni-spacing-sm;
+  padding: $uni-spacing-sm $uni-spacing-xs $uni-spacing-md;
+  border-radius: $uni-border-radius-sm;
+}
+
+.hq-item:active {
+  background: $zx-black-30;
+}
+
+.hq-ico {
+  width: 76rpx;
+  height: 76rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hq-ico-img {
+  width: 44rpx;
+  height: 44rpx;
+}
+
+.hq-label {
+  font-size: $zx-font-caption;
+  color: $uni-text-color;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
+}
+
 .func-grid {
-  margin: $uni-spacing-base $uni-spacing-base 0;
+  margin: 0 $uni-spacing-base;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   background: $uni-bg-color;
@@ -275,13 +479,20 @@ onShow(() => {
   border: 1rpx solid $zx-black-30;
 }
 
+.func-grid-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 8rpx;
+}
+
 .func-grid-item {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: $uni-spacing-md;
   padding: $uni-spacing-base 0;
-  transition: transform 0.15s;
 }
 
 .func-grid-item:active {
@@ -302,13 +513,13 @@ onShow(() => {
   height: 40rpx;
 }
 
-  .fg-label {
-    font-size: 24rpx;
-    color: $uni-text-color;
-    font-weight: 500;
-    line-height: 1.2;
-    text-align: center;
-  }
+.fg-label {
+  font-size: $zx-font-caption;
+  color: $uni-text-color;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
+  text-align: center;
+}
 
 /* 搜索无结果空态 */
 .func-empty {
@@ -322,34 +533,89 @@ onShow(() => {
 }
 
 .func-empty-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
 /* 数据工具 */
 .func-section {
-  margin: 36rpx $uni-spacing-base $uni-spacing-base;
+  margin: 0 $uni-spacing-base;
 }
 
 .func-section-title {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
-  color: $uni-gray-500;
+  line-height: 1.35;
+  color: $uni-text-color;
   padding: 0 $uni-spacing-xs $uni-spacing-md;
-  letter-spacing: 1rpx;
-  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.func-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 28rpx 8rpx;
+  padding: 28rpx $uni-spacing-md;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  box-shadow: $uni-shadow-card;
+  border: 1rpx solid $zx-black-30;
+}
+
+.func-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 6rpx 0;
+}
+
+.func-tile:active {
+  opacity: 0.7;
+}
+
+.ft-ico {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: $uni-border-radius-base;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ft-ico-img {
+  width: 42rpx;
+  height: 42rpx;
+}
+
+.ft-label {
+  width: 100%;
+  text-align: center;
+  font-size: $zx-font-caption;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
+  color: $uni-text-color;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .func-group {
-  margin-top: $uni-spacing-xs;
+  margin-top: 0;
+}
+
+.func-group + .func-group {
+  margin-top: 24rpx;
 }
 
 .func-group-title {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
-  color: $uni-gray-600;
+  line-height: 1.35;
+  color: $uni-text-color;
   padding: $uni-spacing-sm $uni-spacing-xs $uni-spacing-xs;
 }
 
@@ -399,15 +665,17 @@ onShow(() => {
 
 .li-title {
   display: block;
-  font-size: 24rpx;
-  font-weight: 500;
+  font-size: $zx-font-caption;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
   color: $uni-text-color;
 }
 
 .li-desc {
   display: block;
-  font-size: 22rpx;
-  color: $uni-gray-500;
+  font-size: $zx-font-micro;
+  line-height: 1.35;
+  color: $uni-gray-400;
   margin-top: 6rpx;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -415,7 +683,7 @@ onShow(() => {
 }
 
 .li-arrow {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
 }
 

@@ -10,7 +10,7 @@
             class="search-input"
             v-model="searchForm.keyword"
             type="text"
-            placeholder="搜索员工 / 角色 / 权限"
+            placeholder="搜索员工 / 岗位 / 权限"
             placeholder-class="search-placeholder"
             @confirm="onSearch"
           />
@@ -26,7 +26,7 @@
       </view>
       <view class="action-item" @tap="goTo('roles')">
         <view class="action-icon action-icon--role"><image class="ic" src="/static/icons/ic/users.svg" mode="aspectFit"/></view>
-        <text class="action-text">角色权限</text>
+        <text class="action-text">岗位权限</text>
       </view>
       <view class="action-item" @tap="goTo('stores')">
         <view class="action-icon action-icon--store"><image class="ic" src="/static/icons/ic/store.svg" mode="aspectFit"/></view>
@@ -130,9 +130,9 @@ function goTo(page: string) {
   } else if (page === 'notification') {
     uni.navigateTo({ url: '/pages-sub/settings/settings?tab=notification' })
   } else if (page === 'about') {
-    uni.navigateTo({ url: '/pages-sub/settings/settings?tab=about' })
+    uni.navigateTo({ url: '/pages-sub/settings/about' })
   } else {
-    uni.showToast({ title: '暂不支持', icon: 'none' })
+    uni.showToast({ title: '该功能暂未开放', icon: 'none' })
   }
 }
 function goAddEmployee() {
@@ -164,23 +164,23 @@ onMounted(() => { loadEmployees() })
 </script>
 
 <style lang="scss" scoped>
-.admin-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.admin-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
 .search-input-wrap {
   display: flex; align-items: center;
   height: 72rpx; background: $uni-bg-color-page;
   border-radius: 36rpx; padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .quick-actions {
   display: flex;
   justify-content: space-around;
@@ -200,17 +200,17 @@ onMounted(() => { loadEmployees() })
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   color: $uni-text-color-inverse;
 }
 .action-icon--user { background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary); }
 .action-icon--role { background: linear-gradient(135deg, $uni-color-purple, $uni-color-purple-light); }
 .action-icon--store { background: linear-gradient(135deg, $uni-color-warning, $uni-color-warning); }
 .action-icon--setting { background: linear-gradient(135deg, $uni-color-success, $uni-color-success); }
-.action-text { font-size: 22rpx; color: $uni-gray-700; }
+.action-text { font-size: $zx-font-caption; color: $uni-gray-700; }
 .employee-section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -218,7 +218,7 @@ onMounted(() => { loadEmployees() })
   justify-content: space-between;
   align-items: center;
 }
-.title-add { font-size: 24rpx; color: $uni-color-primary; font-weight: 400; }
+.title-add { font-size: $zx-font-caption; color: $uni-color-primary; font-weight: 400; }
 .employee-list {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -242,7 +242,7 @@ onMounted(() => { loadEmployees() })
   justify-content: center;
   flex-shrink: 0;
 }
-.avatar-text { font-size: 30rpx; color: $uni-text-color-inverse; font-weight: 600; }
+.avatar-text { font-size: $zx-font-subtitle; color: $uni-text-color-inverse; font-weight: 600; }
 .employee-info {
   flex: 1;
   display: flex;
@@ -250,8 +250,8 @@ onMounted(() => { loadEmployees() })
   gap: 6rpx;
   min-width: 0;
 }
-.employee-name { font-size: 28rpx; color: $uni-gray-700; font-weight: 500; }
-.employee-role { font-size: 22rpx; color: $uni-gray-400; }
+.employee-name { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
+.employee-role { font-size: $zx-font-caption; color: $uni-gray-400; }
 .employee-status {
   padding: 4rpx 16rpx;
   border-radius: 16rpx;
@@ -261,7 +261,7 @@ onMounted(() => { loadEmployees() })
 .status-active .status-text { color: $uni-color-success; }
 .status-inactive { background: $uni-bg-color-grey; }
 .status-inactive .status-text { color: $uni-gray-400; }
-.status-text { font-size: 20rpx; }
+.status-text { font-size: $zx-font-micro; }
 .setting-list {
   margin: 0 $uni-spacing-base;
   background: $uni-bg-color;
@@ -288,15 +288,15 @@ onMounted(() => { loadEmployees() })
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
 }
 .setting-icon--basic { background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary); }
 .setting-icon--notify { background: linear-gradient(135deg, $uni-color-warning, $uni-color-warning); }
 .setting-icon--log { background: linear-gradient(135deg, $uni-color-purple, $uni-color-purple-light); }
 .setting-icon--about { background: linear-gradient(135deg, $uni-color-success, $uni-color-success); }
-.setting-text { font-size: 28rpx; color: $uni-gray-700; }
-.setting-arrow { font-size: 24rpx; color: $uni-gray-300; }
+.setting-text { font-size: $zx-font-body; color: $uni-gray-700; }
+.setting-arrow { font-size: $zx-font-caption; color: $uni-gray-300; }
 .safe-bottom { height: 40rpx; }
 </style>
 

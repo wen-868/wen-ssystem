@@ -23,11 +23,13 @@
 
         <view class="form-item">
           <text class="form-label">上级分类</text>
-          <view class="form-control" @tap="chooseParent">
-            <text class="form-value" :class="{ 'form-value--placeholder': !selectedParentName }">
-              {{ selectedParentName || '无（作为顶级分类）' }}
-            </text>
-          </view>
+          <picker mode="selector" :range="parentOptions" :value="parentIndex" @change="onParentChange">
+            <view class="form-control">
+              <text class="form-value" :class="{ 'form-value--placeholder': !selectedParentName }">
+                {{ selectedParentName || '无（作为顶级分类）' }}
+              </text>
+            </view>
+          </picker>
         </view>
 
         <view class="form-item">
@@ -126,18 +128,16 @@ function onToggleStatus(e: any) {
   form.status = e.detail.value ? 1 : 0
 }
 
-function chooseParent() {
-  const items = ['无（作为顶级分类）', ...parentList.value.map((c) => c.name)]
-  uni.showActionSheet({
-    itemList: items,
-    success: (res) => {
-      if (res.tapIndex === 0) {
-        selectedParentId.value = null
-      } else {
-        selectedParentId.value = parentList.value[res.tapIndex - 1]?.id ?? null
-      }
-    },
-  })
+const parentOptions = computed(() => ['无（作为顶级分类）', ...parentList.value.map((c) => c.name)])
+const parentIndex = computed(() => {
+  if (selectedParentId.value == null) return 0
+  const index = parentList.value.findIndex((c) => c.id === selectedParentId.value)
+  return index < 0 ? 0 : index + 1
+})
+
+function onParentChange(e: any) {
+  const index = Number(e.detail.value)
+  selectedParentId.value = index === 0 ? null : (parentList.value[index - 1]?.id ?? null)
 }
 
 async function loadParents() {
@@ -206,42 +206,42 @@ onLoad((options?: Record<string, string | undefined>) => {
 </script>
 
 <style lang="scss" scoped>
-.category-edit-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.category-edit-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .category-form { padding: $uni-spacing-sm $uni-spacing-base; }
 .form-section {
   background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base;
   margin-bottom: $uni-spacing-sm; box-shadow: $uni-shadow-card-sm;
 }
-.section-title { font-size: 26rpx; font-weight: 600; color: $uni-gray-700; margin-bottom: $uni-spacing-md; }
+.section-title { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-700; margin-bottom: $uni-spacing-md; }
 .form-item { margin-bottom: $uni-spacing-md; }
 .form-item--row {
   display: flex; justify-content: space-between; align-items: center;
 }
-.form-label { font-size: 26rpx; color: $uni-gray-500; margin-bottom: $uni-spacing-xs; display: block; }
-.form-hint { font-size: 22rpx; color: $uni-gray-300; display: block; }
+.form-label { font-size: $zx-font-body; color: $uni-gray-500; margin-bottom: $uni-spacing-xs; display: block; }
+.form-hint { font-size: $zx-font-caption; color: $uni-gray-300; display: block; }
 .row-left { flex: 1; }
 .form-control { position: relative; }
 .form-input {
   width: 100%; height: 80rpx; background: $uni-bg-color-page; border-radius: $uni-border-radius-xs;
-  padding: 0 $uni-spacing-base; font-size: 28rpx; color: $uni-gray-700; box-sizing: border-box;
+  padding: 0 $uni-spacing-base; font-size: $zx-font-body; color: $uni-gray-700; box-sizing: border-box;
 }
 .form-value {
   display: block; height: 80rpx; line-height: 80rpx; background: $uni-bg-color-page;
-  border-radius: $uni-border-radius-xs; padding: 0 $uni-spacing-base; font-size: 28rpx; color: $uni-gray-700;
+  border-radius: $uni-border-radius-xs; padding: 0 $uni-spacing-base; font-size: $zx-font-body; color: $uni-gray-700;
 }
-.form-value--placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.input-placeholder { color: $uni-gray-300; font-size: 26rpx; }
+.form-value--placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.input-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
 .field-error { margin-top: $uni-spacing-xs; }
-.error-text { font-size: 24rpx; color: $uni-color-error; }
+.error-text { font-size: $zx-font-caption; color: $uni-color-error; }
 .submit-btn {
   width: 100%; height: 88rpx; background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
-  border-radius: 44rpx; font-size: 30rpx; font-weight: 600; color: $uni-text-color-inverse; border: none; margin-top: 16rpx;
+  border-radius: 44rpx; font-size: $zx-font-subtitle; font-weight: 600; color: $uni-text-color-inverse; border: none; margin-top: 16rpx;
 }
 .submit-btn::after { border: none; }
 .safe-bottom { height: 40rpx; }

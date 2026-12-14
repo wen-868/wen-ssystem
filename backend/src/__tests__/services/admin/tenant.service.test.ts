@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   makeBizNo: vi.fn(),
   connExecute: vi.fn(),
+  syncApprovedLibraryProductsToTenant: vi.fn(),
 }));
 
 vi.mock("../../../shared/db", () => ({
@@ -14,6 +15,9 @@ vi.mock("../../../shared/db", () => ({
   transaction: mocks.transaction,
 }));
 vi.mock("../../../shared/id", () => ({ makeBizNo: mocks.makeBizNo }));
+vi.mock("../../../services/admin/library-copy.service", () => ({
+  syncApprovedLibraryProductsToTenant: mocks.syncApprovedLibraryProductsToTenant,
+}));
 
 import { createTenant } from "../../../services/admin/tenant.service";
 
@@ -28,6 +32,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 describe("admin tenant.service · createTenant（建租户落点必须真的能建出租户）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.syncApprovedLibraryProductsToTenant.mockResolvedValue({
+      total: 0,
+      created: 0,
+      skipped: 0,
+    });
     mocks.transaction.mockImplementation(async (runner: (conn: unknown) => Promise<unknown>) =>
       runner({ execute: mocks.connExecute })
     );
@@ -66,5 +75,9 @@ describe("admin tenant.service · createTenant（建租户落点必须真的能�
 
     // 回传体同时给出 tenant_code 与真实 id
     expect(res.id).toBe(tenantId);
+    expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tenantId, operatorId: 7, operatorName: "平台管理员" })
+    );
   });
 });

@@ -29,10 +29,15 @@ export interface InventoryListResult {
 }
 
 export interface InventoryAlert {
+  productId: number
+  skuId: string
   productName: string
   stock: number
   safetyStock: number
   shortage: number
+  warningLevel?: string
+  stockType?: string
+  storeName?: string
 }
 
 const inventoryApi = {
@@ -79,12 +84,21 @@ const inventoryApi = {
     // R94-03：原 /admin/inventory/alerts 不存在，改为 /admin/inventory-alerts
     const res: any = await get('/admin/inventory-alerts')
     const rows: any[] = res?.list ?? res?.records ?? (Array.isArray(res) ? res : [])
-    return rows.map((r: any) => ({
-      productName: r.skuName ?? r.productName ?? '',
-      stock: Number(r.availableQty ?? r.stock ?? 0),
-      safetyStock: Number(r.warningThreshold ?? r.safetyStock ?? 0),
-      shortage: Math.max(Number(r.warningThreshold ?? r.safetyStock ?? 0) - Number(r.availableQty ?? r.stock ?? 0), 0),
-    }))
+    return rows.map((r: any) => {
+      const stock = Number(r.currentStock ?? r.availableQty ?? r.physicalQty ?? r.stock ?? 0)
+      const safetyStock = Number(r.minQty ?? r.warningThreshold ?? r.safetyStock ?? 0)
+      return {
+        productId: Number(r.skuId ?? r.productId ?? r.id ?? 0),
+        skuId: String(r.skuId ?? r.sku_id ?? ''),
+        productName: r.skuName ?? r.productName ?? '',
+        stock,
+        safetyStock,
+        shortage: Math.max(safetyStock - stock, 0),
+        warningLevel: r.warningLevel ?? r.warning_level,
+        stockType: r.stockType ?? r.stock_type,
+        storeName: r.storeName ?? r.store_name,
+      }
+    })
   },
 
   async createCheck(data: any): Promise<any> {

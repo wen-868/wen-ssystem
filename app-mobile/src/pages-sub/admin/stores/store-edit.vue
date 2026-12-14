@@ -43,8 +43,8 @@
       </view>
       <view class="f-row">
         <text class="f-label">编码</text>
-        <input v-if="editMode" class="f-inp" v-model="form.code" placeholder="如 ST001" placeholder-class="f-ph" />
-        <text v-else class="f-val" :class="{ 'f-val--ph': !form.code }">{{ form.code || '如 ST001' }}</text>
+        <input v-if="editMode" class="f-inp" v-model="form.code" placeholder="请输入门店编号" placeholder-class="f-ph" />
+        <text v-else class="f-val" :class="{ 'f-val--ph': !form.code }">{{ form.code || '未设置' }}</text>
       </view>
       <view class="f-row">
         <text class="f-label">名称</text>
@@ -197,7 +197,7 @@ function cancelEdit() {
 
 function onDelete() {
   // 后端无门店删除接口（历史单据引用），对齐原稿的诚实提示
-  uni.showToast({ title: '暂不支持删除门店', icon: 'none' })
+  uni.showToast({ title: '门店暂不支持删除，如有需要请联系管理员', icon: 'none' })
 }
 
 function validate(): boolean {
@@ -245,11 +245,10 @@ onLoad((options: any) => {
 <style lang="scss" scoped>
 .store-edit-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-  padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
 }
 .hd-status {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   padding: 6rpx 20rpx;
   border-radius: $uni-border-radius-pill;
@@ -276,12 +275,12 @@ onLoad((options: any) => {
 }
 .ov-ico--store { background: $zx-badge-warning-strong; }
 .ov-ico--wh { background: $zx-warehouse; }
-.ov-ico-text { font-size: 40rpx; font-weight: 700; color: $uni-text-color-inverse; }
+.ov-ico-text { font-size: $zx-font-headline; font-weight: 700; color: $uni-text-color-inverse; }
 .ov-info { flex: 1; min-width: 0; }
-.ov-name { font-size: 34rpx; font-weight: 700; color: $uni-text-color; margin-bottom: 8rpx; }
+.ov-name { font-size: $zx-font-title; font-weight: 700; color: $uni-text-color; margin-bottom: 8rpx; }
 .ov-meta { display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
-.ov-code { font-size: 24rpx; color: $uni-gray-400; }
-.ov-tag { font-size: 21rpx; padding: 4rpx 14rpx; border-radius: $uni-border-radius-pill; }
+.ov-code { font-size: $zx-font-caption; color: $uni-gray-400; }
+.ov-tag { font-size: $zx-font-caption; padding: 4rpx 14rpx; border-radius: $uni-border-radius-pill; }
 .ov-tag--def { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .ov-tag--off { background: $uni-gray-100; color: $uni-gray-400; }
 
@@ -290,19 +289,19 @@ onLoad((options: any) => {
   align-items: center;
   gap: 14rpx;
   padding: 24rpx 32rpx 16rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-gray-600;
 }
 .gt-bar { width: 6rpx; height: 24rpx; border-radius: 4rpx; background: $uni-color-primary; }
 
 .chips-row { display: flex; flex-wrap: wrap; gap: 14rpx; padding: 22rpx 32rpx; border-bottom: 1rpx solid $uni-border-color-light; }
-.chips-lb { font-size: 24rpx; color: $uni-gray-400; align-self: center; margin-right: 4rpx; }
+.chips-lb { font-size: $zx-font-caption; color: $uni-gray-400; align-self: center; margin-right: 4rpx; }
 .chip {
   padding: 12rpx 26rpx;
   border-radius: $uni-border-radius-pill;
   background: $uni-bg-color-page;
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-500;
 }
@@ -318,18 +317,18 @@ onLoad((options: any) => {
 .f-row:last-child { border-bottom: none; }
 .f-row--col { flex-direction: column; align-items: stretch; gap: 12rpx; }
 .f-row--static { align-items: center; }
-.f-label { width: 176rpx; font-size: 27rpx; color: $uni-gray-500; flex-shrink: 0; }
+.f-label { width: 176rpx; font-size: $zx-font-body; color: $uni-gray-500; flex-shrink: 0; }
 .f-label--wide { width: auto; }
 .f-label--auto { width: auto; flex: 1; font-weight: 600; color: $uni-text-color; margin-bottom: 4rpx; }
 .f-flex { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.f-val { flex: 1; min-width: 0; font-size: 27rpx; color: $uni-text-color; text-align: right; word-break: break-all; }
+.f-val { flex: 1; min-width: 0; font-size: $zx-font-body; color: $uni-text-color; text-align: right; word-break: break-all; }
 .f-val--left { text-align: left; }
 .f-val--ph { color: $uni-gray-300; }
 .f-inp {
   flex: 1;
   min-width: 0;
   height: 60rpx;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
   background: $uni-bg-color-page;
@@ -338,7 +337,7 @@ onLoad((options: any) => {
 }
 .f-inp--left { text-align: left; }
 .f-ph { color: $uni-gray-300; }
-.f-hint { font-size: 22rpx; color: $uni-gray-400; line-height: 1.5; }
+.f-hint { font-size: $zx-font-caption; color: $uni-gray-400; line-height: 1.5; }
 
 .safe-bottom { height: 40rpx; }
 
@@ -363,7 +362,7 @@ onLoad((options: any) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 .ab-btn--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }

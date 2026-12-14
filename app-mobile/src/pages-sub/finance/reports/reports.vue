@@ -111,7 +111,7 @@
       <view class="rank-list">
         <view class="rank-item" v-for="(item, idx) in rankList" :key="item.id">
           <view class="rank-num" :class="'rank-' + (idx + 1)">{{ idx + 1 }}</view>
-          <image class="rank-img" :src="item.image" mode="aspectFill" />
+          <image class="rank-img" :src="item.image" lazy-load mode="aspectFill" />
           <view class="rank-info">
             <text class="rank-name">{{ item.name }}</text>
             <text class="rank-spec">{{ item.spec }}</text>
@@ -278,7 +278,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.reports-page { min-height: 100vh; background: $uni-bg-color-page; }
+.reports-page { min-height: 100vh; background: transparent;}
 .page-header {
   display: flex;
   align-items: center;
@@ -297,12 +297,12 @@ onMounted(() => {
   justify-content: center;
 }
 .header-back-icon {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-600;
   line-height: 1;
   margin-top: -4rpx;
 }
-.header-title { font-size: 36rpx; font-weight: 700; color: $uni-text-color; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-text-color; }
 
 /* 销售趋势 */
 .trend-section {
@@ -329,7 +329,7 @@ onMounted(() => {
   justify-content: flex-end;
 }
 .trend-bar-val {
-  font-size: 18rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 .trend-bar {
@@ -339,7 +339,7 @@ onMounted(() => {
   min-height: 8rpx;
 }
 .trend-bar-label {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-500;
 }
 .filter-form {
@@ -356,8 +356,8 @@ onMounted(() => {
   gap: $uni-spacing-xs;
   padding: $uni-spacing-sm 0;
 }
-.filter-label { font-size: 22rpx; color: $uni-gray-400; }
-.filter-value { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.filter-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.filter-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .quick-date-bar {
   display: flex;
   margin: $uni-spacing-sm $uni-spacing-base;
@@ -374,10 +374,10 @@ onMounted(() => {
 }
 .quick-date-item--active { background: $uni-color-primary; }
 .quick-date-item--active .quick-date-text { color: $uni-text-color-inverse; font-weight: 600; }
-.quick-date-text { font-size: 24rpx; color: $uni-gray-500; }
+.quick-date-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .stats-section { padding: $uni-spacing-base; }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -385,7 +385,7 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
 }
-.title-more { font-size: 24rpx; color: $uni-color-primary; font-weight: 400; }
+.title-more { font-size: $zx-font-caption; color: $uni-color-primary; font-weight: 400; }
 .stats-grid {
   display: flex;
   flex-wrap: wrap;
@@ -407,8 +407,8 @@ onMounted(() => {
 .stats-card--primary .stats-value,
 .stats-card--primary .stats-label { color: $uni-text-color-inverse; }
 .stats-card--primary .stats-trend { color: $zx-white-850; }
-.stats-value { font-size: 36rpx; font-weight: 700; color: $uni-gray-700; }
-.stats-label { font-size: 22rpx; color: $uni-gray-500; }
+.stats-value { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
+.stats-label { font-size: $zx-font-caption; color: $uni-gray-500; }
 
 /* 骨架屏（spec09：切换周期加载态，shimmer 1.5s） */
 .sk-line {
@@ -427,13 +427,12 @@ onMounted(() => {
   bottom: 0;
   transform: translateX(-100%);
   background: linear-gradient(90deg, transparent, $zx-white-650, transparent);
-  animation: sk-shimmer 1.5s infinite;
+  animation: zxShimmerSweep 1.5s infinite;
 }
-@keyframes sk-shimmer { to { transform: translateX(100%); } }
 .sk-w60 { width: 60%; }
 .sk-w40 { width: 40%; }
 .sk-mt { margin-top: $uni-spacing-sm; }
-.stats-trend { font-size: 20rpx; margin-top: 4rpx; }
+.stats-trend { font-size: $zx-font-micro; margin-top: 4rpx; }
 .stats-trend--up { color: $uni-color-success; }
 .report-entries { padding: 0 $uni-spacing-base $uni-spacing-base; }
 .entries-grid {
@@ -466,8 +465,8 @@ onMounted(() => {
 .entry-icon--purchase { background: linear-gradient(135deg, $uni-color-success, $uni-color-success); }
 .entry-icon--customer { background: linear-gradient(135deg, $uni-color-purple, $uni-color-purple-light); }
 .entry-icon--finance { background: linear-gradient(135deg, $uni-color-warning, $uni-color-warning); }
-.entry-title { font-size: 28rpx; color: $uni-gray-700; font-weight: 600; }
-.entry-desc { font-size: 22rpx; color: $uni-gray-400; }
+.entry-title { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 600; }
+.entry-desc { font-size: $zx-font-caption; color: $uni-gray-400; }
 .rank-section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .rank-list {
   background: $uni-bg-color;
@@ -487,7 +486,7 @@ onMounted(() => {
   width: 40rpx; height: 40rpx;
   border-radius: $uni-border-radius-xs;
   display: flex; align-items: center; justify-content: center;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   background: $uni-bg-color-grey;
   color: $uni-gray-400;
@@ -509,21 +508,21 @@ onMounted(() => {
   min-width: 0;
 }
 .rank-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rank-spec { font-size: 22rpx; color: $uni-gray-400; }
+.rank-spec { font-size: $zx-font-caption; color: $uni-gray-400; }
 .rank-data {
   display: flex; flex-direction: column;
   align-items: flex-end;
   gap: 4rpx;
   flex-shrink: 0;
 }
-.rank-sales { font-size: 26rpx; color: $uni-color-error; font-weight: 600; }
-.rank-qty { font-size: 22rpx; color: $uni-gray-400; }
+.rank-sales { font-size: $zx-font-body; color: $uni-color-error; font-weight: 600; }
+.rank-qty { font-size: $zx-font-caption; color: $uni-gray-400; }
 .safe-bottom { height: 40rpx; }
 </style>
 

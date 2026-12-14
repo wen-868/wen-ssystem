@@ -42,7 +42,7 @@
         </view>
         <view class="card-body">
           <view class="info-row" v-if="item.skuName && item.skuName !== item.productName">
-            <text class="info-label">SKU</text>
+            <text class="info-label">规格名称</text>
             <text class="info-value">{{ item.skuName }}</text>
           </view>
           <view class="info-row">
@@ -174,15 +174,14 @@ onMounted(() => {
 <style lang="scss" scoped>
 .anomaly-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -198,10 +197,10 @@ onMounted(() => {
   border-radius: 36rpx;
   padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .type-tabs {
   display: flex;
   background: $uni-bg-color;
@@ -215,7 +214,7 @@ onMounted(() => {
 }
 .type-tab--active { background: $uni-color-primary; }
 .type-tab--active .type-tab-text { color: $uni-text-color-inverse; }
-.type-tab-text { font-size: 24rpx; color: $uni-gray-500; }
+.type-tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .anomaly-list { padding: $uni-spacing-sm $uni-spacing-lg; height: calc(100vh - 340rpx); }
 .anomaly-card {
   background: $uni-bg-color;
@@ -231,14 +230,14 @@ onMounted(() => {
   margin-bottom: 16rpx;
 }
 .header-left { display: flex; align-items: center; gap: 12rpx; flex: 1; }
-.product-name { font-size: 28rpx; font-weight: 600; color: $uni-gray-700; flex: 1; }
-.anomaly-type { padding: 4rpx $uni-spacing-sm; border-radius: 8rpx; font-size: 22rpx; flex-shrink: 0; }
+.product-name { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; flex: 1; }
+.anomaly-type { padding: 4rpx $uni-spacing-sm; border-radius: 8rpx; font-size: $zx-info-label-font; font-weight: $zx-info-weight; flex-shrink: 0; }
 .type-below { background: $uni-color-error-soft; color: $uni-color-error; }
 .type-zero { background: $uni-color-warning-soft; color: $uni-color-warning; }
 .card-body { display: flex; flex-direction: column; gap: 10rpx; }
 .info-row { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; }
-.info-value { font-size: 24rpx; color: $uni-gray-600; }
+.info-label { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
+.info-value { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-600; }
 .price-row {
   display: flex;
   margin-top: $uni-spacing-sm;
@@ -246,17 +245,17 @@ onMounted(() => {
   border-top: 1rpx solid $uni-bg-color-grey;
 }
 .price-cell { flex: 1; display: flex; flex-direction: column; gap: 6rpx; align-items: center; }
-.price-label { font-size: 22rpx; color: $uni-gray-400; }
-.price-value { font-size: 26rpx; font-weight: 600; color: $uni-gray-700; }
+.price-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.price-value { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-700; }
 .price-danger { color: $uni-color-error; }
 .load-more { padding: $uni-spacing-md 0; text-align: center; }
-.load-more-text { font-size: 24rpx; color: $uni-gray-300; }
+.load-more-text { font-size: $zx-font-caption; color: $uni-gray-300; }
 .empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-200; margin-bottom: $uni-spacing-sm; }
-.empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-200; margin-bottom: $uni-spacing-sm; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 </style>

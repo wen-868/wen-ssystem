@@ -1,7 +1,7 @@
 <template>
   <scroll-view class="finance-page" scroll-y :refresher-enabled="true" :refresher-triggered="refresherTriggered" @refresherrefresh="onRefresh">
     <!-- 顶部 Header -->
-    <page-header title="财务看板" :subtitle="currentDate" @back="goBack" />
+    <page-header title="财务看板" @back="goBack" />
 
     <!-- 指标卡片 -->
     <view class="stats-grid">
@@ -196,8 +196,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .finance-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-  padding-bottom: env(safe-area-inset-bottom);
+  background: transparent;padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* --- Header --- */
@@ -223,7 +222,7 @@ onMounted(() => {
 }
 .finance-header .header-back-icon {
   color: $ai-bg-page;
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   line-height: 1;
 }
 
@@ -234,13 +233,13 @@ onMounted(() => {
 }
 
 .header-title {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-text-color-inverse;
 }
 
 .header-date {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $zx-white-850;
 }
 
@@ -261,14 +260,14 @@ onMounted(() => {
 }
 
 .stat-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: $uni-spacing-sm;
   display: block;
 }
 
 .stat-value {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   margin-bottom: $uni-spacing-xs;
   display: block;
@@ -285,13 +284,13 @@ onMounted(() => {
 }
 
 .trend-icon {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
   margin-right: 4rpx;
 }
 
 .trend-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -318,7 +317,7 @@ onMounted(() => {
 }
 
 .tab-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .tab-item .tab-text { color: $uni-gray-500; }
@@ -338,7 +337,7 @@ onMounted(() => {
 }
 
 .chart-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -382,7 +381,7 @@ onMounted(() => {
 .bar--expense { background: linear-gradient(180deg, $uni-color-error, $uni-color-error); }
 
 .bar-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: $uni-spacing-sm;
 }
@@ -401,7 +400,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -429,12 +428,12 @@ onMounted(() => {
 }
 
 .category-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
 .category-amount {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
   margin-top: 4rpx;
 }
@@ -456,7 +455,7 @@ onMounted(() => {
 }
 
 .category-percent {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   width: 80rpx;
   text-align: right;

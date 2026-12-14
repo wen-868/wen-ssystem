@@ -16,7 +16,12 @@ export interface DashboardStats {
 
 export interface TodoItem {
   id: number
+  type: string
   title: string
+  subtitle?: string
+  count: number
+  priority?: string
+  link?: string
   status: 'pending' | 'done'
   deadline?: string
 }
@@ -70,7 +75,12 @@ const dashboardApi = {
     const items = res?.items ?? res?.list ?? []
     return (items as any[]).map((it: any, idx: number) => ({
       id: idx + 1,
+      type: it.type ?? '',
       title: it.title ?? '',
+      subtitle: it.subtitle ?? '',
+      count: Number(it.count ?? 0),
+      priority: it.priority,
+      link: it.link,
       status: 'pending',
       deadline: it.subtitle ?? undefined,
     }))

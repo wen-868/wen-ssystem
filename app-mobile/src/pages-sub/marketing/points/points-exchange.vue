@@ -19,7 +19,7 @@
     <scroll-view class="exchange-list" scroll-y v-if="list.length > 0">
       <view class="exchange-item" v-for="item in list" :key="item.id">
         <view class="item-image-wrap">
-          <image v-if="item.image" class="item-image" :src="item.image" mode="aspectFill" />
+          <image v-if="item.image" class="item-image" :src="item.image" lazy-load mode="aspectFill" />
           <view v-else class="item-image-placeholder">
             <image class="placeholder-icon ic" src="/static/icons/ic/image.svg" mode="aspectFit"/>
           </view>
@@ -78,22 +78,13 @@ function clearSearch() {
 
 async function doExchange(item: ExchangeItem) {
   if (item.stock <= 0) return
-  
-  uni.showModal({
-    title: '积分兑换',
-    content: `确定使用 ${item.points} 积分兑换 "${item.name}" 吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await pointsApi.exchange(item.id)
-          uni.showToast({ title: '兑换成功', icon: 'success' })
-          loadList()
-        } catch (err) {
-          uni.showToast({ title: '兑换失败', icon: 'none' })
-        }
-      }
-    }
-  })
+  try {
+    await pointsApi.exchange(item.id)
+    uni.showToast({ title: '兑换成功', icon: 'success' })
+    loadList()
+  } catch (err) {
+    uni.showToast({ title: '兑换失败', icon: 'none' })
+  }
 }
 
 async function loadList() {
@@ -117,8 +108,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .exchange-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .search-bar {
   padding: 16rpx 24rpx;
@@ -136,24 +126,24 @@ onMounted(() => {
 }
 
 .search-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-400;
   margin-right: 12rpx;
 }
 
 .search-input {
   flex: 1;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
 .search-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .search-clear {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
   padding: 4rpx;
 }
@@ -196,7 +186,7 @@ onMounted(() => {
 }
 
 .placeholder-icon {
-  font-size: 56rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-300;
 }
 
@@ -208,13 +198,13 @@ onMounted(() => {
 }
 
 .item-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .item-category {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -230,19 +220,19 @@ onMounted(() => {
 }
 
 .points-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-right: $uni-spacing-xs;
 }
 
 .points-value {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-color-primary;
 }
 
 .item-stock {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -254,7 +244,7 @@ onMounted(() => {
   justify-content: center;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
   flex-shrink: 0;
 }
@@ -272,13 +262,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 

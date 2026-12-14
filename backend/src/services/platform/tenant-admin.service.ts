@@ -27,6 +27,7 @@ import {
   provisionTenantRbac,
   type SqlRunner,
 } from "./tenant-rbac-provision.service";
+import { syncApprovedLibraryProductsToTenant } from "../admin/library-copy.service";
 
 // ─── 类型定义 ─────────────────────────────────────────────────
 
@@ -517,6 +518,12 @@ async function initializeTenantDefaults(
      VALUES (?, '支付宝', 'ALIPAY', 'ACTIVE')`,
     [tenantId]
   );
+
+  await syncApprovedLibraryProductsToTenant(conn, {
+    tenantId,
+    operatorId: adminUserId > 0 ? adminUserId : null,
+    operatorName: "平台开通租户",
+  });
 
   return adminInitialPassword;
 }

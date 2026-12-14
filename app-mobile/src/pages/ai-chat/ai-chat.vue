@@ -1,6 +1,7 @@
 <template>
   <view
     class="ai-chat-page"
+    @tap="onPageTap"
     @touchstart="onTouchStart"
     @touchend="onTouchEnd"
   >
@@ -10,7 +11,7 @@
         <text class="ai-top-icon-text">☰</text>
       </view>
       <view class="ai-top-info">
-        <text class="ai-top-title">AI<text class="ai-top-dot">·</text>实时对话</text>
+        <text class="ai-top-title">AI<text class="ai-top-dot">·</text>{{ serviceMode ? '客服助手' : '实时对话' }}</text>
       </view>
       <view class="ai-close-btn" @tap="closeAi">
         <text class="ai-close-icon">✕</text>
@@ -20,6 +21,7 @@
     <!-- 消息列表 -->
     <scroll-view
       class="chat-body"
+      :style="chatBodyStyle"
       scroll-y
       :scroll-into-view="scrollIntoView"
       :scroll-with-animation="true"
@@ -30,7 +32,7 @@
           <view class="avatar avatar--ai">AI</view>
           <view class="bubble-wrap">
             <view class="bubble bubble--ai">
-              <text class="bubble-text">你好！我是你的 AI 经营助手 ✨ 你可以问我任何经营相关的问题，比如库存分析、销售预测、利润优化等。</text>
+              <text class="bubble-text">{{ welcomeText }}</text>
             </view>
             <view class="welcome-tips">
               <view class="tip-chip" v-for="tip in welcomeTips" :key="tip" @tap="quickSend(tip)">
@@ -133,7 +135,7 @@
       </view>
     </scroll-view>
 
-    <!-- 底部输入栏（隐藏导航栏：沉浸式，宽度与导航栏一栏宽） -->
+    <!-- 底部输入栏（PC 端结构：两行输入在上，操作行在下） -->
     <view class="chat-footer" :style="footerBottomStyle">
       <view v-if="attachmentImage" class="attach-preview">
         <image class="attach-preview-img" :src="attachmentImage" mode="aspectFill" />
@@ -141,22 +143,45 @@
           <text class="attach-preview-remove-text">✕</text>
         </view>
       </view>
-      <view class="input-bar">
-        <view class="camera-btn" @tap="handleCameraForAi">
-          <image class="camera-btn-img" src="/static/icons/ic/camera.svg" mode="aspectFit" />
+      <view
+        class="chat-input-box"
+        :class="{ 'chat-input-box--expanded': isInputExpanded }"
+        @longpress="onInputBoxLongPress"
+      >
+        <view class="camera-btn" @tap.stop="toggleAttachMenu">
+          <image class="camera-plus-icon" src="/static/icons/ic/plus.svg" mode="aspectFit" />
         </view>
         <textarea
           class="chat-input"
+          :style="{ height: inputHeightPx + 'px' }"
           v-model="inputText"
-          placeholder="输入你的问题..."
+          :placeholder="inputPlaceholder"
           placeholder-class="chat-input-placeholder"
           :auto-height="false"
+          :adjust-position="false"
           :maxlength="1000"
           :disabled="sending"
           confirm-type="send"
+          @focus="inputFocused = true"
+          @blur="inputFocused = false"
+          @linechange="onLineChange"
           @confirm="sendMessage"
           @keyboardheightchange="onKeyboardHeightChange"
         ></textarea>
+        <view v-if="showAttachMenu" class="attach-menu" @tap.stop>
+          <view class="attach-menu-item" @tap="pickCamera">
+            <image class="attach-menu-icon" src="/static/icons/ic/camera.svg" mode="aspectFit" />
+            <text class="attach-menu-text">拍照</text>
+          </view>
+          <view class="attach-menu-item" @tap="pickAlbum">
+            <image class="attach-menu-icon" src="/static/icons/ic/image-blue.svg" mode="aspectFit" />
+            <text class="attach-menu-text">照片</text>
+          </view>
+          <view class="attach-menu-item" @tap="pickFile">
+            <image class="attach-menu-icon" src="/static/icons/ic/file.svg" mode="aspectFit" />
+            <text class="attach-menu-text">文件</text>
+          </view>
+        </view>
         <view
           class="voice-send-btn"
           :class="{
@@ -181,16 +206,23 @@
       </view>
     </view>
 
-    <!-- 多对话选择弹窗（半屏） -->
+    <!-- 多对话选择弹窗（左侧抽屉：会话管理） -->
     <view v-if="showConversationPanel" class="conv-mask" @tap="showConversationPanel = false">
-      <view class="conv-panel" @tap.stop>
+      <view class="conv-panel">
         <view class="conv-panel-head">
-          <text class="conv-panel-title">对话列表</text>
-          <view class="conv-new-btn" @tap="newConversation">
-            <text class="conv-new-text">＋ 新建对话</text>
+          <view class="conv-head-text">
+            <text class="conv-panel-title">AI 对话</text>
+            <text class="conv-panel-sub">{{ conversations.length }} 个会话</text>
           </view>
         </view>
+
+        <view class="conv-new-btn" @tap="newConversation">
+          <text class="conv-new-icon">＋</text>
+          <text class="conv-new-text">新建对话</text>
+        </view>
+
         <scroll-view class="conv-list" scroll-y>
+          <view v-if="conversations.length" class="conv-list-label">最近对话</view>
           <view
             v-for="c in conversations"
             :key="c.id"
@@ -198,19 +230,30 @@
             :class="{ 'conv-item--active': c.id === activeConvoId }"
             @tap="switchConversation(c.id)"
           >
-            <text class="conv-item-title">{{ c.title }}</text>
-            <text class="conv-item-time">{{ formatTime(c.updatedAt) }}</text>
+            <view class="conv-item-mark"></view>
+            <view class="conv-item-body">
+              <view class="conv-item-top">
+                <text class="conv-item-title">{{ c.title }}</text>
+                <text class="conv-item-time">{{ formatTime(c.updatedAt) }}</text>
+              </view>
+              <text class="conv-item-preview">{{ conversationPreview(c) }}</text>
+            </view>
           </view>
-          <view v-if="conversations.length === 0" class="conv-empty">暂无对话</view>
         </scroll-view>
+
+        <view class="conv-panel-foot">
+          <view class="conv-foot-dot"></view>
+          <text class="conv-foot-text">会话记录仅保存在当前设备</text>
+        </view>
       </view>
     </view>
-        <app-tab-bar :current="'ai'" />
+        <app-tab-bar v-show="keyboardHeight === 0" :current="'ai'" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onUnmounted } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
   aiApi,
   type AiModelOption,
@@ -243,7 +286,37 @@ interface ChatMessage {
 }
 
 const messages = ref<ChatMessage[]>([])
+/** 客服场景（从「我的 → 客服帮助」进入时使用客服欢迎语与问题示例） */
+const serviceMode = ref(false)
+const welcomeText = computed(() =>
+  serviceMode.value
+    ? '你好！我是智享全链 AI 客服，可以帮你处理开单、打印、库存、账号和功能使用问题。请直接描述遇到的情况。'
+    : '你好！我是你的 AI 经营助手 ✨ 你可以问我任何经营相关的问题，比如库存分析、销售预测、利润优化等。'
+)
+const inputPlaceholder = computed(() => (serviceMode.value ? '描述你遇到的问题...' : '输入你的问题...'))
 const inputText = ref('')
+/** 附件菜单（拍照 / 照片 / 文件）展开态 */
+const showAttachMenu = ref(false)
+/** 输入框聚焦态：点击输入即展开为两行，失焦且无内容时收回单行 */
+const inputFocused = ref(false)
+/** 输入区行高（与 .chat-input 的 line-height: 40rpx 一致） */
+const INPUT_LINE_HEIGHT_PX = uni.upx2px(40)
+/** 文本域当前行数：由 textarea 的 linechange 事件实时上报 */
+const inputLineCount = ref(1)
+const INPUT_MAX_LINES = 6
+/** 展开态：聚焦或已有文字时，输入区占整栏、图标行落到底部；否则收成单行 */
+const isInputExpanded = computed(() => inputFocused.value || !!inputText.value.trim())
+/** 文字区行数：无文字 1 行；展开时为「1 行文字 + 1 行图标」；文字越多行数越多，最多 6 行 */
+const inputHeightPx = computed(() => {
+  // 无文字时不沿用上一次的行数，保证失焦后能收回一行
+  const contentLines = inputText.value.trim() ? inputLineCount.value : 1
+  const lines = Math.min(INPUT_MAX_LINES, Math.max(1, contentLines))
+  return Math.round(lines * INPUT_LINE_HEIGHT_PX)
+})
+function onLineChange(e: any) {
+  const count = Number(e?.detail?.lineCount)
+  if (Number.isFinite(count) && count > 0) inputLineCount.value = count
+}
 const sending = ref(false)
 const conversationId = ref('')
 /** 待发送图片（base64/dataURL，后端视觉模型识别） */
@@ -396,6 +469,16 @@ function formatTime(ts: number) {
   return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+/** 会话列表摘要：取最后一条有内容的消息，压缩空白后截断 */
+function conversationPreview(c: LocalConversation) {
+  const list = c.messages || []
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const text = String(list[i]?.content || '').replace(/\s+/g, ' ').trim()
+    if (text) return text.length > 42 ? `${text.slice(0, 42)}…` : text
+  }
+  return '暂无消息，点击开始对话'
+}
+
 function closeAi() {
   snapshotActiveConversation()
   persistConversations()
@@ -475,10 +558,96 @@ function fileToDataUrl(filePath: string): Promise<string> {
   })
 }
 
-function handleCameraForAi() {
+/** 页面空白点击：收起附件菜单（菜单与 + 按钮自身已阻止冒泡） */
+function onPageTap() {
+  if (showAttachMenu.value) showAttachMenu.value = false
+}
+
+/**
+ * 单行态下长按整个输入工作区：激活语音输入（微信式长按转语音；结束由下方录音按钮控制）。
+ * 展开态不拦截长按，保留文本选中/复制等原生行为；图标自身有点击处理，也不误触发。
+ */
+function onInputBoxLongPress() {
+  if (isInputExpanded.value) return
+  if (recording.value || sending.value) return
+  uni.showToast({ title: '松开后点下方按钮结束录音', icon: 'none' })
+  startRecording()
+}
+
+function toggleAttachMenu() {
+  if (sending.value) return
+  showAttachMenu.value = !showAttachMenu.value
+}
+
+function pickCamera() {
+  chooseImageBySource('camera')
+  showAttachMenu.value = false
+}
+
+function pickAlbum() {
+  chooseImageBySource('album')
+  showAttachMenu.value = false
+}
+
+function pickFile() {
+  chooseFileForAi()
+  showAttachMenu.value = false
+}
+
+/** H5 直接触发原生文件选择：避免异步 API 包装导致移动端/应用内浏览器丢失用户手势而不弹选择器 */
+function readH5FileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('读取失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function openH5FilePicker(options: { accept?: string; capture?: boolean; onFile: (file: File) => void }) {
+  if (typeof document === 'undefined') return
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.style.position = 'fixed'
+  input.style.left = '-9999px'
+  input.style.opacity = '0'
+  if (options.accept) input.accept = options.accept
+  if (options.capture && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) {
+    input.setAttribute('capture', 'environment')
+  }
+  const cleanup = () => {
+    try { input.remove() } catch { /* 已移除 */ }
+  }
+  input.addEventListener('change', () => {
+    const file = input.files && input.files[0]
+    cleanup()
+    if (file) options.onFile(file)
+  }, { once: true })
+  input.addEventListener('cancel', cleanup, { once: true })
+  document.body.appendChild(input)
+  input.click()
+}
+
+/** 拍照 / 相册：选择图片 → 转 base64 dataURL → 随消息发送给后端视觉模型 */
+function chooseImageBySource(source: 'camera' | 'album') {
+  // #ifdef H5
+  openH5FilePicker({
+    accept: 'image/*',
+    capture: source === 'camera',
+    onFile: (file) => {
+      readH5FileAsDataUrl(file)
+        .then((durl) => {
+          attachmentImage.value = durl
+          uni.showToast({ title: '已添加图片', icon: 'none' })
+        })
+        .catch(() => uni.showToast({ title: '图片读取失败', icon: 'none' }))
+    },
+  })
+  // #endif
+  // #ifndef H5
   uni.chooseImage({
     count: 1,
-    sourceType: ['camera', 'album'],
+    sourceType: [source],
     sizeType: ['compressed'],
     success: (res: any) => {
       const p = res.tempFilePaths && res.tempFilePaths[0]
@@ -492,13 +661,69 @@ function handleCameraForAi() {
     },
     fail: () => {}
   })
+  // #endif
+}
+
+/**
+ * 文件选择：AI 对话接口目前只接受 image 字段（图片附件），
+ * 因此这里只接收图片文件；其它类型明确提示，不伪造发送。
+ */
+function chooseFileForAi() {
+  const onPicked = (path: string, name: string, mime: string) => {
+    const isImage = /^image\//.test(mime) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(name)
+    if (!isImage) {
+      uni.showToast({ title: 'AI 对话暂仅支持图片附件', icon: 'none' })
+      return
+    }
+    fileToDataUrl(path)
+      .then((durl) => {
+        attachmentImage.value = durl
+        uni.showToast({ title: '已添加图片', icon: 'none' })
+      })
+      .catch(() => uni.showToast({ title: '文件读取失败', icon: 'none' }))
+  }
+
+  // #ifdef H5
+  openH5FilePicker({
+    accept: '',
+    onFile: (file) => {
+      const isImage = /^image\//.test(file.type || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name || '')
+      if (!isImage) {
+        uni.showToast({ title: 'AI 对话暂仅支持图片附件', icon: 'none' })
+        return
+      }
+      readH5FileAsDataUrl(file)
+        .then((durl) => {
+          attachmentImage.value = durl
+          uni.showToast({ title: '已添加图片', icon: 'none' })
+        })
+        .catch(() => uni.showToast({ title: '文件读取失败', icon: 'none' }))
+    },
+  })
+  // #endif
+  // #ifdef MP-WEIXIN
+  wx.chooseMessageFile({
+    count: 1,
+    type: 'all',
+    success: (res: any) => {
+      const f = res.tempFiles?.[0]
+      if (f?.path) onPicked(String(f.path), String(f.name || ''), String(f.type || ''))
+    },
+    fail: () => {}
+  })
+  // #endif
+  // #ifdef APP-PLUS
+  // App 端后端仅支持图片附件：调用系统相册选图，不再只弹提示
+  uni.showToast({ title: '请选择图片附件', icon: 'none' })
+  chooseImageBySource('album')
+  // #endif
 }
 
 function removeAttachmentImage() {
   attachmentImage.value = ''
 }
 
-// ====================== 全屏右滑 → 滑出多对话抽屉 ======================
+// ====================== 全屏右滑打开 / 左滑关闭多对话抽屉 ======================
 interface TouchPoint { x: number; y: number; t: number }
 let touchStartPoint: TouchPoint | null = null
 
@@ -517,15 +742,15 @@ function onTouchEnd(e: any) {
   const dx = t.clientX - start.x
   const dy = t.clientY - start.y
   const dt = Date.now() - start.t
-  // 右滑打开多对话抽屉：横向>阈值、横向明显大于纵向、速度不拖沓、抽屉未开
-  const isRightSwipe =
-    dx > 70 &&
-    Math.abs(dx) > Math.abs(dy) * 1.4 &&
-    dt < 1200 &&
-    !showConversationPanel.value
-  if (isRightSwipe) {
-    openConversationPanel()
+  // 横向手势：横向位移明显大于纵向、速度不拖沓
+  const isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.4 && dt < 1200
+  // 抽屉已开：左滑关闭（不再提供右上角关闭按钮）
+  if (showConversationPanel.value) {
+    if (isHorizontal && dx < -70) showConversationPanel.value = false
+    return
   }
+  // 抽屉未开：右滑打开
+  if (isHorizontal && dx > 70) openConversationPanel()
 }
 
 // 初始化会话
@@ -533,14 +758,85 @@ loadConversations()
 
 // 手机键盘高度（输入栏 fixed 定位时动态上移，避免被键盘遮挡）
 const keyboardHeight = ref(0)
+// 键盘抬起时输入栏底部与键盘顶之间留一点空隙，避免“顶死”导致视觉跳动
+const keyboardGapPx = uni.upx2px(12)
 // 输入栏基准下移量：本页挂了自绘 tabBar（胶囊底栏 bottom 20rpx + 高 128rpx），
 // 输入栏须抬到它上方，否则两者叠在一起看不出有几层（QODER-25）
 const footerBaseBottomPx = uni.upx2px(160)
-const footerBottomStyle = computed(() => ({
-  bottom: `calc(${keyboardHeight.value + footerBaseBottomPx}px + env(safe-area-inset-bottom))`,
-}))
-function onKeyboardHeightChange(e: any) {
-  keyboardHeight.value = Math.max(0, Number(e?.detail?.height || 0))
+const footerBottomStyle = computed(() => {
+  if (keyboardHeight.value > 0) {
+    // 键盘弹出：直接贴合键盘顶部，不再叠加 tabBar 占位和底部安全区（避免双重抬高乱跳）
+    return { bottom: `${keyboardHeight.value + keyboardGapPx}px` }
+  }
+  return { bottom: `calc(${footerBaseBottomPx}px + env(safe-area-inset-bottom))` }
+})
+// 键盘弹出时消息列表底部预留键盘 + 输入栏高度，避免最后一条消息被输入栏/键盘遮住
+const chatBodyStyle = computed(() => {
+  if (keyboardHeight.value > 0) {
+    return { paddingBottom: `${keyboardHeight.value + uni.upx2px(220)}px` }
+  }
+  return {}
+})
+// #ifdef H5
+let h5VisualViewport: Window['visualViewport'] | null = null
+let h5KeyboardTimer: ReturnType<typeof setTimeout> | null = null
+const getH5ViewportHeight = () => window.visualViewport?.height ?? window.innerHeight
+const getH5ViewportOffsetTop = () => window.visualViewport?.offsetTop ?? 0
+let h5BaselineViewportHeight = 0
+function clearH5KeyboardTimer() {
+  if (h5KeyboardTimer) {
+    clearTimeout(h5KeyboardTimer)
+    h5KeyboardTimer = null
+  }
+}
+function scheduleKeyboardHeight(next: number) {
+  // 过滤键盘动画过程中的中间值，只采纳稳定后的高度，避免输入栏上下乱跳
+  clearH5KeyboardTimer()
+  h5KeyboardTimer = setTimeout(() => {
+    keyboardHeight.value = Math.max(0, next)
+  }, 60)
+}
+function syncH5KeyboardHeight() {
+  if (typeof window === 'undefined') return
+  const currentHeight = getH5ViewportHeight()
+  const offsetTop = getH5ViewportOffsetTop()
+  if (h5BaselineViewportHeight === 0) h5BaselineViewportHeight = currentHeight
+  // 键盘未弹出时刷新基准（地址栏收缩/横竖屏等）
+  if (h5BaselineViewportHeight < currentHeight) h5BaselineViewportHeight = currentHeight
+  const delta = h5BaselineViewportHeight - currentHeight - offsetTop
+  // 小幅变化视为浏览器地址栏伸缩，不当键盘处理
+  const next = delta > 80 ? delta : 0
+  if (next === 0) {
+    clearH5KeyboardTimer()
+    keyboardHeight.value = 0
+  } else {
+    scheduleKeyboardHeight(next)
+  }
+}
+function bindH5KeyboardListener() {
+  if (typeof window === 'undefined') return
+  h5BaselineViewportHeight = getH5ViewportHeight()
+  h5VisualViewport = window.visualViewport ?? null
+  h5VisualViewport?.addEventListener('resize', syncH5KeyboardHeight)
+  h5VisualViewport?.addEventListener('scroll', syncH5KeyboardHeight)
+  window.addEventListener('resize', syncH5KeyboardHeight)
+}
+function unbindH5KeyboardListener() {
+  clearH5KeyboardTimer()
+  h5VisualViewport?.removeEventListener('resize', syncH5KeyboardHeight)
+  h5VisualViewport?.removeEventListener('scroll', syncH5KeyboardHeight)
+  window.removeEventListener('resize', syncH5KeyboardHeight)
+  h5VisualViewport = null
+}
+// #endif
+function onKeyboardHeightChange(_e: any) {
+  // #ifdef H5
+  // H5 以 visualViewport 为准，避免与 textarea keyboardheightchange 重复叠加
+  syncH5KeyboardHeight()
+  // #endif
+  // #ifndef H5
+  keyboardHeight.value = Math.max(0, Number(_e?.detail?.height || 0))
+  // #endif
 }
 
 // 加载可用模型（内置 + 外部模型），默认选中租户/平台默认
@@ -555,12 +851,11 @@ aiApi
   })
 
 /** 欢迎页快捷示例 */
-const welcomeTips = [
-  '今日经营分析',
-  '库存异常诊断',
-  '利润优化建议',
-  '快速开单'
-]
+const welcomeTips = computed(() =>
+  serviceMode.value
+    ? ['如何快速开单？', '打印设置在哪里？', '库存怎么盘点？', '怎么联系人工客服？']
+    : ['今日经营分析', '库存异常诊断', '利润优化建议', '快速开单']
+)
 
 /** 自动滚动到最后一条消息 */
 const scrollIntoView = computed(() => {
@@ -573,6 +868,20 @@ function nextId(): number {
   messageSeq += 1
   return messageSeq
 }
+
+onLoad((options: any) => {
+  serviceMode.value = String(options?.scene || '') === 'service'
+})
+
+onShow(() => {
+  // AI 是 tabBar 页，客服入口通过本机标记传递场景；普通进入时恢复经营助手模式
+  let scene = ''
+  try {
+    scene = String(uni.getStorageSync('ai_chat_scene') || '')
+    if (scene) uni.removeStorageSync('ai_chat_scene')
+  } catch { /* 读取失败按普通模式 */ }
+  serviceMode.value = scene === 'service'
+})
 
 /** 快捷示例一键发送 */
 function quickSend(text: string) {
@@ -821,14 +1130,14 @@ async function handleCancel(msg: ChatMessage) {
 
 /** 常见字段中文名映射（未收录的字段原样显示） */
 const DETAIL_KEY_MAP: Record<string, string> = {
-  customerId: '客户ID',
+  customerId: '客户编号',
   customerName: '客户',
   customerType: '客户类型',
   saleType: '销售类型',
   items: '商品明细',
   totalAmount: '合计金额',
   warnings: '警告',
-  skuId: '商品ID',
+  skuId: '商品编号',
   skuName: '商品',
   boxQty: '箱数',
   bottleQty: '瓶数',
@@ -848,16 +1157,19 @@ function formatDetailKey(key: string): string {
 }
 
 function formatDetailValue(value: unknown): string {
-  if (value === null || value === undefined) return '-'
+  if (value === null || value === undefined) return '暂无'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value === 'number') return String(value)
-  if (typeof value === 'object') return JSON.stringify(value)
+  if (typeof value === 'object') {
+    if (Array.isArray(value)) return `${value.length} 项`
+    return Object.entries(value as Record<string, unknown>).map(([k, v]) => `${formatDetailKey(k)}：${formatDetailValue(v)}`).join('；')
+  }
   return String(value)
 }
 
 /** 数组明细项的缩略展示（优先提取常用可读字段） */
 function formatDetailItem(item: unknown): string {
-  if (item === null || item === undefined) return '-'
+  if (item === null || item === undefined) return '暂无'
   if (typeof item !== 'object') return String(item)
   const obj = item as Record<string, unknown>
   const name = obj.skuName ?? obj.productName ?? obj.name ?? obj.customerName ?? ''
@@ -868,7 +1180,7 @@ function formatDetailItem(item: unknown): string {
   if (qty !== undefined && qty !== null) parts.push(`数量 ${qty}`)
   if (price !== undefined && price !== null) parts.push(`¥${price}`)
   if (parts.length > 0) return parts.join(' · ')
-  return JSON.stringify(item)
+  return '商品明细'
 }
 
 // ====================== 语音输入（H5 Web Speech / APP 原生识别，真实对接） ======================
@@ -996,7 +1308,7 @@ function speakSystem(text: string) {
  * 必须显式告知用户"这一端此刻播不出来"，而不是落到 speakSystem 那种对本端零分支的空函数。
  */
 function notifyMpSpeakUnsupported() {
-  uni.showToast({ title: '小程序暂不支持系统语音播报', icon: 'none' })
+  uni.showToast({ title: '当前设备暂不支持语音播报', icon: 'none' })
 }
 // #endif
 
@@ -1209,7 +1521,14 @@ function handleRecordComplete(data: string) {
 
 // ====================== 页面卸载清理 ======================
 
+// #ifdef H5
+bindH5KeyboardListener()
+// #endif
+
 onUnmounted(() => {
+  // #ifdef H5
+  unbindH5KeyboardListener()
+  // #endif
   stopSpeak()
   if (recordingTimer) {
     clearInterval(recordingTimer)
@@ -1240,8 +1559,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: $uni-bg-color-page;
-}
+  background: transparent;}
 
 /* ====================== 顶部 AI 助手 ====================== */
 .ai-top-bar {
@@ -1264,17 +1582,15 @@ onUnmounted(() => {
 .ai-top-icon {
   width: 64rpx;
   height: 64rpx;
-  border-radius: 24rpx;
-  background: $uni-gradient-blue;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4rpx 20rpx $zx-primary-200;
+  flex-shrink: 0;
 }
 
 .ai-top-icon-text {
-  font-size: 34rpx;
-  color: $uni-text-color-inverse;
+  font-size: $zx-font-title;
+  color: $uni-text-color;
   font-weight: 700;
 }
 
@@ -1284,7 +1600,7 @@ onUnmounted(() => {
 
 .ai-top-title {
   display: block;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color;
   letter-spacing: -0.6rpx;
@@ -1292,7 +1608,7 @@ onUnmounted(() => {
 
 .ai-top-sub {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: 4rpx;
 }
@@ -1321,7 +1637,7 @@ onUnmounted(() => {
   background: $zx-black-120;
 }
 .ai-close-icon {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   line-height: 1;
   color: $uni-gray-700;
 }
@@ -1336,7 +1652,7 @@ onUnmounted(() => {
   background: $zx-primary-80;
 }
 .ai-speak-btn-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
 }
 
@@ -1351,7 +1667,7 @@ onUnmounted(() => {
   background: $zx-black-60;
 }
 .ai-stop-btn-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
 }
 
@@ -1383,7 +1699,7 @@ onUnmounted(() => {
 }
 
 .ai-tag-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
 }
 
@@ -1392,7 +1708,7 @@ onUnmounted(() => {
   flex: 1;
   overflow: hidden;
   padding-top: calc(120rpx + var(--safe-top));
-  padding-bottom: calc(300rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(530rpx + env(safe-area-inset-bottom));
 }
 
 .chat-list {
@@ -1420,7 +1736,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
 }
 
@@ -1439,7 +1755,7 @@ onUnmounted(() => {
 .bubble {
   padding: 24rpx 32rpx;
   border-radius: 36rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   line-height: 1.75;
   letter-spacing: -0.2rpx;
   word-break: break-all;
@@ -1483,7 +1799,7 @@ onUnmounted(() => {
   height: 12rpx;
   border-radius: 50%;
   background: $uni-gray-300;
-  animation: typing-bounce 1.2s infinite ease-in-out;
+  animation: zxTypingBounce 1.2s infinite ease-in-out;
 }
 
 .typing-dot:nth-child(2) {
@@ -1492,11 +1808,6 @@ onUnmounted(() => {
 
 .typing-dot:nth-child(3) {
   animation-delay: 0.4s;
-}
-
-@keyframes typing-bounce {
-  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
-  30% { transform: translateY(-8rpx); opacity: 1; }
 }
 
 /* 工具调用状态 */
@@ -1517,15 +1828,11 @@ onUnmounted(() => {
   border: 4rpx solid $uni-gray-300;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: tool-spin 0.8s linear infinite;
-}
-
-@keyframes tool-spin {
-  to { transform: rotate(360deg); }
+  animation: zxSpin 0.8s linear infinite;
 }
 
 .tool-tag-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $ai-text-mid;
 }
 
@@ -1546,7 +1853,7 @@ onUnmounted(() => {
 }
 
 .tool-result-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .tool-result--ok .tool-result-text {
@@ -1573,7 +1880,7 @@ onUnmounted(() => {
 }
 
 .tip-chip-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
 }
 
@@ -1596,14 +1903,14 @@ onUnmounted(() => {
 .preview-operation-tag {
   background: $uni-color-warning-soft;
   color: $uni-color-warning;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   border-radius: 8rpx;
   padding: 4rpx 12rpx;
   flex-shrink: 0;
 }
 
 .preview-operation {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $ai-text-body;
 }
@@ -1616,7 +1923,7 @@ onUnmounted(() => {
 }
 
 .preview-summary-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   line-height: 1.5;
 }
@@ -1633,14 +1940,14 @@ onUnmounted(() => {
 }
 
 .detail-key {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
   margin-right: 24rpx;
 }
 
 .detail-value {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-900;
   text-align: right;
   word-break: break-all;
@@ -1651,7 +1958,7 @@ onUnmounted(() => {
 }
 
 .detail-list-title {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: 8rpx;
 }
@@ -1664,7 +1971,7 @@ onUnmounted(() => {
 }
 
 .detail-list-item-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   line-height: 1.5;
 }
@@ -1679,7 +1986,7 @@ onUnmounted(() => {
   height: 72rpx;
   line-height: 72rpx;
   border-radius: 16rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   padding: 0;
   margin: 0;
 }
@@ -1724,11 +2031,6 @@ onUnmounted(() => {
    本文件存量全是 2 空格/级，属 QODER-1 冻结在 gates-baseline.json 的 12299 条 warning；
    按 2 空格写会让 lint 门 warning 计数超冻结基线而红，按协议「lint 劣化必须改代码」取规则口径。 */
 
-.input-bar {
-  display: flex;
-  align-items: center;
-}
-
 /* 待发送图片预览 */
 .attach-preview {
   position: relative;
@@ -1757,19 +2059,18 @@ onUnmounted(() => {
 }
 .attach-preview-remove-text {
   color: $ai-bg-page;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1;
 }
 
 .camera-btn {
-  width: 72rpx;
-  height: 72rpx;
+  width: 56rpx;
+  height: 56rpx;
   border-radius: 50%;
-  background: $zx-primary-80;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 16rpx;
   flex-shrink: 0;
   transition: transform 0.2s ease;
 }
@@ -1778,32 +2079,97 @@ onUnmounted(() => {
   transform: scale(0.88);
 }
 
-.camera-btn-img {
+.camera-plus-icon {
+  width: 30rpx;
+  height: 30rpx;
+}
+
+/* 收起态：图标 + 单行输入 + 图标 同处一行 */
+.chat-input-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx 16rpx;
+  background: transparent;
+  border: none;
+  padding: 8rpx 0 6rpx;
+}
+
+/* 展开态：输入区整栏占第一行，图标落到下方第二行 */
+.chat-input-box--expanded {
+  justify-content: space-between;
+}
+
+.camera-btn {
+  order: 0;
+}
+
+.chat-input {
+  order: 1;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  line-height: 40rpx;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  font-size: $zx-font-body;
+  color: $uni-gray-900;
+  transition: height 0.18s ease;
+}
+
+.chat-input-box--expanded .chat-input {
+  order: 0;
+  flex: 0 0 100%;
+  width: 100%;
+}
+
+.chat-input-box--expanded .camera-btn {
+  order: 1;
+}
+
+.voice-send-btn {
+  order: 2;
+}
+
+.attach-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 12rpx);
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 8rpx;
+  background: $uni-bg-color;
+  border: 1rpx solid $ai-border;
+  border-radius: 20rpx;
+  box-shadow: 0 12rpx 32rpx $zx-black-120;
+  z-index: 40;
+}
+
+.attach-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  padding: 12rpx 22rpx;
+  border-radius: 14rpx;
+}
+
+.attach-menu-item:active {
+  background: $ai-bg-soft;
+}
+
+.attach-menu-icon {
   width: 40rpx;
   height: 40rpx;
 }
 
-.chat-input {
-  flex: 1;
-  height: 72rpx;
-  min-height: 0;
-  max-height: 72rpx;
-  overflow: hidden;
-  box-sizing: border-box;
-  line-height: 72rpx;
-  background: $uni-bg-color-page;
-  border: 1rpx solid $zx-black-60;
-  border-radius: 28rpx;
-  padding: 0 28rpx;
-  font-size: 26rpx;
-  color: $uni-gray-900;
-  transition: all 0.25s ease;
-}
-
-.chat-input:focus {
-  background: $uni-bg-color;
-  border-color: $zx-violet-600;
-  box-shadow: 0 0 0 6rpx $zx-violet2-80;
+.attach-menu-text {
+  font-size: $zx-font-caption;
+  color: $ai-text-body;
 }
 
 .chat-input-placeholder {
@@ -1811,9 +2177,8 @@ onUnmounted(() => {
 }
 
 .voice-send-btn {
-  margin-left: 16rpx;
-  width: 72rpx;
-  height: 72rpx;
+  width: 56rpx;
+  height: 56rpx;
   border-radius: 50%;
   background: $uni-color-primary;
   box-shadow: 0 6rpx 24rpx $zx-primary-200;
@@ -1829,8 +2194,8 @@ onUnmounted(() => {
 }
 
 .voice-send-btn-img {
-  width: 36rpx;
-  height: 36rpx;
+  width: 30rpx;
+  height: 30rpx;
 }
 
 .voice-send-btn--voice {
@@ -1841,16 +2206,11 @@ onUnmounted(() => {
 .voice-send-btn--recording {
   background: $uni-color-error;
   box-shadow: 0 6rpx 24rpx $zx-red2-300;
-  animation: recording-pulse 1.2s infinite ease-in-out;
+  animation: zxRecordingPulse 1.2s infinite ease-in-out;
 }
 
 .voice-send-btn--disabled {
   opacity: 0.5;
-}
-
-@keyframes recording-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.08); }
 }
 
 .recording-hint {
@@ -1866,27 +2226,23 @@ onUnmounted(() => {
   height: 16rpx;
   border-radius: 50%;
   background: $uni-color-error;
-  animation: recording-blink 1s infinite;
-}
-
-@keyframes recording-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+  animation: zxRecordingBlink 1s infinite;
 }
 
 .recording-hint-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
 }
 
-/* ====================== 多对话选择弹窗（半屏） ====================== */
+/* ====================== 多对话选择弹窗（左侧抽屉） ====================== */
 .conv-mask {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 100;
+  /* 高于悬浮 TabBar（999），抽屉打开时整层压住底栏，避免两套导航叠在一起 */
+  z-index: 1000;
   background: $zx-black-400;
   display: flex;
   align-items: stretch;
@@ -1894,44 +2250,75 @@ onUnmounted(() => {
 }
 
 .conv-panel {
-  width: 56vw;
+  width: 78vw;
+  max-width: 620rpx;
   height: 100%;
-  background: $ai-bg-page;
-  border-radius: 0 32rpx 32rpx 0;
-  padding: 24rpx 28rpx calc(24rpx + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, $ai-bg-soft 0%, $ai-bg-page 26%);
+  border-radius: 0 40rpx 40rpx 0;
+  padding: calc(88rpx + var(--safe-top)) 24rpx calc(24rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  box-shadow: 8rpx 0 40rpx $zx-black-120;
-  animation: conv-left 0.25s ease;
-}
-
-@keyframes conv-left {
-  from { transform: translateX(-100%); opacity: 0.6; }
-  to { transform: translateX(0); opacity: 1; }
+  box-shadow: 16rpx 0 56rpx $zx-black-120;
+  animation: zxConversationIn 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .conv-panel-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20rpx;
+  align-items: flex-start;
+  margin-bottom: 24rpx;
+  padding: 0 4rpx;
+}
+
+.conv-head-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .conv-panel-title {
-  font-size: 32rpx;
-  font-weight: 700;
-  color: $uni-gray-900;
+  display: block;
+  font-size: $zx-font-headline;
+  font-weight: 800;
+  color: $ai-text-main;
+  letter-spacing: -0.8rpx;
 }
 
+.conv-panel-sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: $zx-font-caption;
+  color: $ai-text-sub;
+}
+
+/* 新建对话：整行主按钮，替代原小胶囊 */
 .conv-new-btn {
-  background: $zx-primary-80;
-  border-radius: 999rpx;
-  padding: 10rpx 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 88rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(135deg, $uni-color-primary, $ai-gradient-end);
+  box-shadow: 0 10rpx 28rpx $zx-primary-200;
+  margin-bottom: 28rpx;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.conv-new-btn:active {
+  transform: scale(0.98);
+  box-shadow: 0 4rpx 16rpx $zx-primary-200;
+}
+
+.conv-new-icon {
+  font-size: $zx-font-subtitle;
+  font-weight: 700;
+  color: $uni-text-color-inverse;
+  line-height: 1;
 }
 
 .conv-new-text {
-  font-size: 24rpx;
-  color: $uni-color-primary;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color-inverse;
 }
 
 .conv-list {
@@ -1939,42 +2326,110 @@ onUnmounted(() => {
   min-height: 0;
 }
 
+.conv-list-label {
+  padding: 0 8rpx 12rpx;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $ai-text-sub;
+  letter-spacing: 0.4rpx;
+}
+
 .conv-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 24rpx 20rpx;
-  border-radius: 16rpx;
-  margin-bottom: 8rpx;
-  background: $uni-bg-color-page;
-  border: 1rpx solid transparent;
+  gap: 16rpx;
+  padding: 20rpx 20rpx 20rpx 16rpx;
+  border-radius: 24rpx;
+  margin-bottom: 12rpx;
+  background: $ai-bg-page;
+  border: 1rpx solid $ai-border;
+  box-shadow: 0 2rpx 10rpx $zx-black-30;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.conv-item:active {
+  transform: scale(0.985);
 }
 
 .conv-item--active {
-  background: $zx-primary-80;
+  background: $ai-bg-soft;
   border-color: $zx-primary-200;
+  box-shadow: none;
+}
+
+.conv-item-mark {
+  width: 8rpx;
+  height: 56rpx;
+  border-radius: 8rpx;
+  background: $zx-black-60;
+  flex-shrink: 0;
+}
+
+.conv-item--active .conv-item-mark {
+  background: $uni-color-primary;
+}
+
+.conv-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.conv-item-top {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .conv-item-title {
   flex: 1;
-  margin-right: 16rpx;
-  font-size: 26rpx;
-  color: $uni-gray-900;
+  min-width: 0;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $ai-text-body;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.conv-item-time {
-  flex-shrink: 0;
-  font-size: 22rpx;
-  color: $uni-gray-400;
+.conv-item--active .conv-item-title {
+  color: $uni-color-primary;
 }
 
-.conv-empty {
-  text-align: center;
-  color: $uni-gray-400;
-  padding: 60rpx 0;
-  font-size: 24rpx;
+.conv-item-time {
+  flex-shrink: 0;
+  font-size: $zx-font-micro;
+  color: $ai-text-sub;
+}
+
+.conv-item-preview {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $zx-font-caption;
+  color: $ai-text-sub;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid $zx-black-40;
+  margin-top: 16rpx;
+}
+
+.conv-foot-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: $uni-color-success;
+}
+
+.conv-foot-text {
+  font-size: $zx-font-micro;
+  color: $ai-text-sub;
 }
 </style>

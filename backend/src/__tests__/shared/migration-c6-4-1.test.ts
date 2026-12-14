@@ -71,7 +71,10 @@ const FILE_191 = `191_${MIG_191}`;
 // TOTAL-ORDER-PROGRESS-02（2026-10-28）：本单新增 `209_订单进度事件表.sql`（订单进度事件底座建表，
 // 契约 §8.2 定稿含 field_filter JSON NOT NULL；CREATE TABLE IF NOT EXISTS 幂等，零 DML、不触碰既有表）
 // ⇒ 最高编号 208 → 209。判据本身未变（190/191 各一号 + 最高编号唯一），只同步编号期望值。
-const EXPECTED_MAX_MIGRATION = 209;
+// APP-UPDATE-INTEGRITY（2026-12-14）：新增 `210_app_version_package_integrity.sql`
+// （t_app_version 增加 package_sha256/package_size，为移动端 .wgt 自动安装提供摘要与大小）。
+// ⇒ 最高编号 209 → 210。判据本身未变，只同步编号期望值。
+const EXPECTED_MAX_MIGRATION = 210;
 
 const mig190 = readSql(MIG_190);
 const mig191 = readSql(FILE_191);

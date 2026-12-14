@@ -119,41 +119,25 @@ function clearSearch() { searchForm.keyword = ''; page.value = 1; loadExceptions
 function switchTab(val: string) { activeTab.value = val; page.value = 1; loadExceptions() }
 
 async function handleException(item: any) {
-  uni.showModal({
-    title: '处理异常',
-    content: '确认处理该异常订单？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await exceptionApi.handle(item.id, '已处理', 'RESOLVED')
-          uni.showToast({ title: '已处理', icon: 'success' })
-          loadExceptions()
-        } catch (err) {
-          console.error('处理失败:', err)
-          uni.showToast({ title: '处理失败', icon: 'none' })
-        }
-      }
-    }
-  })
+  try {
+    await exceptionApi.handle(item.id, '已处理', 'RESOLVED')
+    uni.showToast({ title: '已处理', icon: 'success' })
+    loadExceptions()
+  } catch (err) {
+    console.error('处理失败:', err)
+    uni.showToast({ title: '处理失败', icon: 'none' })
+  }
 }
 
-function ignoreException(item: any) {
-  uni.showModal({
-    title: '忽略异常',
-    content: '确认忽略该异常？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await exceptionApi.handle(item.id, '已忽略', 'CLOSED')
-          uni.showToast({ title: '已忽略', icon: 'success' })
-          loadExceptions()
-        } catch (err) {
-          console.error('忽略失败:', err)
-          uni.showToast({ title: '忽略失败', icon: 'none' })
-        }
-      }
-    }
-  })
+async function ignoreException(item: any) {
+  try {
+    await exceptionApi.handle(item.id, '已忽略', 'CLOSED')
+    uni.showToast({ title: '已忽略', icon: 'success' })
+    loadExceptions()
+  } catch (err) {
+    console.error('忽略失败:', err)
+    uni.showToast({ title: '忽略失败', icon: 'none' })
+  }
 }
 
 async function loadExceptions() {
@@ -195,15 +179,14 @@ function onLoadMore() {
 <style lang="scss" scoped>
 .exception-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -219,10 +202,10 @@ function onLoadMore() {
   border-radius: 36rpx;
   padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .tab-bar {
   display: flex;
   background: $uni-bg-color;
@@ -240,7 +223,7 @@ function onLoadMore() {
 }
 .tab-item--active { background: $uni-color-error; }
 .tab-item--active .tab-text { color: $uni-text-color-inverse; }
-.tab-text { font-size: 22rpx; color: $uni-gray-500; }
+.tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .exception-list { padding: $uni-spacing-sm $uni-spacing-lg; height: calc(100vh - 340rpx); }
 .exception-card {
   background: $uni-bg-color;
@@ -262,23 +245,23 @@ function onLoadMore() {
 .exception-type {
   padding: 4rpx $uni-spacing-sm;
   border-radius: 8rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 .type-timeout { background: $uni-color-warning-soft; color: $uni-color-warning; }
 .type-stockout { background: $uni-color-error-soft; color: $uni-color-error; }
 .type-logistics { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .type-other { background: $uni-bg-color-grey; color: $uni-gray-500; }
-.exception-no { font-size: 24rpx; color: $uni-gray-400; }
+.exception-no { font-size: $zx-font-caption; color: $uni-gray-400; }
 .exception-status { padding: 4rpx 16rpx; border-radius: 20rpx; }
 .status-pending { background: $uni-color-warning-soft; }
 .status-pending .status-text { color: $uni-color-warning; }
 .status-resolved { background: $uni-color-success-soft; }
 .status-resolved .status-text { color: $uni-color-success; }
-.status-text { font-size: 22rpx; }
+.status-text { font-size: $zx-font-caption; }
 .card-body { display: flex; flex-direction: column; gap: $uni-spacing-sm; }
 .info-row { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; flex: 1; text-align: right; }
+.info-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; flex: 1; text-align: right; }
 .card-actions {
   margin-top: $uni-spacing-sm;
   padding-top: $uni-spacing-sm;
@@ -290,7 +273,7 @@ function onLoadMore() {
   flex: 1;
   height: 64rpx;
   border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -305,7 +288,7 @@ function onLoadMore() {
   align-items: center;
   padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .safe-bottom { height: 40rpx; }
 </style>

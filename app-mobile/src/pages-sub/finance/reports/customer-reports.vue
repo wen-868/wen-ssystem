@@ -4,14 +4,18 @@
 
     <form ref="formRef" :model="filterForm" class="filter-form">
       <view class="filter-row">
-        <view class="filter-item" @tap="chooseStartDate">
-          <text class="filter-label">开始日期</text>
-          <text class="filter-value">{{ filterForm.startDate || '请选择' }}</text>
-        </view>
-        <view class="filter-item" @tap="chooseEndDate">
-          <text class="filter-label">结束日期</text>
-          <text class="filter-value">{{ filterForm.endDate || '请选择' }}</text>
-        </view>
+        <picker mode="date" :value="filterForm.startDate" @change="onStartDateChange">
+          <view class="filter-item">
+            <text class="filter-label">开始日期</text>
+            <text class="filter-value">{{ filterForm.startDate || '请选择' }}</text>
+          </view>
+        </picker>
+        <picker mode="date" :value="filterForm.endDate" @change="onEndDateChange">
+          <view class="filter-item">
+            <text class="filter-label">结束日期</text>
+            <text class="filter-value">{{ filterForm.endDate || '请选择' }}</text>
+          </view>
+        </picker>
       </view>
       <button class="query-btn" @tap="onQuery">查询</button>
     </form>
@@ -58,26 +62,28 @@
           </view>
           <text class="level-percent">{{ item.percent }}%</text>
         </view>
+        <view class="empty-row" v-if="levelList.length === 0">暂无客户等级数据</view>
       </view>
     </view>
 
     <view class="section">
       <view class="section-title">
         <text>客户消费排行</text>
-        <text class="title-more" @tap="goDetail">查看全部</text>
+        <text class="title-more" @tap="goDetail">{{ showAllCustomers ? '收起' : '查看全部' }}</text>
       </view>
       <view class="customer-list">
         <view class="customer-item" v-for="(item, idx) in customerList" :key="item.id">
           <view class="rank-num" :class="'rank-' + (idx + 1)">{{ idx + 1 }}</view>
           <view class="customer-info">
             <text class="customer-name">{{ item.name }}</text>
-            <text class="customer-level" :class="'level-tag-' + item.level">{{ item.levelName }}</text>
+            <text class="customer-level" :class="'level-tag-' + item.level" v-if="item.levelName">{{ item.levelName }}</text>
           </view>
           <view class="customer-data">
             <text class="customer-amount">¥{{ item.amount }}</text>
             <text class="customer-order">{{ item.orderCount }}单</text>
           </view>
         </view>
+        <view class="empty-row" v-if="customerList.length === 0">暂无客户消费数据</view>
       </view>
     </view>
 
@@ -90,7 +96,7 @@ function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
 import { useFormValidation, type Rules } from '@/composables/useFormValidation'
-import { reportsApi } from '@/api/modules/reports'
+import { reportsApi, type CustomerLevelDistribution } from '@/api/modules/reports'
 
 const formRef = ref<any>(null)
 const filterForm = reactive({
@@ -109,21 +115,40 @@ const summary = ref<any>({
   avgOrder: '0.00',
 })
 
-const levelList = ref<any[]>([])
+const levelList = ref<CustomerLevelDistribution[]>([])
 const customerList = ref<any[]>([])
+const showAllCustomers = ref(false)
 
-function chooseStartDate() {
-  uni.showToast({ title: '日期选择', icon: 'none' })
+function onStartDateChange(e: any) {
+  filterForm.startDate = e?.detail?.value || ''
 }
-function chooseEndDate() {
-  uni.showToast({ title: '日期选择', icon: 'none' })
+function onEndDateChange(e: any) {
+  filterForm.endDate = e?.detail?.value || ''
 }
 async function onQuery() {
   await validate()
   loadReportData()
 }
-function goDetail() {
-  uni.showToast({ title: '查看全部客户', icon: 'none' })
+async function goDetail() {
+  showAllCustomers.value = !showAllCustomers.value
+  await loadCustomerRanking(showAllCustomers.value ? 1000 : 20)
+}
+
+async function loadCustomerRanking(pageSize: number) {
+  const result = await reportsApi.getCustomerContribution({
+    startDate: filterForm.startDate || undefined,
+    endDate: filterForm.endDate || undefined,
+    page: 1,
+    pageSize,
+  })
+  customerList.value = result.list.map((item) => ({
+    id: item.customerId,
+    name: item.customerName,
+    level: '',
+    levelName: '',
+    amount: item.totalAmount.toFixed(2),
+    orderCount: item.orderCount,
+  }))
 }
 
 async function loadReportData() {
@@ -144,7 +169,7 @@ async function loadReportData() {
       avgOrder: salesData.avgPrice.toFixed(2),
     }
     levelList.value = categoryData
-    customerList.value = []
+    await loadCustomerRanking(showAllCustomers.value ? 1000 : 20)
   } catch (err) {
     console.error('加载客户报表失败:', err)
     uni.showToast({ title: '加载失败', icon: 'error' })
@@ -155,13 +180,13 @@ onMounted(() => { loadReportData() })
 </script>
 
 <style lang="scss" scoped>
-.customer-reports-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.customer-reports-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .filter-form {
   margin: $uni-spacing-sm $uni-spacing-base;
   background: $uni-bg-color;
@@ -180,14 +205,14 @@ onMounted(() => { loadReportData() })
   display: flex; flex-direction: column;
   gap: $uni-spacing-xs;
 }
-.filter-label { font-size: 22rpx; color: $uni-gray-400; }
-.filter-value { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.filter-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.filter-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .query-btn {
   width: 100%;
   height: 72rpx;
   background: linear-gradient(135deg, $uni-color-purple, $uni-color-purple-light);
   border-radius: 36rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color-inverse;
   margin-top: 16rpx;
@@ -211,15 +236,15 @@ onMounted(() => { loadReportData() })
   align-items: center;
   gap: $uni-spacing-xs;
 }
-.summary-value { font-size: 32rpx; font-weight: 700; color: $uni-gray-700; }
-.summary-label { font-size: 22rpx; color: $uni-gray-400; }
+.summary-value { font-size: $zx-font-subtitle; font-weight: 700; color: $uni-gray-700; }
+.summary-label { font-size: $zx-font-caption; color: $uni-gray-400; }
 .summary-divider {
   width: 1rpx; height: 48rpx;
   background: $uni-gray-100;
 }
 .section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -227,7 +252,7 @@ onMounted(() => { loadReportData() })
   justify-content: space-between;
   align-items: center;
 }
-.title-more { font-size: 24rpx; color: $uni-color-purple; font-weight: 400; }
+.title-more { font-size: $zx-font-caption; color: $uni-color-purple; font-weight: 400; }
 .chart-placeholder {
   background: $uni-bg-color;
   border-radius: 16rpx;
@@ -239,8 +264,8 @@ onMounted(() => { loadReportData() })
   gap: 16rpx;
   box-shadow: 0 2rpx 12rpx $zx-black-40;
 }
-.chart-icon { font-size: 64rpx; color: $uni-gray-300; }
-.chart-text { font-size: 26rpx; color: $uni-gray-300; }
+.chart-icon { font-size: $zx-icon-lg; color: $uni-gray-300; }
+.chart-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .level-list {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -262,11 +287,11 @@ onMounted(() => { loadReportData() })
   flex-shrink: 0;
 }
 .level-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 .level-count {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 .level-bar-wrap {
@@ -295,7 +320,7 @@ onMounted(() => { loadReportData() })
 }
 .level-percent {
   width: 80rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   text-align: right;
   flex-shrink: 0;
@@ -318,7 +343,7 @@ onMounted(() => { loadReportData() })
   width: 40rpx; height: 40rpx;
   border-radius: $uni-border-radius-xs;
   display: flex; align-items: center; justify-content: center;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   background: $uni-bg-color-grey;
   color: $uni-gray-400;
@@ -334,14 +359,14 @@ onMounted(() => { loadReportData() })
   min-width: 0;
 }
 .customer-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .customer-level {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   padding: 2rpx 10rpx;
   border-radius: 8rpx;
   align-self: flex-start;
@@ -365,12 +390,18 @@ onMounted(() => { loadReportData() })
   flex-shrink: 0;
 }
 .customer-amount {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-purple;
   font-weight: 600;
 }
 .customer-order {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+.empty-row {
+  padding: 40rpx 0;
+  text-align: center;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 .safe-bottom { height: 40rpx; }

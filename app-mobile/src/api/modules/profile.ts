@@ -10,6 +10,7 @@ export interface UserProfile {
   avatar: string
   role: string
   roles?: string[]
+  storeId?: number | null
   tenantId: number
   tenantName: string
   storeName?: string

@@ -40,6 +40,8 @@ describe("C6-1A · getLatestVersion 只下发已发布版本", () => {
     const sql = String(mocks.queryOne.mock.calls[0][0]);
     expect(sql).toContain("enabled = 1");
     expect(sql).toContain("status = 'PUBLISHED'");
+    expect(sql).toContain("package_sha256 AS packageSha256");
+    expect(sql).toContain("package_size AS packageSize");
   });
 });
 
@@ -52,7 +54,24 @@ describe("C6-1A · saveDraftVersion（#34 草稿）", () => {
     expect(sql).toContain("UPDATE t_app_version");
     expect(sql).toContain("status='DRAFT'");
     expect(sql).toContain("enabled=0");
+    expect(sql).toContain("package_sha256=?");
+    expect(sql).toContain("package_size=?");
     expect(res).toEqual({ id: 5, status: "DRAFT", enabled: false });
+  });
+
+  it("草稿提供的 packageSha256 非法时拒绝保存（防止坏摘要写进库）", async () => {
+    mocks.queryOne.mockResolvedValue(null);
+    await expect(
+      saveDraftVersion({
+        platform: "app_mobile",
+        versionCode: 8,
+        versionName: "0.8.0",
+        packageUrl: "https://api.onepan.cn/downloads/app.wgt",
+        packageSha256: "bad-sha",
+        packageSize: 100
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
   it("已发布版本不得被草稿覆盖：status=PUBLISHED 时 400（防止静默下架线上版本）", async () => {

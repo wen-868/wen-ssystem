@@ -113,10 +113,10 @@
 
       <!-- SKU 信息 -->
       <view class="form-section">
-        <view class="section-title">SKU 信息</view>
+        <view class="section-title">规格信息</view>
 
         <view class="form-item">
-          <text class="form-label">SKU 名称</text>
+          <text class="form-label">规格名称</text>
           <input
             class="form-input"
             v-model="form.skuName"
@@ -243,7 +243,7 @@
             @tap="onSelectCategory(node)"
           >
             <text class="category-item-name">{{ node.name }}</text>
-            <text v-if="form.categoryId === node.id" class="category-item-check">✓</text>
+            <check-icon v-if="form.categoryId === node.id" class="category-item-check" />
           </view>
           <view v-if="categoryTree.length === 0 && !categoryLoading" class="category-empty">
             暂无分类，请先到商品分类创建
@@ -499,13 +499,13 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.product-edit-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.product-edit-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 
 .library-hit-bar {
   margin: 16rpx 24rpx 0;
@@ -517,8 +517,8 @@ onMounted(() => {
   align-items: center;
   gap: 12rpx;
 }
-.hit-icon { font-size: 28rpx; color: $uni-color-primary; }
-.hit-text { font-size: 24rpx; color: $uni-color-primary-active; line-height: 1.5; flex: 1; }
+.hit-icon { font-size: $zx-font-body; color: $uni-color-primary; }
+.hit-text { font-size: $zx-font-caption; color: $uni-color-primary-active; line-height: 1.5; flex: 1; }
 
 .edit-form { padding: 0 0 $uni-spacing-lg; }
 .form-section {
@@ -529,7 +529,7 @@ onMounted(() => {
   box-shadow: $uni-shadow-card-sm;
 }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-md;
@@ -545,7 +545,7 @@ onMounted(() => {
 .form-item--half { flex: 1; border-bottom: none; }
 .form-label {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-bottom: $uni-spacing-sm;
 }
@@ -556,7 +556,7 @@ onMounted(() => {
   padding: 0 $uni-spacing-md;
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -568,7 +568,7 @@ onMounted(() => {
   padding: $uni-spacing-md;
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -581,9 +581,9 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
 }
-.picker-value { font-size: 26rpx; color: $uni-gray-700; }
-.picker-placeholder { font-size: 26rpx; color: $uni-gray-300; }
-.picker-arrow { font-size: 24rpx; color: $uni-gray-400; }
+.picker-value { font-size: $zx-font-body; color: $uni-gray-700; }
+.picker-placeholder { font-size: $zx-font-body; color: $uni-gray-300; }
+.picker-arrow { font-size: $zx-font-caption; color: $uni-gray-400; }
 
 .input-with-action {
   display: flex;
@@ -600,7 +600,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
 }
-.scan-icon { font-size: 32rpx; color: $uni-text-color-inverse; }
+.scan-icon { font-size: $zx-font-subtitle; color: $uni-text-color-inverse; }
 
 .image-upload {
   width: 200rpx;
@@ -622,8 +622,8 @@ onMounted(() => {
   border-radius: $uni-border-radius-xs;
   box-sizing: border-box;
 }
-.upload-icon { font-size: 48rpx; color: $uni-gray-300; }
-.upload-text { font-size: 22rpx; color: $uni-gray-300; }
+.upload-icon { font-size: $zx-font-display; color: $uni-gray-300; }
+.upload-text { font-size: $zx-font-caption; color: $uni-gray-300; }
 
 .submit-section { padding: $uni-spacing-lg $uni-spacing-xl 0; }
 .submit-btn {
@@ -631,7 +631,7 @@ onMounted(() => {
   height: 88rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 44rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
   border: none;
@@ -667,8 +667,8 @@ onMounted(() => {
   padding: 28rpx 32rpx;
   border-bottom: 1rpx solid $uni-gray-100;
 }
-.sheet-title { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; }
-.sheet-close { font-size: 26rpx; color: $uni-gray-400; }
+.sheet-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
+.sheet-close { font-size: $zx-font-body; color: $uni-gray-400; }
 .category-scroll { max-height: 60vh; }
 .category-item {
   display: flex;
@@ -677,12 +677,12 @@ onMounted(() => {
   padding: $uni-spacing-base $uni-spacing-lg;
   border-bottom: 1rpx solid $uni-bg-color-grey;
 }
-.category-item-name { font-size: 28rpx; color: $uni-gray-700; }
-.category-item-check { font-size: 28rpx; color: $uni-color-primary; }
+.category-item-name { font-size: $zx-font-body; color: $uni-gray-700; }
+.category-item-check { font-size: $zx-font-body; color: $uni-color-primary; }
 .category-empty {
   padding: 60rpx $uni-spacing-lg;
   text-align: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 </style>

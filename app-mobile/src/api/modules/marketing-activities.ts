@@ -1,5 +1,10 @@
 import { get, post, put, del } from '../request'
 
+export interface ActivityRule {
+  minAmount: number
+  reduceAmount: number
+}
+
 export interface Activity {
   id: number
   name: string
@@ -7,6 +12,12 @@ export interface Activity {
   typeText: string
   status: 'draft' | 'active' | 'ended' | 'paused'
   statusText: string
+  rules: ActivityRule[]
+  rulesText: string
+  applicableScope: 'ALL' | 'CATEGORY' | 'BRAND' | 'SKU' | string
+  applicableIds: number[]
+  priority: number
+  stackable: boolean
   startTime: string
   endTime: string
   description?: string
@@ -14,11 +25,21 @@ export interface Activity {
   updatedAt?: string
 }
 
+export interface ActivityPayload {
+  name: string
+  rules: ActivityRule[]
+  applicableScope: string
+  applicableIds: number[]
+  startTime: string
+  endTime: string
+  priority: number
+  stackable: boolean
+  description: string
+}
+
 export interface ActivityListParams {
   page?: number
   pageSize?: number
-  keyword?: string
-  type?: string
   status?: string
 }
 
@@ -51,32 +72,28 @@ const ACTIVITY_TYPE_PATHS: Record<'group_buy' | 'bargain' | 'seckill', string> =
 const activityApi = {
   async list(params?: ActivityListParams): Promise<ActivityListResult> {
     // R94-03 核实：后端无统一 /admin/marketing/activities 模块；页面原定位为「满减/折扣活动」，
-    // 改接真实接口 /admin/marketing/full-reductions（满减活动，admin-marketing-full-reduction.routes.ts）
+    // 改接真实接口 /admin/marketing/full-reductions（满减活动，admin-marketing-full-reduction.routes.ts）。
+    // 后端只认 page/pageSize/status，keyword 在页面本地过滤，不向上游发送无效参数。
     const res: any = await get('/admin/marketing/full-reductions', params)
-    const raw = res?.result ?? res
+    const raw = res?.result ?? res ?? {}
     const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
-    const list: Activity[] = rows.map(mapActivity)
+    const total = Number(raw?.total ?? rows.length)
     return {
-      list,
-      total: raw?.total ?? list.length,
-      page: raw?.page ?? params?.page ?? 1,
-      pageSize: raw?.pageSize ?? params?.pageSize ?? 20,
+      list: rows.map(mapActivity),
+      total,
+      page: Number(raw?.page ?? params?.page ?? 1),
+      pageSize: Number(raw?.pageSize ?? params?.pageSize ?? 20),
     }
   },
 
-  async detail(id: number): Promise<Activity> {
-    const res: any = await get(`/admin/marketing/full-reductions/${id}`)
-    return mapActivity(res?.result ?? res ?? {})
-  },
-
-  async create(data: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>): Promise<Activity> {
+  async create(data: ActivityPayload): Promise<Activity> {
     const res: any = await post('/admin/marketing/full-reductions', data)
-    return mapActivity(res?.result ?? res ?? {})
+    return mapActivity(res?.result ?? res ?? data)
   },
 
-  async update(id: number, data: Partial<Activity>): Promise<Activity> {
+  async update(id: number, data: ActivityPayload): Promise<Activity> {
     const res: any = await put(`/admin/marketing/full-reductions/${id}`, data)
-    return mapActivity(res?.result ?? res ?? {})
+    return mapActivity(res?.result ?? res ?? data)
   },
 
   async delete(id: number): Promise<void> {
@@ -96,6 +113,15 @@ const activityApi = {
     // R100-02：结束活动真实接口为 /api/marketing/{group-buy|bargain|seckill}/:id/end
     // （满减活动仍只有 activate/pause，无 end 能力，不在此处编造）
     await post(`/marketing/${ACTIVITY_TYPE_PATHS[type]}/${id}/end`)
+  },
+
+  async miniappAvailable(): Promise<Set<number>> {
+    // 小程序 C 端真实入口：/api/miniapp/marketing/full-reductions/available
+    // 返回结构与管理端满减列表一致；仅用 id 判断当前活动是否已投放可见。
+    const res: any = await get('/miniapp/marketing/full-reductions/available', { page: 1, pageSize: 100 })
+    const raw = res?.result ?? res ?? {}
+    const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    return new Set(rows.map(r => Number(r?.id ?? 0)).filter(Boolean))
   },
 
   async participationRecords(params?: {
@@ -122,15 +148,41 @@ const activityApi = {
   }
 }
 
+function parseRules(raw: unknown): ActivityRule[] {
+  if (Array.isArray(raw)) {
+    return raw.map(r => ({ minAmount: Number(r?.minAmount ?? 0), reduceAmount: Number(r?.reduceAmount ?? 0) }))
+  }
+  if (typeof raw === 'string') {
+    try { return parseRules(JSON.parse(raw)) } catch { return [] }
+  }
+  return []
+}
+
 function mapActivity(r: any): Activity {
   const status = normalizeStatus(r.status ?? '')
+  const rules = parseRules(r.rules ?? r.rulesJson)
+  let applicableIds: number[] = []
+  const idsRaw = r.applicableIds ?? r.applicable_ids
+  if (Array.isArray(idsRaw)) applicableIds = idsRaw.map(Number).filter(Boolean)
+  else if (typeof idsRaw === 'string') {
+    try {
+      const parsed = JSON.parse(idsRaw)
+      if (Array.isArray(parsed)) applicableIds = parsed.map(Number).filter(Boolean)
+    } catch { applicableIds = [] }
+  }
   return {
-    id: r.id,
-    name: r.name ?? '',
+    id: Number(r.id ?? 0),
+    name: String(r.name ?? ''),
     type: 'full_reduction',
     typeText: '满减活动',
     status,
     statusText: statusTextOf(status),
+    rules,
+    rulesText: rules.map(x => `满${x.minAmount}减${x.reduceAmount}`).join('；') || '未配置规则',
+    applicableScope: String(r.applicableScope ?? r.applicable_scope ?? 'ALL'),
+    applicableIds,
+    priority: Number(r.priority ?? 0),
+    stackable: Number(r.stackable ?? 0) === 1 || r.stackable === true,
     startTime: r.startTime ?? r.start_time ?? '',
     endTime: r.endTime ?? r.end_time ?? '',
     description: r.description ?? r.remark,

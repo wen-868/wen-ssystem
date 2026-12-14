@@ -57,6 +57,11 @@ export const saleReturnApi = {
     const rows = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
     return { total: raw?.total ?? rows.length, records: rows }
   },
+  /** 销售退货单详情（GET /store/sale-returns/:returnNo） */
+  async detail(returnNo: string): Promise<any> {
+    const res: any = await get('/store/sale-returns/' + encodeURIComponent(returnNo))
+    return res?.result ?? res
+  },
 }
 
 export const purchaseReturnApi = {
@@ -70,5 +75,10 @@ export const purchaseReturnApi = {
     const raw = res?.result ?? res
     const rows = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
     return { total: raw?.total ?? rows.length, records: rows }
+  },
+  /** 采购退货单详情（GET /admin/purchase-returns/:returnNo） */
+  async detail(returnNo: string): Promise<any> {
+    const res: any = await get('/admin/purchase-returns/' + encodeURIComponent(returnNo))
+    return res?.result ?? res
   },
 }

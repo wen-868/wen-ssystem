@@ -44,7 +44,7 @@
 
       <view class="load-more" v-if="userList.length > 0">
         <text class="load-more-text" v-if="loading">加载中...</text>
-        <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+        <text class="load-more-text" v-else-if="noMore">没有更多了</text>
       </view>
     </scroll-view>
 
@@ -65,10 +65,10 @@
         </view>
       </view>
 
-      <!-- 分配角色 -->
+      <!-- 分配岗位 -->
       <view class="section">
         <view class="section-header">
-          <text class="section-title">分配角色</text>
+          <text class="section-title">分配岗位</text>
           <text class="section-tip">可多选</text>
         </view>
         <view class="role-checkbox-list">
@@ -93,7 +93,7 @@
       <view class="section">
         <view class="section-header">
           <text class="section-title">额外权限</text>
-          <text class="section-tip">在角色权限基础上追加</text>
+          <text class="section-tip">在岗位权限基础上追加</text>
         </view>
         <view class="extra-perm-list">
           <view
@@ -330,8 +330,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .permission-assign-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 
@@ -352,12 +351,12 @@ onMounted(() => {
 }
 
 .back-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-700;
 }
 
 .bar-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -379,7 +378,7 @@ onMounted(() => {
 }
 
 .search-icon {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   margin-right: 12rpx;
 }
@@ -387,7 +386,7 @@ onMounted(() => {
 .search-input {
   flex: 1;
   height: 64rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .search-btn {
@@ -402,7 +401,7 @@ onMounted(() => {
 }
 
 .search-btn text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
 }
 
@@ -438,7 +437,7 @@ onMounted(() => {
 }
 
 .avatar-text {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-text-color-inverse;
   font-weight: 600;
 }
@@ -453,13 +452,13 @@ onMounted(() => {
 }
 
 .user-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .user-account {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -471,7 +470,7 @@ onMounted(() => {
 }
 
 .meta-tag {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-color-primary;
   background: $zx-antblue-100;
   padding: 4rpx 12rpx;
@@ -479,7 +478,7 @@ onMounted(() => {
 }
 
 .meta-store {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-500;
   background: $uni-bg-color-grey;
   padding: 4rpx $uni-spacing-sm;
@@ -487,7 +486,7 @@ onMounted(() => {
 }
 
 .user-arrow {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
   flex-shrink: 0;
 }
@@ -518,7 +517,7 @@ onMounted(() => {
 }
 
 .avatar-text-lg {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   color: $uni-text-color-inverse;
   font-weight: 600;
 }
@@ -533,18 +532,18 @@ onMounted(() => {
 }
 
 .user-name-detail {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .user-account-detail {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .user-phone {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
@@ -556,7 +555,7 @@ onMounted(() => {
 }
 
 .change-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
 }
 
@@ -577,13 +576,13 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .section-tip {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -618,7 +617,7 @@ onMounted(() => {
 }
 
 .check-icon {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
@@ -632,14 +631,14 @@ onMounted(() => {
 
 .role-name,
 .perm-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .role-remark,
 .perm-desc {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -678,7 +677,7 @@ onMounted(() => {
 }
 
 .scope-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -695,13 +694,13 @@ onMounted(() => {
 }
 
 .store-select-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   font-weight: 500;
 }
 
 .store-count {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -724,7 +723,7 @@ onMounted(() => {
 }
 
 .tag-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
@@ -740,7 +739,7 @@ onMounted(() => {
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -750,7 +749,7 @@ onMounted(() => {
 }
 
 .load-more-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 
@@ -777,7 +776,7 @@ onMounted(() => {
 }
 
 .save-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-text-color-inverse;
   font-weight: 600;
 }

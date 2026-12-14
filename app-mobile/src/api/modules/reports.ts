@@ -1,5 +1,7 @@
 ﻿import { get, post } from '../request'
 
+import { purchaseApi } from './purchase'
+
 // 销售报表类型定义
 export interface SalesSummary {
   totalSales: number
@@ -22,6 +24,23 @@ export interface CategorySales {
   name: string
   amount: number
   percent: number
+}
+
+export interface CustomerLevelDistribution {
+  level: string
+  name: string
+  count: number
+  percent: number
+}
+
+export interface CustomerContributionItem {
+  customerId: number
+  customerName: string
+  orderCount: number
+  totalAmount: number
+  receivedAmount: number
+  unpaidAmount: number
+  avgOrderAmount: number
 }
 
 export interface SalesRankItem {
@@ -98,6 +117,24 @@ export interface CashFlowItem {
   description: string
 }
 
+export interface CashFlowDetailItem {
+  id: number
+  transactionType: string
+  transactionDate: string
+  amount: number
+  balanceBefore: number
+  balanceAfter: number
+  relatedType: string
+  relatedNo: string
+  remark: string
+  createdAt: string
+}
+
+function responseRows(res: any): any[] {
+  const raw = res?.result ?? res
+  return raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+}
+
 // 报表导出结果（后端生成 CSV 文本或 Excel 数据，由前端触发下载/保存）
 export interface ReportExportResult {
   format: 'csv' | 'excel'
@@ -135,19 +172,76 @@ const reportsApi = {
     return (res?.list ?? res ?? []) as SalesTrendItem[]
   },
 
-  async getCategorySales(params?: {
+  async getCategorySales(_params?: {
     startDate?: string
     endDate?: string
-  }): Promise<CategorySales[]> {
-    // R94-03 核实：后端无品类销售接口；页面「客户等级分布」改用真实会员等级配置 /admin/members/levels/config（points.routes.ts）
-    const res: any = await get('/admin/members/levels/config', params)
-    const rows: any[] = res?.records ?? res?.list ?? (Array.isArray(res) ? res : [])
-    return rows.map((r: any, idx: number) => ({
-      id: r.id ?? idx,
-      name: r.name ?? r.levelName ?? '',
-      amount: 0, // 等级分布不涉及金额，页面仅展示名称/数量/占比
-      percent: 0,
-    }))
+  }): Promise<CustomerLevelDistribution[]> {
+    // 等级配置只提供名称；客户人数从真实会员列表按当前等级聚合，不能把配置行伪装成分组统计。
+    const [configRes, memberRes] = await Promise.all([
+      get('/admin/members/levels/config'),
+      get('/admin/members', { page: 1, pageSize: 1000 }),
+    ])
+    const configs = responseRows(configRes)
+    const members = responseRows(memberRes)
+    const counts = new Map<string, number>()
+    for (const member of members) {
+      const levelName = String(member.levelName ?? member.memberLevel ?? member.level_name ?? '').trim() || '未分级'
+      counts.set(levelName, (counts.get(levelName) || 0) + 1)
+    }
+    const total = members.length
+    const result: CustomerLevelDistribution[] = []
+    const seen = new Set<string>()
+    for (const [idx, config] of configs.entries()) {
+      const name = String(config.levelName ?? config.name ?? '').trim() || `等级${idx + 1}`
+      const level = String(config.levelCode ?? config.level ?? config.id ?? `level-${idx + 1}`)
+      const count = counts.get(name) || 0
+      seen.add(name)
+      result.push({
+        level,
+        name,
+        count,
+        percent: total > 0 ? Number(((count / total) * 100).toFixed(1)) : 0,
+      })
+    }
+    for (const [name, count] of counts.entries()) {
+      if (seen.has(name)) continue
+      result.push({
+        level: 'other',
+        name,
+        count,
+        percent: total > 0 ? Number(((count / total) * 100).toFixed(1)) : 0,
+      })
+    }
+    return result
+  },
+
+  /** 客户消费贡献排行（真实销售单聚合） */
+  async getCustomerContribution(params?: {
+    startDate?: string
+    endDate?: string
+    page?: number
+    pageSize?: number
+  }): Promise<{ list: CustomerContributionItem[]; total: number }> {
+    const res: any = await get('/admin/reports/customer-contribution', {
+      dateStart: params?.startDate || undefined,
+      dateEnd: params?.endDate || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    })
+    const raw = res?.result ?? res
+    const rows = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    return {
+      list: rows.map((r: any, idx: number) => ({
+        customerId: Number(r.customerId ?? r.customer_id ?? idx + 1),
+        customerName: String(r.customerName ?? r.customer_name ?? '--'),
+        orderCount: Number(r.orderCount ?? r.order_count ?? 0),
+        totalAmount: Number(r.totalAmount ?? r.total_amount ?? 0),
+        receivedAmount: Number(r.receivedAmount ?? r.received_amount ?? 0),
+        unpaidAmount: Number(r.unpaidAmount ?? r.unpaid_amount ?? 0),
+        avgOrderAmount: Number(r.avgOrderAmount ?? r.avg_order_amount ?? 0),
+      })),
+      total: Number(raw?.total ?? rows.length),
+    }
   },
 
   async getSalesRank(params?: {
@@ -156,7 +250,12 @@ const reportsApi = {
     limit?: number
   }): Promise<SalesRankItem[]> {
     // R94-03：原 /admin/reports/sales-rank 不存在；商品销售排行真实接口为 /admin/reports/sales-ranking（dimension=product）
-    const res: any = await get('/admin/reports/sales-ranking', { ...params, dimension: 'product' })
+    const res: any = await get('/admin/reports/sales-ranking', {
+      dateStart: params?.startDate || undefined,
+      dateEnd: params?.endDate || undefined,
+      limit: params?.limit,
+      dimension: 'product',
+    })
     const rows: any[] = res?.list ?? res?.records ?? (Array.isArray(res) ? res : [])
     return rows.map((r: any) => ({
       id: r.id ?? r.skuId ?? r.productId,
@@ -220,16 +319,22 @@ const reportsApi = {
     page?: number
     pageSize?: number
   }): Promise<InventoryDetailItem[]> {
-    // R94-03：原 /admin/reports/inventory-detail 不存在；库存账龄真实接口为 /admin/reports/inventory-age（details 段）
-    const res: any = await get('/admin/reports/inventory-age', params)
-    const rows: any[] = res?.details ?? res?.list ?? (Array.isArray(res) ? res : [])
-    return rows.map((r: any) => ({
-      id: r.id ?? r.skuId ?? r.productId,
-      type: 'out', // 账龄明细为存量数据，无进出方向字段，页面按存量展示
-      productName: r.name ?? r.skuName ?? r.productName ?? '',
-      qty: Number(r.qty ?? r.quantity ?? r.stockQty ?? 0),
-      date: r.date ?? r.expiryDate ?? r.createdAt ?? '',
-    }))
+    // 出入库明细必须使用库存流水接口；库存账龄接口只返回存量账龄，不能冒充出入库方向。
+    const res: any = await get('/admin/inventory-logs', {
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    })
+    const rows = responseRows(res)
+    return rows.map((r: any, idx: number) => {
+      const changeQty = Number(r.changeQty ?? r.change_qty ?? r.qty ?? r.quantity ?? 0)
+      return {
+        id: Number(r.id ?? idx + 1),
+        type: changeQty >= 0 ? 'in' : 'out',
+        productName: String(r.skuName ?? r.productName ?? r.sku_name ?? r.product_name ?? '--'),
+        qty: Math.abs(changeQty),
+        date: String(r.createdAt ?? r.created_at ?? r.date ?? ''),
+      }
+    })
   },
 
   // 财务报表接口
@@ -238,7 +343,10 @@ const reportsApi = {
     endDate?: string
   }): Promise<FinanceSummary> {
     // R94-03：原 /admin/reports/finance-summary 不存在；财务汇总真实接口为 /admin/reports/profit
-    const res: any = await get('/admin/reports/profit', params)
+    const res: any = await get('/admin/reports/profit', {
+      dateStart: params?.startDate || undefined,
+      dateEnd: params?.endDate || undefined,
+    })
     const income = Number(res?.income ?? 0)
     const expense = Number(res?.cost ?? 0) + Number(res?.returns ?? 0)
     const profit = Number(res?.grossProfit ?? 0)
@@ -295,15 +403,15 @@ const reportsApi = {
     }))
   },
 
-  async getCashFlow(params?: {
+  async getCashFlow(_params?: {
     startDate?: string
     endDate?: string
     page?: number
     pageSize?: number
   }): Promise<CashFlowItem[]> {
-    // R94-03：原 /admin/reports/cash-flow 不存在；现金流真实接口为 /admin/finance/cash-flow
-    const res: any = await get('/admin/finance/cash-flow', params)
-    const rows: any[] = res?.list ?? res?.records ?? (Array.isArray(res) ? res : [])
+    // 资金流水汇总趋势 /admin/finance/cash-flow；按日期筛选的逐笔明细使用 /finance/cash-flow-detail
+    const res: any = await get('/admin/finance/cash-flow')
+    const rows = responseRows(res)
     return rows.map((r: any, idx: number) => {
       const net = Number(r.netCashFlow ?? (Number(r.income ?? 0) - Number(r.expense ?? 0)))
       return {
@@ -316,6 +424,39 @@ const reportsApi = {
     })
   },
 
+  async getCashFlowDetail(params?: {
+    startDate?: string
+    endDate?: string
+    type?: string
+    page?: number
+    pageSize?: number
+  }): Promise<{ list: CashFlowDetailItem[]; total: number }> {
+    const res: any = await get('/admin/finance/cash-flow-detail', {
+      startDate: params?.startDate || undefined,
+      endDate: params?.endDate || undefined,
+      type: params?.type || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 100,
+    })
+    const raw = res?.result ?? res
+    const rows = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    return {
+      list: rows.map((r: any, idx: number) => ({
+        id: Number(r.id ?? idx + 1),
+        transactionType: String(r.transactionType ?? r.transaction_type ?? ''),
+        transactionDate: String(r.transactionDate ?? r.transaction_date ?? ''),
+        amount: Number(r.amount ?? 0),
+        balanceBefore: Number(r.balanceBefore ?? r.balance_before ?? 0),
+        balanceAfter: Number(r.balanceAfter ?? r.balance_after ?? 0),
+        relatedType: String(r.relatedType ?? r.related_type ?? ''),
+        relatedNo: String(r.relatedNo ?? r.related_no ?? ''),
+        remark: String(r.remark ?? ''),
+        createdAt: String(r.createdAt ?? r.created_at ?? ''),
+      })),
+      total: Number(raw?.total ?? rows.length),
+    }
+  },
+
   // 采购报表接口
   async getPurchaseReport(params?: {
     dateStart?: string
@@ -325,15 +466,46 @@ const reportsApi = {
     supplierList: any[]
     detailList: any[]
   }> {
-    const res: any = await get('/admin/reports/purchase-summary', params)
+    const startDate = params?.dateStart || undefined
+    const endDate = params?.dateEnd || undefined
+    const [summaryRes, supplierRes, orderRes] = await Promise.all([
+      get('/admin/reports/purchase-summary', { dateStart: startDate, dateEnd: endDate }),
+      get('/admin/reports/supplier-ranking', { dateStart: startDate, dateEnd: endDate, limit: 100 }),
+      purchaseApi.getOrderList({
+        page: 1,
+        pageSize: 10,
+        startDate,
+        endDate,
+      }),
+    ])
+    const summaryData = summaryRes?.result ?? summaryRes ?? {}
+    const allSupplierRows = responseRows(supplierRes)
+    const supplierTotal = allSupplierRows.reduce((sum: number, r: any) => sum + Number(r.totalAmount ?? r.total_amount ?? 0), 0)
+    const supplierRows = allSupplierRows.slice(0, 10)
+    const orderRows = orderRes?.list ?? []
     return {
       summary: {
-        totalAmount: res?.totalAmount ?? '0.00',
-        orderCount: res?.orderCount ?? 0,
-        supplierCount: res?.supplierCount ?? 0,
+        totalAmount: Number(summaryData.goodsAmount ?? summaryData.totalAmount ?? summaryData.payableAmount ?? 0).toFixed(2),
+        orderCount: Number(summaryData.orderCount ?? orderRes?.total ?? 0),
+        supplierCount: allSupplierRows.length,
       },
-      supplierList: res?.supplierList ?? [],
-      detailList: res?.detailList ?? [],
+      supplierList: supplierRows.map((r: any, idx: number) => {
+        const amount = Number(r.totalAmount ?? r.total_amount ?? 0)
+        return {
+          id: Number(r.supplierId ?? r.supplier_id ?? idx + 1),
+          name: String(r.supplierName ?? r.supplier_name ?? '--'),
+          category: `${Number(r.orderCount ?? r.order_count ?? 0)} 笔采购`,
+          amount: amount.toFixed(2),
+          ratio: supplierTotal > 0 ? Number(((amount / supplierTotal) * 100).toFixed(1)) : 0,
+        }
+      }),
+      detailList: orderRows.map((o: any, idx: number) => ({
+        id: o.id ?? idx + 1,
+        orderNo: o.orderNo ?? '',
+        supplierName: o.supplierName ?? '--',
+        amount: Number(o.totalAmount ?? o.payableAmount ?? 0).toFixed(2),
+        date: String(o.orderDate ?? o.createdAt ?? '').slice(0, 10),
+      })),
     }
   },
 

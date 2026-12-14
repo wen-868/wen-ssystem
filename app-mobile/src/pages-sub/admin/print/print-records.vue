@@ -1,7 +1,7 @@
 <template>
   <view class="print-page">
     <!-- 页头 -->
-    <page-header title="单据打印" @back="goBack" />
+    <page-header title="打印列队" @back="goBack" />
 
     <!-- 状态筛选 tab -->
     <view class="pr-tabs">
@@ -40,7 +40,7 @@
         <view class="pr-meta">
           <text class="pr-meta-item">打印份数 {{ item.copies }}</text>
           <text class="pr-meta-item" v-if="item.printer_mac">打印机 {{ item.printer_mac }}</text>
-          <text class="pr-meta-item" v-if="item.operator_id">操作员 #{{ item.operator_id }}</text>
+          <text class="pr-meta-item" v-if="item.operator_id">操作员编号 {{ item.operator_id }}</text>
         </view>
         <view class="pr-time">{{ formatTime(item.created_at) }}</view>
         <view class="pr-actions">
@@ -70,7 +70,7 @@
         </view>
         <scroll-view class="pr-detail-body" scroll-y>
           <view class="pr-detail-row">
-            <text class="pr-detail-label">记录ID</text>
+            <text class="pr-detail-label">记录编号</text>
             <text class="pr-detail-value">{{ currentDetail?.id }}</text>
           </view>
           <view class="pr-detail-row">
@@ -98,8 +98,8 @@
             <text class="pr-detail-value pr-detail-value--error">{{ currentDetail.error_msg }}</text>
           </view>
           <view class="pr-detail-row" v-if="currentDetail?.original_id">
-            <text class="pr-detail-label">关联原记录</text>
-            <text class="pr-detail-value">#{{ currentDetail.original_id }}</text>
+            <text class="pr-detail-label">关联记录编号</text>
+            <text class="pr-detail-value">{{ currentDetail.original_id }}</text>
           </view>
           <view class="pr-detail-row">
             <text class="pr-detail-label">创建时间</text>
@@ -255,24 +255,17 @@ function closeDetail() {
   currentDetail.value = null
 }
 
-function onReprint(item: PrintRecord) {
-  uni.showModal({
-    title: '确认重打',
-    content: `重打单据「${item.bill_no}」将生成一条新的打印记录，是否继续？`,
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        await printApi.reprint(item.id)
-        uni.showToast({ title: '已提交重打', icon: 'success' })
-        page.value = 1
-        records.value = []
-        noMore.value = false
-        loadRecords()
-      } catch (err) {
-        console.error('重打失败:', err)
-      }
-    },
-  })
+async function onReprint(item: PrintRecord) {
+  try {
+    await printApi.reprint(item.id)
+    uni.showToast({ title: '已提交重打', icon: 'success' })
+    page.value = 1
+    records.value = []
+    noMore.value = false
+    loadRecords()
+  } catch (err) {
+    console.error('重打失败:', err)
+  }
 }
 
 onMounted(() => {
@@ -283,8 +276,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .print-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-}
+  background: transparent;}
 
 /* 页头 */
 .pr-hd {
@@ -307,14 +299,14 @@ onMounted(() => {
 }
 
 .header-back-icon {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-600;
   line-height: 1;
   margin-top: -4rpx;
 }
 
 .header-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -339,7 +331,7 @@ onMounted(() => {
 }
 
 .pr-tab-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   font-weight: 500;
 }
@@ -373,7 +365,7 @@ onMounted(() => {
 }
 
 .pr-bill-type {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -408,7 +400,7 @@ onMounted(() => {
 }
 
 .pr-status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
 }
 
@@ -420,12 +412,12 @@ onMounted(() => {
 }
 
 .pr-bill-no-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .pr-bill-no-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 600;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -439,12 +431,12 @@ onMounted(() => {
 }
 
 .pr-meta-item {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .pr-time {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
@@ -460,7 +452,7 @@ onMounted(() => {
 .pr-btn {
   padding: 14rpx 40rpx;
   border-radius: $uni-border-radius-pill;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 
@@ -487,7 +479,7 @@ onMounted(() => {
 }
 
 .pr-load-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 
@@ -518,13 +510,13 @@ onMounted(() => {
 }
 
 .pr-detail-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color;
 }
 
 .pr-detail-close {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-400;
   padding: $uni-spacing-xs;
   line-height: 1;
@@ -544,13 +536,13 @@ onMounted(() => {
 }
 
 .pr-detail-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
 
 .pr-detail-value {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-700;
   text-align: right;
   word-break: break-all;
@@ -570,7 +562,7 @@ onMounted(() => {
 }
 
 .pr-detail-content {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   line-height: 1.7;
   white-space: pre-wrap;
@@ -590,13 +582,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 

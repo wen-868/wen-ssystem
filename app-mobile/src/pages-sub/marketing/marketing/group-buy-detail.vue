@@ -193,39 +193,23 @@ async function loadDetail() {
   }
 }
 
-function startGroupBuy() {
+async function startGroupBuy() {
   if (!activity.value) return
-  uni.showModal({
-    title: '发起拼团',
-    content: `确定以¥${activity.value.groupPrice}的拼团价发起${activity.value.minGroupSize}人团吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await communityMarketingApi.startGroupBuy(activity.value!.id)
-          uni.showToast({ title: '拼团发起成功', icon: 'success' })
-        } catch (err) {
-          console.error('发起拼团失败:', err)
-        }
-      }
-    }
-  })
+  try {
+    await communityMarketingApi.startGroupBuy(activity.value.id)
+    uni.showToast({ title: '拼团发起成功', icon: 'success' })
+  } catch (err) {
+    console.error('发起拼团失败:', err)
+  }
 }
 
-function joinTeam(teamId: number) {
-  uni.showModal({
-    title: '参团确认',
-    content: '确定加入该拼团吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await communityMarketingApi.joinGroupBuy(teamId)
-          uni.showToast({ title: '参团成功', icon: 'success' })
-        } catch (err) {
-          console.error('参团失败:', err)
-        }
-      }
-    }
-  })
+async function joinTeam(teamId: number) {
+  try {
+    await communityMarketingApi.joinGroupBuy(teamId)
+    uni.showToast({ title: '参团成功', icon: 'success' })
+  } catch (err) {
+    console.error('参团失败:', err)
+  }
 }
 
 onMounted(() => {
@@ -236,8 +220,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .group-detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  position: relative;
+  background: transparent;position: relative;
 }
 
 .detail-scroll {
@@ -271,7 +254,7 @@ onMounted(() => {
 }
 
 .image-icon {
-  font-size: 70rpx;
+  font-size: $zx-icon-lg;
 }
 
 .group-badge {
@@ -280,7 +263,7 @@ onMounted(() => {
   left: 0;
   background: $uni-color-success;
   color: $uni-text-color-inverse;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   padding: 4rpx 12rpx;
   border-bottom-right-radius: 12rpx;
 }
@@ -294,7 +277,7 @@ onMounted(() => {
 }
 
 .product-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   line-height: 1.4;
@@ -311,19 +294,19 @@ onMounted(() => {
 }
 
 .group-price-symbol {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-success;
   font-weight: 600;
 }
 
 .group-price {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-color-success;
 }
 
 .original-price {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
   text-decoration: line-through;
   margin-left: $uni-spacing-sm;
@@ -345,13 +328,13 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .stat-label {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
   margin-top: 4rpx;
 }
@@ -383,7 +366,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -402,12 +385,12 @@ onMounted(() => {
 
 .rule-dot {
   color: $uni-color-success;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1.6;
 }
 
 .rule-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   line-height: 1.6;
   flex: 1;
@@ -426,12 +409,12 @@ onMounted(() => {
 }
 
 .time-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .time-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -461,7 +444,7 @@ onMounted(() => {
   border-radius: 50%;
   background: $uni-color-success;
   color: $uni-text-color-inverse;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -479,7 +462,7 @@ onMounted(() => {
   border-radius: 50%;
   background: $uni-gray-100;
   color: $uni-gray-400;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -493,7 +476,7 @@ onMounted(() => {
 }
 
 .team-leader {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
   display: block;
@@ -522,7 +505,7 @@ onMounted(() => {
 }
 
 .progress-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
@@ -533,7 +516,7 @@ onMounted(() => {
   padding: 0 24rpx;
   background: $uni-color-success;
   color: $uni-text-color-inverse;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   border-radius: 28rpx;
   display: flex;
   align-items: center;
@@ -551,7 +534,7 @@ onMounted(() => {
 }
 
 .empty-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -581,7 +564,7 @@ onMounted(() => {
 .status-tag {
   padding: 8rpx 20rpx;
   border-radius: 20rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
 }
 
 .tag-DRAFT { background: $uni-color-primary-soft; color: $uni-color-primary; }
@@ -592,7 +575,7 @@ onMounted(() => {
   flex: 1;
   height: 80rpx;
   border-radius: 40rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -620,7 +603,7 @@ onMounted(() => {
   justify-content: center;
   padding: 200rpx 0;
   color: $uni-gray-400;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .image-icon-img{width:120rpx;height:120rpx}

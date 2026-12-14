@@ -1,111 +1,103 @@
 <template>
-  <view class="community-page">
-    <page-header title="社群营销" @back="goBack" />
-    <!-- 搜索栏 -->
-    <view class="search-bar">
-      <view class="search-input-wrap">
-        <image class="search-icon ic" src="/static/icons/ic/search.svg" mode="aspectFit"/>
-        <input
-          class="search-input"
-          v-model="searchForm.keyword"
-          type="text"
-          placeholder="搜索活动名称"
-          placeholder-class="search-placeholder"
-          @confirm="onSearch"
-        />
-        <image class="search-clear ic" v-if="searchForm.keyword" @tap="clearSearch" src="/static/icons/ic/clear.svg" mode="aspectFit"/>
-      </view>
-    </view>
+    <view class="cm-page">
+        <page-header title="社群营销" @back="goBack" />
 
-    <!-- 分类Tab -->
-    <view class="category-tabs">
-      <view
-        v-for="tab in categoryTabs"
-        :key="tab.value"
-        class="category-tab"
-        :class="{ active: activeCategory === tab.value }"
-        @tap="switchCategory(tab.value)"
-      >
-        <image class="tab-icon-img" :src="tab.icon" mode="aspectFit"/>
-        <text class="tab-label">{{ tab.label }}</text>
-      </view>
-    </view>
-
-    <!-- 状态筛选Tab -->
-    <view class="status-tabs">
-      <view
-        v-for="tab in statusTabs"
-        :key="tab.value"
-        class="status-tab"
-        :class="{ active: activeStatus === tab.value }"
-        @tap="switchStatus(tab.value)"
-      >
-        <text>{{ tab.label }}</text>
-      </view>
-    </view>
-
-    <!-- 活动列表 -->
-    <scroll-view class="activity-list" scroll-y v-if="filteredList.length > 0">
-      <view
-        class="activity-card"
-        v-for="item in filteredList"
-        :key="item.id + '_' + item.type"
-        @tap="goDetail(item)"
-      >
-        <view class="card-image-wrap">
-          <view class="card-image-placeholder">
-            <image class="placeholder-icon-img" :src="getCategoryIcon(item.type)" mode="aspectFit"/>
-          </view>
-          <view class="card-type-badge" :class="'badge-' + item.type">
-            <text>{{ getTypeLabel(item.type) }}</text>
-          </view>
+        <view class="cm-summary">
+            <view class="cm-summary-head">
+                <view><text class="cm-summary-title">社群活动概览</text><text class="cm-summary-sub">拼团 · 砍价 · 秒杀</text></view>
+                <view class="cm-summary-icon"><image src="/static/icons/fn-community.svg" mode="aspectFit" /></view>
+            </view>
+            <view class="cm-metrics">
+                <view class="cm-metric cm-metric--total"><text class="cm-metric-value">{{ total }}</text><text class="cm-metric-label">全部活动</text></view>
+                <view class="cm-metric cm-metric--active"><text class="cm-metric-value">{{ activeCount }}</text><text class="cm-metric-label">进行中</text></view>
+                <view class="cm-metric cm-metric--ended"><text class="cm-metric-value">{{ endedCount }}</text><text class="cm-metric-label">已结束</text></view>
+            </view>
         </view>
-        <view class="card-content">
-          <text class="activity-name">{{ item.name }}</text>
-          <view class="activity-price-row">
-            <text class="price-label">活动价</text>
-            <text class="price-value">¥{{ item.price }}</text>
-            <text class="price-original">¥{{ item.originalPrice }}</text>
-          </view>
-          <view class="activity-info-row">
-            <text class="info-text">{{ item.extraInfo }}</text>
-          </view>
-          <view class="activity-time-row">
-            <image class="time-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
-            <text class="time-text">{{ formatDate(item.startTime) }} ~ {{ formatDate(item.endTime) }}</text>
-          </view>
-        </view>
-        <view class="card-status" :class="'status-' + item.status">
-          <text>{{ getStatusLabel(item.status) }}</text>
-        </view>
-        <view class="card-actions">
-          <view class="card-action" @tap.stop="goRecords(item)">参与记录</view>
-          <view class="card-action primary" v-if="item.status === 'ACTIVE'" @tap.stop="endActivity(item)">结束活动</view>
-        </view>
-      </view>
-    </scroll-view>
 
-    <view class="empty-state" v-else>
-      <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
-      <text class="empty-text">暂无活动</text>
+        <view class="cm-entry-row">
+            <view class="cm-entry" @tap="goManage('group_buy')"><image src="/static/icons/fn-group-buy.svg" mode="aspectFit" /><text>拼团管理</text></view>
+            <view class="cm-entry" @tap="goManage('bargain')"><image src="/static/icons/fn-bargain.svg" mode="aspectFit" /><text>砍价管理</text></view>
+            <view class="cm-entry" @tap="goManage('seckill')"><image src="/static/icons/fn-flash.svg" mode="aspectFit" /><text>秒杀管理</text></view>
+        </view>
+
+        <view class="cm-search">
+            <image class="cm-search-icon" src="/static/icons/ic/search.svg" mode="aspectFit" />
+            <input class="cm-search-input" v-model="keyword" type="text" placeholder="搜索活动名称" placeholder-class="cm-placeholder" @confirm="onSearch" />
+            <image class="cm-search-clear" v-if="keyword" @tap="clearSearch" src="/static/icons/ic/clear.svg" mode="aspectFit" />
+        </view>
+
+        <scroll-view class="cm-category-tabs" scroll-x :show-scrollbar="false">
+            <view v-for="t in categoryTabs" :key="t.value" class="cm-category-tab" :class="{ 'cm-category-tab--active': activeCategory === t.value }" @tap="switchCategory(t.value)">
+                <image class="cm-category-icon" :src="t.icon" mode="aspectFit" />
+                <text>{{ t.label }}</text>
+                <text class="cm-category-count">{{ categoryCount(t.value) }}</text>
+            </view>
+        </scroll-view>
+
+        <scroll-view class="cm-status-tabs" scroll-x :show-scrollbar="false">
+            <view v-for="t in statusTabs" :key="t.value" class="cm-status-tab" :class="{ 'cm-status-tab--active': activeStatus === t.value }" @tap="switchStatus(t.value)">{{ t.label }}</view>
+        </scroll-view>
+
+        <view class="cm-list-head"><text class="cm-list-title">活动列表</text><text class="cm-list-count">{{ filteredList.length }} 个</text></view>
+
+        <view class="cm-loading" v-if="loading && total === 0">加载中...</view>
+        <view class="cm-list" v-else-if="filteredList.length > 0">
+            <view class="cm-card" v-for="item in filteredList" :key="item.type + '_' + item.id">
+                <view class="cm-card-top">
+                    <view class="cm-title-wrap">
+                        <view class="cm-title-row">
+                            <text class="cm-type" :class="'cm-type--' + item.type">{{ getTypeLabel(item.type) }}</text>
+                            <text class="cm-name">{{ item.name || '未命名活动' }}</text>
+                        </view>
+                        <text class="cm-period">{{ formatDate(item.startTime) }} ~ {{ formatDate(item.endTime) }}</text>
+                    </view>
+                    <text class="cm-status" :class="'cm-status--' + item.status.toLowerCase()">{{ getStatusLabel(item.status) }}</text>
+                </view>
+
+                <view class="cm-price-row">
+                    <text class="cm-price-label">活动价</text>
+                    <text class="cm-price">¥{{ money(item.price) }}</text>
+                    <text class="cm-origin">¥{{ money(item.originalPrice) }}</text>
+                </view>
+
+                <text class="cm-extra">{{ item.extraInfo }}</text>
+
+                <view class="cm-channel-row">
+                    <view class="cm-channel" :class="{ 'cm-channel--on': item.status === 'ACTIVE' }"><text class="cm-channel-dot"></text><text>活动状态：{{ getStatusLabel(item.status) }}</text></view>
+                    <view class="cm-channel"><text class="cm-channel-dot"></text><text>投放渠道：{{ getTypeLabel(item.type) }}活动页</text></view>
+                </view>
+
+                <view class="cm-action-row" @tap.stop>
+                    <text class="cm-action" @tap.stop="goDetail(item)">查看详情</text>
+                    <text class="cm-action" @tap.stop="goRecords(item)">参与记录</text>
+                    <text class="cm-action cm-action--warn" v-if="item.status === 'ACTIVE'" @tap.stop="endActivity(item)">结束活动</text>
+                </view>
+            </view>
+        </view>
+
+        <view class="cm-empty" v-else-if="!loading">
+            <image class="cm-empty-icon" src="/static/icons/ic/empty.svg" mode="aspectFit" />
+            <text class="cm-empty-title">{{ keyword || activeStatus || activeCategory !== 'all' ? '没有匹配的活动' : '暂无社群活动' }}</text>
+            <text class="cm-empty-sub">新建活动请进入对应活动管理页</text>
+            <view class="cm-empty-actions">
+                <view class="cm-empty-btn" @tap="goManage('group_buy')">拼团管理</view>
+                <view class="cm-empty-btn" @tap="goManage('bargain')">砍价管理</view>
+                <view class="cm-empty-btn" @tap="goManage('seckill')">秒杀管理</view>
+            </view>
+        </view>
+
+        <view class="cm-bottom-space"></view>
     </view>
-
-    <view class="safe-bottom"></view>
-  </view>
 </template>
 
 <script setup lang="ts">
-import pageHeader from '@/components/page-header/page-header.vue'
-
-function goBack() {
-  uni.navigateBack()
-}
-import { ref, reactive, computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { communityMarketingApi, type GroupBuyActivity, type BargainActivity, type SeckillActivity } from '@/api/modules/community-marketing'
 
+type ActivityType = 'group_buy' | 'bargain' | 'seckill'
 interface ActivityItem {
   id: number
-  type: 'group_buy' | 'bargain' | 'seckill'
+  type: ActivityType
   name: string
   price: number
   originalPrice: number
@@ -115,504 +107,144 @@ interface ActivityItem {
   status: string
 }
 
-const searchForm = reactive({
-  keyword: '',
-})
-
 const categoryTabs = [
-  { label: '拼团', value: 'group_buy', icon: '/static/icons/ic/users.svg' },
-  { label: '砍价', value: 'bargain', icon: '/static/icons/ic/gift.svg' },
-  { label: '秒杀', value: 'seckill', icon: '/static/icons/ic/zap.svg' },
-]
+  { label: '全部', value: 'all', icon: '/static/icons/ic/gift.svg' },
+  { label: '拼团', value: 'group_buy', icon: '/static/icons/fn-group-buy.svg' },
+  { label: '砍价', value: 'bargain', icon: '/static/icons/fn-bargain.svg' },
+  { label: '秒杀', value: 'seckill', icon: '/static/icons/fn-flash.svg' },
+] as const
 
 const statusTabs = [
-  { label: '全部', value: '' },
+  { label: '全部状态', value: '' },
   { label: '进行中', value: 'ACTIVE' },
   { label: '未开始', value: 'DRAFT' },
   { label: '已结束', value: 'ENDED' },
-]
+] as const
 
-const activeCategory = ref('group_buy')
+const activeCategory = ref('all')
 const activeStatus = ref('')
+const keyword = ref('')
 const groupBuyList = ref<GroupBuyActivity[]>([])
 const bargainList = ref<BargainActivity[]>([])
 const seckillList = ref<SeckillActivity[]>([])
 const loading = ref(false)
 
-const filteredList = computed<ActivityItem[]>(() => {
-  let list: ActivityItem[] = []
-
-  if (activeCategory.value === 'group_buy') {
-    list = groupBuyList.value.map(item => ({
-      id: item.id,
-      type: 'group_buy' as const,
-      name: item.name,
-      price: item.groupPrice,
-      originalPrice: item.originalPrice,
-      extraInfo: `${item.minGroupSize}人成团 · 已团${item.soldCount}人`,
-      startTime: item.startTime,
-      endTime: item.endTime,
-      status: item.status,
-    }))
-  } else if (activeCategory.value === 'bargain') {
-    list = bargainList.value.map(item => ({
-      id: item.id,
-      type: 'bargain' as const,
-      name: item.activityName,
-      price: item.minPrice,
-      originalPrice: item.originalPrice,
-      extraInfo: `最低¥${item.minPrice} · 已砍${item.soldCount}件`,
-      startTime: item.startTime,
-      endTime: item.endTime,
-      status: item.status,
-    }))
-  } else {
-    list = seckillList.value.map(item => ({
-      id: item.id,
-      type: 'seckill' as const,
-      name: item.productName,
-      price: item.seckillPrice,
-      originalPrice: item.originalPrice,
-      extraInfo: `剩余${item.availableStock}件 · 每人限购${item.limitPerUser}件`,
-      startTime: item.startTime,
-      endTime: item.endTime,
-      status: item.status,
-    }))
-  }
-
-  // 状态筛选
-  if (activeStatus.value) {
-    list = list.filter(item => item.status === activeStatus.value)
-  }
-
-  // 关键词搜索
-  if (searchForm.keyword) {
-    const kw = searchForm.keyword.toLowerCase()
-    list = list.filter(item => item.name.toLowerCase().includes(kw))
-  }
-
+function groupBuyItems(): ActivityItem[] {
+  return groupBuyList.value.map(item => ({
+    id: item.id,
+    type: 'group_buy' as const,
+    name: item.name,
+    price: item.groupPrice,
+    originalPrice: item.originalPrice,
+    extraInfo: `${item.minGroupSize}~${item.maxGroupSize} 人成团 · 已售 ${item.soldCount} · 库存 ${item.totalStock}`,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    status: item.status,
+  }))
+}
+function bargainItems(): ActivityItem[] {
+  return bargainList.value.map(item => ({
+    id: item.id,
+    type: 'bargain' as const,
+    name: item.activityName,
+    price: item.minPrice,
+    originalPrice: item.originalPrice,
+    extraInfo: `最多 ${item.bargainTimes} 刀 · 已砍 ${item.soldCount} 件 · 库存 ${item.totalStock}`,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    status: item.status,
+  }))
+}
+function seckillItems(): ActivityItem[] {
+  return seckillList.value.map(item => ({
+    id: item.id,
+    type: 'seckill' as const,
+    name: item.productName,
+    price: item.seckillPrice,
+    originalPrice: item.originalPrice,
+    extraInfo: `剩余 ${item.availableStock} 件 · 每人限购 ${item.limitPerUser} 件`,
+    startTime: item.startTime,
+    endTime: item.endTime,
+    status: item.status,
+  }))
+}
+const allItems = computed(() => [...groupBuyItems(), ...bargainItems(), ...seckillItems()])
+const total = computed(() => allItems.value.length)
+const activeCount = computed(() => allItems.value.filter(i => i.status === 'ACTIVE').length)
+const endedCount = computed(() => allItems.value.filter(i => i.status === 'ENDED').length)
+const filteredList = computed(() => {
+  let list = activeCategory.value === 'all' ? allItems.value : allItems.value.filter(i => i.type === activeCategory.value)
+  if (activeStatus.value) list = list.filter(i => i.status === activeStatus.value)
+  const k = keyword.value.trim().toLowerCase()
+  if (k) list = list.filter(i => [i.name, getTypeLabel(i.type), i.extraInfo].some(v => String(v || '').toLowerCase().includes(k)))
   return list
 })
 
-function getCategoryIcon(type: string): string {
-  const map: Record<string, string> = {
-    group_buy: '/static/icons/ic/users.svg',
-    bargain: '/static/icons/ic/gift.svg',
-    seckill: '/static/icons/ic/zap.svg',
-  }
-  return map[type] || '/static/icons/ic/gift.svg'
+function categoryCount(type: string){ return type === 'all' ? total.value : allItems.value.filter(i => i.type === type).length }
+function getTypeLabel(type: string){ const map:Record<string,string>={group_buy:'拼团',bargain:'砍价',seckill:'秒杀'}; return map[type]||'活动' }
+function getStatusLabel(status: string){ const map:Record<string,string>={DRAFT:'未开始',ACTIVE:'进行中',PAUSED:'已暂停',ENDED:'已结束'}; return map[status]||status }
+function formatDate(v:string){ return v ? String(v).replace('T',' ').substring(0,10) : '暂无' }
+function money(v:number|string|null|undefined){ const n=Number(v||0); return Number.isFinite(n)?n.toFixed(2):'0.00' }
+function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
+function onSearch(){}
+function clearSearch(){ keyword.value='' }
+function switchCategory(v:string){ activeCategory.value=v }
+function switchStatus(v:string){ activeStatus.value=v }
+function goManage(type:ActivityType){ const map:Record<ActivityType,string>={group_buy:'/pages-sub/marketing/marketing/group-buy-list',bargain:'/pages-sub/marketing/marketing/bargain-list',seckill:'/pages-sub/marketing/marketing/seckill-list'}; uni.navigateTo({url:map[type]}) }
+function goDetail(item:ActivityItem){ const map:Record<ActivityType,string>={group_buy:`/pages-sub/marketing/marketing/group-buy-detail?id=${item.id}`,bargain:`/pages-sub/marketing/marketing/bargain-detail?id=${item.id}`,seckill:`/pages-sub/marketing/marketing/seckill-detail?id=${item.id}`}; uni.navigateTo({url:map[item.type]}) }
+function goRecords(item:ActivityItem){ uni.navigateTo({url:`/pages-sub/marketing/marketing/participation-records?type=${item.type}&activityId=${item.id}`}) }
+function endActivity(item:ActivityItem){
+  void (async()=>{
+    try{
+      if(item.type==='group_buy') await communityMarketingApi.endGroupBuy(item.id)
+      else if(item.type==='bargain') await communityMarketingApi.endBargain(item.id)
+      else await communityMarketingApi.endSeckill(item.id)
+      uni.showToast({title:'活动已结束',icon:'success'})
+      await loadAllActivities()
+    }catch(e){ uni.showToast({title:'操作失败',icon:'none'}) }
+  })()
 }
 
-function getTypeLabel(type: string): string {
-  const map: Record<string, string> = {
-    group_buy: '拼团',
-    bargain: '砍价',
-    seckill: '秒杀',
-  }
-  return map[type] || '活动'
-}
-
-function getStatusLabel(status: string): string {
-  const map: Record<string, string> = {
-    DRAFT: '未开始',
-    ACTIVE: '进行中',
-    ENDED: '已结束',
-  }
-  return map[status] || status
-}
-
-function formatDate(dateStr: string): string {
-  if (!dateStr) return ''
-  return dateStr.substring(0, 10)
-}
-
-function onSearch() {
-  // 搜索通过 computed 实时过滤，无需重新加载
-}
-
-function clearSearch() {
-  searchForm.keyword = ''
-}
-
-function switchCategory(val: string) {
-  activeCategory.value = val
-}
-
-function switchStatus(val: string) {
-  activeStatus.value = val
-}
-
-function goDetail(item: ActivityItem) {
-  let url = ''
-  if (item.type === 'group_buy') {
-    url = `/pages-sub/marketing/marketing/group-buy-detail?id=${item.id}`
-  } else if (item.type === 'bargain') {
-    url = `/pages-sub/marketing/marketing/bargain-detail?id=${item.id}`
-  } else {
-    url = `/pages-sub/marketing/marketing/seckill-detail?id=${item.id}`
-  }
-  uni.navigateTo({ url })
-}
-
-/** 参与记录（R100-02：按活动类型路由到真实接口） */
-function goRecords(item: ActivityItem) {
-  uni.navigateTo({
-    url: `/pages-sub/marketing/marketing/participation-records?type=${item.type}&activityId=${item.id}`
-  })
-}
-
-/** 结束活动（R100-02：POST /api/marketing/group-buy|bargain|seckill/:id/end） */
-function endActivity(item: ActivityItem) {
-  uni.showModal({
-    title: '确认结束',
-    content: `确定要结束"${item.name}"活动吗？结束后活动立即停止，不可恢复。`,
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        if (item.type === 'group_buy') {
-          await communityMarketingApi.endGroupBuy(item.id)
-        } else if (item.type === 'bargain') {
-          await communityMarketingApi.endBargain(item.id)
-        } else {
-          await communityMarketingApi.endSeckill(item.id)
-        }
-        uni.showToast({ title: '活动已结束', icon: 'success' })
-        loadAllActivities()
-      } catch (err) {
-        console.error('结束活动失败:', err)
-      }
-    }
-  })
-}
-
-async function loadAllActivities() {
+async function loadAllActivities(){
   loading.value = true
-  try {
+  try{
     const [groupRes, bargainRes, seckillRes] = await Promise.all([
-      communityMarketingApi.listGroupBuys({ page: 1, pageSize: 50 }),
-      communityMarketingApi.listBargains({ page: 1, pageSize: 50 }),
-      communityMarketingApi.listSeckills({ page: 1, pageSize: 50 }),
+      communityMarketingApi.listGroupBuys({page:1,pageSize:100}),
+      communityMarketingApi.listBargains({page:1,pageSize:100}),
+      communityMarketingApi.listSeckills({page:1,pageSize:100}),
     ])
     groupBuyList.value = groupRes.records || []
     bargainList.value = bargainRes.records || []
     seckillList.value = seckillRes.records || []
-  } catch (err) {
-    console.error('加载社群活动失败:', err)
-    // 加载失败时使用空列表
-    groupBuyList.value = []
-    bargainList.value = []
-    seckillList.value = []
-  } finally {
-    loading.value = false
+  }catch(e){
+    groupBuyList.value=[]
+    bargainList.value=[]
+    seckillList.value=[]
+    uni.showToast({title:'加载失败',icon:'none'})
   }
+  finally{ loading.value=false }
 }
-
-onMounted(() => {
-  loadAllActivities()
-})
+onMounted(loadAllActivities)
 </script>
 
 <style lang="scss" scoped>
-.community-page {
-  min-height: 100vh;
-  background: $uni-bg-color-page;
-}
-
-.search-bar {
-  padding: 16rpx 24rpx;
-  background: $uni-bg-color;
-  padding-top: calc(16rpx + var(--safe-top));
-}
-
-.search-input-wrap {
-  display: flex;
-  align-items: center;
-  height: 72rpx;
-  background: $uni-bg-color-page;
-  border-radius: 36rpx;
-  padding: 0 24rpx;
-}
-
-.search-icon {
-  font-size: 32rpx;
-  color: $uni-gray-400;
-  margin-right: 12rpx;
-}
-
-.search-input {
-  flex: 1;
-  font-size: 28rpx;
-  color: $uni-gray-700;
-}
-
-.search-placeholder {
-  color: $uni-gray-300;
-  font-size: 26rpx;
-}
-
-.search-clear {
-  font-size: 32rpx;
-  color: $uni-gray-300;
-  padding: 4rpx;
-}
-
-.category-tabs {
-  display: flex;
-  background: $uni-bg-color;
-  padding: 20rpx 0;
-  border-bottom: 1rpx solid $uni-gray-100;
-}
-
-.category-tab {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 16rpx 0;
-  position: relative;
-}
-
-.category-tab.active {
-  color: $uni-color-primary;
-}
-
-.category-tab.active::after {
-  content: '';
-  position: absolute;
-  bottom: -20rpx;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 48rpx;
-  height: 4rpx;
-  background: $uni-color-primary;
-  border-radius: 2rpx;
-}
-
-.tab-icon-img {
-  width: 44rpx;
-  height: 44rpx;
-  margin-bottom: 8rpx;
-}
-
-.tab-label {
-  font-size: 26rpx;
-  color: $uni-gray-500;
-}
-
-.category-tab.active .tab-label {
-  color: $uni-color-primary;
-  font-weight: 600;
-}
-
-.status-tabs {
-  display: flex;
-  background: $uni-bg-color;
-  padding: 0 16rpx;
-  margin-bottom: 16rpx;
-}
-
-.status-tab {
-  flex: 1;
-  padding: 24rpx 0;
-  text-align: center;
-  font-size: 26rpx;
-  color: $uni-gray-500;
-  position: relative;
-}
-
-.status-tab.active {
-  color: $uni-color-primary;
-  font-weight: 600;
-}
-
-.status-tab.active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 40rpx;
-  height: 3rpx;
-  background: $uni-color-primary;
-  border-radius: 2rpx;
-}
-
-.activity-list {
-  padding: 0 $uni-spacing-lg $uni-spacing-base;
-  height: calc(100vh - 360rpx);
-}
-
-.activity-card {
-  display: flex;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs;
-  margin-bottom: $uni-spacing-md;
-  overflow: hidden;
-  box-shadow: 0 2rpx 12rpx $zx-black-40;
-  position: relative;
-}
-
-.card-image-wrap {
-  width: 200rpx;
-  height: 200rpx;
-  flex-shrink: 0;
-  position: relative;
-}
-
-.card-image-placeholder {
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, $uni-color-primary-soft, $uni-color-primary-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.placeholder-icon-img {
-  width: 72rpx;
-  height: 72rpx;
-}
-
-.card-type-badge {
-  position: absolute;
-  top: 12rpx;
-  left: 12rpx;
-  padding: 4rpx 12rpx;
-  border-radius: 16rpx;
-  font-size: 20rpx;
-  color: $uni-text-color-inverse;
-}
-
-.badge-group_buy { background: $uni-color-success; }
-.badge-bargain { background: $uni-color-error; }
-.badge-seckill { background: $uni-color-warning; }
-
-.card-content {
-  flex: 1;
-  padding: $uni-spacing-sm;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-width: 0;
-}
-
-.activity-name {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  line-height: 1.4;
-}
-
-.activity-price-row {
-  display: flex;
-  align-items: baseline;
-  gap: $uni-spacing-xs;
-}
-
-.price-label {
-  font-size: 22rpx;
-  color: $uni-gray-400;
-}
-
-.price-value {
-  font-size: 32rpx;
-  font-weight: 700;
-  color: $uni-color-error;
-}
-
-.price-original {
-  font-size: 22rpx;
-  color: $uni-gray-300;
-  text-decoration: line-through;
-}
-
-.activity-info-row {
-  display: flex;
-  align-items: center;
-}
-
-.info-text {
-  font-size: 22rpx;
-  color: $uni-gray-500;
-}
-
-.activity-time-row {
-  display: flex;
-  align-items: center;
-}
-
-.time-icon {
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  margin-right: 6rpx;
-}
-
-.time-text {
-  font-size: 22rpx;
-  color: $uni-gray-400;
-}
-
-.card-status {
-  position: absolute;
-  top: 16rpx;
-  right: 16rpx;
-  padding: 4rpx 12rpx;
-  border-radius: 8rpx;
-  font-size: 20rpx;
-}
-
-.status-DRAFT { background: $uni-color-primary-soft; color: $uni-color-primary; }
-.status-ACTIVE { background: $uni-color-success-soft; color: $uni-color-success; }
-.status-ENDED { background: $uni-bg-color-grey; color: $uni-gray-400; }
-
-.card-actions {
-  display: flex;
-  gap: $uni-spacing-sm;
-  padding: $uni-spacing-sm $uni-spacing-sm;
-  border-top: 1rpx solid $uni-gray-100;
-  background: $uni-gray-50;
-}
-
-.card-action {
-  flex: 1;
-  height: 52rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 26rpx;
-  font-size: 22rpx;
-  color: $uni-gray-500;
-  background: $uni-bg-color;
-}
-
-.card-action.primary {
-  color: $uni-text-color-inverse;
-  background: $uni-color-primary;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 200rpx 0;
-}
-
-.empty-icon {
-  font-size: 80rpx;
-  color: $uni-gray-300;
-  margin-bottom: $uni-spacing-md;
-}
-
-.empty-text {
-  font-size: 28rpx;
-  color: $uni-gray-300;
-}
-
-.safe-bottom {
-  height: env(safe-area-inset-bottom);
-}
+.cm-page{min-height:100vh;background: transparent;padding-bottom:calc(40rpx + env(safe-area-inset-bottom))}
+.cm-summary{margin:$uni-spacing-base;padding:24rpx;background:$uni-bg-color;border-radius:$uni-border-radius-lg;border:1rpx solid $zx-black-30;box-shadow:$uni-shadow-card-sm}
+.cm-summary-head{display:flex;align-items:center;justify-content:space-between}.cm-summary-title{display:block;font-size:$zx-font-subtitle;font-weight:700;color:$uni-text-color}.cm-summary-sub{display:block;margin-top:5rpx;font-size:$zx-font-micro;color:$uni-gray-400}
+.cm-summary-icon{width:62rpx;height:62rpx;border-radius:50%;background:$uni-color-primary-soft;display:flex;align-items:center;justify-content:center}.cm-summary-icon image{width:36rpx;height:36rpx}
+.cm-metrics{display:flex;gap:8rpx;margin-top:18rpx}.cm-metric{flex:1;padding:14rpx 4rpx;border-radius:$uni-border-radius-base;display:flex;flex-direction:column;align-items:center;gap:4rpx}.cm-metric--total{background:$uni-color-primary-soft}.cm-metric--active{background:$uni-color-success-soft}.cm-metric--ended{background:$uni-bg-color-page}
+.cm-metric-value{font-size:$zx-font-body;font-weight:800;color:$uni-text-color;font-family:'SF Mono','Fira Code',monospace}.cm-metric-label{font-size:$zx-font-micro;color:$uni-gray-400}
+.cm-entry-row{display:flex;gap:10rpx;margin:0 $uni-spacing-base}.cm-entry{flex:1;height:76rpx;border-radius:$uni-border-radius-base;background:$uni-bg-color;border:1rpx solid $zx-black-30;display:flex;align-items:center;justify-content:center;gap:8rpx;font-size:$zx-font-caption;color:$uni-text-color}.cm-entry image{width:30rpx;height:30rpx}
+.cm-search{display:flex;align-items:center;gap:10rpx;height:70rpx;margin:18rpx $uni-spacing-base 0;padding:0 20rpx;background:$uni-bg-color;border-radius:35rpx;border:1rpx solid $zx-black-30}.cm-search-icon{width:26rpx;height:26rpx}.cm-search-input{flex:1;min-width:0;font-size:$zx-font-caption;color:$uni-text-color}.cm-placeholder{color:$uni-gray-300}.cm-search-clear{width:24rpx;height:24rpx;opacity:.6}
+.cm-category-tabs{white-space:nowrap;padding:16rpx $uni-spacing-base 0}.cm-category-tab{display:inline-flex;align-items:center;gap:6rpx;height:56rpx;padding:0 18rpx;margin-right:10rpx;border-radius:$uni-border-radius-pill;background:$uni-bg-color;border:1rpx solid $zx-black-30;font-size:$zx-font-caption;color:$uni-gray-500}.cm-category-tab--active{background:$uni-text-color;border-color:$uni-text-color;color:$uni-text-color-inverse;font-weight:600}.cm-category-icon{width:26rpx;height:26rpx}.cm-category-count{font-size:$zx-font-micro;opacity:.75}
+.cm-status-tabs{white-space:nowrap;padding:12rpx $uni-spacing-base 0}.cm-status-tab{display:inline-flex;align-items:center;height:48rpx;padding:0 18rpx;margin-right:8rpx;border-radius:$uni-border-radius-pill;background:$uni-bg-color-page;border:1rpx solid $uni-gray-100;font-size:$zx-font-micro;color:$uni-gray-500}.cm-status-tab--active{background:$uni-color-primary-soft;border-color:$uni-color-primary;color:$uni-color-primary;font-weight:600}
+.cm-list-head{display:flex;justify-content:space-between;margin:18rpx $uni-spacing-base 10rpx}.cm-list-title{font-size:$zx-font-body;font-weight:700;color:$uni-text-color}.cm-list-count{font-size:$zx-font-micro;color:$uni-gray-400}.cm-loading{padding:80rpx 0;text-align:center;font-size:$zx-font-caption;color:$uni-gray-400}
+.cm-list{padding:0 $uni-spacing-base}.cm-card{padding:20rpx;margin-bottom:14rpx;background:$uni-bg-color;border-radius:$uni-border-radius-lg;border:1rpx solid $zx-black-30;box-shadow:$uni-shadow-card-sm}
+.cm-card-top{display:flex;justify-content:space-between;gap:12rpx}.cm-title-wrap{flex:1;min-width:0}.cm-title-row{display:flex;align-items:center;gap:8rpx;flex-wrap:wrap}.cm-type{padding:3rpx 10rpx;border-radius:$uni-border-radius-pill;font-size:$zx-font-micro;font-weight:600;color:$uni-text-color-inverse}.cm-type--group_buy{background:$uni-color-success}.cm-type--bargain{background:$uni-color-error}.cm-type--seckill{background:$uni-color-warning}.cm-name{font-size:$zx-font-body;font-weight:700;color:$uni-text-color;word-break:break-all}.cm-period{display:block;margin-top:6rpx;font-size:$zx-font-micro;color:$uni-gray-400}
+.cm-status{flex-shrink:0;padding:4rpx 10rpx;border-radius:$uni-border-radius-pill;font-size:$zx-font-micro;font-weight:600;height:max-content}.cm-status--draft{background:$uni-color-primary-soft;color:$uni-color-primary}.cm-status--active{background:$uni-color-success-soft;color:$uni-color-success}.cm-status--paused{background:$uni-color-warning-soft;color:$uni-color-warning}.cm-status--ended{background:$uni-bg-color-soft;color:$uni-gray-400}
+.cm-price-row{display:flex;align-items:baseline;gap:8rpx;margin-top:14rpx}.cm-price-label{font-size:$zx-font-micro;color:$uni-gray-400}.cm-price{font-size:$zx-font-body;font-weight:800;color:$uni-color-error;font-family:'SF Mono','Fira Code',monospace}.cm-origin{font-size:$zx-font-micro;color:$uni-gray-300;text-decoration:line-through}.cm-extra{display:block;margin-top:8rpx;font-size:$zx-font-micro;color:$uni-gray-500}
+.cm-channel-row{display:flex;gap:8rpx;margin-top:12rpx}.cm-channel{flex:1;display:flex;align-items:center;gap:6rpx;padding:10rpx 12rpx;border-radius:$uni-border-radius-base;background:$uni-bg-color-page;font-size:$zx-font-micro;color:$uni-gray-400}.cm-channel--on{background:$uni-color-success-soft;color:$uni-color-success}.cm-channel-dot{width:10rpx;height:10rpx;border-radius:50%;background:currentColor;flex-shrink:0}
+.cm-action-row{display:flex;gap:8rpx;margin-top:14rpx;padding-top:12rpx;border-top:1rpx solid $uni-gray-50;justify-content:flex-end}.cm-action{padding:8rpx 16rpx;border-radius:$uni-border-radius-pill;background:$uni-bg-color-page;color:$uni-gray-500;font-size:$zx-font-micro}.cm-action--warn{background:$uni-color-warning-soft;color:$uni-color-warning}
+.cm-empty{display:flex;flex-direction:column;align-items:center;margin:$uni-spacing-base;padding:60rpx 30rpx;background:$uni-bg-color;border-radius:$uni-border-radius-lg;border:1rpx solid $zx-black-30;text-align:center}.cm-empty-icon{width:84rpx;height:84rpx;opacity:.55}.cm-empty-title{margin-top:16rpx;font-size:$zx-font-body;font-weight:700;color:$uni-text-color}.cm-empty-sub{margin-top:8rpx;font-size:$zx-font-micro;color:$uni-gray-400}.cm-empty-actions{display:flex;gap:10rpx;margin-top:20rpx}.cm-empty-btn{padding:0 18rpx;height:58rpx;line-height:58rpx;border-radius:29rpx;background:$uni-color-primary-soft;color:$uni-color-primary;font-size:$zx-font-micro}
+.cm-bottom-space{height:calc(30rpx + env(safe-area-inset-bottom))}
 </style>

@@ -8,28 +8,12 @@
       </template>
     </page-header>
 
-    <!-- 分类 Tab -->
-    <scroll-view class="tab-bar" scroll-x :show-scrollbar="false">
-      <view
-        class="tab-item"
-        v-for="tab in tabs"
-        :key="tab.value"
-        :class="{ 'tab-item--active': activeTab === tab.value }"
-        @tap="switchTab(tab.value)"
-      >
-        <text class="tab-text">{{ tab.label }}</text>
-        <view class="tab-badge" v-if="getUnreadCount(tab.value) > 0">
-          <text class="tab-badge-text">{{ formatBadgeCount(getUnreadCount(tab.value)) }}</text>
-        </view>
-        <view v-if="activeTab === tab.value" class="tab-indicator"></view>
-      </view>
-    </scroll-view>
-
+    <!-- 消息中心只接收平台系统消息；订单/库存/营销事件进入待办中心 -->
     <!-- 操作栏 -->
     <view class="action-bar" v-if="editMode">
       <view class="action-left">
         <view class="checkbox" :class="{ 'checkbox--checked': isAllSelected }" @tap="toggleSelectAll">
-          <text class="checkbox-icon" v-if="isAllSelected">✓</text>
+          <check-icon class="checkbox-icon" v-if="isAllSelected" />
         </view>
         <text class="action-text">全选</text>
       </view>
@@ -45,7 +29,6 @@
     </view>
 
     <view class="action-bar" v-else-if="list.length > 0">
-      <text class="action-btn" @tap="markCurrentTabRead">一键已读</text>
       <text class="action-btn" @tap="markAllRead">全部已读</text>
     </view>
 
@@ -79,7 +62,7 @@
           <!-- 编辑模式选择框 -->
           <view class="select-checkbox" v-if="editMode" @tap.stop="toggleSelect(item.id)">
             <view class="checkbox" :class="{ 'checkbox--checked': selectedIds.includes(item.id) }">
-              <text class="checkbox-icon" v-if="selectedIds.includes(item.id)">✓</text>
+              <check-icon class="checkbox-icon" v-if="selectedIds.includes(item.id)" />
             </view>
           </view>
 
@@ -123,7 +106,7 @@
     <view class="load-more" v-if="list.length > 0">
       <view class="loading-more-spinner" v-if="loadingMore"></view>
       <text class="load-more-text" v-if="loadingMore">加载中...</text>
-      <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+      <text class="load-more-text" v-else-if="noMore">没有更多了</text>
     </view>
 
     <view class="safe-bottom"></view>
@@ -132,20 +115,10 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { notificationsApi, type NotificationItem, type NotificationType } from '@/api/modules/notifications'
+import { notificationsApi, type NotificationItem } from '@/api/modules/notifications'
 import VirtualList from '@/components/virtual-list.vue'
 
-// 分类 Tab 配置（对齐原稿顺序：全部/订单/库存/系统；营销为系统扩展分类置后）
-const tabs = [
-  { value: 'all', label: '全部' },
-  { value: 'order', label: '订单' },
-  { value: 'inventory', label: '库存' },
-  { value: 'system', label: '系统' },
-  { value: 'marketing', label: '营销' }
-]
-
 // 状态
-const activeTab = ref<string>('all')
 const list = ref<NotificationItem[]>([])
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -155,38 +128,16 @@ const pageSize = 20
 const noMore = ref(false)
 const editMode = ref(false)
 const selectedIds = ref<number[]>([])
-const unreadByType = ref<Record<string, number>>({
-  system: 0,
-  order: 0,
-  inventory: 0,
-  marketing: 0,
-  all: 0
-})
 
 /** 单行高度（px），onMounted 时按 rpx 转 px 计算 */
 const itemSize = ref(260)
 
 // 计算属性
-const emptyText = computed(() => {
-  if (activeTab.value === 'all') return '暂无消息通知'
-  const tab = tabs.find((t) => t.value === activeTab.value)
-  return `暂无${tab?.label || ''}消息`
-})
+const emptyText = computed(() => '暂无消息')
 
 const isAllSelected = computed(() => {
   return list.value.length > 0 && selectedIds.value.length === list.value.length
 })
-
-// 获取未读数
-function getUnreadCount(type: string): number {
-  return unreadByType.value[type] || 0
-}
-
-// 格式化角标数字
-function formatBadgeCount(count: number): string {
-  if (count > 99) return '99+'
-  return String(count)
-}
 
 // 获取类型图标
 function getTypeIcon(type: string): string {
@@ -237,18 +188,6 @@ function formatTime(timeStr: string): string {
   }
 }
 
-// 切换 Tab
-function switchTab(tabValue: string) {
-  if (activeTab.value === tabValue) return
-  activeTab.value = tabValue
-  editMode.value = false
-  selectedIds.value = []
-  page.value = 1
-  noMore.value = false
-  list.value = []
-  loadNotifications()
-}
-
 function goBack() {
   const pages = getCurrentPages()
   if (pages.length > 1) {
@@ -266,10 +205,8 @@ async function loadNotifications() {
   try {
     const params: any = {
       page: page.value,
-      pageSize
-    }
-    if (activeTab.value !== 'all') {
-      params.type = activeTab.value
+      pageSize,
+      type: 'system'
     }
 
     const result = await notificationsApi.list(params)
@@ -278,14 +215,6 @@ async function loadNotifications() {
       list.value = result.list || []
     } else {
       list.value = [...list.value, ...(result.list || [])]
-    }
-
-    // 更新未读数
-    if (result.unreadByType) {
-      unreadByType.value = {
-        ...result.unreadByType,
-        all: result.unreadCount || 0
-      }
     }
 
     // 判断是否还有更多
@@ -331,13 +260,6 @@ function handleItemClick(item: NotificationItem) {
   if (!item.read) {
     notificationsApi.markRead(item.id).catch(() => {})
     item.read = true
-    // 更新未读数
-    if (unreadByType.value[item.type] > 0) {
-      unreadByType.value[item.type]--
-    }
-    if (unreadByType.value.all > 0) {
-      unreadByType.value.all--
-    }
   }
 
   // 跳转详情页（详情页通过 GET /admin/notifications/:id 拉取真实数据）
@@ -378,35 +300,6 @@ function toggleSelectAll() {
   }
 }
 
-// 标记当前分类已读
-async function markCurrentTabRead() {
-  try {
-    await notificationsApi.markReadByType(activeTab.value as NotificationType | 'all')
-    list.value.forEach((item) => {
-      item.read = true
-    })
-    // 更新未读数
-    if (activeTab.value === 'all') {
-      unreadByType.value = {
-        system: 0,
-        order: 0,
-        inventory: 0,
-        marketing: 0,
-        all: 0
-      }
-    } else {
-      unreadByType.value[activeTab.value] = 0
-      // 重新计算总数
-      unreadByType.value.all = Object.keys(unreadByType.value)
-        .filter((k) => k !== 'all')
-        .reduce((sum, k) => sum + (unreadByType.value[k] || 0), 0)
-    }
-    uni.showToast({ title: '已标记为已读', icon: 'success' })
-  } catch (err) {
-    uni.showToast({ title: '操作失败', icon: 'none' })
-  }
-}
-
 // 全部已读
 async function markAllRead() {
   try {
@@ -414,13 +307,6 @@ async function markAllRead() {
     list.value.forEach((item) => {
       item.read = true
     })
-    unreadByType.value = {
-      system: 0,
-      order: 0,
-      inventory: 0,
-      marketing: 0,
-      all: 0
-    }
     uni.showToast({ title: '已全部标记为已读', icon: 'success' })
   } catch (err) {
     uni.showToast({ title: '操作失败', icon: 'none' })
@@ -429,76 +315,29 @@ async function markAllRead() {
 
 // 删除单条消息
 async function handleDelete(id: number) {
-  uni.showModal({
-    title: '提示',
-    content: '确定删除这条消息吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await notificationsApi.delete(id)
-          const index = list.value.findIndex((item) => item.id === id)
-          if (index > -1) {
-            const item = list.value[index]
-            if (!item.read) {
-              if (unreadByType.value[item.type] > 0) unreadByType.value[item.type]--
-              if (unreadByType.value.all > 0) unreadByType.value.all--
-            }
-            list.value.splice(index, 1)
-          }
-          uni.showToast({ title: '删除成功', icon: 'success' })
-        } catch (err) {
-          uni.showToast({ title: '删除失败', icon: 'none' })
-        }
-      }
+  try {
+    await notificationsApi.delete(id)
+    const index = list.value.findIndex((item) => item.id === id)
+    if (index > -1) {
+      list.value.splice(index, 1)
     }
-  })
+    uni.showToast({ title: '删除成功', icon: 'success' })
+  } catch (err) {
+    uni.showToast({ title: '删除失败', icon: 'none' })
+  }
 }
 
 // 批量删除
 async function handleBatchDelete() {
   if (selectedIds.value.length === 0) return
-
-  uni.showModal({
-    title: '提示',
-    content: `确定删除选中的 ${selectedIds.value.length} 条消息吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await notificationsApi.batchDelete(selectedIds.value)
-          const deletedIds = new Set(selectedIds.value)
-          list.value = list.value.filter((item) => {
-            if (deletedIds.has(item.id)) {
-              if (!item.read) {
-                if (unreadByType.value[item.type] > 0) unreadByType.value[item.type]--
-                if (unreadByType.value.all > 0) unreadByType.value.all--
-              }
-              return false
-            }
-            return true
-          })
-          selectedIds.value = []
-          uni.showToast({ title: '删除成功', icon: 'success' })
-        } catch (err) {
-          uni.showToast({ title: '删除失败', icon: 'none' })
-        }
-      }
-    }
-  })
-}
-
-// 加载未读数
-async function loadUnreadCount() {
   try {
-    const result = await notificationsApi.getUnreadCount()
-    unreadByType.value = {
-      system: result.system || 0,
-      order: result.order || 0,
-      inventory: result.inventory || 0,
-      marketing: result.marketing || 0,
-      all: result.total || 0
-    }
+    await notificationsApi.batchDelete(selectedIds.value)
+    const deletedIds = new Set(selectedIds.value)
+    list.value = list.value.filter((item) => !deletedIds.has(item.id))
+    selectedIds.value = []
+    uni.showToast({ title: '删除成功', icon: 'success' })
   } catch (err) {
-    console.error('加载未读数失败:', err)
+    uni.showToast({ title: '删除失败', icon: 'none' })
   }
 }
 
@@ -510,15 +349,13 @@ onMounted(() => {
     itemSize.value = 130
   }
   loadNotifications()
-  loadUnreadCount()
 })
 </script>
 
 <style lang="scss" scoped>
 .notifications-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 
@@ -543,7 +380,7 @@ onMounted(() => {
 }
 
 .header-back-icon {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-600;
   line-height: 1;
   margin-top: -4rpx;
@@ -551,7 +388,7 @@ onMounted(() => {
 
 .header-title {
   flex: 1;
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -562,61 +399,8 @@ onMounted(() => {
 }
 
 .header-action {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
-}
-
-/* 分类 Tab */
-.tab-bar {
-  white-space: nowrap;
-  background: $uni-bg-color;
-  border-bottom: 1rpx solid $uni-gray-100;
-}
-
-.tab-item {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 24rpx 32rpx;
-  position: relative;
-}
-
-.tab-text {
-  font-size: 28rpx;
-  color: $uni-gray-500;
-}
-
-.tab-item--active .tab-text {
-  color: $uni-color-primary;
-  font-weight: 600;
-}
-
-.tab-badge {
-  position: absolute;
-  top: 12rpx;
-  right: 12rpx;
-  min-width: 32rpx;
-  height: 32rpx;
-  padding: 0 8rpx;
-  background: $uni-color-error;
-  border-radius: 16rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.tab-badge-text {
-  font-size: 20rpx;
-  color: $uni-text-color-inverse;
-  line-height: 1;
-}
-
-.tab-indicator {
-  width: 48rpx;
-  height: 6rpx;
-  background: $uni-color-primary;
-  border-radius: 3rpx;
-  margin-top: 8rpx;
 }
 
 /* 操作栏 */
@@ -636,7 +420,7 @@ onMounted(() => {
 }
 
 .action-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -647,7 +431,7 @@ onMounted(() => {
 }
 
 .action-btn {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   padding: 8rpx 20rpx;
 }
@@ -677,7 +461,7 @@ onMounted(() => {
 }
 
 .checkbox-icon {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
@@ -700,16 +484,12 @@ onMounted(() => {
   border: 4rpx solid $uni-gray-100;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: zxSpin 1s linear infinite;
   margin-bottom: $uni-spacing-sm;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
 .loading-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -732,7 +512,6 @@ onMounted(() => {
   padding: $uni-spacing-base;
   box-shadow: 0 2rpx 12rpx $zx-black-40;
   position: relative;
-  transition: all 0.2s ease;
 }
 
 .notification-item--unread .notification-card {
@@ -769,7 +548,7 @@ onMounted(() => {
 .icon-marketing { background: $uni-color-success-soft; }
 
 .icon-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 
@@ -802,7 +581,7 @@ onMounted(() => {
 }
 
 .notification-title {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 600;
   flex: 1;
@@ -813,13 +592,13 @@ onMounted(() => {
 }
 
 .notification-time {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
   flex-shrink: 0;
 }
 
 .notification-summary {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   line-height: 1.5;
   display: -webkit-box;
@@ -836,7 +615,7 @@ onMounted(() => {
 }
 
 .notification-type-tag {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   padding: 4rpx 12rpx;
   border-radius: 6rpx;
 }
@@ -847,7 +626,7 @@ onMounted(() => {
 .tag-marketing { background: $uni-color-success-soft; color: $uni-color-success; }
 
 .notification-link {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
 }
 
@@ -860,7 +639,7 @@ onMounted(() => {
 }
 
 .delete-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
@@ -873,13 +652,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -898,11 +677,11 @@ onMounted(() => {
   border: 3rpx solid $uni-gray-100;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: zxSpin 1s linear infinite;
 }
 
 .load-more-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 

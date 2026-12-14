@@ -4,14 +4,13 @@
 
     <scroll-view class="st-body" scroll-y>
       <view class="st-group" v-for="sec in FEATURE_SECTIONS" :key="sec.id">
-        <view class="st-group-hd" @tap="toggleSection(sec.id)">
+        <view class="st-group-hd">
           <text class="st-group-title">{{ sec.title }}</text>
           <view class="st-group-hd-right">
             <text class="st-group-count">{{ sec.items.length }} 项</text>
-            <text class="st-group-chevron" :class="{ 'st-group-chevron--open': expanded[sec.id] }">›</text>
           </view>
         </view>
-        <view class="st-group-card" v-if="expanded[sec.id]">
+        <view class="st-group-card">
           <view
             class="st-row"
             v-for="item in sec.items"
@@ -68,20 +67,13 @@
       </view>
       <view class="safe-bottom"></view>
     </scroll-view>
-
-    <view class="st-footer">
-      <view class="st-footer-btn" :class="{ 'st-footer-btn--disabled': changedRows.length === 0 || saving }" @tap="onSave">
-        <text class="st-footer-text">
-          {{ saving ? '保存中...' : changedRows.length > 0 ? `保存 ${changedRows.length} 项修改` : '保存' }}
-        </text>
-      </view>
-    </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { sysConfigApi } from '@/api/modules/sys-config'
+import { loadBusinessSettings, mergeBusinessSettingsCache } from '@/utils/business-settings'
 import { COLOR_PRIMARY } from '@/constants/colors'
 
 type ControlType = 'switch' | 'select' | 'time' | 'number' | 'link'
@@ -129,11 +121,33 @@ const FEATURE_SECTIONS: FeatureSection[] = [
     ],
   },
   {
+    id: 'sales',
+    title: '销售与库存',
+    items: [
+      { key: 'price_below_cost_warning', label: '销售价低于进货价时提示', desc: '开单售价低于进货价时提醒', control: 'switch' },
+      { key: 'allow_negative_stock_sale', label: '允许负库存销售', desc: '库存不足时仍允许开单', control: 'switch' },
+      {
+        key: 'price_decimal_places',
+        label: '价格小数位',
+        control: 'select',
+        options: ['0', '1', '2', '3', '4'],
+        optionLabels: ['0 位', '1 位', '2 位', '3 位', '4 位'],
+      },
+      {
+        key: 'quantity_decimal_places',
+        label: '数量小数位',
+        control: 'select',
+        options: ['0', '1', '2', '3', '4'],
+        optionLabels: ['0 位', '1 位', '2 位', '3 位', '4 位'],
+      },
+    ],
+  },
+  {
     id: 'biz',
     title: '业务流程',
     items: [
       { key: 'approval_enabled', label: '单据审批', desc: '采购、销售、盘点单据需审批', control: 'switch' },
-      { key: 'print', label: '单据打印', desc: '小票、采购、盘点打印设置', control: 'link', link: '/pages-sub/admin/print/print-records' },
+      { key: 'print', label: '打印列队', desc: '打印任务与执行记录', control: 'link', link: '/pages-sub/admin/print/print-records' },
     ],
   },
   {
@@ -153,18 +167,17 @@ const DEFAULTS: Record<string, string> = {
   backup_frequency: 'daily',
   backup_time: '02:00',
   backup_retention_days: '30',
+  price_below_cost_warning: '1',
+  allow_negative_stock_sale: '0',
+  price_decimal_places: '2',
+  quantity_decimal_places: '0',
   approval_enabled: '0',
 }
 
 const loading = ref(false)
 const saving = ref(false)
-const expanded = ref<Record<string, boolean>>({})
 const values = ref<Record<string, string>>({})
 const originals = ref<Record<string, string>>({})
-
-function toggleSection(id: string) {
-  expanded.value[id] = !expanded.value[id]
-}
 
 function isOn(v?: string): boolean {
   return v === '1' || v === 'true'
@@ -214,12 +227,7 @@ const changedRows = computed(() => {
 async function loadConfigs() {
   loading.value = true
   try {
-    const result = await sysConfigApi.getAll()
-    const grouped = result?.grouped ?? {}
-    const map: Record<string, string> = {}
-    for (const rows of Object.values(grouped) as Array<Array<{ configKey?: string; configValue?: string }>>) {
-      for (const row of rows) if (row?.configKey != null) map[row.configKey] = row.configValue ?? ''
-    }
+    const map = await loadBusinessSettings(true)
     const v: Record<string, string> = {}
     const o: Record<string, string> = {}
     for (const s of FEATURE_SECTIONS) {
@@ -239,34 +247,62 @@ async function loadConfigs() {
   }
 }
 
-async function onSave() {
+async function onSave(silent = true) {
   if (changedRows.value.length === 0 || saving.value) return
+  const rows = changedRows.value.map((row) => ({ ...row }))
   saving.value = true
+  // 先写入本机缓存，保证用户改完立即进入业务页也能按新规则执行
+  mergeBusinessSettingsCache(Object.fromEntries(rows.map((row) => [row.config_key, row.config_value])))
   try {
-    await sysConfigApi.updateBatch(changedRows.value)
-    uni.showToast({ title: '保存成功', icon: 'success' })
-    await loadConfigs()
+    await sysConfigApi.updateBatch(rows)
+    rows.forEach((row) => {
+      originals.value[row.config_key] = row.config_value
+    })
+    if (!silent) uni.showToast({ title: '保存成功', icon: 'success' })
   } catch (err) {
     console.error('保存系统配置失败:', err)
+    if (!silent) uni.showToast({ title: '保存失败', icon: 'none' })
+    else uni.showToast({ title: '自动保存失败', icon: 'none' })
   } finally {
     saving.value = false
   }
 }
 
+const autoSaveReady = ref(false)
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+watch(values, () => {
+  if (!autoSaveReady.value || saving.value) return
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null
+    void onSave(true)
+  }, 350)
+}, { deep: true })
+
+onUnmounted(() => {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = null
+    // 离开页面前把最后一次修改提交掉
+    void onSave(true)
+  }
+})
+
 onMounted(() => {
-  loadConfigs()
+  loadConfigs().finally(() => {
+    autoSaveReady.value = true
+  })
 })
 </script>
 
 <style lang="scss" scoped>
 .settings-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
+  background: transparent;
 }
 
 .st-body {
-  height: calc(100vh - 220rpx - var(--safe-top));
+  height: calc(100vh - 88rpx - var(--safe-top));
   padding: $uni-spacing-md $uni-spacing-base 0;
   box-sizing: border-box;
 }
@@ -280,10 +316,6 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 0 $uni-spacing-xs $uni-spacing-sm;
-  cursor: pointer;
-}
-.st-group-hd:active {
-  opacity: 0.7;
 }
 .st-group-hd-right {
   display: flex;
@@ -292,24 +324,14 @@ onMounted(() => {
 }
 
 .st-group-title {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-gray-700;
 }
 .st-group-count {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
-.st-group-chevron {
-  font-size: 28rpx;
-  color: $uni-gray-300;
-  transition: transform 0.2s ease;
-  transform: rotate(0deg);
-}
-.st-group-chevron--open {
-  transform: rotate(90deg);
-}
-
 .st-group-card {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-base;
@@ -342,17 +364,16 @@ onMounted(() => {
 }
 .st-row-label {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 500;
   color: $uni-text-color;
 }
 .st-row-key {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-top: 6rpx;
 }
-
 .st-row-control {
   flex-shrink: 0;
   display: flex;
@@ -365,14 +386,14 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: 0 $uni-spacing-md;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   text-align: right;
   box-sizing: border-box;
 }
 .st-input-placeholder {
   color: $uni-gray-300;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
 }
 
 .st-picker {
@@ -385,50 +406,18 @@ onMounted(() => {
   align-items: center;
   justify-content: flex-end;
   gap: $uni-spacing-xs;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
 .st-picker-arrow {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
 .st-row-arrow {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   color: $uni-gray-300;
-}
-
-.st-footer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: $uni-spacing-sm $uni-spacing-base calc($uni-spacing-sm + env(safe-area-inset-bottom));
-  background: $zx-white-920;
-  backdrop-filter: blur(20px);
-  border-top: 1rpx solid $zx-black-50;
-}
-.st-footer-btn {
-  height: 88rpx;
-  background: $uni-gradient-blue;
-  border-radius: $uni-border-radius-pill;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 12rpx 28rpx $zx-primary-280;
-}
-.st-footer-btn:active {
-  transform: scale(0.98);
-}
-.st-footer-btn--disabled {
-  opacity: 0.5;
-  box-shadow: none;
-}
-.st-footer-text {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: $uni-text-color-inverse;
 }
 
 .safe-bottom {

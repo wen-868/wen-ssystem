@@ -836,8 +836,12 @@ const storeApi = {
 
   // ---------- 优惠券 ----------
   /** 核销优惠券（扫码） */
-  async verifyCoupon(code: string): Promise<CouponVerifyResult> {
-    const res: any = await post('/store/coupons/verify', { code })
+  async verifyCoupon(code: string, options?: { orderNo?: string; orderAmount?: number }): Promise<CouponVerifyResult> {
+    const res: any = await post('/store/coupons/verify', {
+      code,
+      orderNo: options?.orderNo,
+      orderAmount: options?.orderAmount,
+    })
     return (res?.result ?? res) as CouponVerifyResult
   },
 

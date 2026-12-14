@@ -131,4 +131,9 @@ export const paymentNewApi = {
   async list(params?: { supplierId?: number; paymentType?: string; status?: string; page?: number; pageSize?: number }): Promise<any> {
     return get('/admin/payments-new', params)
   },
+
+  async getDetail(paymentNo: string): Promise<any> {
+    const res: any = await get('/admin/payments-new/' + encodeURIComponent(paymentNo))
+    return res?.result ?? res
+  },
 }

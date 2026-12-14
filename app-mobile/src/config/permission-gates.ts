@@ -4,11 +4,11 @@
 // 背景（为什么要有这个文件）
 //   B2 批次累计登记了一批「B 类」写端点：它们的写调用点落在**无权限门的手机页**上
 //   （首页快捷入口 / tabBar / 推送深链无条件可达，或全仓无导航入口的孤岛页）
-//   ⇒ 页面「看得到按钮的角色」无法枚举，后端**不敢**给这些端点挂权限码：
-//      一旦挂码，今天能点的角色（店长 / 店员）点下去就是 403。
+//   ⇒ 页面「看得到按钮的岗位」无法枚举，后端**不敢**给这些端点挂权限码：
+//      一旦挂码，今天能点的岗位（店长 / 店员）点下去就是 403。
 //
 //   依据：`projects/ms/archive/repo-docs-20261107/docs/tasks/cards/R101-授权模型提案-凌舟-20261016.md`
-//     · 不变量 I1：凡能看到某页的**在用**角色，必须持有该页写端点所用的码；
+//     · 不变量 I1：凡能看到某页的**在用**岗位，必须持有该页写端点所用的码；
 //     · 裁定 D4：B 类**必须由前端按码显隐入口（补权限门）**，后端才可收编接线。
 //
 // 本文件做三件事
@@ -95,7 +95,7 @@ export function hasPermissionCodes(
    *
    * S3-231 F3（2026-10-16，凌舟裁定 5，`R101-S3-230-凌舟验收与裁定.md` §二.5）：
    *   改造前口径为"未取到 ⇒ 放行（维持改造前可见性）"。裁定改为**失败关闭**，理由：
-   *   失败放行会把"无码角色"放进一个**必 403** 的界面（违反不变量 I1'/I1），
+   *   失败放行会把"无码岗位"放进一个**必 403** 的界面（违反不变量 I1'/I1），
    *   而手机端**没有**前端登录拦截可兜底 —— 一旦 `/admin/auth/me` 未回或老版本本地缓存缺字段，
    *   用户就会看到一排点了必 403 的按钮（比"看不到"体验更差，且把越权可能性留给下一次改判）。
    *
@@ -146,7 +146,7 @@ export interface EntryGate {
  *
  * 码选取口径（本单）：① 优先取**同域批次已落地、语义同族**的既有码；
  * ② 批次未定点时，按批次规则「该端点真实使用者已持有的最细现成码」推定，并在此写明依据；
- * ③ 推定不成立（码族无在用持有者且页面确属在用角色 / 语义本身待产品定）⇒ `registered`（只登记）。
+ * ③ 推定不成立（码族无在用持有者且页面确属在用岗位 / 语义本身待产品定）⇒ `registered`（只登记）。
  */
 export const ENTRY_GATES: EntryGate[] = [
   // ── 一、销售域（S3-224 §14.5，B 类 40 条）────────────────────────────
@@ -194,7 +194,7 @@ export const ENTRY_GATES: EntryGate[] = [
     codes: ['sale:create'],
     basis: '批次已落地同族码：`store-sale-bill.routes.ts` 的 pay-by-code（收银）挂 `sale:create`',
     status: 'gated',
-    note: '收款族按"页面角色含收银员 ⇒ 用覆盖收银员的码"（批 6 规则③）'
+    note: '收款族按"页面岗位含收银员 ⇒ 用覆盖收银员的码"（批 6 规则③）'
   },
   {
     id: 'sale-receipt-sub',
@@ -203,7 +203,7 @@ export const ENTRY_GATES: EntryGate[] = [
     page: 'pages/sales/create-sale.vue',
     endpoints: ['POST /api/admin/receipts/'],
     codes: ['sale:create'],
-    basis: '批 6 规则③（页面角色含收银员）+ 同族收款动作',
+    basis: '批 6 规则③（页面岗位含收银员）+ 同族收款动作',
     status: 'gated',
     note: '收据作废行（`POST /api/admin/receipts/:receiptNo/void`，批 5 已接 `finance:receipt:create`）不在本入口的写调用面上'
   },
@@ -218,7 +218,7 @@ export const ENTRY_GATES: EntryGate[] = [
     codes: ['purchase:create'],
     basis: '批次已落地同文件同族码：`purchase.routes.ts` 的 cancel / PUT / DELETE 均挂 `purchase:create`',
     status: 'gated',
-    note: '在用角色中仅超管（及生产存在但 0 账号的 PURCHASE_STAFF）持该码 ⇒ 店长/店员将看不到本子段（**报备项**）'
+    note: '在用岗位中仅超管（及生产存在但 0 账号的 PURCHASE_STAFF）持该码 ⇒ 店长/店员将看不到本子段（**报备项**）'
   },
   {
     id: 'purchase-sub-inbound',
@@ -370,7 +370,7 @@ export const ENTRY_GATES: EntryGate[] = [
     codes: ['goods:edit', 'goods:price', 'goods:create', 'goods:delete'],
     basis: '批次已落地码：`admin-product.routes.ts` 等商品主数据写端点挂 `goods:create|edit|delete`',
     status: 'gated',
-    note: '**粗粒度门（主动报备）**：该页是"单按钮多码"（一次保存可能打 `goods:edit`/`goods:price`/`goods:create`/`goods:delete` 四族）⇒ 门取四码全持，在用角色中只有超管/运营可见；店长（仅持 `goods:price`）将看不到移动端商品详情的编辑入口，**批量改价页仍保留**（`goods:price`）。若要给店长保留逐 SKU 改价，需要把「保存」按码拆分或按码禁用字段（前端改造，另立单）'
+    note: '**粗粒度门（主动报备）**：该页是"单按钮多码"（一次保存可能打 `goods:edit`/`goods:price`/`goods:create`/`goods:delete` 四族）⇒ 门取四码全持，在用岗位中只有超管/运营可见；店长（仅持 `goods:price`）将看不到移动端商品详情的编辑入口，**批量改价页仍保留**（`goods:price`）。若要给店长保留逐 SKU 改价，需要把「保存」按码拆分或按码禁用字段（前端改造，另立单）'
   },
   {
     id: 'goods-batch-price-submit',
@@ -391,7 +391,7 @@ export const ENTRY_GATES: EntryGate[] = [
     codes: ['goods:create'],
     basis: '批次已落地码：商品域 `goods:create`',
     status: 'gated',
-    note: '分类页菜单（`goods:category`）在生产授予 7 个角色、其中 6 个不持 `goods:*` ⇒ 只门**写按钮**、不门页面，保留读能力'
+    note: '分类页菜单（`goods:category`）在生产授予 7 个岗位、其中 6 个不持 `goods:*` ⇒ 只门**写按钮**、不门页面，保留读能力'
   },
   {
     id: 'goods-category-edit',
@@ -425,7 +425,7 @@ export const ENTRY_GATES: EntryGate[] = [
     codes: [],
     basis: '码未定',
     status: 'registered',
-    note: '该 POST 语义为**查询**（不改数据），按 S3-227 C 类口径应登记进门禁 `READ_ONLY_POSTS` ⇒ 等门禁批/裁定，本单不门（挂 `goods:*` 会把所有角色的扫码查货打成 403）'
+    note: '该 POST 语义为**查询**（不改数据），按 S3-227 C 类口径应登记进门禁 `READ_ONLY_POSTS` ⇒ 等门禁批/裁定，本单不门（挂 `goods:*` 会把所有岗位的扫码查货打成 403）'
   },
 
   // ── 五、员工 / 账号域（S3-225 §15.3 ①，B 类 7 条）────────────────────
@@ -448,7 +448,7 @@ export const ENTRY_GATES: EntryGate[] = [
   {
     id: 'role-entry',
     domain: '员工/账号域',
-    entry: '「我的」页「角色管理」入口',
+    entry: '「我的」页「岗位管理」入口',
     page: 'pages/profile/profile.vue',
     endpoints: [
       'POST /api/admin/system/roles/',
@@ -553,7 +553,7 @@ export const ENTRY_GATES: EntryGate[] = [
       'POST /api/admin/reconciliation/supplier/:supplierId/confirm'
     ],
     codes: ['report:finance'],
-    basis: '批次已落地同语义码：S3-214-B2 的对账单 confirm / dispute 挂 `report:finance`（pageRoles 含店长，店长持 `report:*` ⇒ 在用角色不减）',
+    basis: '批次已落地同语义码：S3-214-B2 的对账单 confirm / dispute 挂 `report:finance`（pageRoles 含店长，店长持 `report:*` ⇒ 在用岗位不减）',
     status: 'gated',
     note: '**待核对**：若财务域收编时改用 `finance:create`，本门码须同步改（否则店长会"看得到但 403"）'
   },
@@ -566,7 +566,7 @@ export const ENTRY_GATES: EntryGate[] = [
     codes: [],
     basis: '码未定',
     status: 'registered',
-    note: 'S3-222 §12.3 W 类：页面可见角色（生产菜单 `finance:statement`）含 `READONLY`/`STORE_ADMIN`，与任何客户域写码都不重叠；"补授权 / 收菜单 / 立门店专用细码"三选一属产品授权口径 ⇒ 待裁定，本单只登记'
+    note: 'S3-222 §12.3 W 类：页面可见岗位（生产菜单 `finance:statement`）含 `READONLY`/`STORE_ADMIN`，与任何客户域写码都不重叠；"补授权 / 收菜单 / 立门店专用细码"三选一属产品授权口径 ⇒ 待裁定，本单只登记'
   },
 
   // ── 八、孤岛页（全仓无导航入口）：**不造入口、只登记** ────────────────

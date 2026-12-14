@@ -1,7 +1,5 @@
 <template>
   <view class="login-page zxql-frozen-login">
-    <!-- 启动 splash：仅展示冻结令牌 + 14 点阵 + 转场；不碰 authApi / DEMO_* / demo 状态机 / route -->
-    <StartupSplash />
     <!-- 无外框画布；保留 authApi.login / verifyMfa / demo 状态机 -->
     <view class="form-section">
       <view class="form-card">
@@ -118,10 +116,10 @@
             @tap="handleDemoLogin"
           >
             <text v-if="demoLoading" class="demo-btn-text">进入中...</text>
-            <text v-else class="demo-btn-text">演示登录（一键进入）</text>
+            <text v-else class="demo-btn-text">一键登录</text>
           </button>
         </view>
-        <text class="demo-tip">无需输入，自动填入演示账号并登录</text>
+        <text class="demo-tip">无需输入，自动填入账号并登录</text>
       </view>
     </view>
 
@@ -129,7 +127,6 @@
 </template>
 
 <script setup lang="ts">
-import StartupSplash from '@/components/StartupSplash.vue'
 import { ref, reactive, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
@@ -302,12 +299,12 @@ async function handleDemoLogin() {
       return
     }
     userStore.applyLoginResult(result)
-    uni.showToast({ title: '已进入演示环境', icon: 'success' })
+    uni.showToast({ title: '登录成功', icon: 'success' })
     goHome()
   } catch (err: any) {
     // 一律原样报错：不降级、不假装
     const msg = String(err?.message || '')
-    errorMsg.value = msg || '演示登录失败，请稍后重试'
+    errorMsg.value = msg || '登录失败，请稍后重试'
   } finally {
     demoLoading.value = false
   }

@@ -73,9 +73,9 @@
               <text class="info-label">总金额</text>
               <text class="info-value info-value--price">¥{{ item.totalAmount }}</text>
             </view>
-            <view class="info-row">
+            <view class="info-row" v-if="item.paymentMethod">
               <text class="info-label">支付方式</text>
-              <text class="info-value">{{ item.paymentMethod || '—' }}</text>
+              <text class="info-value">{{ item.paymentMethod }}</text>
             </view>
             <view class="info-row">
               <text class="info-label">销售日期</text>
@@ -96,7 +96,7 @@
     <view class="load-more" v-if="list.length > 0">
       <view class="loading-more-spinner" v-if="loadingMore"></view>
       <text class="load-more-text" v-if="loadingMore">加载中...</text>
-      <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+      <text class="load-more-text" v-else-if="noMore">没有更多了</text>
     </view>
 
     <view class="safe-bottom"></view>
@@ -181,7 +181,7 @@ async function loadBills() {
       customerName: r.customerName || '散客',
       itemCount: Number(r.itemCount ?? r.item_count ?? 0),
       totalAmount: Number(r.receivableAmount ?? r.receivable_amount ?? 0),
-      paymentMethod: mapPaymentMethod(r.paymentMethod, r.collectionStatus),
+      paymentMethod: mapPaymentMethod(r.paymentMethod),
       saleDate: formatDate(r.createdAt),
       status: (r.collectionStatus ?? '').toLowerCase(),
       statusLabel: mapStatusLabel(r.collectionStatus),
@@ -216,8 +216,8 @@ function mapStatusLabel(status?: string): string {
   return map[status ?? ''] ?? status ?? ''
 }
 
-/** 支付渠道 → 中文展示（无成功支付记录时按收款状态展示） */
-function mapPaymentMethod(channel?: string, collectionStatus?: string): string {
+/** 支付渠道 → 中文展示（不回退为收款状态，避免与卡片状态重复） */
+function mapPaymentMethod(channel?: string): string {
   const map: Record<string, string> = {
     WECHAT: '微信支付',
     ALIPAY: '支付宝',
@@ -229,8 +229,7 @@ function mapPaymentMethod(channel?: string, collectionStatus?: string): string {
     UNIONPAY: '云闪付',
   }
   if (channel && map[channel]) return map[channel]
-  if (channel) return channel
-  return mapStatusLabel(collectionStatus)
+  return channel || ''
 }
 
 /** 时间格式化：yyyy-MM-dd HH:mm */
@@ -275,8 +274,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .sale-bills-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 .page-header {
@@ -284,17 +282,17 @@ onMounted(() => {
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
 .search-input-wrap {
   display: flex; align-items: center;
   height: 72rpx; background: $uni-bg-color-page;
   border-radius: 36rpx; padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .tab-bar {
   display: flex; background: $uni-bg-color;
   padding: 0 16rpx 16rpx; gap: 8rpx;
@@ -306,7 +304,7 @@ onMounted(() => {
 }
 .tab-item--active { background: $uni-color-warning; }
 .tab-item--active .tab-text { color: $uni-text-color-inverse; }
-.tab-text { font-size: 22rpx; color: $uni-gray-500; }
+.tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .bill-list { padding: $uni-spacing-sm $uni-spacing-lg; }
 .bill-card {
   background: $uni-bg-color; border-radius: $uni-border-radius-xs;
@@ -319,7 +317,7 @@ onMounted(() => {
   margin-bottom: 16rpx; padding-bottom: 16rpx;
   border-bottom: 1rpx solid $uni-gray-100;
 }
-.bill-no { font-size: 26rpx; color: $uni-gray-700; font-weight: 600; }
+.bill-no { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 .bill-status { padding: 4rpx 16rpx; border-radius: 20rpx; }
 .status-unpaid { background: $uni-color-warning-soft; }
 .status-unpaid .status-text { color: $uni-color-warning; }
@@ -335,12 +333,12 @@ onMounted(() => {
 .status-overdue .status-text { color: $uni-color-error; }
 .status-closed { background: $uni-bg-color-page; }
 .status-closed .status-text { color: $uni-gray-400; }
-.status-text { font-size: 22rpx; }
+.status-text { font-size: $zx-card-label-font; font-weight: $zx-info-weight; }
 .card-body { display: flex; flex-direction: column; gap: 10rpx; }
 .info-row { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; }
-.info-value--price { color: $uni-color-warning; font-weight: 600; }
+.info-label { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
+.info-value { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
+.info-value--price { color: $uni-color-primary; font-weight: $zx-info-weight; }
 .loading-overlay {
   display: flex; flex-direction: column;
   align-items: center; padding: 120rpx 0;
@@ -350,17 +348,16 @@ onMounted(() => {
   border: 4rpx solid $ai-border;
   border-top-color: $uni-color-warning;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
   margin-bottom: $uni-spacing-sm;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-.loading-text { font-size: 26rpx; color: $uni-gray-400; }
+.loading-text { font-size: $zx-font-body; color: $uni-gray-400; }
 .empty-state {
   display: flex; flex-direction: column;
   align-items: center; padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .load-more {
   display: flex; align-items: center; justify-content: center;
   padding: $uni-spacing-base 0; gap: $uni-spacing-sm;
@@ -370,8 +367,8 @@ onMounted(() => {
   border: 3rpx solid $ai-border;
   border-top-color: $uni-color-warning;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
 }
-.load-more-text { font-size: 24rpx; color: $uni-gray-400; }
+.load-more-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .safe-bottom { height: 40rpx; }
 </style>

@@ -133,17 +133,17 @@ const loading = ref(false)
 const onCount = computed(() => list.value.filter((s) => s.status === 1).length)
 const hasAgg = computed(() => list.value.some((s) => s.unpaidTotal !== undefined))
 const payableSum = computed(() => list.value.reduce((sum, s) => sum + Number(s.unpaidTotal || 0), 0))
-const payableLabel = computed(() => (hasAgg.value ? `¥${fmtMoney(payableSum.value)}` : '对接中'))
+const payableLabel = computed(() => (hasAgg.value ? `¥${fmtMoney(payableSum.value)}` : '暂无数据'))
 
 function fmtMoney(n: number): string {
   const v = Number(n) || 0
   return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function purchaseText(item: Supplier): string {
-  return item.totalPurchase !== undefined ? `¥${fmtMoney(item.totalPurchase || 0)}` : '对接中'
+  return item.totalPurchase !== undefined ? `¥${fmtMoney(item.totalPurchase || 0)}` : '暂无数据'
 }
 function lastPurchaseText(item: Supplier): string {
-  if (item.lastPurchase === undefined) return '对接中'
+  if (item.lastPurchase === undefined) return '暂无数据'
   return item.lastPurchase ? String(item.lastPurchase).slice(0, 10) : '—'
 }
 
@@ -231,8 +231,7 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
 <style lang="scss" scoped>
 .suppliers-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
@@ -252,7 +251,7 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-400;
   background: $uni-bg-color-page;
@@ -275,10 +274,10 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   border-radius: 36rpx;
   padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 
 /* 汇总卡 */
 .sum-row { display: flex; gap: 16rpx; padding: 8rpx 24rpx 20rpx; }
@@ -289,8 +288,8 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   padding: 20rpx 24rpx;
   box-shadow: $uni-shadow-card-sm;
 }
-.sum-lb { font-size: 24rpx; color: $uni-gray-400; margin-bottom: 8rpx; display: block; }
-.sum-vl { font-size: 34rpx; font-weight: 700; }
+.sum-lb { font-size: $zx-font-caption; color: $uni-gray-400; margin-bottom: 8rpx; display: block; }
+.sum-vl { font-size: $zx-font-title; font-weight: 700; }
 .sum-vl--blue { color: $uni-color-primary; }
 .sum-vl--warn { color: $uni-color-warning; }
 
@@ -312,7 +311,7 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color-inverse;
 }
@@ -320,14 +319,14 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
 .sc-ava--off { background: $uni-gray-300; }
 .sc-main { flex: 1; min-width: 0; }
 .sc-t { display: flex; align-items: center; gap: 12rpx; margin-bottom: 8rpx; }
-.sc-name { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-sub { font-size: 24rpx; color: $uni-gray-600; display: flex; align-items: center; gap: 8rpx; margin-bottom: 4rpx; }
+.sc-name { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-sub { font-size: $zx-font-caption; color: $uni-gray-600; display: flex; align-items: center; gap: 8rpx; margin-bottom: 4rpx; }
 .sc-sub--muted { color: $uni-gray-400; }
 .sc-dot { color: $uni-gray-300; }
 .sc-code { letter-spacing: 0.5rpx; }
 
 /* 状态徽标 */
-.st-badge { font-size: 21rpx; font-weight: 700; padding: 4rpx 14rpx; border-radius: 999rpx; flex-shrink: 0; }
+.st-badge { font-size: $zx-font-caption; font-weight: 700; padding: 4rpx 14rpx; border-radius: 999rpx; flex-shrink: 0; }
 .st-on { background: $zx-badge-success-bg; color: $zx-badge-success-strong; }
 .st-off { background: $uni-gray-100; color: $uni-gray-400; }
 
@@ -335,9 +334,9 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
 .sc-foot { display: flex; border-top: 1rpx solid $uni-gray-100; background: $uni-bg-color-page; }
 .sc-fi { flex: 1; padding: 16rpx 12rpx; text-align: center; }
 .sc-fi + .sc-fi { border-left: 1rpx solid $uni-gray-100; }
-.sc-fl { font-size: 21rpx; color: $uni-gray-400; margin-bottom: 6rpx; display: block; }
-.sc-fv { font-size: 26rpx; font-weight: 700; color: $uni-gray-700; }
-.sc-fv--sm { font-size: 23rpx; }
+.sc-fl { font-size: $zx-font-caption; color: $uni-gray-400; margin-bottom: 6rpx; display: block; }
+.sc-fv { font-size: $zx-font-body; font-weight: 700; color: $uni-gray-700; }
+.sc-fv--sm { font-size: $zx-font-caption; }
 
 /* 卡片操作（保留采购订单 / 对账单导航） */
 
@@ -348,18 +347,18 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   align-items: center;
   padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
-.empty-hint { font-size: 24rpx; color: $uni-gray-300; margin-top: 8rpx; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
+.empty-hint { font-size: $zx-font-caption; color: $uni-gray-300; margin-top: 8rpx; }
 
 /* 头部新增入口（对齐原稿：右上角 + 新增） */
 .hd-add { padding: 8rpx 20rpx; }
-.hd-add-text { font-size: 28rpx; color: $uni-color-primary; font-weight: 600; }
+.hd-add-text { font-size: $zx-font-body; color: $uni-color-primary; font-weight: 600; }
 
 /* 标签行 */
 .sc-tags { display: flex; gap: 10rpx; flex-wrap: wrap; margin-top: 10rpx; }
 .sc-tag {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-500;
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-pill;
@@ -386,10 +385,10 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   flex-direction: column;
   box-sizing: border-box;
 }
-.panel-title { font-size: 32rpx; font-weight: 700; margin-bottom: 28rpx; color: $uni-text-color; }
+.panel-title { font-size: $zx-font-subtitle; font-weight: 700; margin-bottom: 28rpx; color: $uni-text-color; }
 .panel-body { max-height: 56vh; }
 .form-item { margin-bottom: 24rpx; }
-.form-label { display: block; font-size: 26rpx; color: $uni-gray-500; margin-bottom: 12rpx; }
+.form-label { display: block; font-size: $zx-font-body; color: $uni-gray-500; margin-bottom: 12rpx; }
 .required { color: $uni-color-error; }
 .form-input {
   width: 100%;
@@ -397,7 +396,7 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   background: $uni-bg-color;
   border-radius: $uni-border-radius-sm;
   padding: 0 24rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -411,7 +410,7 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   border: 2rpx solid transparent;
 }
@@ -426,7 +425,7 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
   flex: 1;
   height: 88rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;

@@ -36,6 +36,8 @@ describe("app-version.service - getLatestVersion", () => {
       isForce: 1,
       updateUrl: "https://example.com/download",
       packageUrl: "https://example.com/app.wgt",
+      packageSha256: "A".repeat(64),
+      packageSize: 12345,
       updateNote: "修复若干问题",
       updatedAt: "2026-08-14 12:00:00",
     });
@@ -44,6 +46,8 @@ describe("app-version.service - getLatestVersion", () => {
     expect(res?.versionName).toBe("0.3.0");
     expect(res?.isForce).toBe(true);
     expect(res?.minVersionCode).toBe(1);
+    expect(res?.packageSha256).toBe("a".repeat(64));
+    expect(res?.packageSize).toBe(12345);
   });
 
   it("无版本时返回 null", async () => {
@@ -83,6 +87,44 @@ describe("app-version.service - publishVersion", () => {
     mocks.query.mockResolvedValue(undefined);
     await publishVersion({ platform: "print_agent", versionCode: 2, versionName: "1.1.0" });
     expect(mocks.query.mock.calls[0][0]).toContain("INSERT INTO t_app_version");
+  });
+
+  it("app_mobile 发布 .wgt 时写入摘要/大小，并关闭同平台其它启用版本", async () => {
+    const sha = "a".repeat(64);
+    mocks.queryOne.mockResolvedValue(null);
+    mocks.query.mockResolvedValue(undefined);
+    await publishVersion({
+      platform: "app_mobile",
+      versionCode: 101,
+      versionName: "1.0.1",
+      packageUrl: "https://api.onepan.cn/downloads/app-mobile/app-1.0.1.wgt",
+      packageSha256: sha.toUpperCase(),
+      packageSize: 12345
+    });
+    const insertSql = String(mocks.query.mock.calls[0][0]);
+    expect(insertSql).toContain("package_sha256");
+    expect(insertSql).toContain("package_size");
+    expect(mocks.query.mock.calls[0][1]).toContain(sha);
+    expect(mocks.query.mock.calls[0][1]).toContain(12345);
+    const disableSql = String(mocks.query.mock.calls[1][0]);
+    expect(disableSql).toContain("SET enabled = 0");
+    expect(disableSql).toContain("version_code <> ?");
+    expect(mocks.query.mock.calls[1][1]).toEqual(["app_mobile", 101]);
+  });
+
+  it("app_mobile 有 packageUrl 但缺摘要或大小时拒绝发布", async () => {
+    mocks.queryOne.mockResolvedValue(null);
+    await expect(
+      publishVersion({
+        platform: "app_mobile",
+        versionCode: 101,
+        versionName: "1.0.1",
+        packageUrl: "https://api.onepan.cn/downloads/app-1.0.1.wgt",
+        packageSha256: "",
+        packageSize: 12345
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 });
 

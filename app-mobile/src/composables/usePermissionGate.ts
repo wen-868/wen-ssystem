@@ -25,8 +25,8 @@
  *     此处会被当作 ① 态（最小可见集、无提示）而非 ③ 态——显示结果与 ① 相同（gated 隐藏），
  *     只差提示可见性；根因在 `stores/user.ts` 不记失败态，本单红线不动该文件，待凌舟裁定是否补状态。
  *
- * 为什么不用「角色名单」判定：不变量 I1 约束的是**权限码**（后端 `requirePermission(码)`），
- * 角色与码会各自漂移（`STORE_ADMIN`/`SALESMAN` 是旧词表角色；菜单授予 ≠ 持码）。
+ * 为什么不用「岗位名单」判定：不变量 I1 约束的是**权限码**（后端 `requirePermission(码)`），
+ * 岗位与码会各自漂移（`STORE_ADMIN`/`SALESMAN` 是旧词表岗位；菜单授予 ≠ 持码）。
  * 判定实现集中在 `config/permission-gates.ts`，与后端 `matchPermission` 同源；
  * 三态显示策略集中在 `config/permission-view-state.ts`，与 `stores/menu.ts` 同源。
  */

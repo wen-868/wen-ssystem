@@ -112,8 +112,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .expense-create-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  padding-bottom: calc(120rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(120rpx + env(safe-area-inset-bottom));
 }
 
 .form-container {
@@ -128,7 +127,7 @@ onMounted(() => {
 }
 
 .form-label {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
   display: block;
@@ -156,7 +155,7 @@ onMounted(() => {
 }
 
 .type-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .type-item .type-text { color: $uni-gray-500; }
@@ -172,7 +171,7 @@ onMounted(() => {
 }
 
 .amount-symbol {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   margin-right: $uni-spacing-sm;
@@ -181,7 +180,7 @@ onMounted(() => {
 .amount-input {
   flex: 1;
   height: 80rpx;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
 }
 
@@ -197,12 +196,12 @@ onMounted(() => {
 }
 
 .picker-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
 .picker-arrow {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -213,7 +212,7 @@ onMounted(() => {
   background: $uni-bg-color-grey;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 /* --- 提交按钮 --- */
@@ -235,7 +234,7 @@ onMounted(() => {
 }
 
 .submit-text {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
 }

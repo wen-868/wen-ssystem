@@ -101,14 +101,56 @@ $uni-spacing-base: 24rpx;
 $uni-spacing-lg: 32rpx;
 $uni-spacing-xl: 48rpx;
 
-/* Font Size Scale */
-$uni-font-size-xs: 22rpx;
-$uni-font-size-sm: 24rpx;
-$uni-font-size-base: 28rpx;
-$uni-font-size-md: 28rpx;
-$uni-font-size-lg: 32rpx;
-$uni-font-size-xl: 36rpx;
-$uni-font-size-xxl: 44rpx;
+/* Font Size Scale（全站唯一字号阶梯，实际值由 src/theme/index.ts 主题中心下发） */
+$zx-font-micro: var(--zx-font-micro, 22rpx);
+$zx-font-caption: var(--zx-font-caption, 26rpx);
+$zx-font-body: var(--zx-font-body, 30rpx);
+$zx-font-subtitle: var(--zx-font-subtitle, 34rpx);
+$zx-font-title: var(--zx-font-title, 38rpx);
+$zx-font-headline: var(--zx-font-headline, 44rpx);
+$zx-font-display: var(--zx-font-display, 52rpx);
+
+/* 图标字符尺寸（空态/图表/头像等，不参与正文排版） */
+$zx-icon-lg: var(--zx-icon-lg, 76rpx);
+$zx-icon-xl: var(--zx-icon-xl, 114rpx);
+
+/* 统一卡片 / 组件尺寸（由主题中心统一下发） */
+$zx-card-bg: var(--zx-card-bg, #ffffff);
+$zx-card-border: var(--zx-card-border, rgba(15, 23, 42, 0.035));
+$zx-card-radius: var(--zx-card-radius, 30rpx);
+$zx-card-padding: var(--zx-card-padding, 32rpx);
+$zx-card-min-height: var(--zx-card-min-height, 280rpx);
+$zx-list-card-height: var(--zx-list-card-height, 184rpx);
+$zx-card-section-gap: var(--zx-card-section-gap, 24rpx);
+$zx-card-title-font: var(--zx-card-title-font, 34rpx);
+$zx-card-label-font: var(--zx-card-label-font, 26rpx);
+$zx-card-desc-font: var(--zx-card-desc-font, 26rpx);
+$zx-card-value-font: var(--zx-card-value-font, 38rpx);
+$zx-card-icon-gap: var(--zx-card-icon-gap, 12rpx);
+$zx-icon-box: var(--zx-icon-box, 64rpx);
+$zx-icon-inner: var(--zx-icon-inner, 32rpx);
+$zx-icon-radius: var(--zx-icon-radius, 16rpx);
+$zx-row-gap: var(--zx-row-gap, 24rpx);
+$zx-info-weight: var(--zx-info-weight, 400);
+$zx-info-name-font: var(--zx-info-name-font, 30rpx);
+$zx-info-label-font: var(--zx-info-label-font, 26rpx);
+$zx-info-desc-font: var(--zx-info-desc-font, 26rpx);
+$zx-icon-align: var(--zx-icon-align, middle);
+$zx-icon-line-height: var(--zx-icon-line-height, 1);
+$zx-list-title-font: var(--zx-list-title-font, 26rpx);
+$zx-list-desc-font: var(--zx-list-desc-font, 22rpx);
+$zx-list-badge-font: var(--zx-list-badge-font, 22rpx);
+$zx-card-shadow: var(--zx-card-shadow, 0 6rpx 20rpx rgba(15, 23, 42, 0.05), 0 1rpx 4rpx rgba(15, 23, 42, 0.025));
+$zx-button-height: var(--zx-button-height, 88rpx);
+$zx-button-radius: var(--zx-button-radius, 44rpx);
+$zx-input-height: var(--zx-input-height, 80rpx);
+$zx-input-radius: var(--zx-input-radius, 40rpx);
+$zx-chip-height: var(--zx-chip-height, 64rpx);
+$zx-chip-radius: var(--zx-chip-radius, 32rpx);
+$zx-header-height: var(--zx-header-height, 88rpx);
+$zx-back-size: var(--zx-back-size, 88rpx);
+$zx-back-icon: var(--zx-back-icon, 36rpx);
+$zx-tabbar-height: var(--zx-tabbar-height, 112rpx);
 
 /* Font Weight */
 $uni-font-normal: 400;
@@ -131,7 +173,7 @@ $uni-shadow-card-sm: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
 $uni-shadow-focus: 0 0 0 6rpx rgba(37, 99, 235, 0.15);
 
 /* 既有组件硬编色值 token 化（规范化硬编码颜色，对齐设计规范铁律） */
-$uni-mask-bg: rgba(0, 0, 0, 0.45);
+$uni-mask-bg: rgba(15, 23, 42, 0.18);
 $uni-shadow-knob: 0 2rpx 6rpx rgba(0, 0, 0, 0.2);
 $uni-shadow-primary-sm: 0 4rpx 12rpx rgba(37, 99, 235, 0.25);
 $uni-shadow-primary: 0 8rpx 24rpx rgba(37, 99, 235, 0.4);
@@ -174,14 +216,14 @@ $uni-transition-slow: 250ms ease-out;
 }
 
 .metric-value {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-text-color;
   line-height: 1.2;
 }
 
 .metric-label {
-  font-size: $uni-font-size-sm;
+  font-size: $zx-font-caption;
   color: $uni-text-color-grey;
   margin-top: $uni-spacing-xs;
 }
@@ -193,7 +235,7 @@ $uni-transition-slow: 250ms ease-out;
   border: none;
   border-radius: $uni-border-radius-sm;
   padding: $uni-spacing-base $uni-spacing-xl;
-  font-size: $uni-font-size-lg;
+  font-size: $zx-font-subtitle;
   font-weight: 500;
   transition: all $uni-transition-fast;
   box-shadow: 0 2rpx 8rpx rgba(91, 106, 191, 0.25);
@@ -212,7 +254,7 @@ $uni-transition-slow: 250ms ease-out;
   border: 2rpx solid $uni-gray-300;
   border-radius: $uni-border-radius-sm;
   padding: $uni-spacing-base $uni-spacing-xl;
-  font-size: $uni-font-size-lg;
+  font-size: $zx-font-subtitle;
   font-weight: $uni-font-normal;
   transition: all $uni-transition-fast;
 }
@@ -227,7 +269,7 @@ $uni-transition-slow: 250ms ease-out;
   border: none;
   border-radius: $uni-border-radius-sm;
   padding: $uni-spacing-base $uni-spacing-xl;
-  font-size: $uni-font-size-lg;
+  font-size: $zx-font-subtitle;
   font-weight: $uni-font-normal;
   transition: all $uni-transition-fast;
 }
@@ -242,7 +284,7 @@ $uni-transition-slow: 250ms ease-out;
   border: 2rpx solid $uni-border-color;
   border-radius: $uni-border-radius-sm;
   padding: $uni-spacing-base $uni-spacing-xl;
-  font-size: $uni-font-size-lg;
+  font-size: $zx-font-subtitle;
   font-weight: $uni-font-normal;
   transition: all $uni-transition-fast;
 }
@@ -256,7 +298,7 @@ $uni-transition-slow: 250ms ease-out;
   display: inline-block;
   padding: 4rpx 20rpx;
   border-radius: $uni-border-radius-xs;
-  font-size: $uni-font-size-xs;
+  font-size: $zx-font-caption;
   font-weight: 500;
 }
 .status-tag.success { background: $uni-color-success-soft; color: $uni-color-success; }
@@ -308,14 +350,6 @@ $ai-success-bg: #EDF7F0;
 $ai-warning-bg: #FBF3EA;
 $ai-danger-bg:  #FBF0F0;
 
-/* 字号（px → rpx，750 设计稿近似） */
-$ai-fs-h1:      56rpx;  /* 28px — 核心数字 */
-$ai-fs-h2:      40rpx;  /* 20px — 模块标题 */
-$ai-fs-h3:      32rpx;  /* 16px — 卡片标题 */
-$ai-fs-body:    28rpx;  /* 14px — 正文 */
-$ai-fs-caption: 24rpx;  /* 12px — 辅助 */
-$ai-fs-micro:   20rpx;  /* 10px — 角标 */
-
 /* 间距与圆角 */
 $ai-space-page:   32rpx;
 $ai-space-module: 24rpx;
@@ -349,7 +383,7 @@ $ai-radius-sm:    16rpx;
   background: $ai-bg-gap;
   border-radius: $ai-radius-sm;
   padding: 12rpx 20rpx;
-  font-size: $ai-fs-caption;
+  font-size: $zx-font-caption;
   color: $ai-text-body;
   display: flex;
   align-items: center;
@@ -362,7 +396,7 @@ $ai-radius-sm:    16rpx;
   align-items: center;
   padding: 2rpx 14rpx;
   border-radius: 8rpx;
-  font-size: $ai-fs-micro;
+  font-size: $zx-font-micro;
 }
 .ai-tag.success { background: $ai-success-bg; color: $ai-success; }
 .ai-tag.warning { background: $ai-warning-bg; color: $ai-warning; }
@@ -408,7 +442,7 @@ $zx-black-30: rgba(0,0,0,0.03);
 $zx-black-40: rgba(0,0,0,0.04);
 $zx-black-400: rgba(0,0,0,0.4);
 $zx-black-50: rgba(0,0,0,0.05);
-$zx-black-500: rgba(0,0,0,0.5);
+$zx-black-500: rgba(15,23,42,0.18);
 $zx-black-550: rgba(0,0,0,0.55);
 $zx-black-60: rgba(0,0,0,0.06);
 $zx-black-600: rgba(0,0,0,0.6);

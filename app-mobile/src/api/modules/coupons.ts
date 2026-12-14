@@ -45,6 +45,7 @@ export interface CreateCouponParams {
   type: 'full' | 'discount' | 'shipping'
   amount?: number
   discount?: number
+  maxDiscount?: number
   minAmount: number
   totalCount?: number
   perPersonLimit?: number
@@ -82,6 +83,10 @@ const COUPON_TYPE_TO_UI: Record<string, CouponTemplate['type']> = {
   AMOUNT: 'full',
   DISCOUNT: 'discount',
   GIFT: 'shipping',
+  FIXED: 'full',
+  PERCENT: 'discount',
+  SHIPPING: 'shipping',
+  FREE_GIFT: 'shipping',
 }
 /** 前端展示类型 → 后端 coupon_type */
 const COUPON_TYPE_TO_API: Record<string, 'AMOUNT' | 'DISCOUNT' | 'GIFT'> = {
@@ -93,6 +98,10 @@ const COUPON_TYPE_LABEL: Record<string, string> = {
   AMOUNT: '满减券',
   DISCOUNT: '折扣券',
   GIFT: '赠品券',
+  FIXED: '满减券',
+  PERCENT: '折扣券',
+  SHIPPING: '包邮券',
+  FREE_GIFT: '赠品券',
 }
 /** 适用范围 scope 映射 */
 const SCOPE_TO_UI: Record<string, CouponTemplate['scopeType']> = {
@@ -100,6 +109,7 @@ const SCOPE_TO_UI: Record<string, CouponTemplate['scopeType']> = {
   STORE: 'all',
   CATEGORY: 'category',
   PRODUCT: 'product',
+  BRAND: 'product',
 }
 const SCOPE_TO_API: Record<string, 'ALL' | 'CATEGORY' | 'PRODUCT'> = {
   all: 'ALL',
@@ -229,6 +239,7 @@ const couponsApi = {
       couponType: COUPON_TYPE_TO_API[data.type] ?? 'AMOUNT',
       couponValue: Number(data.discount ?? data.amount ?? 0),
       minPurchase: Number(data.minAmount ?? 0),
+      maxDiscount: data.maxDiscount != null ? Number(data.maxDiscount) : undefined,
       totalQuantity: Number(data.totalCount ?? 0),
       perLimit: Number(data.perPersonLimit ?? 1),
       applicableScope: SCOPE_TO_API[data.scopeType] ?? 'ALL',
@@ -250,6 +261,7 @@ const couponsApi = {
       body.couponValue = Number(data.discount ?? data.amount ?? 0)
     }
     if (data.minAmount !== undefined) body.minPurchase = Number(data.minAmount)
+    if (data.maxDiscount !== undefined) body.maxDiscount = Number(data.maxDiscount)
     if (data.totalCount !== undefined) body.totalQuantity = Number(data.totalCount)
     if (data.perPersonLimit !== undefined) body.perLimit = Number(data.perPersonLimit)
     if (data.scopeType !== undefined) body.applicableScope = SCOPE_TO_API[data.scopeType] ?? 'ALL'
@@ -296,8 +308,16 @@ const couponsApi = {
     }
   },
 
+  async miniappAvailable(): Promise<CouponTemplate[]> {
+    const res: any = await get('/miniapp/marketing/coupons/available')
+    const raw = res?.result ?? res ?? {}
+    const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    return rows.map(mapTemplate)
+  },
+
   // 优惠券统计
   async statistics(): Promise<{
+    overall: { totalTemplates: number; totalIssued: number; totalClaimed: number; totalUsed: number; claimRate: string }
     totalCount: number
     receivedCount: number
     usedCount: number
@@ -305,7 +325,26 @@ const couponsApi = {
     usedAmount: number
   }> {
     const res: any = await get('/admin/marketing/coupons/statistics')
-    return (res?.result ?? res) as any
+    const raw = res?.result ?? res ?? {}
+    const overall = raw?.overall ?? {}
+    const totalTemplates = Number(overall.totalTemplates ?? raw.totalCount ?? 0)
+    const totalIssued = Number(overall.totalIssued ?? raw.receivedCount ?? 0)
+    const totalClaimed = Number(overall.totalClaimed ?? 0)
+    const totalUsed = Number(overall.totalUsed ?? raw.usedCount ?? 0)
+    return {
+      overall: {
+        totalTemplates,
+        totalIssued,
+        totalClaimed,
+        totalUsed,
+        claimRate: String(overall.claimRate ?? '0%'),
+      },
+      totalCount: totalTemplates,
+      receivedCount: totalClaimed || totalIssued,
+      usedCount: totalUsed,
+      totalAmount: Number(raw.totalAmount ?? 0),
+      usedAmount: Number(raw.usedAmount ?? 0),
+    }
   },
 }
 

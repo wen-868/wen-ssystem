@@ -130,11 +130,21 @@
         </view>
       </view>
 
+      <view class="seckill-order-inline" v-if="seckillOrder">
+        <text class="seckill-order-title">下单成功，待支付</text>
+        <text class="seckill-order-line">订单号：{{ seckillOrder.orderNo }}</text>
+        <text class="seckill-order-line">金额：¥{{ seckillOrder.totalAmount }}</text>
+        <view class="seckill-order-actions">
+          <button class="seckill-order-btn primary" @tap="paySeckillOrder">已支付</button>
+          <button class="seckill-order-btn" @tap="cancelSeckillOrder">取消订单</button>
+        </view>
+      </view>
+
       <view class="bottom-placeholder"></view>
     </scroll-view>
 
     <!-- 底部操作栏 -->
-    <view class="bottom-bar" v-if="activity">
+    <view class="bottom-bar" v-if="activity && !seckillOrder">
       <view class="status-tag" :class="'tag-' + activity.status">
         <text>{{ getStatusLabel(activity.status) }}</text>
       </view>
@@ -173,6 +183,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { communityMarketingApi, type SeckillActivity } from '@/api/modules/community-marketing'
 
 const activity = ref<SeckillActivity | null>(null)
+const seckillOrder = ref<any | null>(null)
 const loading = ref(false)
 const quantity = ref(1)
 const now = ref(Date.now())
@@ -261,42 +272,42 @@ async function loadDetail() {
   }
 }
 
-function handleSeckill() {
+async function handleSeckill() {
   if (!activity.value) return
-  uni.showModal({
-    title: '确认秒杀',
-    content: `确定以秒杀价¥${activity.value.seckillPrice}购买${quantity.value}件吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          const order = await communityMarketingApi.buySeckill(activity.value!.id, quantity.value)
-          uni.showModal({
-            title: '下单成功，待支付',
-            content: `订单号 ${order.orderNo}，金额 ¥${order.totalAmount}。确认已支付？`,
-            confirmText: '已支付',
-            cancelText: '取消订单',
-            success: async (payRes) => {
-              try {
-                if (payRes.confirm) {
-                  await communityMarketingApi.paySeckillOrder(order.orderNo)
-                  uni.showToast({ title: '支付成功', icon: 'success' })
-                } else {
-                  await communityMarketingApi.cancelSeckillOrder(order.orderNo, '用户取消')
-                  uni.showToast({ title: '订单已取消，库存已退回', icon: 'none' })
-                }
-              } catch (err) {
-                console.error('秒杀订单支付/取消失败:', err)
-                uni.showToast({ title: '订单状态更新失败', icon: 'none' })
-              }
-            },
-          })
-        } catch (err) {
-          console.error('秒杀失败:', err)
-          uni.showToast({ title: '秒杀失败', icon: 'none' })
-        }
-      }
-    }
-  })
+  try {
+    const order = await communityMarketingApi.buySeckill(activity.value.id, quantity.value)
+    seckillOrder.value = order
+    uni.showToast({ title: '下单成功，待支付', icon: 'success' })
+  } catch (err) {
+    console.error('秒杀失败:', err)
+    uni.showToast({ title: '秒杀失败', icon: 'none' })
+  }
+}
+
+async function paySeckillOrder() {
+  if (!seckillOrder.value) return
+  try {
+    await communityMarketingApi.paySeckillOrder(seckillOrder.value.orderNo)
+    uni.showToast({ title: '支付成功', icon: 'success' })
+    seckillOrder.value = null
+    loadDetail()
+  } catch (err) {
+    console.error('秒杀订单支付失败:', err)
+    uni.showToast({ title: '订单状态更新失败', icon: 'none' })
+  }
+}
+
+async function cancelSeckillOrder() {
+  if (!seckillOrder.value) return
+  try {
+    await communityMarketingApi.cancelSeckillOrder(seckillOrder.value.orderNo, '用户取消')
+    uni.showToast({ title: '订单已取消，库存已退回', icon: 'none' })
+    seckillOrder.value = null
+    loadDetail()
+  } catch (err) {
+    console.error('秒杀订单取消失败:', err)
+    uni.showToast({ title: '订单状态更新失败', icon: 'none' })
+  }
 }
 
 function startTimer() {
@@ -325,8 +336,7 @@ onUnmounted(() => {
 <style lang="scss" scoped>
 .seckill-detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  position: relative;
+  background: transparent;position: relative;
 }
 
 .detail-scroll {
@@ -358,7 +368,7 @@ onUnmounted(() => {
 }
 
 .image-icon {
-  font-size: 120rpx;
+  font-size: $zx-icon-xl;
 }
 
 .seckill-badge {
@@ -367,7 +377,7 @@ onUnmounted(() => {
   left: 20rpx;
   background: $uni-color-warning;
   color: $uni-text-color-inverse;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   padding: 8rpx 20rpx;
   border-radius: 20rpx;
@@ -387,7 +397,7 @@ onUnmounted(() => {
 }
 
 .countdown-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .countdown-time {
@@ -399,7 +409,7 @@ onUnmounted(() => {
 .time-block {
   background: $uni-bg-color;
   color: $uni-color-warning;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   padding: 2rpx 6rpx;
   border-radius: 4rpx;
@@ -409,7 +419,7 @@ onUnmounted(() => {
 
 .time-colon {
   color: $uni-text-color-inverse;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 600;
 }
 
@@ -418,7 +428,7 @@ onUnmounted(() => {
 }
 
 .product-name {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   line-height: 1.4;
@@ -433,19 +443,19 @@ onUnmounted(() => {
 }
 
 .seckill-price-symbol {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-color-warning;
   font-weight: 600;
 }
 
 .seckill-price {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   font-weight: 700;
   color: $uni-color-warning;
 }
 
 .original-price {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
   text-decoration: line-through;
   margin-left: $uni-spacing-sm;
@@ -459,7 +469,7 @@ onUnmounted(() => {
 }
 
 .discount-tag text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-warning;
   font-weight: 500;
 }
@@ -485,12 +495,12 @@ onUnmounted(() => {
 }
 
 .stock-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .stock-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
@@ -513,12 +523,12 @@ onUnmounted(() => {
 }
 
 .progress-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
 .progress-percent {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-warning;
   font-weight: 600;
 }
@@ -539,7 +549,7 @@ onUnmounted(() => {
 }
 
 .progress-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   text-align: center;
 }
@@ -565,7 +575,7 @@ onUnmounted(() => {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -583,12 +593,12 @@ onUnmounted(() => {
 }
 
 .time-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .time-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -606,12 +616,12 @@ onUnmounted(() => {
 
 .rule-dot {
   color: $uni-color-warning;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1.6;
 }
 
 .rule-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   line-height: 1.6;
   flex: 1;
@@ -637,12 +647,12 @@ onUnmounted(() => {
 }
 
 .detail-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .detail-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -674,7 +684,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   padding: 8rpx 20rpx;
   border-radius: 20rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
 }
 
 .tag-DRAFT { background: $uni-color-primary-soft; color: $uni-color-primary; }
@@ -696,14 +706,14 @@ onUnmounted(() => {
   justify-content: center;
   background: $uni-bg-color-grey;
   border-radius: 8rpx;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-500;
 }
 
 .quantity-value {
   width: 64rpx;
   text-align: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
@@ -712,7 +722,7 @@ onUnmounted(() => {
   flex: 1;
   height: 80rpx;
   border-radius: 40rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -740,9 +750,47 @@ onUnmounted(() => {
   justify-content: center;
   padding: 200rpx 0;
   color: $uni-gray-400;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .image-icon-img{width:120rpx;height:120rpx}
 .empty-icon-img{width:96rpx;height:96rpx}
+
+.seckill-order-inline {
+  margin: $uni-spacing-base;
+  padding: $uni-spacing-base;
+  border-radius: $uni-border-radius-lg;
+  background: $uni-bg-color;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  box-shadow: $uni-shadow-card-sm;
+}
+.seckill-order-title {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+.seckill-order-line {
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+}
+.seckill-order-actions {
+  display: flex;
+  gap: $uni-spacing-sm;
+  margin-top: 8rpx;
+}
+.seckill-order-btn {
+  flex: 1;
+  height: 64rpx;
+  border-radius: 32rpx;
+  font-size: $zx-font-caption;
+  background: $uni-bg-color-grey;
+  color: $uni-gray-500;
+  border: none;
+}
+.seckill-order-btn.primary {
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+}
 </style>

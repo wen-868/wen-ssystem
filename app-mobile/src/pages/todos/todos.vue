@@ -1,33 +1,28 @@
 <template>
-  <!-- 无表单交互，无需三件套（纯展示待办列表页） -->
+  <!-- 纯展示待办列表页，操作全部通过点击行进入对应业务页面 -->
   <view class="todos-page">
-    <!-- 顶部栏 -->
     <page-header title="待办事项" @back="goBack" />
 
-    <scroll-view class="todo-list" scroll-y v-if="list.length > 0">
-      <view
-        class="todo-item"
-        v-for="item in list"
-        :key="item.id"
-        :class="{ 'todo-item--done': item.status === 'done' }"
-      >
-        <view class="todo-status-icon" :class="item.status === 'done' ? 'status-done' : 'status-pending'">
-          <text class="status-dot">{{ item.status === 'done' ? '\ue650' : '\ue651' }}</text>
-        </view>
-        <view class="todo-content">
-          <text class="todo-title" :class="{ 'todo-title--done': item.status === 'done' }">{{ item.title }}</text>
-          <view class="todo-meta">
-            <text class="todo-status-text" :class="'status-text-' + item.status">
-              {{ item.status === 'done' ? '已完成' : '待处理' }}
-            </text>
-            <text class="todo-deadline" v-if="item.deadline">截止：{{ item.deadline }}</text>
+    <scroll-view class="todo-scroll" scroll-y v-if="rows.length > 0">
+      <view class="todo-panel">
+        <view
+          class="todo-row"
+          v-for="row in rows"
+          :key="row.key"
+          @tap="openRow(row)"
+        >
+          <view class="todo-dot" :style="{ background: row.color }"></view>
+          <view class="todo-row-info">
+            <text class="todo-row-title">{{ row.title }}</text>
+            <text class="todo-row-desc">{{ row.desc }}</text>
           </view>
+          <text class="todo-card-badge" :style="{ color: row.color, background: row.soft }">{{ row.badge }}</text>
         </view>
       </view>
+      <view class="safe-bottom"></view>
     </scroll-view>
 
-    <!-- 空状态 -->
-    <view class="empty-state" v-else>
+    <view class="empty-state" v-else-if="!loading">
       <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
       <text class="empty-text">暂无待办事项</text>
     </view>
@@ -37,18 +32,83 @@
 </template>
 
 <script setup lang="ts">
-function goBack(){ uni.navigateBack() }
+import { onMounted, ref } from 'vue'
+import { ordersApi, storeSaleBillsApi, type OrderInfo } from '@/api/modules/orders'
+import { notificationsApi } from '@/api/modules/notifications'
+import { inventoryApi } from '@/api/modules/inventory'
+import { buildTodoRows, type TodoOrder, type TodoRow } from '@/utils/todo-events'
 
-import { ref, onMounted } from 'vue'
-import { dashboardApi, type TodoItem } from '@/api/modules/dashboard'
-
-const list = ref<TodoItem[]>([])
+const rows = ref<TodoRow[]>([])
 const loading = ref(false)
+
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/home/home' })
+}
+
+function openRow(row: TodoRow) {
+  uni.navigateTo({ url: row.path })
+}
+
+function goodsText(order: OrderInfo): string {
+  const qty = Array.isArray(order.items)
+    ? order.items.reduce((sum: number, item: any) => sum + Number(item.quantity ?? 0), 0)
+    : 0
+  const count = qty || Number(order.itemCount ?? 0)
+  return count > 0 ? `${count} 件` : '—'
+}
+
+function retailTodoOrder(order: OrderInfo): TodoOrder {
+  const status = String(order.status || '').toUpperCase()
+  const paymentLabel = status === 'COMPLETED' || status === 'PAID' ? '已收款' : '待收款'
+  let currentStep = '完成'
+  if (status === 'PENDING_PAYMENT' || status === 'UNPAID') currentStep = '付款'
+  else if (status === 'PENDING' || status === 'ACCEPTED' || status === 'WAIT_DELIVERY') currentStep = '接单'
+  else if (status === 'DELIVERING') currentStep = '配送'
+  return {
+    orderNo: order.orderNo || '',
+    customerName: order.customerName || '客户',
+    amount: Number(order.totalAmount ?? order.receivableAmount ?? 0),
+    goodsText: goodsText(order),
+    paymentLabel,
+    currentStep,
+    actionPath: `/pages/orders/order-detail?orderNo=${encodeURIComponent(order.orderNo || '')}`,
+  }
+}
 
 async function loadTodos() {
   loading.value = true
   try {
-    list.value = await dashboardApi.getTodos()
+    const [alertResult, orderResult, billResult, noticeResult] = await Promise.all([
+      inventoryApi.alerts().catch(() => []),
+      ordersApi.list({ page: 1, pageSize: 50 }).catch(() => null),
+      storeSaleBillsApi.list({ page: 1, pageSize: 100 }).catch(() => null),
+      notificationsApi.list({ page: 1, pageSize: 50 }).catch(() => null),
+    ])
+
+    const billClosed = new Set(['DRAFT', 'VOIDED', 'CANCELLED', 'REFUNDED'])
+    const orders: TodoOrder[] = [
+      ...((orderResult?.list ?? []) as OrderInfo[]).map(retailTodoOrder),
+      ...(billResult?.list ?? [])
+        .filter((bill) => !billClosed.has(String(bill.businessStatus || bill.status || '').toUpperCase()))
+        .filter((bill) => String(bill.collectionStatus || '').toUpperCase() !== 'PAID')
+        .map((bill) => ({
+          orderNo: bill.billNo || '',
+          customerName: bill.partyName || '客户',
+          amount: Number(bill.amount ?? 0),
+          goodsText: Number(bill.itemCount ?? 0) > 0 ? `${bill.itemCount} 种` : '—',
+          paymentLabel: '待收款',
+          currentStep: '收款',
+          actionPath: `/pages-sub/order/sales/sale-detail?billNo=${encodeURIComponent(bill.billNo || '')}&action=collect`,
+        })),
+    ]
+
+    rows.value = buildTodoRows({
+      alerts: alertResult,
+      orders,
+      notifications: (noticeResult?.list ?? []).filter((item) => item.type !== 'system'),
+    })
   } catch (err) {
     console.error('加载待办失败:', err)
   } finally {
@@ -64,105 +124,78 @@ onMounted(() => {
 <style lang="scss" scoped>
 .todos-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
+  background: transparent;
 }
 
-.page-header {
-  padding: 24rpx 32rpx;
-  padding-top: calc(24rpx + var(--safe-top));
+.todo-scroll {
+  height: calc(100vh - 180rpx);
+}
+
+.todo-panel {
+  margin: 24rpx 32rpx;
+  padding: 8rpx 24rpx;
   background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card;
 }
 
-.header-title {
-  font-size: 34rpx;
-  font-weight: 700;
-  color: $uni-gray-700;
-}
-
-.todo-list {
-  padding: $uni-spacing-sm $uni-spacing-base;
-}
-
-.todo-item {
+.todo-row {
   display: flex;
-  align-items: flex-start;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-base;
-  margin-bottom: $uni-spacing-sm;
-  box-shadow: 0 2rpx 12rpx $zx-black-40;
+  align-items: center;
+  gap: 12rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx dashed $uni-gray-100;
 }
 
-.todo-item--done {
-  opacity: 0.7;
+.todo-row:last-child {
+  border-bottom: none;
 }
 
-.todo-status-icon {
-  width: 48rpx;
-  height: 48rpx;
+.todo-dot {
+  width: 12rpx;
+  height: 12rpx;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: $uni-spacing-sm;
-  margin-top: 4rpx;
   flex-shrink: 0;
+  box-shadow: 0 0 0 6rpx rgba(15, 23, 42, .03);
 }
 
-.status-pending {
-  background: $uni-color-primary-soft;
-}
-
-.status-done {
-  background: $uni-color-success-soft;
-}
-
-.status-dot {
-  font-size: 24rpx;
-  color: $uni-color-primary;
-}
-
-.status-done .status-dot {
-  color: $uni-color-success;
-}
-
-.todo-content {
+.todo-row-info {
   flex: 1;
-}
-
-.todo-title {
-  font-size: 28rpx;
-  color: $uni-gray-700;
-  display: block;
-  margin-bottom: 10rpx;
-}
-
-.todo-title--done {
-  text-decoration: line-through;
-  color: $uni-gray-300;
-}
-
-.todo-meta {
+  min-width: 0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 4rpx;
 }
 
-.todo-status-text {
-  font-size: 22rpx;
-  padding: 2rpx $uni-spacing-sm;
-  border-radius: 6rpx;
-  margin-right: $uni-spacing-sm;
+.todo-row-title {
+  font-size: $zx-list-title-font;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
+  color: $uni-text-color;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.status-text-pending { background: $uni-color-primary-soft; color: $uni-color-primary; }
-.status-text-done { background: $uni-color-success-soft; color: $uni-color-success; }
-
-.todo-deadline {
-  font-size: 24rpx;
+.todo-row-desc {
+  font-size: $zx-list-desc-font;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
   color: $uni-gray-400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* 空状态 */
+.todo-card-badge {
+  flex-shrink: 0;
+  font-size: $zx-list-badge-font;
+  font-weight: $zx-info-weight;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -171,13 +204,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 

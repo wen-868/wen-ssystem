@@ -6,6 +6,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>智享全链</title>
+    <meta name="description" content="智享全链 · 在线查看单据明细、金额与配送信息" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="智享全链 · 单据分享" />
+    <meta property="og:description" content="点击查看单据商品明细、金额与配送信息" />
+    <meta property="og:image" content="https://m.onepan.cn/static/logo.png" />
     <link rel="icon" href="/static/logo.png" />
   </head>
   <body>
@@ -26,6 +31,8 @@
           }
           if (tok) return;
           if (location.pathname.indexOf("zxql-startup-login") > -1) return;
+          // 客户分享单据落地页允许匿名访问
+          if ((location.hash || "").indexOf("pages/sales/share-preview") > -1) return;
           location.replace("/static/zxql-startup-login.html");
         } catch (e) {}
       })();

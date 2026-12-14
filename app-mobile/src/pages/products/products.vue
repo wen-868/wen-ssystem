@@ -1,10 +1,10 @@
 <template>
-  <view class="products-page">
-    <!-- 顶部标题栏（与子页面统一；右上角 + 号新增商品，必须用 #right 具名插槽） -->
-    <page-header title="商品" :show-back="false">
+  <view class="products-page" :class="{ 'products-page--select': selectionMode }">
+    <!-- 顶部标题栏（子页面复用：选择商品模式带返回） -->
+    <page-header :title="selectionMode ? '选择商品' : '商品'" :show-back="selectionMode" @back="onBack">
       <template #right>
         <view class="hd-add" @tap="goCreate">
-          <text class="hd-add-icon">+</text>
+          <image class="hd-add-icon" src="/static/icons/ic/plus.svg" mode="aspectFit" />
         </view>
       </template>
     </page-header>
@@ -38,31 +38,52 @@
           <text class="prod-side-text">全部</text>
         </view>
         <view
-          class="prod-side-item"
-          v-for="cat in categories"
+          class="prod-side-block"
+          v-for="cat in categoryTree"
           :key="cat.id"
-          :class="{ 'prod-side-item--active': activeCategory === cat.id }"
-          @tap="switchCategory(cat.id)"
         >
-          <text class="prod-side-text">{{ cat.name }}</text>
-          <view class="category-offline-dot" v-if="cat.allowOnlineSale === 0"></view>
+          <view
+            class="prod-side-item"
+            :class="{ 'prod-side-item--active': activeCategory === cat.id }"
+            @tap="switchCategory(cat.id)"
+          >
+            <text class="prod-side-text">{{ cat.name }}</text>
+            <image
+              v-if="cat.children.length > 0"
+              class="cat-arrow"
+              :class="{ 'cat-arrow--open': isCategoryExpanded(cat.id) }"
+              src="/static/icons/ic/chevron-right.svg"
+              mode="aspectFit"
+              @tap.stop="toggleCategory(cat.id)"
+            />
+            <view class="category-offline-dot" v-if="cat.allowOnlineSale === 0"></view>
+          </view>
+          <view class="cat-children" v-if="cat.children.length > 0 && isCategoryExpanded(cat.id)">
+            <view
+              class="prod-side-child"
+              v-for="child in cat.children"
+              :key="child.id"
+              :class="{ 'prod-side-child--active': activeCategory === child.id }"
+              @tap.stop="switchCategory(child.id)"
+            >
+              <text class="prod-side-child-text">{{ child.name }}</text>
+              <view class="category-offline-dot" v-if="child.allowOnlineSale === 0"></view>
+            </view>
+          </view>
         </view>
       </scroll-view>
 
       <view class="prod-main">
         <!-- 操作行：建议核价 / 批量调价 / 价格异常（保留原入口） -->
-        <view class="action-row">
+        <view class="action-row" v-if="!selectionMode">
           <view class="action-card" @tap="onAction('suggest')">
             <text class="action-card-title">建议核价</text>
-            <text class="action-card-sub">市场价格变动</text>
           </view>
           <view class="action-card" @tap="onAction('batch')">
             <text class="action-card-title">批量调价</text>
-            <text class="action-card-sub">按分类调整</text>
           </view>
           <view class="action-card action-card--danger" @tap="onAction('anomaly')">
             <text class="action-card-title action-card-title--danger">价格异常</text>
-            <text class="action-card-sub action-card-sub--danger">待处理</text>
           </view>
         </view>
 
@@ -79,10 +100,21 @@
         >
           <view
             class="product-card"
-            v-for="item in productList"
+            v-for="item in visibleProducts"
             :key="item.id"
-            @tap="goDetail(item.spuId)"
+            :class="{ 'product-card--success': selectionMode && successId === item.id }"
+            @tap="onProductTap(item)"
           >
+            <view
+              class="select-success-sweep"
+              v-if="selectionMode && successId === item.id"
+              :key="'sweep-' + item.id + '-' + successCount"
+            ></view>
+            <view
+              class="select-success-tip"
+              v-if="selectionMode && successId === item.id"
+              :key="'tip-' + item.id + '-' + successCount"
+            >{{ successTipText }}</view>
             <view class="product-image-wrap">
               <image
                 v-if="item.image"
@@ -102,10 +134,8 @@
               <text class="product-name">{{ item.name }}</text>
               <text class="product-spec">{{ item.specs || '标准规格' }}</text>
               <view class="product-meta">
-                <view class="price-line">
-                  <text class="price-tag price-tag--ws">批 ¥{{ (item.wholesalePrice ?? item.price ?? 0).toFixed(2) }}</text>
-                  <text class="price-tag price-tag--rt">零 ¥{{ (item.retailPrice ?? item.price ?? 0).toFixed(2) }}</text>
-                </view>
+                <text class="price-tag price-tag--ws">批 ¥{{ fmtPrice(item.wholesalePrice ?? item.price ?? 0) }}</text>
+                <text class="price-tag price-tag--rt">零 ¥{{ fmtPrice(item.retailPrice ?? item.price ?? 0) }}</text>
                 <text class="product-stock" :class="stockClass(item.stock)">
                   库 {{ item.stock }}
                 </text>
@@ -116,32 +146,117 @@
           <view class="load-more" v-if="loadingMore">
             <text class="load-more-text">加载中...</text>
           </view>
+          <view class="select-bottom-space" v-if="selectionMode"></view>
         </scroll-view>
 
-        <view class="empty-state" v-if="!loading && productList.length === 0">
+        <view class="empty-state" v-if="!loading && visibleProducts.length === 0">
           <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
           <text class="empty-text">暂无商品数据</text>
         </view>
       </view>
     </view>
 
-    <app-tab-bar :current="'products'" />
+    <view class="select-footer" v-if="selectionMode">
+      <view class="select-picked-panel" v-if="pickedPanelVisible && pickedKinds > 0">
+        <view class="select-picked-head">
+          <text class="select-picked-title">已选商品</text>
+          <text class="select-picked-close" @tap="pickedPanelVisible = false">×</text>
+        </view>
+        <scroll-view class="select-picked-list" scroll-y>
+          <view class="select-picked-row" v-for="item in pickedItems" :key="item.product.id">
+            <view class="select-picked-info">
+              <text class="select-picked-name">{{ item.product.name }}</text>
+              <text class="select-picked-price">¥{{ fmtPrice(item.product.wholesalePrice ?? item.product.price ?? 0) }}</text>
+            </view>
+            <view class="select-picked-qty">
+              <text class="select-picked-step" @tap.stop="changePick(item.product, -1)">−</text>
+              <text class="select-picked-num">{{ item.qty }}</text>
+              <text class="select-picked-step" @tap.stop="changePick(item.product, 1)">+</text>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+      <view class="select-footer-row">
+        <view class="select-summary" @tap="togglePickedPanel">
+          <view class="select-summary-text">
+            <text class="select-summary-main">{{ pickedKinds }} 种 · {{ pickedQty }} 件</text>
+            <text class="select-summary-sub">共 ¥{{ fmtPrice(pickedAmount) }}</text>
+          </view>
+          <image
+            class="select-summary-caret"
+            :class="{ 'select-summary-caret--open': pickedPanelVisible }"
+            src="/static/icons/ic/chevron-down.svg"
+            mode="aspectFit"
+          />
+        </view>
+        <view class="select-confirm" :class="{ 'select-confirm--disabled': pickedKinds === 0 }" @tap="confirmSelect">选好了</view>
+      </view>
+    </view>
+
+    <app-tab-bar v-if="!selectionMode" :current="'products'" />
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { scanCode } from '@/native/scan'
+import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { productsApi, type ProductInfo, type CategoryInfo } from '@/api/modules/products'
 import AppTabBar from '@/components/app-tab-bar.vue'
 // S3-230 入口权限门：批量改价入口按码显隐（注册表 goods-batch-price-submit）
 import { usePermissionGate } from '@/composables/usePermissionGate'
+import {
+  BUSINESS_SETTING_KEYS,
+  decimalPlacesSetting,
+  formatPriceAuto,
+  loadBusinessSettings,
+} from '@/utils/business-settings'
+
+const props = withDefaults(defineProps<{ selectionMode?: boolean }>(), { selectionMode: false })
+const emit = defineEmits<{
+  select: [items: Array<{ product: ProductInfo; qty: number }>]
+  back: []
+}>()
 
 const { canEntry } = usePermissionGate()
 
 const keyword = ref('')
 const activeCategory = ref(0)
 const categories = ref<CategoryInfo[]>([])
+const expandedCategories = reactive<Record<number, boolean>>({})
+
+interface CategoryNode extends CategoryInfo {
+  children: CategoryInfo[]
+}
+
+const categoryTree = computed<CategoryNode[]>(() => {
+  const nodes = new Map<number, CategoryNode>()
+  categories.value.forEach((category) => {
+    nodes.set(category.id, { ...category, children: [] })
+  })
+  const roots: CategoryNode[] = []
+  categories.value.forEach((category) => {
+    const node = nodes.get(category.id)!
+    const parent = category.parentId != null ? nodes.get(Number(category.parentId)) : undefined
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+  })
+  return roots
+})
+
+function toggleCategory(categoryId: number) {
+  expandedCategories[categoryId] = !expandedCategories[categoryId]
+}
+
+function isCategoryExpanded(categoryId: number): boolean {
+  return !!expandedCategories[categoryId]
+}
 const productList = ref<ProductInfo[]>([])
+// 开单选品只展示已启用且上架销售的商品；商品管理页仍保留全部商品便于维护
+const visibleProducts = computed(() => {
+  if (!props.selectionMode) return productList.value
+  return productList.value.filter((item) => Number(item.enabled ?? 1) !== 0 && item.status !== 'OFF')
+})
 const loading = ref(false)
 const loadingMore = ref(false)
 const refresherTriggered = ref(false)
@@ -149,6 +264,76 @@ const page = ref(1)
 const pageSize = 20
 const noMore = ref(false)
 const totalCount = ref(0)
+const businessSettings = ref<Record<string, string>>({})
+const priceDecimalPlaces = computed(() => decimalPlacesSetting(businessSettings.value, BUSINESS_SETTING_KEYS.priceDecimalPlaces, 2))
+
+function fmtPrice(value: number | string | null | undefined): string {
+  return formatPriceAuto(value, priceDecimalPlaces.value)
+}
+
+const picks = reactive<Record<number, number>>({})
+const pickedPanelVisible = ref(false)
+const successId = ref<number | null>(null)
+const successCount = ref(1)
+let successTimer: ReturnType<typeof setTimeout> | null = null
+
+const successTipText = computed(() => `+${successCount.value}`)
+
+function togglePickedPanel() {
+  if (pickedKinds.value === 0) return
+  pickedPanelVisible.value = !pickedPanelVisible.value
+}
+
+function markSelectSuccess(productId: number, count: number) {
+  successId.value = productId
+  successCount.value = Math.max(1, count)
+  if (successTimer) clearTimeout(successTimer)
+  successTimer = setTimeout(() => {
+    successId.value = null
+    successTimer = null
+  }, 2000)
+}
+
+onUnmounted(() => {
+  if (successTimer) clearTimeout(successTimer)
+})
+const pickedItems = computed(() => productList.value
+  .filter((product) => (picks[product.id] || 0) > 0)
+  .map((product) => ({ product, qty: picks[product.id] })))
+const pickedKinds = computed(() => pickedItems.value.length)
+const pickedQty = computed(() => pickedItems.value.reduce((sum, item) => sum + item.qty, 0))
+const pickedAmount = computed(() => pickedItems.value.reduce(
+  (sum, item) => sum + Number(item.product.wholesalePrice ?? item.product.price ?? 0) * item.qty,
+  0,
+))
+
+function onBack() {
+  emit('back')
+}
+
+function onProductTap(product: ProductInfo) {
+  if (props.selectionMode) {
+    changePick(product, 1)
+    return
+  }
+  goDetail(product.spuId)
+}
+
+function changePick(product: ProductInfo, delta: number) {
+  const current = picks[product.id] || 0
+  const next = current + delta
+  if (next <= 0) {
+    delete picks[product.id]
+    return
+  }
+  picks[product.id] = next
+  if (props.selectionMode && delta > 0) markSelectSuccess(product.id, next)
+}
+
+function confirmSelect() {
+  if (pickedItems.value.length === 0) return
+  emit('select', pickedItems.value)
+}
 
 function switchCategory(categoryId: number) {
   activeCategory.value = categoryId
@@ -277,7 +462,7 @@ async function onPullDownRefresh() {
 function goDetail(spuId: number) {
   if (!(spuId > 0)) {
     // 后端列表行没带 spuId 时不猜、不兜底用 SKU 主键（维度混用正是本卡根因）
-    uni.showToast({ title: '该商品缺少 SPU 主键，无法打开详情', icon: 'none' })
+    uni.showToast({ title: '该商品信息不完整，暂时无法打开详情', icon: 'none' })
     return
   }
   // 兜底诊断：页面不存在/编译缺失时给出可见提示，避免"点了没反应"无法定位
@@ -314,7 +499,6 @@ function goNotifications() {
 /** 扫码查商品：扫条码 → 按条码搜索 → 进入商品详情 */
 async function onScan() {
   try {
-    const { scanCode } = await import('@/native/scan')
     const result = await scanCode()
     const code = result?.code
     if (!code) return
@@ -358,25 +542,44 @@ function onAction(type: 'suggest' | 'batch' | 'anomaly') {
   uni.navigateTo({ url: '/pages-sub/product/price-anomaly/price-anomaly' })
 }
 
+function refreshProducts() {
+  page.value = 1
+  noMore.value = false
+  loadProducts()
+}
+
+defineExpose({ refreshProducts })
+
+let pageMounted = false
+
 onMounted(() => {
+  pageMounted = true
+  loadBusinessSettings().then((settings) => {
+    businessSettings.value = settings
+  })
   loadCategories()
   loadProducts()
+})
+
+onShow(() => {
+  // 从新增/编辑商品页返回时刷新列表，避免新建商品不在列表中显示
+  if (!pageMounted) return
+  refreshProducts()
 })
 </script>
 
 <style lang="scss" scoped>
 .products-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
   height: 100vh;
 }
 
-/* 搜索栏（原稿 margin 10px 14px 0，高 42px，灰底页面浮白条） */
+/* 搜索栏：透明容器 + 上下等距，白条悬浮居中 */
 .search-bar {
-  padding: 20rpx 28rpx 0;
-  background: $uni-bg-color-grey;
+  padding: 20rpx 28rpx;
+  background: transparent;
 }
 
 /* 标题栏右上角 + 号新增商品：40px 热区圆形主色按钮 */
@@ -384,11 +587,11 @@ onMounted(() => {
   width: 64rpx;
   height: 64rpx;
   border-radius: 50%;
-  background: $uni-color-primary;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4rpx 12rpx $zx-primary-250;
+  box-shadow: none;
 }
 
 .hd-add:active {
@@ -396,10 +599,8 @@ onMounted(() => {
 }
 
 .hd-add-icon {
-  font-size: 44rpx;
-  line-height: 1;
-  font-weight: 600;
-  color: $uni-text-color-inverse;
+  width: 36rpx;
+  height: 36rpx;
 }
 
 .search-input-wrap {
@@ -454,13 +655,13 @@ onMounted(() => {
 
 .search-input {
   flex: 1;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
 .search-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .search-clear {
@@ -479,16 +680,16 @@ onMounted(() => {
 
 .prod-side {
   width: 152rpx;
-  background: $zx-black-15;
+  background: transparent;
   flex-shrink: 0;
   height: 100%;
-  padding-top: $uni-spacing-base;
+  padding-top: 0;
 }
 
 .prod-side-item {
   padding: $uni-spacing-lg $uni-spacing-sm;
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   position: relative;
   transition: all 0.25s ease;
@@ -518,7 +719,68 @@ onMounted(() => {
 }
 
 .prod-side-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
+}
+
+.cat-arrow {
+  position: absolute;
+  right: 6rpx;
+  top: 50%;
+  width: 28rpx;
+  height: 28rpx;
+  margin-top: -14rpx;
+  opacity: 0.55;
+  transition: transform var(--zx-motion-base) var(--zx-ease-out);
+}
+
+.cat-arrow--open {
+  transform: rotate(90deg);
+}
+
+.cat-children {
+  padding: 0;
+}
+
+.prod-side-child {
+  min-height: 0;
+  padding: $uni-spacing-lg $uni-spacing-sm;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  font-size: $zx-font-caption;
+  font-weight: 500;
+  color: $uni-gray-500;
+  line-height: 1.35;
+  transition:
+    color var(--zx-motion-fast) var(--zx-ease-out),
+    background-color var(--zx-motion-fast) var(--zx-ease-out);
+}
+
+.prod-side-child--active {
+  color: $uni-color-primary;
+  font-weight: 700;
+  background: $uni-bg-color;
+}
+
+.prod-side-child--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6rpx;
+  height: 40rpx;
+  background: $uni-color-primary;
+  border-radius: 0 6rpx 6rpx 0;
+}
+
+.prod-side-child-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .prod-main {
@@ -540,9 +802,13 @@ onMounted(() => {
 
 .action-card {
   flex: 1;
+  min-height: 88rpx;
   background: $uni-bg-color;
   border-radius: $uni-border-radius-sm;
-  padding: $uni-spacing-base $uni-spacing-sm;
+  padding: 0 $uni-spacing-sm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   box-shadow: 0 2rpx 8rpx $zx-black-40;
   border: 1rpx solid $zx-black-30;
@@ -550,16 +816,9 @@ onMounted(() => {
 
 .action-card-title {
   display: block;
-  font-size: 26rpx;
-  font-weight: 600;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $ai-text-body;
-}
-
-.action-card-sub {
-  display: block;
-  font-size: 22rpx;
-  color: $ai-text-mid;
-  margin-top: 6rpx;
 }
 
 .action-card--danger {
@@ -570,10 +829,6 @@ onMounted(() => {
   color: $ai-danger;
 }
 
-.action-card-sub--danger {
-  color: $ai-warning;
-}
-
 .product-scroll {
   flex: 1;
   height: 0;
@@ -581,6 +836,8 @@ onMounted(() => {
 
 /* 单行商品卡片（横向布局） */
 .product-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   background: $uni-bg-color;
@@ -590,7 +847,11 @@ onMounted(() => {
   box-shadow: $uni-shadow-card;
   border: 1rpx solid $zx-black-30;
   box-sizing: border-box;
-  height: 144rpx;
+  height: $zx-list-card-height;
+  transition:
+    background-color var(--zx-motion-base) var(--zx-ease-out),
+    border-color var(--zx-motion-base) var(--zx-ease-out),
+    box-shadow var(--zx-motion-base) var(--zx-ease-out);
 }
 
 .product-image-wrap {
@@ -614,7 +875,7 @@ onMounted(() => {
 }
 
 .offline-tag-text {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-text-color-inverse;
   font-weight: 500;
 }
@@ -645,7 +906,7 @@ onMounted(() => {
 
 /* 原稿 t-letter：无图时商品名首字占位 */
 .placeholder-letter {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 800;
   color: $uni-gray-400;
 }
@@ -660,21 +921,22 @@ onMounted(() => {
 }
 
 .product-spec {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-500;
   margin-top: 4rpx;
   font-family: 'SF Mono', 'Fira Code', monospace;
 }
 
 .product-meta {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
   align-items: center;
+  gap: 8rpx;
   margin-top: 10rpx;
 }
 
 .product-name {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color;
   font-weight: 600;
   overflow: hidden;
@@ -685,21 +947,19 @@ onMounted(() => {
 }
 
 .product-price {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 800;
   color: $uni-color-primary;
   letter-spacing: -0.6rpx;
   font-family: 'SF Mono', 'Fira Code', monospace;
 }
 
-.price-line {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-}
-
 .price-tag {
-  font-size: 20rpx;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: $zx-font-micro;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   line-height: 1.2;
@@ -715,7 +975,12 @@ onMounted(() => {
 }
 
 .product-stock {
-  font-size: 20rpx;
+  min-width: 0;
+  justify-self: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: $zx-font-micro;
   color: $uni-gray-500;
   font-family: 'SF Mono', 'Fira Code', monospace;
   display: flex;
@@ -764,13 +1029,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -780,7 +1045,240 @@ onMounted(() => {
 }
 
 .load-more-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
+}
+
+/* 选择商品模式：复用商品列表，仅增加选择操作 */
+.products-page--select .prod-main {
+  /* 选择模式下底部是悬浮操作层，不再保留商品页底部空白条 */
+  padding-bottom: 0;
+}
+
+.product-card--success {
+  background: $ai-success-bg;
+}
+
+.select-success-sweep {
+  position: absolute;
+  z-index: 3;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  animation: zxSelectSweep 700ms var(--zx-ease-out) both;
+}
+
+.select-success-tip {
+  position: absolute;
+  z-index: 4;
+  right: 12rpx;
+  top: 10rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: $uni-color-success;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+  animation: zxBadgePop var(--zx-motion-base) var(--zx-ease-spring) both;
+}
+
+.select-picked-panel {
+  max-height: 45vh;
+  overflow: hidden;
+  border-radius: $uni-border-radius-lg;
+  background: $uni-bg-color;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card;
+  animation: zxSheetIn var(--zx-motion-enter) var(--zx-ease-spring-soft) both;
+}
+
+.select-picked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 24rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.select-picked-title {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.select-picked-close {
+  width: 44rpx;
+  text-align: center;
+  font-size: $zx-font-title;
+  color: $uni-gray-400;
+}
+
+.select-picked-list {
+  max-height: 34vh;
+}
+
+.select-picked-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  min-height: 112rpx;
+  padding: 20rpx 24rpx;
+  border-bottom: 1rpx dashed $uni-gray-100;
+}
+
+.select-picked-row:last-child {
+  border-bottom: none;
+}
+
+.select-picked-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.select-picked-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color;
+}
+
+.select-picked-price {
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
+}
+
+.select-picked-qty {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 56rpx;
+  border: 1rpx solid $uni-gray-100;
+  border-radius: 999rpx;
+  background: $uni-bg-color;
+  overflow: hidden;
+}
+
+.select-picked-step {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-title;
+  font-weight: 500;
+  color: $uni-color-primary;
+}
+
+.select-picked-step:active {
+  background: $uni-color-primary-soft;
+}
+
+.select-picked-num {
+  min-width: 56rpx;
+  height: 100%;
+  padding: 0 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1rpx solid $uni-gray-100;
+  border-right: 1rpx solid $uni-gray-100;
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.select-bottom-space {
+  height: 190rpx;
+}
+
+.select-footer {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(20rpx + env(safe-area-inset-bottom));
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.select-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.select-summary {
+  flex: 1;
+  min-width: 0;
+  height: 88rpx;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 0 24rpx;
+  border-radius: $uni-border-radius-lg;
+  background: $uni-bg-color;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card;
+}
+
+.select-summary-text {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 14rpx;
+  min-width: 0;
+}
+
+.select-summary-caret {
+  width: 28rpx;
+  height: 28rpx;
+  flex-shrink: 0;
+  transform: rotate(180deg);
+  transition: transform var(--zx-motion-base) var(--zx-ease-out);
+}
+
+.select-summary-caret--open {
+  transform: rotate(0deg);
+}
+
+.select-summary-main {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.select-summary-sub {
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-color-primary;
+}
+
+.select-confirm {
+  flex-shrink: 0;
+  height: 88rpx;
+  padding: 0 44rpx;
+  border-radius: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-body;
+  font-weight: 700;
+}
+
+.select-confirm--disabled {
+  opacity: 0.45;
 }
 </style>

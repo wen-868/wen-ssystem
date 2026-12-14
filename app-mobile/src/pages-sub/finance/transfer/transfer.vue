@@ -242,23 +242,17 @@ function goCreate() {
   uni.navigateTo({ url: '/pages-sub/finance/transfer/create' })
 }
 
-/** 统一动作确认框：确认后调接口，成功刷新列表 */
-function confirmAction(title: string, content: string, run: () => Promise<unknown>, successMsg: string) {
-  uni.showModal({
-    title,
-    content,
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        await run()
-        uni.showToast({ title: successMsg, icon: 'success' })
-        loadTransfers()
-      } catch (err: any) {
-        // request 层已 toast 具体失败原因，这里不重复弹
-        console.error(`${title}失败:`, err?.message || err)
-      }
-    },
-  })
+/** 统一动作执行：直接调接口，成功刷新列表 */
+async function confirmAction(title: string, content: string, run: () => Promise<unknown>, successMsg: string) {
+  void content
+  try {
+    await run()
+    uni.showToast({ title: successMsg, icon: 'success' })
+    loadTransfers()
+  } catch (err: any) {
+    // request 层已 toast 具体失败原因，这里不重复弹
+    console.error(`${title}失败:`, err?.message || err)
+  }
 }
 
 function handleSubmit(item: CardItem) {
@@ -286,31 +280,23 @@ function handleShip(item: CardItem) {
     () => transferApi.ship(item.id), '已发货，等待收货')
 }
 
-function handleReceive(item: CardItem) {
-  // 收货需明细行 itemId；按足额收货提交（实收=应收），后续差异收货再扩展
-  uni.showModal({
-    title: '确认收货',
-    content: `确认调拨单 ${item.transferNo} 商品已全部收到并入库？`,
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        const detail = await transferApi.detail(item.id)
-        const items = (detail?.items ?? []).map((it) => ({
-          itemId: it.id,
-          receivedQty: Number(it.quantity ?? 0),
-        }))
-        if (items.length === 0) {
-          uni.showToast({ title: '单据无明细，无法收货', icon: 'none' })
-          return
-        }
-        await transferApi.receive(item.id, items)
-        uni.showToast({ title: '收货成功', icon: 'success' })
-        loadTransfers()
-      } catch (err: any) {
-        console.error('确认收货失败:', err?.message || err)
-      }
-    },
-  })
+async function handleReceive(item: CardItem) {
+  try {
+    const detail = await transferApi.detail(item.id)
+    const items = (detail?.items ?? []).map((it) => ({
+      itemId: it.id,
+      receivedQty: Number(it.quantity ?? 0),
+    }))
+    if (items.length === 0) {
+      uni.showToast({ title: '单据无明细，无法收货', icon: 'none' })
+      return
+    }
+    await transferApi.receive(item.id, items)
+    uni.showToast({ title: '收货成功', icon: 'success' })
+    loadTransfers()
+  } catch (err: any) {
+    console.error('确认收货失败:', err?.message || err)
+  }
 }
 
 // 返回/进入都刷新（新建、详情操作后回到列表保持最新）
@@ -318,23 +304,23 @@ onShow(() => { loadTransfers() })
 </script>
 
 <style lang="scss" scoped>
-.transfer-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.transfer-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
 .search-input-wrap {
   display: flex; align-items: center;
   height: 72rpx; background: $uni-bg-color-page;
   border-radius: 36rpx; padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .tab-bar {
   display: flex; background: $uni-bg-color;
   padding: 0 16rpx 16rpx; gap: 8rpx;
@@ -346,12 +332,12 @@ onShow(() => { loadTransfers() })
 }
 .tab-item--active { background: $uni-color-primary; }
 .tab-item--active .tab-text { color: $uni-text-color-inverse; }
-.tab-text { font-size: 22rpx; color: $uni-gray-500; }
+.tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .create-section { padding: $uni-spacing-sm $uni-spacing-lg; }
 .create-btn {
   width: 100%; height: 80rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
-  border-radius: 40rpx; font-size: 28rpx;
+  border-radius: 40rpx; font-size: $zx-font-body;
   font-weight: 600; color: $uni-text-color-inverse;
   display: flex; align-items: center; justify-content: center;
   border: none;
@@ -368,7 +354,7 @@ onShow(() => { loadTransfers() })
   margin-bottom: 16rpx; padding-bottom: 16rpx;
   border-bottom: 1rpx solid $uni-gray-100;
 }
-.transfer-no { font-size: 26rpx; color: $uni-gray-700; font-weight: 600; }
+.transfer-no { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 600; }
 .transfer-status { padding: 4rpx 16rpx; border-radius: 20rpx; }
 .st-draft { background: $uni-gray-100; }
 .st-draft .status-text { color: $uni-gray-500; }
@@ -382,11 +368,11 @@ onShow(() => { loadTransfers() })
 .st-received .status-text { color: $uni-color-success; }
 .st-cancelled { background: $uni-color-error-soft; }
 .st-cancelled .status-text { color: $uni-color-error; }
-.status-text { font-size: 22rpx; }
+.status-text { font-size: $zx-font-caption; }
 .card-body { display: flex; flex-direction: column; gap: 10rpx; }
 .info-row { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; }
+.info-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; }
 .info-amount { font-weight: 600; }
 .card-actions {
   margin-top: $uni-spacing-sm; padding-top: $uni-spacing-sm;
@@ -395,7 +381,7 @@ onShow(() => { loadTransfers() })
 }
 .action-btn {
   flex: 1; height: 64rpx; border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   display: flex; align-items: center; justify-content: center;
   border: none;
 }
@@ -407,16 +393,16 @@ onShow(() => { loadTransfers() })
 /* MOBILE-32：权限预判态 —— 禁用观感 + 统一说明行（文案来自 BUTTON_HINTS，不出现权限码） */
 .action-btn[disabled] { opacity: .45; }
 .gate-hint { margin-top: $uni-spacing-xs; padding: 0 $uni-spacing-xs; }
-.gate-hint-text { font-size: 24rpx; color: $uni-gray-500; line-height: 1.4; }
+.gate-hint-text { font-size: $zx-font-caption; color: $uni-gray-500; line-height: 1.4; }
 .list-footer { display: flex; justify-content: center; padding: 20rpx 0 40rpx; }
-.footer-text { font-size: 24rpx; color: $uni-gray-400; }
+.footer-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .empty-state {
   display: flex; flex-direction: column;
   align-items: center; padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
-.empty-hint { font-size: 24rpx; color: $uni-gray-400; margin-top: 12rpx; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
+.empty-hint { font-size: $zx-font-caption; color: $uni-gray-400; margin-top: 12rpx; }
 .safe-bottom { height: 40rpx; }
 
 /* MOBILE-32：新建按钮的权限预判禁用观感 */

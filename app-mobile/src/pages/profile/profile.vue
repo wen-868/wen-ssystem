@@ -2,25 +2,23 @@
   <scroll-view class="profile-page" scroll-y>
     <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
     <page-header title="我的" :show-back="false" />
-    <!-- 用户卡 -->
-    <view class="prof-card">
-      <view class="prof-avatar" @tap="navigateTo('/pages/profile/edit')">
-        <image v-if="userStore.user?.avatar" class="avatar-img" :src="userStore.user.avatar" mode="aspectFill" />
-        <view v-else class="avatar-placeholder">
-          <text class="avatar-text">{{ initialChar }}</text>
+    <!-- 账号卡：整卡可点，进入账号设置 -->
+    <view class="prof-card prof-card--account" @tap="openAccountSettings">
+      <view class="prof-account-body">
+        <view class="prof-avatar">
+          <image v-if="userStore.user?.avatar" class="avatar-img" :src="userStore.user.avatar" mode="aspectFill" />
+          <view v-else class="avatar-placeholder">
+            <text class="avatar-text">{{ initialChar }}</text>
+          </view>
         </view>
-      </view>
-      <view class="prof-info">
-        <text class="prof-name">{{ userName }}</text>
-        <view class="prof-role-row">
-          <text class="prof-role">{{ roleText }}</text>
-          <text class="prof-id" v-if="userStore.user?.id">ID: {{ userStore.user.id }}</text>
+        <view class="prof-info">
+          <text class="prof-name">{{ accountLineName }}</text>
+          <text class="prof-store">{{ accountLineSub }}</text>
         </view>
-        <text class="prof-store">{{ storeName }}</text>
-      </view>
-      <view class="prof-status" :class="{ 'prof-status--closed': !isOpenNow }">
-        <text class="prof-status-dot"></text>
-        <text class="prof-status-text">{{ businessStatusText }}</text>
+        <view class="prof-status" :class="{ 'prof-status--closed': !isOpenNow }">
+          <text class="prof-status-dot"></text>
+          <text class="prof-status-text">{{ businessStatusText }}</text>
+        </view>
       </view>
     </view>
 
@@ -43,7 +41,6 @@
           <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-store.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">企业信息</text>
-            <text class="li-desc">{{ storeName || '企业资料、门店与仓库' }}</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -52,16 +49,14 @@
           <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-staff.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">员工管理</text>
-            <text class="li-desc">在职员工管理</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
-        <!-- S3-230 入口权限门：角色管理写调用面（/api/admin/system/roles*），码 system:role:create|edit -->
+        <!-- S3-230 入口权限门：岗位管理写调用面（/api/admin/system/roles*），码 system:role:create|edit -->
         <view class="list-item" v-if="canEntry('role-entry')" @tap="navigateTo('/pages-sub/admin/roles/roles')">
           <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-staff.svg" mode="aspectFit" /></view>
           <view class="li-body">
-            <text class="li-title">角色管理</text>
-            <text class="li-desc">角色与权限分配</text>
+            <text class="li-title">岗位管理</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -69,7 +64,6 @@
           <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-clock.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">营业时间</text>
-            <text class="li-desc">{{ businessHours || '暂未设置营业时间' }}</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -84,7 +78,6 @@
           <view class="li-ico li-ico--blue"><image class="li-ico-img" src="/static/icons/prf-setting.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">系统设置</text>
-            <text class="li-desc">打印、权限、通知设置</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -92,7 +85,6 @@
           <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-consume.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">消息推送</text>
-            <text class="li-desc">订单、库存、系统消息中心</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -100,7 +92,6 @@
           <view class="li-ico li-ico--blue"><image class="li-ico-img" src="/static/icons/prf-service.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">客服帮助</text>
-            <text class="li-desc">在线客服 · 帮助中心</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -108,7 +99,6 @@
           <view class="li-ico li-ico--ai"><text class="li-ico-text ai">AI</text></view>
           <view class="li-body">
             <text class="li-title">AI 设置</text>
-            <text class="li-desc">AI 助手模型与参数配置</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
@@ -116,17 +106,19 @@
           <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-close.svg" mode="aspectFit" /></view>
           <view class="li-body">
             <text class="li-title">关于</text>
-            <text class="li-desc">智享全链</text>
           </view>
           <text class="li-arrow">›</text>
         </view>
       </view>
     </view>
 
-    <!-- 退出登录 -->
+    <!-- 退出登录：行内二次确认，不弹系统确认框 -->
     <view class="logout-section">
       <view class="logout-btn" @tap="handleLogout">
-        <text class="logout-text">退出登录</text>
+        <text class="logout-text">{{ logoutConfirmVisible ? '确认退出' : '退出登录' }}</text>
+      </view>
+      <view v-if="logoutConfirmVisible" class="logout-confirm" @tap.stop>
+        <text class="logout-confirm-text">将同时清除本机记住的账号密码，下次需重新输入。再点一次确认退出。</text>
       </view>
     </view>
 
@@ -136,14 +128,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import AppTabBar from '@/components/app-tab-bar.vue'
-// S3-230 入口权限门：员工/角色管理入口、库存预警/对账快捷入口按码显隐
+// S3-230 入口权限门：员工/岗位管理入口、库存预警/对账快捷入口按码显隐
 import { usePermissionGate } from '@/composables/usePermissionGate'
-import { storesApi } from '@/api/modules/stores'
-import { sysConfigApi, type TenantInfo } from '@/api/modules/sys-config'
-import manifest from '@/manifest.json'
+import { retailShopApi } from '@/api/modules/retail-shop'
+import { sysConfigApi } from '@/api/modules/sys-config'
 import {
   AI_BG_SOFT,
   AI_TAB_ACTIVE,
@@ -162,6 +154,7 @@ const { canEntry } = usePermissionGate()
 
 const userName = computed(() => userStore.user?.realName || userStore.user?.name || '未登录')
 const storeName = computed(() => userStore.user?.storeName || '')
+const companyName = ref('')
 
 const initialChar = computed(() => {
   const name = userName.value
@@ -177,6 +170,17 @@ const roleText = computed(() => {
   }
   const roles = userStore.user?.roles
   return roles && roles.length > 0 ? map[roles[0]] || roles[0] : ''
+})
+
+/** 账号卡两行：第一行姓名，第二行公司名称；不再显示岗位/ID/说明文字 */
+const accountLineName = computed(() => {
+  if (roleText.value === '超级管理员') return userName.value
+  return roleText.value || userName.value
+})
+
+const accountLineSub = computed(() => {
+  if (roleText.value === '超级管理员') return companyName.value || storeName.value
+  return userName.value
 })
 
 /** 「我的」页快捷入口：`gate` = 入口权限门 id（S3-230，注册表 config/permission-gates.ts） */
@@ -197,7 +201,7 @@ const shortcuts = computed<ProfileShortcut[]>(() =>
       { icon: '/static/icons/prf-todo.svg', label: '库存预警', path: '/pages-sub/product/stock-warning/stock-warning', bg: AI_BG_SOFT, color: AI_TAB_ACTIVE, gate: 'fx-stock-warning' },
       // 对账页写调用面：POST /api/admin/reconciliation/{customer,supplier}/:id/confirm ⇒ 码 report:finance
       { icon: '/static/icons/prf-recon.svg', label: '对账', path: '/pages-sub/finance/reconciliation/reconciliation', bg: AI_BG_SOFT, color: AI_TAB_ACTIVE, gate: 'fin-recon-confirm' },
-      { icon: '/static/icons/prf-print.svg', label: '单据打印', path: '/pages-sub/admin/print/print-records', bg: AI_BG_SOFT, color: AI_TAB_ACTIVE },
+      { icon: '/static/icons/prf-print.svg', label: '打印设置', path: '/pages-sub/admin/print/print-settings', bg: AI_BG_SOFT, color: AI_TAB_ACTIVE },
     ] as ProfileShortcut[]
   ).filter((item) => !item.gate || canEntry(item.gate))
 )
@@ -228,44 +232,26 @@ const businessStatusText = computed(() => {
   if (!businessHours.value) return '未设置'
   return isOpenNow.value ? '营业中' : '休息中'
 })
-const tenantContact = ref<TenantInfo | null>(null)
-const appVersion = (manifest as any)?.versionName || ''
-
 async function loadProfileExtras() {
-  if (userStore.storeId) {
-    try {
-      const store = await storesApi.detail(userStore.storeId)
-      businessHours.value = (store as any)?.businessHours || ''
-    } catch {
-      businessHours.value = ''
-    }
-  }
   try {
-    tenantContact.value = await sysConfigApi.getTenantInfo()
+    const [config, tenant] = await Promise.all([
+      retailShopApi.get().catch(() => null),
+      sysConfigApi.getTenantInfo().catch(() => null),
+    ])
+    businessHours.value = config?.businessHours || ''
+    companyName.value = tenant?.companyName || tenant?.companyShortName || ''
   } catch {
-    tenantContact.value = null
+    businessHours.value = ''
   }
 }
 
 function showBusinessHours() {
-  uni.showModal({
-    title: '营业时间',
-    content: businessHours.value
-      ? `门店营业时间：${businessHours.value}（可在门店管理中调整）`
-      : '暂未设置营业时间，可在门店管理中维护',
-    showCancel: false,
-  })
+  navigateTo('/pages-sub/admin/stores/business-hours')
 }
 
 function showCustomerService() {
-  const t = tenantContact.value
-  uni.showModal({
-    title: '客服帮助',
-    content: t?.contactMobile
-      ? `联系人：${t.contactPerson || '—'}\n电话：${t.contactMobile}\n帮助中心：https://www.onepan.cn`
-      : '帮助中心：https://www.onepan.cn（联系方式可在系统设置中维护）',
-    showCancel: false,
-  })
+  try { uni.setStorageSync('ai_chat_scene', 'service') } catch { /* 场景标记失败时仍进入普通 AI 页 */ }
+  uni.switchTab({ url: '/pages/ai-chat/ai-chat' })
 }
 
 function navigateTo(url: string) {
@@ -282,40 +268,36 @@ function goto(path: string) {
 
 /** AI 设置：跳转 AI 助手页（顶部模型选择/参数配置为真实功能） */
 function openAiSettings() {
-  navigateTo('/pages/ai-chat/ai-chat')
+  uni.switchTab({ url: '/pages/ai-chat/ai-chat' })
+}
+
+function openAccountSettings() {
+  navigateTo('/pages/profile/edit')
 }
 
 function showAbout() {
-  uni.showModal({
-    title: '关于',
-    content: `智享全链管理系统 v${appVersion}\n粤ICP备2026103101号-2A\n粤公网安备44030002015715号`,
-    showCancel: false,
-  })
+  navigateTo('/pages-sub/settings/about')
 }
 
 /**
  * 退出登录（S3-162：退出登录 ＝ 退出凭证的唯一出口）
  *
- * 二次确认文案**必须写明"将同时清除本机记住的账号密码"**——
- * 用户点下「退出」时会一并丢掉自己勾选「记住我」换来的零输入，
- * 这是不可逆的代价，不告知等于静默销毁用户数据。
- * 点「取消」则**不动任何东西**（不清凭据、不复位勾选态、不跳转）。
+ * 退出会同时清除本机记住的账号密码，采用「两段确认」替代系统弹窗：
+ * 第一次点击把行内提示展开，第二次点击「确认退出」才执行；
+ * 点击其它区域或再次点击退出收起提示，不清凭据、不复位勾选态、不跳转。
  */
+const logoutConfirmVisible = ref(false)
+
 function handleLogout() {
-  uni.showModal({
-    title: '退出登录',
-    content: '退出后将同时清除本机记住的账号密码，下次打开需重新输入。确定退出吗？',
-    confirmText: '确定退出',
-    cancelText: '取消',
-    success: (res) => {
-      if (res.confirm) {
-        userStore.logout()
-      }
-    }
-  })
+  if (!logoutConfirmVisible.value) {
+    logoutConfirmVisible.value = true
+    return
+  }
+  logoutConfirmVisible.value = false
+  userStore.logout()
 }
 
-onMounted(() => {
+onShow(() => {
   loadProfileExtras()
 })
 
@@ -324,25 +306,28 @@ onMounted(() => {
 <style lang="scss" scoped>
 .profile-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  padding-bottom: calc(136rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(136rpx + env(safe-area-inset-bottom));
 }
 
-/* 用户卡 */
-/* 用户卡（原稿：白卡 + 渐变蓝头像 + 深色文字 + 绿色营业徽章） */
+/* 账号管理卡（原稿用户卡升级：标题 + 账号信息 + 设置入口） */
 .prof-card {
   margin: $uni-spacing-base $uni-spacing-base 0;
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xl;
-  padding: 44rpx;
-  padding-top: calc(44rpx + var(--safe-top));
+  padding: 32rpx 36rpx;
   display: flex;
-  align-items: center;
-  gap: $uni-spacing-lg;
+  flex-direction: column;
+  gap: 20rpx;
   box-shadow: $uni-shadow-card;
   border: 1rpx solid $zx-black-30;
   position: relative;
   overflow: hidden;
+}
+
+.prof-account-body {
+  display: flex;
+  align-items: center;
+  gap: $uni-spacing-lg;
 }
 
 .prof-avatar {
@@ -366,7 +351,7 @@ onMounted(() => {
 }
 
 .avatar-text {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 800;
   color: $uni-color-primary;
 }
@@ -377,7 +362,7 @@ onMounted(() => {
 }
 
 .prof-name {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
   letter-spacing: -0.4rpx;
@@ -392,20 +377,20 @@ onMounted(() => {
 }
 
 .prof-role {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-weight: 500;
 }
 
 .prof-id {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-family: 'SF Mono', 'Fira Code', monospace;
 }
 
 .prof-store {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-top: 4rpx;
 }
@@ -439,18 +424,13 @@ onMounted(() => {
   height: 12rpx;
   border-radius: 50%;
   background: $zx-success-text;
-  animation: pulse-dot 2s infinite;
+  animation: zxPulseDot 2s infinite;
 }
 
 .prof-status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $zx-success-text;
   font-weight: 600;
-}
-
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
 }
 
 /* 快捷入口（原稿：统一蓝底浅蓝图标） */
@@ -486,7 +466,7 @@ onMounted(() => {
 }
 
 .ps-ico-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -496,7 +476,7 @@ onMounted(() => {
 }
 
 .ps-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   font-weight: 500;
 }
@@ -508,7 +488,7 @@ onMounted(() => {
 
 .prof-section-title {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-500;
   padding: 0 $uni-spacing-xs $uni-spacing-md;
@@ -560,7 +540,7 @@ onMounted(() => {
 }
 
 .li-ico-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
 }
 
@@ -570,7 +550,7 @@ onMounted(() => {
 }
 
 .li-ico-text.ai {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .li-body {
@@ -580,20 +560,13 @@ onMounted(() => {
 
 .li-title {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 500;
   color: $uni-text-color;
 }
 
-.li-desc {
-  display: block;
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  margin-top: 6rpx;
-}
-
 .li-arrow {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
 }
 
@@ -602,7 +575,7 @@ onMounted(() => {
   height: 36rpx;
   background: $uni-color-error;
   border-radius: 18rpx;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-text-color-inverse;
   display: flex;
   align-items: center;
@@ -631,9 +604,22 @@ onMounted(() => {
 }
 
 .logout-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-color-error;
   font-weight: 500;
+}
+
+.logout-confirm {
+  margin-top: 16rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background: $uni-color-error-soft;
+}
+
+.logout-confirm-text {
+  font-size: $zx-font-caption;
+  line-height: 1.5;
+  color: $uni-color-error;
 }
 
 .safe-bottom {

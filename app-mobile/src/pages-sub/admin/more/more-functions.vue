@@ -94,7 +94,7 @@ import {
 } from '@/constants/colors'
 
 /**
- * 角色可见性：共用 stores/menu.ts（functions.vue 与 more-functions.vue 同一份，不再各拉一次）；
+ * 岗位可见性：共用 stores/menu.ts（functions.vue 与 more-functions.vue 同一份，不再各拉一次）；
  * 判定口径见 config/function-menu.ts 的 isPageVisible（兼容态：code 精确命中 + 前缀回落）
  */
 const menuStore = useMenuStore()
@@ -157,8 +157,7 @@ onShow(() => {
 <style lang="scss" scoped>
 .more-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
 }
 
 /* 页头 */
@@ -182,14 +181,14 @@ onShow(() => {
 }
 
 .header-back-icon {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-600;
   line-height: 1;
   margin-top: -4rpx;
 }
 
 .header-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -212,13 +211,13 @@ onShow(() => {
 
 .mf-banner-text {
   flex: 1;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1.4;
 }
 
 .mf-banner-retry {
   flex-shrink: 0;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
 }
 
@@ -226,14 +225,14 @@ onShow(() => {
 .mf-banner-close {
   flex-shrink: 0;
   padding: 0 4rpx;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   line-height: 1;
   color: $uni-text-color-grey;
 }
 
 .mf-section-title {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-400;
   padding: 0 $uni-spacing-xs $uni-spacing-sm;
@@ -273,7 +272,7 @@ onShow(() => {
 }
 
 .mf-ico-text {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -283,7 +282,7 @@ onShow(() => {
 }
 
 .mf-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   font-weight: 500;
 }
@@ -324,7 +323,7 @@ onShow(() => {
 }
 
 .mf-li-ico-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
 }
 
@@ -340,20 +339,20 @@ onShow(() => {
 
 .mf-li-title {
   display: block;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color;
 }
 
 .mf-li-desc {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: 6rpx;
 }
 
 .mf-li-arrow {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
 }
 

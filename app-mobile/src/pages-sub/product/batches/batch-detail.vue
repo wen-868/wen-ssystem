@@ -17,8 +17,8 @@
             </view>
             <view class="product-info">
               <text class="product-name">{{ detail.productName }}</text>
-              <text class="product-sku">SKU: {{ detail.skuId }}</text>
-              <text class="batch-no">批次号: {{ detail.batchNo }}</text>
+              <text class="product-sku">规格编号 {{ detail.skuId }}</text>
+              <text class="batch-no">批次号 {{ detail.batchNo }}</text>
             </view>
           </view>
         </view>
@@ -75,7 +75,7 @@
                 </view>
                 <view class="record-detail">
                   <text class="record-quantity" :class="record.type === 'in' ? 'quantity-in' : 'quantity-out'">{{ record.type === 'in' ? '+' : '-' }}{{ record.quantity }}</text>
-                  <text class="record-remaining">剩余: {{ record.remaining }}</text>
+                  <text class="record-remaining">剩余 {{ record.remaining }}</text>
                 </view>
               </view>
             </view>
@@ -105,7 +105,7 @@ async function loadDetail() {
   const id = Number(currentPage.options?.id)
   
   if (!id) {
-    uni.showToast({ title: '参数错误', icon: 'none' })
+    uni.showToast({ title: '缺少必要信息，请返回重试', icon: 'none' })
     return
   }
 
@@ -128,8 +128,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .batch-detail-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .page-header {
   display: flex;
@@ -149,12 +148,12 @@ onMounted(() => {
 }
 
 .back-icon {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   color: $uni-gray-700;
 }
 
 .page-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -187,7 +186,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -224,7 +223,7 @@ onMounted(() => {
 }
 
 .placeholder-icon {
-  font-size: 56rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-300;
 }
 
@@ -236,20 +235,20 @@ onMounted(() => {
 }
 
 .product-name {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
 }
 
 .product-sku {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   margin-bottom: $uni-spacing-xs;
 }
 
 .batch-no {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
 }
 
@@ -268,19 +267,19 @@ onMounted(() => {
 }
 
 .info-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: $uni-spacing-xs;
 }
 
 .info-value {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .expiry-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .expiry-warning {
@@ -291,7 +290,7 @@ onMounted(() => {
   display: inline-flex;
   padding: 6rpx 16rpx;
   border-radius: 8rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   align-self: flex-start;
 }
 
@@ -317,12 +316,12 @@ onMounted(() => {
 }
 
 .time-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .time-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -359,7 +358,7 @@ onMounted(() => {
 
 .icon-in text {
   color: $uni-color-success;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
 }
 
@@ -369,7 +368,7 @@ onMounted(() => {
 
 .icon-out text {
   color: $uni-color-error;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
 }
 
@@ -385,13 +384,13 @@ onMounted(() => {
 }
 
 .record-type {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .record-time {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -402,7 +401,7 @@ onMounted(() => {
 }
 
 .record-quantity {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 
@@ -415,7 +414,7 @@ onMounted(() => {
 }
 
 .record-remaining {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 

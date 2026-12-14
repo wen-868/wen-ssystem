@@ -131,8 +131,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .records-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .record-list {
   padding: $uni-spacing-sm $uni-spacing-lg;
@@ -154,13 +153,13 @@ onMounted(() => {
 }
 
 .record-name {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .record-mobile {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -175,13 +174,13 @@ onMounted(() => {
 }
 
 .info-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   width: 140rpx;
 }
 
 .info-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -196,13 +195,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -212,7 +211,7 @@ onMounted(() => {
 }
 
 .load-more-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 

@@ -73,8 +73,32 @@
     <!-- 客户端下载 -->
     <section id="download" class="section download-section">
       <div class="container">
-        <h2 class="section-title">电脑客户端下载</h2>
-        <p class="section-subtitle">智享全链管理系统电脑客户端，集成工作台、收银台与打印能力，支持 Windows 全平台架构</p>
+        <h2 class="section-title">客户端下载</h2>
+        <p class="section-subtitle">电脑端与安卓手机端全覆盖，扫码或点击即可获取智享全链客户端</p>
+
+        <div class="mobile-download-card">
+          <a :href="downloads.mobile" class="mobile-qr-link" aria-label="扫码下载智享全链安卓客户端">
+            <img
+              src="/mobile-download-qr.png"
+              alt="智享全链安卓客户端下载二维码"
+              class="mobile-qr-img"
+              width="720"
+              height="720"
+            />
+          </a>
+          <div class="mobile-download-copy">
+            <span class="mobile-download-badge">手机端 · Android</span>
+            <h3>扫码下载移动商家端</h3>
+            <p>用手机扫码下载安装智享全链 Android 客户端，随时处理开单、商品、库存、客户与经营数据。</p>
+            <div class="mobile-download-actions">
+              <a :href="downloads.mobile" class="btn btn-primary">直接下载 APK</a>
+              <a :href="downloads.mobileWeb" class="btn btn-outline" target="_blank" rel="noopener">打开网页版</a>
+            </div>
+            <p class="mobile-download-meta">版本 1.0.0 · 约 20.5MB · 微信扫码时请选择“在浏览器打开”</p>
+          </div>
+        </div>
+
+        <h3 class="download-group-title">电脑客户端</h3>
         <div class="download-grid">
           <a :href="downloads.x64" class="download-card" target="_blank" rel="noopener">
             <div class="download-icon">🖥️</div>
@@ -95,7 +119,7 @@
             <span class="btn btn-primary">下载安装包</span>
           </a>
         </div>
-        <p class="download-tip">安装包约 100MB+，请根据电脑系统架构选择对应版本下载安装</p>
+        <p class="download-tip">电脑安装包约 100MB+，请根据电脑系统架构选择对应版本下载安装</p>
       </div>
     </section>
 
@@ -204,6 +228,8 @@ const solutions = [
 ];
 
 const downloads = {
+  mobile: "/downloads/app-mobile/1.0.0/zhixiang-app-1.0.0.apk",
+  mobileWeb: "https://m.onepan.cn",
   x64: "/downloads/zhixiang-client-0.1.0-x64-setup.exe",
   ia32: "/downloads/zhixiang-client-0.1.0-ia32-setup.exe",
   arm64: "/downloads/zhixiang-client-0.1.0-arm64-setup.exe",

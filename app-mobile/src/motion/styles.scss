@@ -1,0 +1,463 @@
+/**
+ * 全局动效主题（唯一出处）
+ *
+ * 所有全局时长、缓动、关键帧、交互选择器都集中在这里。
+ * 换主题只改本文件与 motion/tokens.ts，页面不再各自定义动画。
+ */
+
+/* ===== 全局动效层（对齐《移动端动画交互规范》）=====
+   只放全局 token / 关键帧 / 通用交互，不覆盖页面自身业务样式。
+   页面自带的 scoped 样式优先级更高，页面需要特异动画时仍可单独覆盖。 */
+page,
+:root {
+  --zx-motion-micro: 120ms;
+  --zx-motion-fast: 150ms;
+  --zx-motion-base: 200ms;
+  --zx-motion-enter: 280ms;
+  --zx-motion-leave: 180ms;
+  --zx-motion-slow: 320ms;
+  --zx-motion-stagger: 30ms;
+  --zx-ease-out: cubic-bezier(.215, .61, .355, 1);
+  --zx-ease-enter: cubic-bezier(.22, .61, .36, 1);
+  --zx-ease-inout: cubic-bezier(.645, .045, .355, 1);
+  --zx-ease-page: cubic-bezier(.32, .72, 0, 1);
+  --zx-ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --zx-ease-spring-soft: cubic-bezier(.22, 1, .36, 1);
+}
+
+@keyframes zxPageIn {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@keyframes zxCardIn {
+  from { opacity: .35; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes zxBadgePop {
+  from { opacity: .5; transform: scale(.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes zxTabOn {
+  from { opacity: .7; transform: scale(.96) translateY(1px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zxModalItemIn {
+  from { opacity: .35; transform: translateY(9px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zxOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes zxSheetIn {
+  from { opacity: .55; transform: translateY(22px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zxDialogIn {
+  from { opacity: .55; transform: scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zxRipple {
+  to { transform: scale(2.4); opacity: 0; }
+}
+
+/* #ifndef MP-WEIXIN */
+/* 移动端点击反馈：去掉系统灰块，统一由主题中心按压/涟漪承接 */
+button,
+uni-button,
+[class$="-btn"],
+[class$="-card"],
+[class$="-item"],
+[class$="-tab"],
+[class$="-chip"],
+[class$="-pill"],
+[class$="-action"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* 页面入场：所有页面统一淡入上移，避免直接闪出 */
+uni-page-body {
+  animation: zxPageIn var(--zx-motion-enter) var(--zx-ease-enter) both;
+}
+
+/* 卡片/列表项/分区/摘要/空态入场：统一使用商品页同款 zxCardIn（上浮8px + 错峰30ms）
+   排除 uni-* 内置组件（如选择器内部 item），避免无意义批量动画。 */
+uni-page-body [class*="-card"]:not([class*="uni-"]),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]),
+uni-page-body [class*="-section"]:not([class*="uni-"]),
+uni-page-body [class*="-summary"]:not([class*="uni-"]),
+uni-page-body [class*="-empty"]:not([class*="uni-"]),
+uni-page-body .zx-card,
+uni-page-body .home-data,
+uni-page-body .home-progress,
+uni-page-body .home-todos,
+uni-page-body .home-chart,
+uni-page-body .pd-group {
+  animation: zxCardIn var(--zx-motion-enter) var(--zx-ease-enter) backwards;
+}
+uni-page-body [class*="-card"]:not([class*="uni-"]),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]),
+uni-page-body [class*="-tile"]:not([class*="uni-"]),
+uni-page-body [class*="-filter"]:not([class*="uni-"]),
+uni-page-body [class*="-segment"]:not([class*="uni-"]),
+uni-page-body [class*="-icon-btn"]:not([class*="uni-"]) {
+  transition:
+    transform var(--zx-motion-micro) var(--zx-ease-out),
+    background-color var(--zx-motion-fast) var(--zx-ease-out),
+    border-color var(--zx-motion-fast) var(--zx-ease-out),
+    box-shadow var(--zx-motion-fast) var(--zx-ease-out),
+    color var(--zx-motion-fast) var(--zx-ease-out),
+    opacity var(--zx-motion-fast) var(--zx-ease-out);
+}
+uni-page-body [class*="-card"]:not([class*="uni-"]):active,
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):active,
+uni-page-body [class*="-tile"]:not([class*="uni-"]):active,
+uni-page-body [class*="-filter"]:not([class*="uni-"]):active {
+  transform: scale(.985);
+}
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(2),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(2),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(2) { animation-delay: var(--zx-motion-stagger); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(3),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(3),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(3) { animation-delay: calc(var(--zx-motion-stagger) * 2); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(4),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(4),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(4) { animation-delay: calc(var(--zx-motion-stagger) * 3); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(5),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(5),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(5) { animation-delay: calc(var(--zx-motion-stagger) * 4); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(6),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(6),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(6) { animation-delay: calc(var(--zx-motion-stagger) * 5); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(7),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(7),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(7) { animation-delay: calc(var(--zx-motion-stagger) * 6); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(8),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(8),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(8) { animation-delay: calc(var(--zx-motion-stagger) * 7); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(9),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(9),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(9) { animation-delay: calc(var(--zx-motion-stagger) * 8); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(10),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(10),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(10) { animation-delay: calc(var(--zx-motion-stagger) * 9); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(11),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(11),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(11) { animation-delay: calc(var(--zx-motion-stagger) * 10); }
+uni-page-body [class*="-card"]:not([class*="uni-"]):nth-child(12),
+uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]):nth-child(12),
+uni-page-body [class*="-section"]:not([class*="uni-"]):nth-child(12) { animation-delay: calc(var(--zx-motion-stagger) * 11); }
+
+/* 主题中心统一开关：默认开启子元素错峰入场；只有显式关闭时才禁用。
+   注意：不能反过来用“缺少 class 就禁用”，App 端 onLaunch 没有 document，
+   会导致真机所有卡片/分区动画全部失效。 */
+html.zx-page-child-disabled uni-page-body [class*="-card"]:not([class*="uni-"]),
+html.zx-page-child-disabled uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]),
+html.zx-page-child-disabled uni-page-body [class*="-section"]:not([class*="uni-"]),
+html.zx-page-child-disabled uni-page-body [class*="-summary"]:not([class*="uni-"]),
+html.zx-page-child-disabled uni-page-body [class*="-empty"]:not([class*="uni-"]) {
+  animation: none !important;
+}
+
+/* 同类嵌套不再重复入场，避免父子容器叠加位移 */
+uni-page-body [class*="-card"] [class*="-card"],
+uni-page-body [class*="-item"] [class*="-item"],
+uni-page-body [class*="-section"] [class*="-section"] {
+  animation: none;
+}
+
+/* 弹层：遮罩先淡入，面板轻上浮；中弹窗单独用缩放 */
+[class$="-modal-mask"] {
+  animation: zxOverlayIn var(--zx-motion-base) var(--zx-ease-out) both;
+}
+[class$="-modal"] {
+  animation: zxSheetIn var(--zx-motion-enter) var(--zx-ease-spring-soft) both;
+}
+[class$="-modal"].cp-modal,
+[class$="-modal"].ex-modal {
+  animation-name: zxDialogIn;
+}
+/* 弹窗内部：标题/内容/操作逐层入场，避免整块闪出 */
+[class$="-modal"] > * {
+  animation: zxModalItemIn var(--zx-motion-enter) var(--zx-ease-enter) both;
+}
+[class$="-modal"] > *:nth-child(2) { animation-delay: 40ms; }
+[class$="-modal"] > *:nth-child(3) { animation-delay: 80ms; }
+[class$="-modal"] > *:nth-child(4) { animation-delay: 120ms; }
+
+/* 选中态 Tab：切换时轻弹，不再直接换色；普通 Tab 与 AI Tab 共用同一套 */
+[class*="-tab--active"],
+.tab-item--active,
+.tab-ai--active {
+  animation: zxTabOn var(--zx-motion-enter) var(--zx-ease-spring-soft) both;
+}
+
+/* TAB 栏文字/图标/中间 AI 按钮：统一由主题中心管理 */
+.tab-text {
+  transition:
+    color var(--zx-motion-base) var(--zx-ease-out),
+    transform var(--zx-motion-enter) var(--zx-ease-spring),
+    font-weight var(--zx-motion-base) var(--zx-ease-out);
+}
+.tab-icon-img {
+  transition: transform var(--zx-motion-enter) var(--zx-ease-spring);
+}
+.tab-item:active .tab-icon-img {
+  transform: scale(.88);
+}
+.tab-ai .ai-btn {
+  transition:
+    transform var(--zx-motion-enter) var(--zx-ease-spring),
+    box-shadow var(--zx-motion-base) var(--zx-ease-out);
+}
+
+/* 徽章/状态点：首次出现轻弹 */
+[class$="-badge"] {
+  animation: zxBadgePop var(--zx-motion-base) var(--zx-ease-spring) both;
+}
+
+/* 按钮：统一按压回弹，不改变颜色/圆角等既有视觉 */
+button,
+uni-button,
+.btn-primary,
+[class$="-save-btn"],
+[class$="-action--primary"],
+[class$="-add"],
+[class$="-btn"] {
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--zx-motion-micro) var(--zx-ease-out),
+    filter var(--zx-motion-micro) var(--zx-ease-out);
+}
+button:active,
+uni-button:active,
+.btn-primary:active,
+[class$="-save-btn"]:active,
+[class$="-action--primary"]:active,
+[class$="-add"]:active,
+[class$="-btn"]:active {
+  transform: scale(.97);
+}
+
+/* Tab / 胶囊 / 操作项：轻按反馈，不改变既有选中态配色 */
+[class$="-tab"],
+[class$="-chip"],
+[class$="-pill"],
+[class$="-action"] {
+  transition: transform var(--zx-motion-micro) var(--zx-ease-out),
+    color var(--zx-motion-fast) var(--zx-ease-out),
+    background-color var(--zx-motion-fast) var(--zx-ease-out);
+}
+[class$="-tab"]:active,
+[class$="-chip"]:active,
+[class$="-pill"]:active,
+[class$="-action"]:active {
+  transform: scale(.96);
+}
+
+/* 输入框聚焦保持自身样式：取消蓝色边框、外发光和浏览器焦点框 */
+input:focus,
+textarea:focus,
+.uni-input-input:focus,
+.uni-textarea-textarea:focus {
+  outline: none;
+  box-shadow: none;
+}
+.uni-switch-input,
+.uni-checkbox-input,
+.uni-radio-input {
+  transition: background-color var(--zx-motion-fast) var(--zx-ease-out),
+    border-color var(--zx-motion-fast) var(--zx-ease-out),
+    transform var(--zx-motion-micro) var(--zx-ease-out);
+}
+.uni-checkbox-input:active,
+.uni-radio-input:active {
+  transform: scale(.92);
+}
+
+/* 全局涟漪：由 App.vue 的 pointerdown 委托插入，不改页面结构 */
+.zx-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .45);
+  transform: scale(0);
+  pointer-events: none;
+  animation: zxRipple 560ms var(--zx-ease-out) forwards;
+  z-index: 1;
+}
+.zx-ripple--dark {
+  background: rgba(37, 99, 235, .18);
+}
+
+/* 功能图标触点扩散转场：由页面 JS 创建，圆形 clip-path 从图标中心展开 */
+/* 导航转场：View Transitions 直接对新页面内容做圆形展开，避免白屏遮罩 */
+::view-transition-old(root) {
+  animation-name: var(--zx-nav-old-anim, none);
+  animation-duration: var(--zx-motion-enter);
+  animation-timing-function: var(--zx-ease-enter);
+  animation-fill-mode: both;
+}
+::view-transition-new(root) {
+  animation-name: var(--zx-nav-new-anim, zxViewReveal);
+  animation-duration: var(--zx-motion-enter);
+  animation-timing-function: var(--zx-ease-enter);
+  animation-fill-mode: both;
+  will-change: clip-path;
+}
+@keyframes zxViewReveal {
+  from { clip-path: circle(0px at var(--zx-nav-x, 50%) var(--zx-nav-y, 50%)); }
+  to { clip-path: circle(var(--zx-nav-radius, 150vmax) at var(--zx-nav-x, 50%) var(--zx-nav-y, 50%)); }
+}
+@keyframes zxViewCollapse {
+  from { clip-path: circle(var(--zx-nav-radius, 150vmax) at var(--zx-nav-x, 50%) var(--zx-nav-y, 50%)); }
+  to { clip-path: circle(0px at var(--zx-nav-x, 50%) var(--zx-nav-y, 50%)); }
+}
+@keyframes zxViewFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes zxSelectSweep {
+  from { transform: translateX(-140%) skewX(-14deg); opacity: 0; }
+  28% { opacity: .9; }
+  to { transform: translateX(240%) skewX(-14deg); opacity: 0; }
+}
+
+/* 转场期间暂停页面内部入场，转场结束后由运行时直接结束这些动画，避免二次位移 */
+:is(html.zx-nav-transitioning) uni-page-body,
+:is(html.zx-nav-transitioning) uni-page-body [class*="-card"]:not([class*="uni-"]),
+:is(html.zx-nav-transitioning) uni-page-body [class*="-item"]:not([class*="uni-"]):not([data-zx-own-motion]):not([class*="tab-item"]),
+:is(html.zx-nav-transitioning) uni-page-body [class*="-section"]:not([class*="uni-"]),
+:is(html.zx-nav-transitioning) uni-page-body [class*="-summary"]:not([class*="uni-"]),
+:is(html.zx-nav-transitioning) uni-page-body [class*="-empty"]:not([class*="uni-"]),
+:is(html.zx-nav-transitioning) uni-page-body [class*="-tile"]:not([class*="uni-"]),
+:is(html.zx-nav-transitioning) uni-page-body [class*="-filter"]:not([class*="uni-"]) {
+  animation: none !important;
+}
+
+/* 页头返回键：全局即时按压反馈 */
+.zx-page-header__back {
+  transition: transform var(--zx-motion-micro) var(--zx-ease-out),
+    background-color var(--zx-motion-fast) var(--zx-ease-out);
+}
+.zx-page-header__back:active {
+  transform: scale(.9);
+}
+/* #endif */
+
+/* ===== 页面级通用动效工具 ===== */
+
+/* 图片原位展开（C14） */
+.zx-image-expand {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(10, 15, 25, .88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx;
+  cursor: zoom-out;
+}
+.zx-image-expand img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12rpx;
+}
+
+/* 扫码角呼吸（H2） */
+.zx-breath {
+  animation: zxCornerBreath 1.5s var(--zx-ease-inout) infinite;
+}
+@keyframes zxCornerBreath {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .5; }
+}
+
+/* 折叠码/多行展开（H7）：页面只加 zx-collapse + is-collapsed */
+.zx-collapse {
+  overflow: hidden;
+  max-height: var(--zx-collapse-open, 1200rpx);
+  transition: max-height var(--zx-motion-base) var(--zx-ease-inout),
+    opacity var(--zx-motion-fast) var(--zx-ease-out);
+}
+.zx-collapse.is-collapsed {
+  max-height: var(--zx-collapse-closed, 48rpx);
+  opacity: .88;
+}
+
+/* 扫码线（H1）：页面设置 --zx-scan-from / --zx-scan-to */
+@keyframes zxScanLine {
+  0% { top: var(--zx-scan-from, 12rpx); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { top: var(--zx-scan-to, 212rpx); opacity: 0; }
+}
+
+/* ===== 交互通用关键帧（唯一出处）=====
+   页面只引用 zx* 名称，不再各自定义 keyframes。 */
+@keyframes zxSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes zxShimmerSweep {
+  to { transform: translateX(100%); }
+}
+@keyframes zxShimmerBg {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@keyframes zxTypingBounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: .4; }
+  30% { transform: translateY(-8rpx); opacity: 1; }
+}
+@keyframes zxRecordingPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+@keyframes zxRecordingBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .3; }
+}
+@keyframes zxConversationIn {
+  from { transform: translateX(-100%); opacity: .6; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes zxChartPulse {
+  0%, 100% { opacity: .06; }
+  50% { opacity: .14; }
+}
+@keyframes zxPulseDot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .3; }
+}
+@keyframes zxProgressBreathe {
+  0%, 100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 $zx-primary-250; }
+  50% { transform: scale(1.08); opacity: .72; box-shadow: 0 0 0 8rpx $zx-primary-30; }
+}
+@keyframes zxProgressLabelBreathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .62; }
+}
+@keyframes zxFadeUp {
+  from { opacity: 0; transform: translate3d(0, 24rpx, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes zxQuickPrintDrop {
+  from { opacity: 0; transform: translateY(-12rpx) scaleY(.92); }
+  to { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+@keyframes zxQuickPrintItemIn {
+  from { opacity: 0; transform: translateY(-8rpx); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes zxAiBreathe {
+  0%, 100% { box-shadow: 0 8rpx 32rpx $zx-violet2-320; }
+  50% { box-shadow: 0 12rpx 56rpx $zx-violet3-600; }
+}
+@keyframes zxAiRing {
+  0% { transform: translate(-50%, -50%) scale(.88); opacity: .85; }
+  70% { transform: translate(-50%, -50%) scale(1.38); opacity: 0; }
+  100% { transform: translate(-50%, -50%) scale(1.38); opacity: 0; }
+}

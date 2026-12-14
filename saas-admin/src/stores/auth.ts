@@ -42,6 +42,15 @@ export function platformUserLabel(info: PlatformAdminInfo | null): string {
 /** 会话恢复结果（REHYDRATE-01） */
 export type RehydrateResult = 'ok' | 'no-token' | 'expired' | 'network-error'
 
+const LOCAL_DEV_TOKEN = 'local-dev-platform'
+const LOCAL_DEV_AUTH_KEY = 'platform_dev_auth'
+
+function isLocalDevHost(): boolean {
+  if (typeof window === 'undefined') return false
+  const host = String(window.location.hostname || '').toLowerCase()
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem('platform_token') || '')
   // CSRF 防护令牌：后端登录/ME 接口下发，写操作需注入 x-csrf-token header
@@ -141,6 +150,21 @@ export const useAuthStore = defineStore('auth', () => {
   async function rehydrate(force = false): Promise<RehydrateResult> {
     if (!force && adminInfo.value) return 'ok'
     if (!token.value) return 'no-token'
+    // 本地预览账号只在 loopback 生效；生产域名绝不会读取该分支。
+    if (isLocalDevHost() && token.value === LOCAL_DEV_TOKEN) {
+      try {
+        const raw = localStorage.getItem(LOCAL_DEV_AUTH_KEY)
+        const info = raw ? JSON.parse(raw) as PlatformAdminInfo : null
+        if (info && info.role === 'PLATFORM_SUPER_ADMIN') {
+          applyMeData(info)
+          return 'ok'
+        }
+      } catch {
+        // 损坏的本地开发态按过期处理，不保留半登录状态。
+      }
+      logout()
+      return 'expired'
+    }
     if (rehydrateInflight) return rehydrateInflight
     rehydrating.value = true
     rehydrateInflight = (async () => {
@@ -173,6 +197,7 @@ export const useAuthStore = defineStore('auth', () => {
     adminInfo.value = null
     localStorage.removeItem('platform_token')
     localStorage.removeItem('platform_csrf_token')
+    localStorage.removeItem(LOCAL_DEV_AUTH_KEY)
     // 退出即退出凭证：清除本机记住的账号口令，避免启动页再次自动带出/自动进入
     localStorage.removeItem('platform_cred')
   }

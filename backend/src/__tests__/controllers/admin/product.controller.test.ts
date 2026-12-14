@@ -200,6 +200,42 @@ describe("product.controller", () => {
     expect(ok).toHaveBeenCalled();
   });
 
+  it("updateProduct - 路由参数为 :id 时也必须传入真实 spuId（不得变成 NaN）", async () => {
+    (productService.updateProduct as any).mockResolvedValue({ spuId: 10 });
+    const req = mockReq({ params: { id: "10" }, body: { name: "新版商品" } });
+    const res = mockRes();
+    await updateProduct(req as any, res as any, vi.fn());
+    expect(productService.updateProduct).toHaveBeenCalledWith(10, { name: "新版商品" }, "t1");
+    expect(ok).toHaveBeenCalledWith({ spuId: 10 });
+  });
+
+  it("updateProduct - 非法商品 ID 返回 400 且不调用 service", async () => {
+    const req = mockReq({ params: { id: "NaN" }, body: { name: "x" } });
+    const res = mockRes();
+    await updateProduct(req as any, res as any, vi.fn());
+    expect(productService.updateProduct).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(fail).toHaveBeenCalledWith("商品ID无效", "400");
+  });
+
+  it("updateProductStatus - 路由参数为 :id 时也必须传入真实 spuId", async () => {
+    (productService.updateProductStatus as any).mockResolvedValue({ spuId: 10, status: "OFF_SALE" });
+    const req = mockReq({ params: { id: "10" }, body: { status: "OFF_SALE" } });
+    const res = mockRes();
+    await updateProductStatus(req as any, res as any, vi.fn());
+    expect(productService.updateProductStatus).toHaveBeenCalledWith(10, "OFF_SALE", "t1");
+    expect(ok).toHaveBeenCalled();
+  });
+
+  it("disableProduct - 路由参数为 :id 时也必须传入真实 spuId", async () => {
+    (productService.disableProduct as any).mockResolvedValue({ spuId: 10, name: "商品" });
+    const req = mockReq({ params: { id: "10" } });
+    const res = mockRes();
+    await disableProduct(req as any, res as any, vi.fn());
+    expect(productService.disableProduct).toHaveBeenCalledWith(10, "t1");
+    expect(ok).toHaveBeenCalled();
+  });
+
   it("updateProductPrice - user无id时使用默认值0", async () => {
     (productService.updateProductPrice as any).mockResolvedValue({ id: 1 });
     const req = mockReq({ params: { skuId: "1" }, body: { retailPrice: 200 }, user: {} });

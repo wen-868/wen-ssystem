@@ -101,6 +101,7 @@ function goBack(){ uni.navigateBack() }
 import { ref, reactive, onMounted } from 'vue'
 import { productsApi, type ProductInfo } from '@/api/modules/products'
 import { priceApi } from '@/api/modules/price'
+import { SYSTEM_PRICE_TYPES } from '@/constants/price-types'
 
 const keyword = ref('')
 const searching = ref(false)
@@ -114,13 +115,7 @@ const submitting = ref(false)
  * 五档系统价格（与 t_product_price 列一一对应）：核价页每档一行，
  * 当前价 + 建议价输入，均可独立核价（用户要求：系统内定义的价格都要能核价）
  */
-const priceTypes = [
-  { key: 'COST', label: '成本价', field: 'costPrice' as const },
-  { key: 'RETAIL', label: '零售价', field: 'retailPrice' as const },
-  { key: 'WHOLESALE', label: '批发价', field: 'wholesalePrice' as const },
-  { key: 'STORE', label: '门店价', field: 'storePrice' as const },
-  { key: 'MINIAPP', label: '小程序价', field: 'miniappPrice' as const },
-]
+const priceTypes = SYSTEM_PRICE_TYPES.map(({ priceType, label, key }) => ({ key: priceType, label, field: key }))
 
 /** 每档的建议价输入（键为 priceType，值为输入字符串） */
 const suggestions = reactive<Record<string, string>>({})
@@ -208,15 +203,14 @@ onMounted(() => {
 <style lang="scss" scoped>
 .review-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -232,10 +226,10 @@ onMounted(() => {
   border-radius: 36rpx;
   padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 /* 结果列表随整页文档滚动（不设 max-height，避免列表被截断看不到后面的商品） */
 .search-results {
   padding: 8rpx 24rpx;
@@ -250,11 +244,11 @@ onMounted(() => {
   margin-bottom: $uni-spacing-sm;
 }
 .result-info { display: flex; flex-direction: column; gap: 6rpx; flex: 1; margin-right: $uni-spacing-sm; }
-.result-name { font-size: 26rpx; color: $uni-gray-700; }
-.result-spec { font-size: 22rpx; color: $uni-gray-400; }
-.result-price { font-size: 28rpx; font-weight: 600; color: $uni-color-primary; }
+.result-name { font-size: $zx-font-body; color: $uni-gray-700; }
+.result-spec { font-size: $zx-font-caption; color: $uni-gray-400; }
+.result-price { font-size: $zx-font-body; font-weight: 600; color: $uni-color-primary; }
 .search-empty { padding: 60rpx 0; text-align: center; }
-.search-empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.search-empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 .form-section {
   margin: $uni-spacing-sm $uni-spacing-base 0;
   background: $uni-bg-color;
@@ -272,14 +266,14 @@ onMounted(() => {
   margin-bottom: $uni-spacing-md;
 }
 .selected-info { display: flex; flex-direction: column; gap: 6rpx; flex: 1; margin-right: $uni-spacing-sm; }
-.selected-name { font-size: 28rpx; font-weight: 600; color: $uni-gray-700; }
-.selected-spec { font-size: 22rpx; color: $uni-gray-400; }
-.selected-close { font-size: 24rpx; color: $uni-color-primary; }
+.selected-name { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-700; }
+.selected-spec { font-size: $zx-font-caption; color: $uni-gray-400; }
+.selected-close { font-size: $zx-font-caption; color: $uni-color-primary; }
 .form-item { padding: $uni-spacing-sm 0; border-bottom: 1rpx solid $uni-bg-color-grey; }
 .form-item:last-of-type { border-bottom: none; }
 .form-label {
   display: block;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-bottom: $uni-spacing-sm;
 }
@@ -297,9 +291,9 @@ onMounted(() => {
   align-items: center;
   margin-bottom: $uni-spacing-sm;
 }
-.price-row-name { font-size: 24rpx; color: $uni-gray-500; }
-.price-row-current { font-size: 24rpx; color: $uni-gray-400; }
-.current-num { font-size: 32rpx; font-weight: 700; color: $uni-gray-700; }
+.price-row-name { font-size: $zx-font-caption; color: $uni-gray-500; }
+.price-row-current { font-size: $zx-font-caption; color: $uni-gray-400; }
+.current-num { font-size: $zx-font-subtitle; font-weight: 700; color: $uni-gray-700; }
 .price-input-wrap {
   display: flex;
   align-items: center;
@@ -309,8 +303,8 @@ onMounted(() => {
   border-radius: $uni-border-radius-xs;
 }
 .price-input-wrap--disabled { opacity: 0.45; }
-.price-prefix { font-size: 28rpx; color: $uni-gray-400; margin-right: $uni-spacing-xs; }
-.price-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
+.price-prefix { font-size: $zx-font-body; color: $uni-gray-400; margin-right: $uni-spacing-xs; }
+.price-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
 .input-placeholder { color: $uni-gray-300; }
 .reason-textarea {
   width: 100%;
@@ -318,7 +312,7 @@ onMounted(() => {
   padding: $uni-spacing-md;
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -329,7 +323,7 @@ onMounted(() => {
   background: $uni-color-primary;
   color: $uni-text-color-inverse;
   border-radius: 40rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   border: none;
 }
 .submit-btn::after { border: none; }
@@ -339,6 +333,6 @@ onMounted(() => {
   align-items: center;
   padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-200; margin-bottom: $uni-spacing-sm; }
-.empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-200; margin-bottom: $uni-spacing-sm; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 </style>

@@ -23,7 +23,7 @@
     </view>
     <view class="banks-empty" v-else>
       <text class="banks-empty-text">暂无银行账户</text>
-      <text class="banks-empty-hint" v-if="pendingBackend">（后端 banks 接口对接中）</text>
+      <text class="banks-empty-hint" v-if="pendingBackend">（可稍后再补充）</text>
     </view>
 
     <!-- 添加银行账户弹层 -->
@@ -147,13 +147,13 @@ function remove(i: number) {
 }
 
 .banks-title {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-gray-500;
 }
 
 .banks-add {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-color-primary;
   padding: 6rpx 20rpx;
@@ -178,13 +178,13 @@ function remove(i: number) {
 }
 
 .bank-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color;
 }
 
 .bank-default {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 600;
   color: $uni-color-primary;
   background: $uni-color-primary-soft;
@@ -200,13 +200,13 @@ function remove(i: number) {
 }
 
 .bank-no {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-family: 'SF Mono', 'Fira Code', monospace;
 }
 
 .bank-owner {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -214,7 +214,7 @@ function remove(i: number) {
   position: absolute;
   right: 0;
   top: 20rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
   padding: 4rpx 16rpx;
 }
@@ -228,12 +228,12 @@ function remove(i: number) {
 }
 
 .banks-empty-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 
 .banks-empty-hint {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-300;
 }
 
@@ -256,7 +256,7 @@ function remove(i: number) {
 }
 
 .qa-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   margin-bottom: 28rpx;
   color: $uni-text-color;
@@ -272,7 +272,7 @@ function remove(i: number) {
 
 .f-label {
   width: 120rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   flex-shrink: 0;
 }
@@ -280,7 +280,7 @@ function remove(i: number) {
 .f-input {
   flex: 1;
   min-width: 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: left;
 }
@@ -299,7 +299,7 @@ function remove(i: number) {
   flex: 1;
   height: 88rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;

@@ -12,7 +12,7 @@
         "compilerVersion" : 3,
         "splashscreen" : {
             "alwaysShowBeforeRender" : true,
-            "waiting" : true,
+            "waiting" : false,
             "autoclose" : true,
             "delay" : 0
         },
@@ -56,18 +56,33 @@
             },
             "icons" : {
                 "android" : {
-                    "hdpi" : "static/icons/android/72.png",
-                    "xhdpi" : "static/icons/android/96.png",
-                    "xxhdpi" : "static/icons/android/144.png",
-                    "xxxhdpi" : "static/icons/android/192.png"
+                    "hdpi" : "static/icons/app/72x72.png",
+                    "xhdpi" : "static/icons/app/96x96.png",
+                    "xxhdpi" : "static/icons/app/144x144.png",
+                    "xxxhdpi" : "static/icons/app/192x192.png"
                 },
                 "ios" : {
-                    "appstore" : "static/icons/ios/appstore-1024.png",
+                    "appstore" : "static/icons/app/1024x1024.png",
                     "iphone" : {
-                        "app@2x" : "static/icons/ios/app-120.png",
-                        "app@3x" : "static/icons/ios/app-180.png",
-                        "spotlight@2x" : "static/icons/ios/spotlight-80.png",
-                        "spotlight@3x" : "static/icons/ios/spotlight-120.png"
+                        "app@2x" : "static/icons/app/120x120.png",
+                        "app@3x" : "static/icons/app/180x180.png",
+                        "spotlight@2x" : "static/icons/app/80x80.png",
+                        "spotlight@3x" : "static/icons/app/120x120.png",
+                        "notification@2x" : "static/icons/app/40x40.png",
+                        "notification@3x" : "static/icons/app/60x60.png",
+                        "settings@2x" : "static/icons/app/58x58.png",
+                        "settings@3x" : "static/icons/app/87x87.png"
+                    },
+                    "ipad" : {
+                        "app" : "static/icons/app/76x76.png",
+                        "app@2x" : "static/icons/app/152x152.png",
+                        "notification" : "static/icons/app/20x20.png",
+                        "notification@2x" : "static/icons/app/40x40.png",
+                        "proapp@2x" : "static/icons/app/167x167.png",
+                        "settings" : "static/icons/app/29x29.png",
+                        "settings@2x" : "static/icons/app/58x58.png",
+                        "spotlight" : "static/icons/app/40x40.png",
+                        "spotlight@2x" : "static/icons/app/80x80.png"
                     }
                 }
             },
@@ -87,7 +102,8 @@
             },
             "safeguard" : true,
             "splashscreen" : {
-                "useOriginalMsgbox" : true
+                "useOriginalMsgbox" : true,
+                "androidStyle" : "common"
             }
         },
         "networkTimeout" : {

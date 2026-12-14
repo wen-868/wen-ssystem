@@ -58,25 +58,25 @@
           <input v-if="showEdit" class="f-inp" v-model="editForm.shortName" placeholder="用于开单快速选择" placeholder-class="f-ph" />
           <text v-else class="f-value" :class="{ 'f-value--ph': !detail.shortName }">{{ detail.shortName || '用于开单快速选择' }}</text>
         </view>
-        <view class="chips-row">
-          <text class="chip-chip-label">分类</text>
-          <text
-            class="chip"
-            v-for="c in SUP_CATS"
-            :key="c"
-            :class="supplyTypeView === c ? 'chip--on' : ''"
-            @tap="showEdit && (editForm.supplyType = c)"
-          >{{ c }}</text>
+        <view class="f-row">
+          <text class="f-label">分类</text>
+          <picker
+            mode="selector"
+            :range="SUP_CATS"
+            :value="Math.max(0, SUP_CATS.indexOf(supplyTypeView))"
+            :disabled="!showEdit"
+            @change="onSupplyTypePick"
+          >
+            <view class="fs-value">
+              <text :class="{ 'ph': !supplyTypeView }">{{ supplyTypeView || '未分类' }}</text>
+              <text v-if="showEdit" class="fs-arrow">▾</text>
+            </view>
+          </picker>
         </view>
-      </view>
-
-      <!-- 3. 联系人信息 -->
-      <view class="pd-group">
-        <view class="pd-gtitle"><view class="gt-bar"></view><text>联系人信息</text></view>
         <view class="f-row">
           <text class="f-label">联系人</text>
           <input v-if="showEdit" class="f-inp" v-model="editForm.contactPerson" placeholder="姓名" placeholder-class="f-ph" />
-          <text v-else class="f-value" :class="{ 'f-value--ph': !detail.contactPerson }">{{ detail.contactPerson || '姓名' }}</text>
+          <text v-else class="f-value" :class="{ 'f-value--ph': !detail.contactPerson }">{{ detail.contactPerson || '未填写' }}</text>
         </view>
         <view class="f-row">
           <text class="f-label">手机号</text>
@@ -95,12 +95,38 @@
           <text class="f-label">邮箱</text>
           <text class="f-value">{{ primaryContact.email }}</text>
         </view>
+        <view class="f-row" v-if="!showEdit">
+          <text class="f-label">地址</text>
+          <text class="f-value" :class="{ 'f-value--ph': !fullAddressText }">{{ fullAddressText || '未填写地址' }}</text>
+        </view>
+        <block v-else>
+          <view class="f-row">
+            <text class="f-label">省份</text>
+            <input class="f-inp" v-model="editForm.province" placeholder="如 广东省" placeholder-class="f-ph" />
+          </view>
+          <view class="f-row">
+            <text class="f-label">城市</text>
+            <input class="f-inp" v-model="editForm.city" placeholder="如 广州市" placeholder-class="f-ph" />
+          </view>
+          <view class="f-row">
+            <text class="f-label">区县</text>
+            <input class="f-inp" v-model="editForm.district" placeholder="如 天河区" placeholder-class="f-ph" />
+          </view>
+          <view class="f-row">
+            <text class="f-label">详细地址</text>
+            <input class="f-inp" v-model="editForm.address" placeholder="街道、门牌号" placeholder-class="f-ph" />
+          </view>
+        </block>
       </view>
 
       <!-- 4. 结算信息（含结算银行卡，对齐原稿嵌套于组内） -->
       <view class="pd-group">
         <view class="pd-gtitle"><view class="gt-bar"></view><text>结算信息</text></view>
-        <view class="chips-row">
+        <view class="f-row" v-if="!showEdit">
+          <text class="f-label">结算方式</text>
+          <text class="f-value">{{ settlementLabel }}</text>
+        </view>
+        <view class="chips-row" v-if="showEdit">
           <text class="chip-chip-label">结算方式</text>
           <text
             class="chip"
@@ -108,7 +134,7 @@
             :key="opt.value"
             :class="[settlementType === opt.value ? 'chip--on' : '', opt.pending ? 'chip--pending' : '']"
             @tap="showEdit && !opt.pending && (editForm.settlementType = opt.value as any)"
-          >{{ opt.label }}{{ opt.pending ? '·待后端' : '' }}</text>
+          >{{ opt.label }}{{ opt.pending ? '·暂未开放' : '' }}</text>
         </view>
         <!-- 账期(天)：真实字段 settlement_day（原稿口径：月结/货到付款时显示账期天数；现结/预付隐藏） -->
         <view class="f-row" v-if="settlementType !== 'CASH' && settlementType !== 'PREPAY'">
@@ -123,12 +149,12 @@
         <!-- 付款方式：设计稿有（银行转账/现金/承兑汇票/支付宝/微信），后端 t_supplier 无 payment_method 列 → 占位不造假 -->
         <view class="f-row">
           <text class="f-label">付款方式</text>
-          <text class="f-value f-value--pending">后端对接中</text>
+          <text class="f-value f-value--pending">暂未填写</text>
         </view>
         <!-- 税号：设计稿有（统一社会信用代码），后端 t_supplier 无 tax_no 列 → 占位不造假 -->
         <view class="f-row">
           <text class="f-label">税号</text>
-          <text class="f-value f-value--pending">后端对接中</text>
+          <text class="f-value f-value--pending">暂未填写</text>
         </view>
 
         <!-- 结算银行卡：设计稿为「多张、可增删」；后端仅供应商行内单卡（真实数据）。
@@ -141,49 +167,23 @@
           title="结算银行卡"
           :pending-backend="!hasBank"
         />
-        <text class="bank-pending-tip" v-if="!hasBank">设计稿支持多张，后端多卡接口对接中，当前展示主卡</text>
+        <text class="bank-pending-tip" v-if="!hasBank">暂未添加结算银行卡</text>
       </view>
 
-      <!-- 5. 地址信息 -->
+      <!-- 备注（供应商无独立标签字段，分类已移除） -->
       <view class="pd-group">
-        <view class="pd-gtitle"><view class="gt-bar"></view><text>地址信息</text></view>
-        <view class="f-row">
-          <text class="f-label">省份</text>
-          <input v-if="showEdit" class="f-inp" v-model="editForm.province" placeholder="如 广东省" placeholder-class="f-ph" />
-          <text v-else class="f-value" :class="{ 'f-value--ph': !detail.province }">{{ detail.province || '如 广东省' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">城市</text>
-          <input v-if="showEdit" class="f-inp" v-model="editForm.city" placeholder="如 广州市" placeholder-class="f-ph" />
-          <text v-else class="f-value" :class="{ 'f-value--ph': !detail.city }">{{ detail.city || '如 广州市' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">区县</text>
-          <input v-if="showEdit" class="f-inp" v-model="editForm.district" placeholder="如 天河区" placeholder-class="f-ph" />
-          <text v-else class="f-value" :class="{ 'f-value--ph': !detail.district }">{{ detail.district || '如 天河区' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">详细地址</text>
-          <input v-if="showEdit" class="f-inp" v-model="editForm.address" placeholder="街道、门牌号" placeholder-class="f-ph" />
-          <text v-else class="f-value" :class="{ 'f-value--ph': !addrDetail }">{{ addrDetail || '街道、门牌号' }}</text>
-        </view>
-      </view>
-
-      <!-- 6. 标签与备注（标签取分类 supplyType，备注真实字段；行内编辑） -->
-      <view class="pd-group">
-        <view class="pd-gtitle"><view class="gt-bar"></view><text>标签与备注</text></view>
-        <view class="tag-box">
-          <view v-if="tags.length" class="tag-list">
-            <text class="tag-item" v-for="(t, i) in tags" :key="i">{{ t }}</text>
-          </view>
-          <view v-else class="bank-empty">
-            <text class="bank-empty-text">暂无标签</text>
-          </view>
-        </view>
-        <view class="f-row">
-          <text class="f-label">备注</text>
-          <input v-if="showEdit" class="f-inp" v-model="editForm.remark" placeholder="合作约定、对账日、配送要求等" placeholder-class="f-ph" />
-          <text v-else class="f-value" :class="{ 'f-value--ph': !detail.remark }">{{ detail.remark || '合作约定、对账日、配送要求等' }}</text>
+        <view class="pd-gtitle"><view class="gt-bar"></view><text>备注</text></view>
+        <view class="tag-field tag-field--remark">
+          <text class="f-label tag-field-label">备注</text>
+          <textarea
+            v-if="showEdit"
+            class="tag-remark-input"
+            v-model="editForm.remark"
+            placeholder="合作约定、对账日、配送要求等"
+            placeholder-class="f-ph"
+            :maxlength="200"
+          />
+          <text v-else class="tag-remark-text" :class="{ 'ph': !detail.remark }">{{ detail.remark || '暂未填写备注' }}</text>
         </view>
       </view>
 
@@ -195,7 +195,8 @@
             <text class="f-label f-label--auto">合作中</text>
             <text class="f-hint">停用后开单/采购单选不到该供应商，历史单据不受影响</text>
           </view>
-          <view class="sw" :class="isOn ? 'sw--on' : ''" @tap="toggleStatus"></view>
+          <view v-if="showEdit" class="sw" :class="isOn ? 'sw--on' : ''" @tap="toggleStatus"></view>
+          <text v-else class="st-badge" :class="isOn ? 'st-on' : 'st-off'">{{ isOn ? '合作中' : '已停用' }}</text>
         </view>
       </view>
 
@@ -260,7 +261,7 @@ const supplierId = ref<number>(0)
 const isNewSupplier = ref(false)
 const pageTitle = computed(() => {
   if (isNewSupplier.value) return '新增供应商'
-  return detail.value?.shortName || detail.value?.name || '供应商详情'
+  return '供应商详情'
 })
 const loading = ref(false)
 
@@ -294,6 +295,7 @@ const editStatusCls = computed(() => {
 const editForm = reactive<{
   name: string
   shortName: string
+  supplyType: string
   contactPerson: string
   contactMobile: string
   settlementType: 'CASH' | 'MONTHLY' | 'QUARTERLY'
@@ -304,13 +306,13 @@ const editForm = reactive<{
   bankAccountName: string
   address: string
   remark: string
-  supplyType: string
   province: string
   city: string
   district: string
 }>({
   name: '',
   shortName: '',
+  supplyType: '',
   contactPerson: '',
   contactMobile: '',
   settlementType: 'CASH',
@@ -321,14 +323,12 @@ const editForm = reactive<{
   bankAccountName: '',
   address: '',
   remark: '',
-  supplyType: '',
   province: '',
   city: '',
   district: '',
 })
 
 /** 原稿供应商分类 */
-const SUP_CATS = ['食品饮料', '日用百货', '生鲜果蔬', '粮油调味', '酒水饮品', '包装物料']
 watch(editForm, () => { editDirty.value = true }, { deep: true })
 
 /**
@@ -347,12 +347,31 @@ const settleDisplayOptions = computed<{ label: string; value: string; pending?: 
 })
 
 const isOn = computed(() => (detail.value?.status ?? 0) === 1)
-const settlementType = computed(() => (showEdit.value ? editForm.settlementType : detail.value?.settlementType) || '')
+const SUP_CATS = ['食品饮料', '日用百货', '生鲜果蔬', '粮油调味', '酒水饮品', '包装物料']
+
 const supplyTypeView = computed(() => (showEdit.value ? editForm.supplyType : detail.value?.supplyType) || '')
+function onSupplyTypePick(e: any) {
+  if (!showEdit.value) return
+  editForm.supplyType = SUP_CATS[Number(e.detail.value)] || ''
+}
+const settlementType = computed(() => (showEdit.value ? editForm.settlementType : detail.value?.settlementType) || '')
+const settlementLabel = computed(() => {
+  const hit = settleDisplayOptions.value.find((opt) => opt.value === settlementType.value)
+  return hit?.label || '未设置'
+})
 
 const avatarText = computed(() => (detail.value?.name || '供').charAt(0))
 
 const addrDetail = computed(() => detail.value?.address || '')
+const fullAddressText = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  const addr = (d.address || '').trim()
+  if (addr && ((d.province && addr.includes(d.province)) || (d.city && addr.includes(d.city)))) {
+    return addr
+  }
+  return [d.province, d.city, d.district, addr].filter(Boolean).join('')
+})
 
 const hasAddr = computed(() => {
   const d = detail.value
@@ -389,12 +408,6 @@ const bankAccounts = computed<BankAccount[]>({
   set() { /* noop */ },
 })
 
-/** 标签：以分类 supplyType 作为业务标签（后端无独立标签存储，不造假） */
-const tags = computed(() => {
-  const t = detail.value?.supplyType
-  return t ? [t] : []
-})
-
 const taxRateText = computed(() => {
   const r = Number(detail.value?.taxRate ?? 0)
   return r > 0 ? `${(r * 100).toFixed(1).replace(/\.0$/, '')}%` : ''
@@ -427,13 +440,13 @@ function statusLabelOf(s?: string, kind?: 'po' | 'ret'): string {
     if (/APPROV/.test(v)) return '已退货'
     if (/VOID|CANCEL/.test(v)) return '已作废'
     if (/PEND|WAIT|DRAFT/.test(v)) return '待审核'
-    return s
+    return '已记录'
   }
   if (/DRAFT/.test(v)) return '暂存'
   if (/APPROV|COMPLETED|RECEIVED|DONE/.test(v)) return '已完成'
   if (/PARTIAL/.test(v)) return '部分入库'
   if (/CANCEL|VOID/.test(v)) return '已取消'
-  return s
+  return '处理中'
 }
 
 // —— 历史单据（合并采购单 / 采购退货，对齐原稿 .doc-row） ——
@@ -507,6 +520,7 @@ function openEdit() {
   if (!d) return
   editForm.name = d.name || ''
   editForm.shortName = d.shortName || ''
+  editForm.supplyType = d.supplyType || ''
   editForm.contactPerson = d.contactPerson || ''
   editForm.contactMobile = d.contactMobile || ''
   editForm.settlementType = (d.settlementType as any) || 'CASH'
@@ -517,7 +531,6 @@ function openEdit() {
   editForm.bankAccountName = d.bankAccountName || ''
   editForm.address = d.address || ''
   editForm.remark = d.remark || ''
-  editForm.supplyType = d.supplyType || ''
   editForm.province = d.province || ''
   editForm.city = d.city || ''
   editForm.district = d.district || ''
@@ -535,8 +548,8 @@ async function submitEdit() {
       await supplierApi.create({
         name: editForm.name.trim(),
         shortName: editForm.shortName.trim() || undefined,
-        // 修复：此前硬编码 undefined，导致用户在「分类」chips 中的选择被静默丢弃
         supplyType: editForm.supplyType.trim() || undefined,
+        // 修复：此前硬编码 undefined，导致用户在「分类」chips 中的选择被静默丢弃
         contactPerson: editForm.contactPerson.trim() || undefined,
         contactMobile: editForm.contactMobile.trim() || undefined,
         settlementType: editForm.settlementType,
@@ -562,7 +575,6 @@ async function submitEdit() {
       bankAccountName: editForm.bankAccountName.trim() || undefined,
       address: editForm.address.trim() || undefined,
       remark: editForm.remark.trim() || undefined,
-      supplyType: editForm.supplyType.trim() || undefined,
       province: editForm.province.trim() || undefined,
       city: editForm.city.trim() || undefined,
       district: editForm.district.trim() || undefined,
@@ -656,6 +668,7 @@ onLoad((query: any) => {
     showEdit.value = true
     editForm.name = ''
     editForm.shortName = ''
+    editForm.supplyType = ''
     editForm.contactPerson = ''
     editForm.contactMobile = ''
     editForm.settlementType = 'MONTHLY'
@@ -666,7 +679,6 @@ onLoad((query: any) => {
     editForm.bankAccountName = ''
     editForm.address = ''
     editForm.remark = ''
-    editForm.supplyType = ''
     editForm.province = ''
     editForm.city = ''
     editForm.district = ''
@@ -687,8 +699,7 @@ onLoad((query: any) => {
 
 .supplier-detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
 }
 
 /* 分组卡片（对齐原稿 .pd-group） */
@@ -704,8 +715,8 @@ onLoad((query: any) => {
   align-items: center;
   gap: 14rpx;
   padding: 24rpx 32rpx 16rpx;
-  font-size: 24rpx;
-  font-weight: 700;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color-secondary;
 }
 .pd-gtitle--sub {
@@ -734,7 +745,7 @@ onLoad((query: any) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-text-color-inverse;
   flex-shrink: 0;
@@ -748,8 +759,8 @@ onLoad((query: any) => {
   margin-bottom: 8rpx;
 }
 .ov-name-text {
-  font-size: 34rpx;
-  font-weight: 700;
+  font-size: $zx-font-title;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -759,7 +770,7 @@ onLoad((query: any) => {
   display: flex;
   align-items: center;
   gap: 12rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   flex-wrap: wrap;
 }
@@ -768,7 +779,7 @@ onLoad((query: any) => {
   color: $uni-gray-400;
 }
 .ty-badge {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -776,7 +787,7 @@ onLoad((query: any) => {
 }
 .ty-sup { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .st-badge {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -797,20 +808,20 @@ onLoad((query: any) => {
 }
 .ov-si + .ov-si { border-left: 1rpx solid $uni-border-color-light; }
 .ov-sl {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-bottom: 4rpx;
   display: block;
 }
 .ov-sv {
-  font-size: 28rpx;
-  font-weight: 700;
+  font-size: $zx-card-value-font;
+  font-weight: $zx-info-weight;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
 }
 .ov-sv--blue { color: $uni-color-primary; }
 .ov-sv--warn { color: $zx-badge-warning-strong; }
-.ov-sv--sm { font-size: 24rpx; }
+.ov-sv--sm { font-size: $zx-font-caption; }
 .ov-sv.ph { color: $uni-gray-400; }
 
 /* chips */
@@ -823,7 +834,7 @@ onLoad((query: any) => {
   border-bottom: 1rpx solid $uni-border-color-light;
 }
 .chip-chip-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-right: 2rpx;
 }
@@ -831,7 +842,7 @@ onLoad((query: any) => {
   padding: 10rpx 24rpx;
   border-radius: $uni-border-radius-pill;
   background: $uni-bg-color-soft;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-500;
 }
@@ -847,7 +858,7 @@ onLoad((query: any) => {
 }
 /* 编辑状态徽标（对齐原稿详情头部：已保存 / 编辑中 / 未保存） */
 .hd-status {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -859,12 +870,78 @@ onLoad((query: any) => {
 .bank-pending-tip {
   display: block;
   padding: 12rpx 32rpx 24rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-placeholder;
   line-height: 1.5;
 }
 
 /* 字段行（对齐原稿 .f-row） */
+
+.tag-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 20rpx;
+  padding: 22rpx 32rpx;
+  border-bottom: 1rpx solid $uni-border-color-light;
+}
+.tag-field--remark { border-bottom: none; }
+.tag-field-label { padding-top: 4rpx; }
+.tag-content { flex: 1; min-width: 0; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.tag-item {
+  padding: 6rpx 16rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary-soft;
+  color: $uni-color-primary;
+  font-size: $zx-font-caption;
+  font-weight: 500;
+}
+.tag-empty { font-size: $zx-font-caption; color: $uni-gray-300; }
+.tag-remark-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 120rpx;
+  padding: 14rpx 18rpx;
+  border-radius: $uni-border-radius-base;
+  border: 1rpx solid $uni-border-color;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-caption;
+  line-height: 1.5;
+}
+.tag-remark-text {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-caption;
+  line-height: 1.6;
+  color: $uni-text-color-secondary;
+  word-break: break-all;
+}
+.chips-row { align-items: center; }
+.chip-chip-label { width: 176rpx; flex-shrink: 0; font-size: $zx-font-body; }
+.chips-row .chip { padding: 8rpx 18rpx; font-size: $zx-font-caption; line-height: 1.2; }
+
+.f-row picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.fs-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6rpx;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
+  color: $uni-text-color;
+}
+
+.fs-arrow {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
 .f-row {
   display: flex;
   align-items: flex-start;
@@ -876,7 +953,8 @@ onLoad((query: any) => {
 .f-row--static { align-items: center; }
 .f-label {
   width: 164rpx;
-  font-size: 27rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-500;
   flex-shrink: 0;
   padding-top: 1rpx;
@@ -885,18 +963,35 @@ onLoad((query: any) => {
 .f-value {
   flex: 1;
   min-width: 0;
-  font-size: 27rpx;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
   text-align: right;
   word-break: break-all;
 }
 .f-value.ph { color: $uni-gray-400; }
 .f-value--link { color: $uni-color-primary; }
+
+.f-inp {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: 60rpx;
+  box-sizing: border-box;
+  padding: 0 20rpx;
+  border-radius: $uni-border-radius-sm;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  text-align: right;
+}
+
+.f-ph { color: $uni-gray-300; }
 /* 后端字段未就绪时占位（不造假：明示对接中，不编造数据） */
 .f-value--pending { color: $uni-text-color-placeholder; }
 .f-flex { flex: 1; min-width: 0; }
 .f-hint {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-top: 4rpx;
   line-height: 1.4;
@@ -911,17 +1006,17 @@ onLoad((query: any) => {
   border-bottom: 1rpx solid $uni-border-color-light;
 }
 .bank-name {
-  font-size: 27rpx;
-  font-weight: 600;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
 }
 .bank-no {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-family: 'SF Mono', 'Fira Code', monospace;
 }
 .bank-owner {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 .bank-empty {
@@ -931,8 +1026,8 @@ onLoad((query: any) => {
   gap: 4rpx;
   padding: 20rpx 32rpx;
 }
-.bank-empty-text { font-size: 24rpx; color: $uni-gray-400; }
-.bank-empty-hint { font-size: 20rpx; color: $uni-gray-300; }
+.bank-empty-text { font-size: $zx-font-caption; color: $uni-gray-400; }
+.bank-empty-hint { font-size: $zx-font-micro; color: $uni-gray-300; }
 
 /* 标签（对齐原稿 .tag-box） */
 .tag-box {
@@ -947,7 +1042,7 @@ onLoad((query: any) => {
   border-radius: $uni-border-radius-sm;
   background: $uni-color-primary-soft;
   color: $uni-color-primary;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
 }
 
@@ -987,8 +1082,8 @@ onLoad((query: any) => {
 .doc-row:last-child { border-bottom: none; }
 .doc-main { flex: 1; min-width: 0; }
 .doc-no {
-  font-size: 27rpx;
-  font-weight: 700;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
 }
 .doc-sub {
@@ -996,11 +1091,11 @@ onLoad((query: any) => {
   align-items: center;
   gap: 16rpx;
   margin-top: 6rpx;
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 .dt-type {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 4rpx 14rpx;
   border-radius: $uni-border-radius-pill;
@@ -1009,13 +1104,13 @@ onLoad((query: any) => {
 .dt-sale { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .dt-refund { background: $uni-color-warning-soft; color: $uni-color-warning; }
 .doc-amt {
-  font-size: 28rpx;
-  font-weight: 700;
+  font-size: $zx-card-value-font;
+  font-weight: $zx-info-weight;
   font-family: 'SF Mono', 'Fira Code', monospace;
   flex-shrink: 0;
 }
 .doc-che {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
   flex-shrink: 0;
 }
@@ -1023,7 +1118,7 @@ onLoad((query: any) => {
 .empty {
   padding: 48rpx 40rpx;
   text-align: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -1041,17 +1136,16 @@ onLoad((query: any) => {
   border: 4rpx solid $uni-gray-200;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-.loading-text { font-size: 24rpx; color: $uni-gray-400; }
+.loading-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .empty-state {
   padding: 160rpx 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 
 .safe-bottom { height: 40rpx; }
 
@@ -1072,7 +1166,7 @@ onLoad((query: any) => {
   flex: 1;
   height: 88rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1105,7 +1199,7 @@ onLoad((query: any) => {
   box-sizing: border-box;
 }
 .panel-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   margin-bottom: 28rpx;
   color: $uni-text-color;
@@ -1114,7 +1208,7 @@ onLoad((query: any) => {
 .form-item { margin-bottom: 24rpx; }
 .form-label {
   display: block;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   margin-bottom: 12rpx;
 }
@@ -1125,7 +1219,7 @@ onLoad((query: any) => {
   background: $uni-bg-color-soft;
   border-radius: $uni-border-radius-sm;
   padding: 0 24rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   box-sizing: border-box;
 }
@@ -1136,7 +1230,7 @@ onLoad((query: any) => {
   background: $uni-bg-color-soft;
   border-radius: $uni-border-radius-sm;
   padding: 20rpx 24rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   box-sizing: border-box;
   line-height: 1.4;
@@ -1150,7 +1244,7 @@ onLoad((query: any) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   border: 2rpx solid transparent;
 }
@@ -1165,7 +1259,7 @@ onLoad((query: any) => {
   flex: 1;
   height: 88rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;

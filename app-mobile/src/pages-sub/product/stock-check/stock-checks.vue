@@ -1,6 +1,12 @@
 <template>
   <view class="stock-checks-page">
-    <page-header title="库存盘点" @back="goBack" />
+    <page-header title="盘点调拨" @back="goBack" />
+
+    <!-- 盘点 / 调拨双业务入口：功能中心「盘点调拨」不再只落到盘点 -->
+    <view class="biz-tabs">
+      <view class="biz-tab biz-tab--active">库存盘点</view>
+      <view class="biz-tab" @tap="goTransfer">门店调拨</view>
+    </view>
 
     <!-- 统计卡片 -->
     <view class="stats-row">
@@ -51,7 +57,7 @@
           <text class="check-title">{{ item.title }}</text>
           <view class="info-row">
             <text class="info-label">商品数</text>
-            <text class="info-value">{{ item.totalCount ?? '--' }}</text>
+            <text class="info-value">{{ item.totalCount ?? '暂无' }}</text>
           </view>
           <view class="info-row" v-if="item.diffCount != null">
             <text class="info-label">差异数</text>
@@ -59,18 +65,18 @@
           </view>
           <view class="info-row">
             <text class="info-label">盘点人</text>
-            <text class="info-value">{{ item.operatorName || '--' }}</text>
+            <text class="info-value">{{ item.operatorName || '暂无' }}</text>
           </view>
           <view class="info-row">
             <text class="info-label">创建时间</text>
-            <text class="info-value">{{ item.createdAt || '--' }}</text>
+            <text class="info-value">{{ item.createdAt || '暂无' }}</text>
           </view>
         </view>
       </view>
 
       <view class="load-more" v-if="list.length > 0">
         <text class="load-more-text" v-if="loadingMore">加载中...</text>
-        <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+        <text class="load-more-text" v-else-if="noMore">没有更多了</text>
       </view>
       <view class="safe-bottom"></view>
     </scroll-view>
@@ -88,6 +94,10 @@
 
 <script setup lang="ts">
 function goBack(){ uni.navigateBack() }
+
+function goTransfer() {
+  uni.navigateTo({ url: '/pages-sub/finance/transfer/transfer' })
+}
 
 import { ref, reactive, onMounted } from 'vue'
 import { stockCheckApi, type StockCheck, type CheckStatistics } from '@/api/modules/stock-check'
@@ -191,49 +201,73 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.stock-checks-page { min-height: 100vh; background: $uni-color-primary-soft; display: flex; flex-direction: column; }
+.stock-checks-page { min-height: 100vh; background: transparent;display: flex; flex-direction: column; }
 .page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
+.biz-tabs {
+  display: flex;
+  gap: 8rpx;
+  margin: $uni-spacing-base $uni-spacing-base 0;
+  padding: 8rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $zx-black-30;
+}
+.biz-tab {
+  flex: 1;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $uni-border-radius-pill;
+  font-size: $zx-font-body;
+  color: $uni-gray-500;
+}
+.biz-tab--active {
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-weight: 600;
+}
 .stats-row { display: flex; padding: $uni-spacing-md $uni-spacing-base; gap: $uni-spacing-sm; }
 .stat-card {
   flex: 1; background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-md 0;
   display: flex; flex-direction: column; align-items: center;
   box-shadow: $uni-shadow-card-sm;
 }
-.stat-value { font-size: 36rpx; font-weight: 700; color: $uni-color-primary; }
+.stat-value { font-size: $zx-font-title; font-weight: 700; color: $uni-color-primary; }
 .stat-card--warning .stat-value { color: $uni-color-warning; }
 .stat-card--success .stat-value { color: $uni-color-success; }
 .stat-card--info .stat-value { color: $uni-gray-400; }
-.stat-label { font-size: 22rpx; color: $uni-gray-400; margin-top: 4rpx; }
+.stat-label { font-size: $zx-font-caption; color: $uni-gray-400; margin-top: 4rpx; }
 .status-bar { background: $uni-bg-color; white-space: nowrap; padding: 12rpx 16rpx; border-bottom: 1rpx solid $uni-gray-100; }
-.status-item { display: inline-flex; padding: 12rpx 28rpx; margin: 0 8rpx; border-radius: 32rpx; background: $uni-bg-color-page; font-size: 26rpx; color: $uni-gray-500; }
+.status-item { display: inline-flex; padding: 12rpx 28rpx; margin: 0 8rpx; border-radius: 32rpx; background: $uni-bg-color-page; font-size: $zx-font-body; color: $uni-gray-500; }
 .status-item--active { background: $uni-color-primary; color: $uni-text-color-inverse; font-weight: 600; }
 .check-scroll { flex: 1; padding: $uni-spacing-sm $uni-spacing-lg; }
 .check-card { background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base; margin-bottom: $uni-spacing-md; box-shadow: $uni-shadow-card-sm; }
 .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; padding-bottom: 16rpx; border-bottom: 1rpx solid $uni-gray-100; }
-.check-no { font-size: 26rpx; color: $uni-gray-400; }
+.check-no { font-size: $zx-font-body; color: $uni-gray-400; }
 .status-tag { padding: 4rpx 16rpx; border-radius: 8rpx; }
 .status-tag--draft { background: $zx-black-50; }
 .status-tag--progress { background: $zx-orange2-100; }
 .status-tag--success { background: $zx-antgreen-100; }
 .status-tag--cancel { background: $zx-antred-100; }
-.status-tag-text { font-size: 22rpx; }
+.status-tag-text { font-size: $zx-font-caption; }
 .status-tag--draft .status-tag-text { color: $uni-gray-400; }
 .status-tag--progress .status-tag-text { color: $uni-color-warning; }
 .status-tag--success .status-tag-text { color: $uni-color-success; }
 .status-tag--cancel .status-tag-text { color: $uni-color-error; }
 .card-body { display: flex; flex-direction: column; gap: 10rpx; }
-.check-title { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; margin-bottom: $uni-spacing-xs; }
+.check-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; margin-bottom: $uni-spacing-xs; }
 .info-row { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; }
+.info-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; }
 .info-value--danger { color: $uni-color-error; }
 .load-more { text-align: center; padding: $uni-spacing-base 0; }
-.load-more-text { font-size: 24rpx; color: $uni-gray-300; }
+.load-more-text { font-size: $zx-font-caption; color: $uni-gray-300; }
 .empty-state { display: flex; flex-direction: column; align-items: center; padding: 200rpx 0; }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .fab-btn { position: fixed; right: 40rpx; bottom: calc(60rpx + env(safe-area-inset-bottom)); width: 100rpx; height: 100rpx; border-radius: 50%; background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary); display: flex; align-items: center; justify-content: center; box-shadow: 0 8rpx 24rpx $zx-antblue-400; }
-.fab-icon { font-size: 56rpx; color: $uni-text-color-inverse; font-weight: 300; }
+.fab-icon { font-size: $zx-font-display; color: $uni-text-color-inverse; font-weight: 300; }
 .safe-bottom { height: 40rpx; }
 </style>

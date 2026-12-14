@@ -207,8 +207,7 @@ onLoad(() => {
 <style lang="scss" scoped>
 .create-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
 }
 .form-container { padding: $uni-spacing-base; }
 .form-item {
@@ -217,29 +216,29 @@ onLoad(() => {
   padding: $uni-spacing-base;
   margin-bottom: $uni-spacing-md;
 }
-.form-label { font-size: 28rpx; color: $uni-gray-700; margin-bottom: $uni-spacing-sm; display: block; }
+.form-label { font-size: $zx-font-body; color: $uni-gray-700; margin-bottom: $uni-spacing-sm; display: block; }
 .required { color: $uni-color-error; }
 .item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: $uni-spacing-sm; }
-.add-link { font-size: 26rpx; color: $uni-color-primary; }
+.add-link { font-size: $zx-font-body; color: $uni-color-primary; }
 .picker-value {
   display: flex; justify-content: space-between; align-items: center;
   height: 80rpx; background: $uni-bg-color-grey; border-radius: $uni-border-radius-xs; padding: 0 $uni-spacing-md;
 }
 .picker-value--sm { height: 72rpx; }
-.picker-text { font-size: 28rpx; color: $uni-gray-700; }
-.picker-arrow { font-size: 24rpx; color: $uni-gray-400; }
+.picker-text { font-size: $zx-font-body; color: $uni-gray-700; }
+.picker-arrow { font-size: $zx-font-caption; color: $uni-gray-400; }
 .goods-line { display: flex; align-items: center; gap: $uni-spacing-sm; margin-top: $uni-spacing-sm; }
 .goods-line .picker-value { flex: 1; }
 .qty-wrap {
   display: flex; align-items: center;
   background: $uni-bg-color-grey; border-radius: $uni-border-radius-xs; padding: 0 $uni-spacing-sm;
 }
-.qty-input { width: 120rpx; height: 72rpx; font-size: 28rpx; text-align: right; }
-.qty-unit { font-size: 24rpx; color: $uni-gray-400; margin-left: 8rpx; }
-.line-del { font-size: 26rpx; color: $uni-color-error; padding: $uni-spacing-xs; }
+.qty-input { width: 120rpx; height: 72rpx; font-size: $zx-font-body; text-align: right; }
+.qty-unit { font-size: $zx-font-caption; color: $uni-gray-400; margin-left: 8rpx; }
+.line-del { font-size: $zx-font-body; color: $uni-color-error; padding: $uni-spacing-xs; }
 .remark-input {
   width: 100%; height: 160rpx; background: $uni-bg-color-grey; border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-md; font-size: 28rpx;
+  padding: $uni-spacing-md; font-size: $zx-font-body;
 }
 .submit-btn {
   position: fixed; left: 24rpx; right: 24rpx; bottom: calc(40rpx + env(safe-area-inset-bottom));
@@ -247,5 +246,5 @@ onLoad(() => {
   display: flex; align-items: center; justify-content: center;
 }
 .submit-btn.disabled { background: $uni-gray-300; }
-.submit-text { font-size: 32rpx; font-weight: 600; color: $uni-text-color-inverse; }
+.submit-text { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-text-color-inverse; }
 </style>

@@ -88,7 +88,7 @@
             @tap="toggleProduct(item)"
           >
             <view class="picker-check" :class="{ checked: isSelected(item.id) }">
-              <text v-if="isSelected(item.id)">✓</text>
+              <check-icon v-if="isSelected(item.id)" />
             </view>
             <view class="picker-info">
               <text class="picker-name">{{ item.name }}</text>
@@ -244,8 +244,7 @@ async function onSubmit() {
 <style lang="scss" scoped>
 .create-gain-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
 }
 
 .form-section {
@@ -263,7 +262,7 @@ async function onSubmit() {
 }
 
 .section-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-md;
@@ -278,7 +277,7 @@ async function onSubmit() {
 }
 
 .add-btn {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-success;
 }
 
@@ -302,7 +301,7 @@ async function onSubmit() {
 }
 
 .reason-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -332,14 +331,14 @@ async function onSubmit() {
 }
 
 .goods-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
   color: $uni-gray-700;
   flex: 1;
 }
 
 .goods-remove {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
   padding: 0 $uni-spacing-xs;
 }
@@ -351,7 +350,7 @@ async function onSubmit() {
 }
 
 .qty-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -369,7 +368,7 @@ async function onSubmit() {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-500;
 }
 
@@ -381,7 +380,7 @@ async function onSubmit() {
   width: 100rpx;
   height: 60rpx;
   text-align: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   border-left: 1rpx solid $uni-gray-200;
   border-right: 1rpx solid $uni-gray-200;
 }
@@ -397,13 +396,13 @@ async function onSubmit() {
 }
 
 .empty-icon {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-sm;
 }
 
 .empty-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -414,14 +413,14 @@ async function onSubmit() {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   box-sizing: border-box;
 }
 
 .remark-count {
   display: block;
   text-align: right;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: $uni-spacing-xs;
 }
@@ -452,7 +451,7 @@ async function onSubmit() {
 }
 
 .submit-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
 }
@@ -488,13 +487,13 @@ async function onSubmit() {
 }
 
 .picker-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .picker-close {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-400;
   padding: 0 $uni-spacing-sm;
 }
@@ -508,7 +507,7 @@ async function onSubmit() {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-lg;
   padding: 0 $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .picker-list {
@@ -533,7 +532,7 @@ async function onSubmit() {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
   flex-shrink: 0;
 }
@@ -548,14 +547,14 @@ async function onSubmit() {
 }
 
 .picker-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   display: block;
   margin-bottom: 4rpx;
 }
 
 .picker-spec {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -569,7 +568,7 @@ async function onSubmit() {
 }
 
 .picker-count {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -578,7 +577,7 @@ async function onSubmit() {
   background: $uni-color-success;
   border-radius: $uni-border-radius-base;
   color: $uni-text-color-inverse;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
 }
 </style>

@@ -162,7 +162,7 @@ function startMorph(): void {
   const from = `translate(${rect.left - targetRect.left}px, ${rect.top - targetRect.top}px) scale(${scaleX}, ${scaleY})`;
   morph.style.transform = from;
   document.body.appendChild(morph);
-  animation = morph.animate([{ transform: from }, { transform: "translate(0px, 0px) scale(1, 1)" }], { duration: getCssNumber("--t-shrink", 860), easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
+  animation = morph.animate([{ transform: from }, { transform: "translate(0px, 0px) scale(1, 1)" }], { duration: getCssNumber("--t-shrink", 300), easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
   animation.finished.then(() => { morph.remove(); leaving.value = true; show.value = false; }).catch(() => { morph.remove(); leaving.value = true; show.value = false; });
 }
 

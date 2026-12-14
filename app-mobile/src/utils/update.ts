@@ -10,9 +10,7 @@
  *  2. `packageUrl` 只接受 `https:` + 无 userinfo + 非 IP + 标准端口 + **主机与运行时 API 基址同源** +
  *     路径以 `.wgt` 结尾；其余拒装。
  *  3. `packageSha256` **缺失 / 非 64 位 hex / 下载后实算不一致 ⇒ 删除临时文件并拒绝安装**（失败关闭）。
- *     后端 `LatestAppVersion` 当前**没有摘要字段**（`backend/src/services/platform/app-version.service.ts:20-27`，只读），
- *     ⇒ 因此**本单落地后 `.wgt` 自动直装通道是关闭的**，改走白名单下载页；这是本单的**预期结果**，
- *     不是"联调通过"。后端补 `package_sha256` 字段属外部前置，记在回传卡「未完成与阻塞」。
+ *     版本接口下发 `packageSha256` 与 `packageSize`；任一校验不通过均不得安装。
  *  4. 摘要**实算下载文件的原始字节**（`plus.io.resolveLocalFileSystemURL` + `plus.io.FileReader.readAsDataURL`
  *     ⇒ `dataUrlToBytes` ⇒ 复用 `utils/crypto.ts` 的纯 JS `sha256`），不校验长度、不校验首尾片段；
  *     读不到字节的端（H5 / 小程序 / 任何 plus.io 失败分支）**一律不安装**，不用 toast"提示不支持"冒充校验完成。
@@ -35,16 +33,39 @@ const H5_LOCAL_VERSION = "1.0.0"
 
 /**
  * 后端 `/app/version/app_mobile` 下发的最新版本对象。
- * `packageSha256` 是**本卡要求后端补齐**的字段（后端当前无此字段，见文件头第 3 条）：
- * 声明为可选只表示"读得到就用"，**不代表缺失时可通过校验**——缺失一律失败关闭。
+ * 字段缺失时仍按既有安全策略失败关闭（不安装、不误导）。
  */
 interface LatestAppVersion {
   versionName: string
-  isForce: boolean
+  versionCode?: number
+  minVersionCode?: number
+  isForce?: boolean
   updateUrl: string
   packageUrl: string
-  updateNote: string
+  updateNote?: string
   packageSha256?: string | null
+  packageSize?: number | null
+}
+
+export interface UpdateCheckResult {
+  state: 'latest' | 'update' | 'error'
+  versionName?: string
+  kind?: UpdateDecision['kind']
+  force?: boolean
+  message?: string
+}
+
+/** 当前运行版本：APP 取原生版本，H5 取与安装包同步的本地版本 */
+export function getCurrentVersion(): string {
+  return currentVersion()
+}
+
+function formatPackageSize(bytes?: number | null): string {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(2)} MB`
+  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`
+  return `${n} B`
 }
 
 function resolveBase(): string {
@@ -150,31 +171,28 @@ function installVerifiedWgt(tempFilePath: string): void {
     { force: false },
     () => {
       uni.hideLoading()
-      uni.showModal({
-        title: '更新完成',
-        content: '新版本已安装，重启应用后生效',
-        showCancel: false,
-        confirmText: '重启',
-        success: () => {
+      uni.showToast({ title: '新版本已安装，正在重启', icon: 'none' })
+      setTimeout(() => {
+        try {
           plus.runtime.restart()
-        },
-      })
+        } catch { /* 忽略重启失败 */ }
+      }, 800)
     },
     (err: any) => {
       uni.hideLoading()
-      uni.showToast({ title: `安装失败：${err?.message || '未知错误'}`, icon: 'none' })
+      uni.showToast({ title: '安装未完成，请稍后重试', icon: 'none' })
     }
   )
   // #endif
   if (!handled) {
     uni.hideLoading()
-    uni.showToast({ title: '当前端无安装能力，已取消安装', icon: 'none' })
+    uni.showToast({ title: '当前版本暂不支持自动安装，请手动更新', icon: 'none' })
   }
 }
 
 function downloadAndVerify(url: string, expectedSha256: string): void {
-  uni.showLoading({ title: '下载更新包…' })
-  uni.downloadFile({
+  uni.showLoading({ title: '正在下载更新 0%', mask: true })
+  const task = uni.downloadFile({
     url,
     // ★ QODER-29 MO-29：更新包下载确需直接调用 uni.downloadFile（二进制流，非 Promise 型统一入口）。
     // ★ MOBILE-29F1：只用安全头构建器——绝不下发 Content-Type（响应类型由服务端决定；
@@ -184,9 +202,10 @@ function downloadAndVerify(url: string, expectedSha256: string): void {
       const tempFilePath = res.tempFilePath
       if (res.statusCode !== 200 || !tempFilePath) {
         uni.hideLoading()
-        uni.showToast({ title: '更新包下载失败', icon: 'none' })
+        uni.showToast({ title: '下载失败，请稍后重试', icon: 'none' })
         return
       }
+      uni.showLoading({ title: '正在准备更新…', mask: true })
       readPackageBytes(tempFilePath, (bytes) => {
         const verdict = verifyPackageBytes(bytes, expectedSha256)
         if (verdict.ok) {
@@ -196,107 +215,103 @@ function downloadAndVerify(url: string, expectedSha256: string): void {
         // 失败关闭：删临时文件 + 拒绝安装（verdict.reason 已点名是"缺摘要/读不到字节/实算不一致"哪一种）
         removeTempPackage(tempFilePath, () => {
           uni.hideLoading()
-          uni.showToast({ title: '更新包校验未通过，已取消安装', icon: 'none' })
+          uni.showToast({ title: '更新文件校验失败，已取消更新', icon: 'none' })
         })
       })
     },
     fail: () => {
       uni.hideLoading()
-      uni.showToast({ title: '更新包下载失败', icon: 'none' })
+      uni.showToast({ title: '下载失败，请稍后重试', icon: 'none' })
     },
   })
+  if (task && typeof (task as any).onProgressUpdate === 'function') {
+    let lastPct = -1
+    ;(task as any).onProgressUpdate((res: any) => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(res?.progress) || 0)))
+      if (pct === lastPct) return
+      lastPct = pct
+      uni.showLoading({ title: `正在下载更新 ${pct}%`, mask: true })
+    })
+  }
 }
 
-/** 提示并（在校验通过后）安装 .wgt；摘要通道在本卡之后是关闭的，除非后端已下发合法 packageSha256 */
+/** 提示并（在校验通过后）安装 .wgt；仅使用 decideUpdateAction 产出的已校验包地址与摘要 */
 function promptInstallWgt(data: LatestAppVersion, decision: UpdateDecision): void {
-  const content = `新版本 v${data.versionName}${data.updateNote ? `\n${data.updateNote}` : ''}`
   // #ifdef APP-PLUS
-  uni.showModal({
-    title: '发现新版本',
-    content,
-    showCancel: !data.isForce,
-    cancelText: '稍后',
-    confirmText: '立即更新',
-    success: (r) => {
-      if (r.confirm) downloadAndVerify(decision.packageUrl, decision.expectedSha256)
-    },
-  })
+  void data
+  downloadAndVerify(decision.packageUrl, decision.expectedSha256)
   // #endif
 }
 
 /** 无可信 .wgt 通道时：只允许打开**白名单内**的下载页 */
 function promptOpenUrl(data: LatestAppVersion, decision: UpdateDecision): void {
-  const content = `新版本 v${data.versionName}${data.updateNote ? `\n${data.updateNote}` : ''}\n\n请前往下载最新安装包`
   let handled = false
   // #ifdef APP-PLUS
   handled = true
-  uni.showModal({
-    title: '发现新版本',
-    content,
-    showCancel: !data.isForce,
-    cancelText: '稍后',
-    confirmText: '去下载',
-    success: (r) => {
-      // decision.openUrl 已过 https + 无凭据 + 非 IP + 标准端口 + 集中白名单五道闸（update-security.ts）
-      if (r.confirm) plus.runtime.openURL(decision.openUrl)
-    },
-  })
+  uni.showToast({ title: `发现新版本 v${data.versionName}，正在打开下载页`, icon: 'none' })
+  plus.runtime.openURL(decision.openUrl)
   // #endif
   if (!handled) promptRefresh(data)
 }
 
 /** 有新版本但没有任何可信更新通道：只告知，不做任何自动动作（不 openURL、不 install） */
 function promptBlocked(data: LatestAppVersion): void {
-  const content = `新版本 v${data.versionName}${data.updateNote ? `\n${data.updateNote}` : ''}\n\n当前无法安全校验更新包，请稍后重试或前往官网下载`
   // #ifdef APP-PLUS
-  uni.showModal({
-    title: '发现新版本',
-    content,
-    showCancel: !data.isForce,
-    cancelText: '稍后',
-    confirmText: '知道了',
-  })
+  uni.showToast({ title: `发现新版本 v${data.versionName}，请到「设置-系统更新」查看详情`, icon: 'none' })
   // #endif
 }
 
 function promptRefresh(data: LatestAppVersion): void {
   // #ifdef H5
-  uni.showModal({
-    title: '发现新版本',
-    content: `新版本 v${data.versionName}${data.updateNote ? `\n${data.updateNote}` : ''}`,
-    showCancel: false,
-    confirmText: '刷新',
-    success: (r) => {
-      if (r.confirm) window.location.reload()
-    },
-  })
+  uni.showToast({ title: `发现新版本 v${data.versionName}，请手动刷新页面`, icon: 'none' })
   // #endif
   // 小程序端没有 .wgt 热更新与原生安装能力、读不到下载文件原始字节 ⇒ 不提示不安装（失败关闭）
   void data
 }
 
-function handleAppUpdate(data: unknown): void {
+function promptUpdateDialog(row: LatestAppVersion, decision: UpdateDecision): UpdateCheckResult {
+  const force = !!row.isForce
+  const lines: string[] = [`当前版本 v${currentVersion()} → 最新版本 v${row.versionName}`]
+  const sizeText = formatPackageSize(row.packageSize)
+  if (sizeText) lines.push(`安装包大小：${sizeText}`)
+  const note = String(row.updateNote || '').trim()
+  if (note) lines.push(`更新说明：\n${note}`)
+  const confirmText = decision.kind === 'wgt' ? '立即更新' : decision.kind === 'open-url' ? '去下载' : '知道了'
+  uni.showModal({
+    title: force ? '版本更新' : '发现新版本',
+    content: lines.join('\n'),
+    showCancel: !force,
+    cancelText: '稍后再说',
+    confirmText,
+    success: (res) => {
+      if (!res.confirm) return
+      if (decision.kind === 'wgt') promptInstallWgt(row, decision)
+      else if (decision.kind === 'open-url') promptOpenUrl(row, decision)
+      else promptBlocked(row)
+    }
+  })
+  return {
+    state: 'update',
+    versionName: row.versionName,
+    kind: decision.kind,
+    force
+  }
+}
+
+function handleAppUpdate(data: unknown): UpdateCheckResult {
   const decision = decideUpdateAction(data, {
     currentVersion: currentVersion(),
     apiBase: resolveBase(),
     runtimeOrigin: runtimeOrigin(),
   })
   // ① semver 判据：等值 / 降级 / 非法 ⇒ 不提示（旧实现在这里是"名字不等就提示"）
-  if (!decision.prompt) return
+  if (!decision.prompt) return { state: 'latest', message: decision.reason }
   const row = data as LatestAppVersion
-  if (decision.kind === 'wgt') {
-    promptInstallWgt(row, decision)
-    return
-  }
-  if (decision.kind === 'open-url') {
-    promptOpenUrl(row, decision)
-    return
-  }
-  promptBlocked(row)
+  return promptUpdateDialog(row, decision)
 }
 
-/** 启动/回前台时调用：检查是否有新版本 */
-export function checkAppUpdate(): void {
+/** 启动/回前台时调用：检查是否有新版本；manual=true 用于「关于 / 系统更新」手动检查 */
+export function checkAppUpdate(options: { manual?: boolean } = {}): Promise<UpdateCheckResult> {
   // 按操作系统平台请求对应安装包地址（android / ios / harmony）
   let arch = ''
   // #ifdef APP-PLUS
@@ -312,7 +327,7 @@ export function checkAppUpdate(): void {
   // 网络错误 / 超时 / 非成功业务码 ⇒ reject 被 catch 静默吞掉，与旧实现"取不到 data 就不提示"结果等价。
   // 统一入口内部把成功信封的 data 解出后透传给 then，等价于旧代码的 `res.data.data`。
   const query = arch ? `?arch=${arch}` : ''
-  request<LatestAppVersion | null>({
+  return request<LatestAppVersion | null>({
     url: `/app/version/app_mobile${query}`,
     method: 'GET',
     timeout: 8000,
@@ -320,9 +335,17 @@ export function checkAppUpdate(): void {
   })
     .then((data) => {
       // 判据全部交给纯函数 decideUpdateAction（含版本、包地址同源、摘要、白名单四组闸）
-      handleAppUpdate(data)
+      const result = handleAppUpdate(data)
+      if (options.manual && result.state === 'latest') {
+        uni.showToast({ title: '已是最新版本', icon: 'none' })
+      }
+      return result
     })
-    .catch(() => {
-      /* 静默：版本检查失败不影响正常使用，也不清除登录态（silent 已抑制跳登录） */
+    .catch((err) => {
+      // 手动检查需要反馈；启动自动检查保持静默，不影响正常使用，也不清除登录态
+      if (options.manual) {
+        uni.showToast({ title: (err as Error)?.message || '检查更新失败，请稍后重试', icon: 'none' })
+      }
+      return { state: 'error', message: (err as Error)?.message || '检查更新失败' } as UpdateCheckResult
     })
 }

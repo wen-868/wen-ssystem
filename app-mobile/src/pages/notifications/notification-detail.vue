@@ -1,6 +1,8 @@
 ﻿<template>
   <!-- 无表单交互，无需三件套（纯展示消息详情页） -->
   <view class="detail-page">
+    <page-header title="消息详情" @back="goBack" />
+
     <view class="detail-content" v-if="detail">
       <!-- 消息类型标签 -->
       <view class="type-tag-wrap">
@@ -52,17 +54,16 @@
     <!-- 加载失败 -->
     <view class="error-wrap" v-if="!loading && !detail">
       <image class="error-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
-      <text class="error-text">加载失败</text>
-      <text class="retry-btn" @tap="loadDetail">点击重试</text>
+      <text class="error-text">{{ loadError || '加载失败' }}</text>
+      <text class="retry-btn" @tap="goBack">返回消息中心</text>
     </view>
 
     <!-- 底部操作栏 -->
     <view class="bottom-bar" v-if="detail">
-      <text class="bottom-btn" @tap="handleDelete">删除</text>
-      <text class="bottom-btn bottom-btn--primary" v-if="!detail.read" @tap="handleMarkRead">
-        标记已读
-      </text>
-      <text class="bottom-btn bottom-btn--primary" v-else>已读</text>
+      <view class="bottom-btn" @tap="handleDelete">删除</view>
+      <view class="bottom-btn bottom-btn--primary" @tap="handleReadAction">
+        {{ detail.read ? '已读' : '标记已读' }}
+      </view>
     </view>
 
     <view class="safe-bottom"></view>
@@ -70,12 +71,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { notificationsApi, type NotificationItem } from '@/api/modules/notifications'
 
 const detail = ref<NotificationItem | null>(null)
 const loading = ref(false)
 const notificationId = ref(0)
+const loadError = ref('')
+
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/notifications/notifications' })
+}
 
 // 检查是否为富文本
 function isRichText(): boolean {
@@ -110,6 +119,7 @@ function formatFullTime(timeStr: string): string {
 async function loadDetail() {
   if (notificationId.value <= 0) return
   loading.value = true
+  loadError.value = ''
 
   try {
     detail.value = await notificationsApi.detail(notificationId.value)
@@ -125,45 +135,45 @@ async function loadDetail() {
       }
     }
   } catch (err) {
-    console.error('加载消息详情失败:', err)
-    uni.showToast({ title: '加载失败，请重试', icon: 'none' })
+    const message = String((err as Error)?.message || '')
+    // 消息已删除时不再停留在空详情页，直接回消息中心
+    if (/不存在|404|not found/i.test(message)) {
+      uni.reLaunch({ url: '/pages/notifications/notifications' })
+      return
+    }
+    loadError.value = '加载失败，请稍后重试'
   } finally {
     loading.value = false
   }
 }
 
-// 标记已读
-async function handleMarkRead() {
-  if (!detail.value || detail.value.read) return
-  try {
-    await notificationsApi.markRead(notificationId.value)
-    detail.value.read = true
-    detail.value.readAt = new Date().toISOString()
-    uni.showToast({ title: '已标记为已读', icon: 'success' })
-  } catch (err) {
-    uni.showToast({ title: '操作失败', icon: 'none' })
+// 已读：未读时先标记，随后返回消息列表
+async function handleReadAction() {
+  if (!detail.value) return
+  if (!detail.value.read) {
+    try {
+      await notificationsApi.markRead(notificationId.value)
+      detail.value.read = true
+      detail.value.readAt = new Date().toISOString()
+    } catch (err) {
+      uni.showToast({ title: '操作失败', icon: 'none' })
+      return
+    }
   }
+  goBack()
 }
 
 // 删除消息
-function handleDelete() {
-  uni.showModal({
-    title: '提示',
-    content: '确定删除这条消息吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await notificationsApi.delete(notificationId.value)
-          uni.showToast({ title: '删除成功', icon: 'success' })
-          setTimeout(() => {
-            uni.navigateBack()
-          }, 500)
-        } catch (err) {
-          uni.showToast({ title: '删除失败', icon: 'none' })
-        }
-      }
-    }
-  })
+async function handleDelete() {
+  try {
+    await notificationsApi.delete(notificationId.value)
+    uni.showToast({ title: '删除成功', icon: 'success' })
+    setTimeout(() => {
+      uni.navigateBack()
+    }, 500)
+  } catch (err) {
+    uni.showToast({ title: '删除失败', icon: 'none' })
+  }
 }
 
 // 点击相关链接
@@ -184,18 +194,13 @@ function handleLinkClick() {
   })
 }
 
-onMounted(() => {
-  // 获取页面参数
-  const pages = getCurrentPages()
-  const currentPage = pages[pages.length - 1]
-  const options = (currentPage as any)?.options || {}
-  const id = Number(options.id)
-
+onLoad((options) => {
+  const id = Number(options?.id)
   if (id > 0) {
     notificationId.value = id
     loadDetail()
   } else {
-    uni.showToast({ title: '消息ID无效', icon: 'none' })
+    uni.showToast({ title: '消息不存在或已删除', icon: 'none' })
   }
 })
 </script>
@@ -203,8 +208,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  padding-bottom: 120rpx;
+  background: transparent;padding-bottom: 120rpx;
 }
 
 .detail-content {
@@ -223,7 +227,7 @@ onMounted(() => {
 }
 
 .type-tag {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   padding: 6rpx 16rpx;
   border-radius: 8rpx;
 }
@@ -234,7 +238,7 @@ onMounted(() => {
 .tag-marketing { background: $uni-color-success-soft; color: $uni-color-success; }
 
 .read-status {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-success;
   background: $uni-color-success-soft;
   padding: 4rpx 12rpx;
@@ -248,7 +252,7 @@ onMounted(() => {
 
 /* 标题 */
 .detail-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-gray-700;
   line-height: 1.5;
@@ -258,7 +262,7 @@ onMounted(() => {
 
 /* 时间 */
 .detail-time {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: $uni-spacing-xs;
   display: block;
@@ -273,13 +277,13 @@ onMounted(() => {
 
 /* 内容 */
 .detail-body {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   line-height: 1.8;
 }
 
 .detail-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   line-height: 1.8;
   white-space: pre-wrap;
@@ -313,7 +317,7 @@ onMounted(() => {
 }
 
 .link-icon-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
   font-weight: 600;
 }
@@ -326,12 +330,12 @@ onMounted(() => {
 }
 
 .link-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
 }
 
 .link-arrow {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
 }
 
@@ -349,16 +353,12 @@ onMounted(() => {
   border: 4rpx solid $uni-gray-100;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: zxSpin 1s linear infinite;
   margin-bottom: $uni-spacing-sm;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
 .loading-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -371,19 +371,19 @@ onMounted(() => {
 }
 
 .error-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .error-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-base;
 }
 
 .retry-btn {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   padding: 12rpx 32rpx;
   border: 1rpx solid $uni-color-primary;
@@ -396,6 +396,7 @@ onMounted(() => {
   bottom: 0;
   left: 0;
   right: 0;
+  z-index: 50;
   display: flex;
   align-items: center;
   padding: 20rpx 32rpx;
@@ -408,11 +409,18 @@ onMounted(() => {
 .bottom-btn {
   flex: 1;
   text-align: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   padding: 20rpx 0;
   border: 1rpx solid $uni-gray-300;
   border-radius: 40rpx;
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.bottom-btn:active {
+  opacity: 0.75;
+  transform: scale(0.98);
 }
 
 .bottom-btn--primary {

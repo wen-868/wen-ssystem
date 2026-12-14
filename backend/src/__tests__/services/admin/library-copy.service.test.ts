@@ -37,7 +37,12 @@ vi.mock("../../../shared/db", () => ({
   executeWithTenant: vi.fn(),
 }));
 
-import { copyLibrarySpus, listMyCallLogs, listLibrarySpus } from "../../../services/admin/library-copy.service";
+import {
+  copyLibrarySpus,
+  listMyCallLogs,
+  listLibrarySpus,
+  syncApprovedLibraryProductsToTenant,
+} from "../../../services/admin/library-copy.service";
 
 /** 测试用平台 SPU 行（t_library_spu 形状） */
 const SOURCE = {
@@ -259,7 +264,7 @@ describe("library-copy.service · copyLibrarySpus（T3）", () => {
       librarySpuIds: [123],
     });
 
-    expect(result.items[0]).toMatchObject({ librarySpuId: 123, result: "SKIPPED", spuId: 777, reason: "已调取过" });
+    expect(result.items[0]).toMatchObject({ librarySpuId: 123, result: "SKIPPED", spuId: 777, reason: "已同步或调取过" });
     expect(result.summary).toEqual({ created: 0, skipped: 1, rejected: 0 });
     expect(writes).toHaveLength(0);
   });
@@ -353,6 +358,38 @@ describe("library-copy.service · copyLibrarySpus（T3）", () => {
     expect(result.items[0].skuCount).toBe(1);
     expect(writesTo("t_product_sku")).toHaveLength(1);
     expect(writesTo("t_product_sku")[0].params[3]).toBe("500ml 礼盒");
+  });
+
+  it("租户开通默认同步全部 APPROVED 商品；已有映射跳过且不写客户调取流水", async () => {
+    const second = { ...SOURCE, id: 124, spuCode: "SPU20260101002", name: "五粮液 普五" };
+    sources = [SOURCE, second];
+    const mappingBySpu = new Map<number, any>([[124, { id: 12, spu_id: 778 }]]);
+
+    mocks.connQuery.mockImplementation(async (_conn: unknown, sql: string) => {
+      if (sql.includes("FROM t_library_spu") && sql.includes("status = 'APPROVED'")) {
+        return sources;
+      }
+      if (sql.includes("FROM t_library_brand WHERE id IN (?)")) {
+        return brandRows;
+      }
+      if (sql.includes("FROM t_library_sku")) {
+        return skus;
+      }
+      throw new Error(`未打桩的 connQuery SQL：${sql}`);
+    });
+    mocks.connQueryOne.mockImplementation(async (_conn: unknown, sql: string, params: any[] = []) => {
+      if (sql.includes("FROM t_tenant_library_copy")) {
+        return mappingBySpu.get(Number(params[1])) ?? null;
+      }
+      throw new Error(`未打桩的 connQueryOne SQL：${sql}`);
+    });
+
+    const result = await syncApprovedLibraryProductsToTenant({} as any, { tenantId: "t-new" });
+
+    expect(result).toEqual({ total: 2, created: 1, skipped: 1 });
+    expect(writesTo("t_product_spu")).toHaveLength(1);
+    expect(writesTo("t_tenant_library_copy")).toHaveLength(1);
+    expect(writesTo("t_library_call_log")).toHaveLength(0);
   });
 });
 

@@ -1,161 +1,233 @@
 <template>
   <view class="level-page">
-    <page-header title="会员等级管理" :show-back="false">
-      <template #right>
-        <view class="add-btn" @tap="goAdd">
-          <text>+ 新增</text>
-        </view>
-      </template>
-    </page-header>
+    <page-header title="会员等级管理" @back="goBack" />
 
-    <view class="search-bar">
-      <view class="search-input-wrap">
-        <image class="search-icon ic" src="/static/icons/ic/search.svg" mode="aspectFit"/>
-        <input
-          class="search-input"
-          v-model="searchForm.keyword"
-          type="text"
-          placeholder="搜索等级名称"
-          placeholder-class="search-placeholder"
-          @confirm="onSearch"
-        />
-        <image class="search-clear ic" v-if="searchForm.keyword" @tap="clearSearch" src="/static/icons/ic/clear.svg" mode="aspectFit"/>
+    <!-- 等级概览 -->
+    <view class="level-summary">
+      <view class="level-summary-main">
+        <view class="level-summary-copy">
+          <text class="level-summary-title">等级体系</text>
+          <text class="level-summary-sub">共 {{ levels.length }} 个等级，{{ activeCount }} 个启用中</text>
+        </view>
+        <view class="level-summary-icon">
+          <image src="/static/icons/fn-level.svg" mode="aspectFit" />
+        </view>
+      </view>
+      <view class="level-summary-stats">
+        <view class="level-summary-stat">
+          <text class="level-summary-stat-value">{{ levels.length }}</text>
+          <text class="level-summary-stat-label">全部等级</text>
+        </view>
+        <view class="level-summary-stat">
+          <text class="level-summary-stat-value level-summary-stat-value--green">{{ activeCount }}</text>
+          <text class="level-summary-stat-label">启用中</text>
+        </view>
+        <view class="level-summary-stat">
+          <text class="level-summary-stat-value level-summary-stat-value--muted">{{ disabledCount }}</text>
+          <text class="level-summary-stat-label">已停用</text>
+        </view>
       </view>
     </view>
 
-    <scroll-view class="level-list" scroll-y v-if="list.length > 0">
-      <view class="level-item" v-for="item in list" :key="item.id">
-        <view class="level-main" @tap="goEdit(item.id)">
-          <view class="level-header">
-            <view class="level-name-wrap">
-              <text class="level-name">{{ item.name }}</text>
-              <view class="status-tag" :class="'status-' + item.status">
-                <text>{{ item.statusText }}</text>
-              </view>
-            </view>
-            <image class="footer-arrow ic" src="/static/icons/ic/chevron-right.svg" mode="aspectFit"/>
+    <!-- 搜索 -->
+    <view class="level-search">
+      <image class="level-search-icon" src="/static/icons/ic/search.svg" mode="aspectFit" />
+      <input
+        class="level-search-input"
+        v-model="searchForm.keyword"
+        type="text"
+        placeholder="搜索等级名称"
+        placeholder-class="level-placeholder"
+        confirm-type="search"
+        @confirm="onSearch"
+      />
+      <image
+        class="level-search-clear"
+        v-if="searchForm.keyword"
+        @tap="clearSearch"
+        src="/static/icons/ic/clear.svg"
+        mode="aspectFit"
+      />
+    </view>
+
+    <view class="level-list-head">
+      <text class="level-list-title">等级列表</text>
+      <text class="level-list-hint">按积分从低到高排列</text>
+    </view>
+
+    <view class="level-loading" v-if="loading && levels.length === 0">加载中...</view>
+
+    <view class="level-list" v-else-if="displayLevels.length > 0">
+      <view class="level-card" v-for="(item, index) in displayLevels" :key="item.id">
+        <view class="level-card-head">
+          <view class="level-rank" :class="'level-rank--' + Math.min(index + 1, 4)">
+            <image v-if="index === 0" class="level-rank-icon" src="/static/icons/crown.svg" mode="aspectFit" />
+            <text v-else>{{ String(index + 1).padStart(2, '0') }}</text>
           </view>
-          <view class="level-info">
-            <view class="info-row">
-              <text class="info-label">积分门槛</text>
-              <text class="info-value">{{ item.minPoints }} 积分</text>
+
+          <view class="level-title-wrap">
+            <view class="level-title-row">
+              <text class="level-name">{{ item.levelName || item.name || '未命名等级' }}</text>
+              <text class="level-status" :class="'level-status--' + item.status">
+                {{ item.status === 'active' ? '启用中' : '已停用' }}
+              </text>
             </view>
-            <view class="info-row">
-              <text class="info-label">折扣率</text>
-              <text class="info-value highlight">{{ item.discountRate }}%</text>
-            </view>
-            <view class="info-row" v-if="item.description">
-              <text class="info-label">描述</text>
-              <text class="info-value">{{ item.description }}</text>
-            </view>
+            <text class="level-range">{{ levelRange(item) }}</text>
+          </view>
+
+          <view class="level-more" @tap="goEdit(item.id)">编辑 ›</view>
+        </view>
+
+        <view class="level-metrics">
+          <view class="level-metric">
+            <text class="level-metric-label">积分门槛</text>
+            <text class="level-metric-value">{{ item.minPoints }}</text>
+          </view>
+          <view class="level-metric">
+            <text class="level-metric-label">折扣率</text>
+            <text class="level-metric-value level-metric-value--primary">{{ discountText(item.discountRate) }}</text>
+          </view>
+          <view class="level-metric">
+            <text class="level-metric-label">排序</text>
+            <text class="level-metric-value level-metric-value--muted">{{ index + 1 }}</text>
           </view>
         </view>
+
+        <view class="level-benefit" v-if="benefitText(item)">
+          <image class="level-benefit-icon" src="/static/icons/fn-points.svg" mode="aspectFit" />
+          <text class="level-benefit-text">{{ benefitText(item) }}</text>
+        </view>
+
         <view class="level-actions">
-          <view class="action-btn" @tap="toggleStatus(item)">
-            <text>{{ item.status === 'active' ? '禁用' : '启用' }}</text>
+          <view class="level-action" @tap="toggleStatus(item)">
+            <text>{{ item.status === 'active' ? '停用' : '启用' }}</text>
           </view>
-          <view class="action-btn delete" @tap="deleteLevel(item)">
+          <view class="level-action level-action--danger" @tap="deleteLevel(item)">
             <text>删除</text>
           </view>
         </view>
       </view>
-    </scroll-view>
-
-    <view class="empty-state" v-else>
-      <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
-      <text class="empty-text">暂无会员等级</text>
     </view>
 
-    <view class="safe-bottom"></view>
+    <view class="level-empty" v-else-if="!loading">
+      <image class="level-empty-icon" src="/static/icons/ic/empty.svg" mode="aspectFit" />
+      <text class="level-empty-title">{{ searchForm.keyword ? '没有匹配的等级' : '暂无会员等级' }}</text>
+      <text class="level-empty-sub">点击下方按钮创建第一个等级</text>
+      <view class="level-empty-action" @tap="goAdd">+ 新增等级</view>
+    </view>
+
+    <view class="level-fixed-add" @tap="goAdd">
+      <text class="level-fixed-add-icon">+</text>
+      <text class="level-fixed-add-label">新增等级</text>
+    </view>
+
+    <view class="level-bottom-space"></view>
   </view>
 </template>
 
 <script setup lang="ts">
-function goBack(){ uni.navigateBack() }
-
-import { ref, reactive, onMounted } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { memberLevelApi, type MemberLevel } from '@/api/modules/member-levels'
 
-const searchForm = reactive({
-  keyword: '',
+const searchForm = reactive({ keyword: '' })
+const levels = ref<MemberLevel[]>([])
+const loading = ref(false)
+
+const activeCount = computed(() => levels.value.filter(item => item.status === 'active').length)
+const disabledCount = computed(() => levels.value.length - activeCount.value)
+
+const displayLevels = computed(() => {
+  const keyword = searchForm.keyword.trim().toLowerCase()
+  return levels.value
+    .filter(item => !keyword || String(item.levelName || item.name).toLowerCase().includes(keyword))
+    .slice()
+    .sort((a, b) => a.minPoints - b.minPoints)
 })
 
-const list = ref<MemberLevel[]>([])
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/functions/functions' })
+}
+
+function goAdd() {
+  uni.navigateTo({ url: '/pages-sub/marketing/member-levels/level-config' })
+}
+
+function goEdit(id: number) {
+  uni.navigateTo({ url: `/pages-sub/marketing/member-levels/level-config?id=${id}` })
+}
+
+function levelRange(item: MemberLevel): string {
+  const min = Number(item.minPoints ?? 0)
+  const max = Number(item.maxPoints ?? 0)
+  if (max > 0) return `${min} - ${max} 积分`
+  return `${min} 积分以上`
+}
+
+function discountText(value: number): string {
+  const rate = Number(value || 0)
+  if (!rate) return '—'
+  if (rate > 10) return `${rate}%`
+  return `${(rate * 10).toFixed(1)} 折`
+}
+
+function benefitText(item: MemberLevel): string {
+  if (item.description) return String(item.description)
+  const benefits = item.benefits
+  if (!benefits) return ''
+  if (typeof benefits === 'string') {
+    try {
+      const parsed = JSON.parse(benefits)
+      return Object.values(parsed || {}).filter(Boolean).join(' · ')
+    } catch {
+      return benefits
+    }
+  }
+  return Object.values(benefits).filter(Boolean).join(' · ')
+}
+
+async function toggleStatus(item: MemberLevel) {
+  const nextStatus = item.status === 'active' ? 'disabled' : 'active'
+  const action = nextStatus === 'active' ? '启用' : '停用'
+  try {
+    await memberLevelApi.toggleStatus(item.id, nextStatus)
+    uni.showToast({ title: `${action}成功`, icon: 'success' })
+    await loadLevels()
+  } catch (err) {
+    console.error(`${action}会员等级失败:`, err)
+    uni.showToast({ title: `${action}失败`, icon: 'none' })
+  }
+}
+
+async function deleteLevel(item: MemberLevel) {
+  try {
+    await memberLevelApi.delete(item.id)
+    uni.showToast({ title: '删除成功', icon: 'success' })
+    await loadLevels()
+  } catch (err) {
+    console.error('删除会员等级失败:', err)
+    uni.showToast({ title: '删除失败', icon: 'none' })
+  }
+}
 
 function onSearch() {
-  loadLevels()
+  // 搜索在前端按已加载列表过滤；后端列表本身不提供 keyword 参数
 }
 
 function clearSearch() {
   searchForm.keyword = ''
-  loadLevels()
-}
-
-function goAdd() {
-  uni.navigateTo({
-    url: '/pages-sub/marketing/member-levels/level-config'
-  })
-}
-
-function goEdit(id: number) {
-  uni.navigateTo({
-    url: `/pages-sub/marketing/member-levels/level-config?id=${id}`
-  })
-}
-
-async function toggleStatus(item: MemberLevel) {
-  const newStatus = item.status === 'active' ? 'disabled' : 'active'
-  const action = item.status === 'active' ? '禁用' : '启用'
-  
-  uni.showModal({
-    title: `${action}确认`,
-    content: `确定要${action}"${item.name}"等级吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          // R100-02：启停会员等级真实接口 PUT /admin/members/levels/config/:id/status
-          await memberLevelApi.toggleStatus(item.id, newStatus)
-          uni.showToast({ title: `${action}成功`, icon: 'success' })
-          loadLevels()
-        } catch (err) {
-          console.error(`${action}会员等级失败:`, err)
-          uni.showToast({ title: `${action}失败`, icon: 'none' })
-        }
-      }
-    }
-  })
-}
-
-async function deleteLevel(item: MemberLevel) {
-  uni.showModal({
-    title: '删除确认',
-    content: `确定要删除"${item.name}"等级吗？此操作不可恢复。`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          // R100-02：删除会员等级真实接口 DELETE /admin/members/levels/config/:id
-          await memberLevelApi.delete(item.id)
-          uni.showToast({ title: '删除成功', icon: 'success' })
-          loadLevels()
-        } catch (err) {
-          console.error('删除会员等级失败:', err)
-          uni.showToast({ title: '删除失败', icon: 'none' })
-        }
-      }
-    }
-  })
 }
 
 async function loadLevels() {
+  loading.value = true
   try {
-    const result = await memberLevelApi.list({
-      keyword: searchForm.keyword || undefined,
-      page: 1,
-      pageSize: 100
-    })
-    list.value = result.list
+    const result = await memberLevelApi.list({ page: 1, pageSize: 100 })
+    levels.value = result.list
   } catch (err) {
     console.error('加载会员等级失败:', err)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -167,195 +239,401 @@ onMounted(() => {
 <style lang="scss" scoped>
 .level-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
+  background: transparent;padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
 }
 
-.page-header {
+.level-summary {
+  margin: $uni-spacing-base $uni-spacing-base 0;
+  padding: 24rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card-sm;
+}
+
+.level-summary-main {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
-  padding: 20rpx 24rpx;
-  background: $uni-bg-color;
-  padding-top: calc(20rpx + var(--safe-top));
+  gap: 20rpx;
 }
 
-.header-left {
+.level-summary-copy {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
 }
 
-.page-title {
-  font-size: 34rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
+.level-summary-title {
+  font-size: $zx-font-subtitle;
+  font-weight: 700;
+  color: $uni-text-color;
 }
 
-.add-btn {
-  padding: 12rpx 24rpx;
-  background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
-  border-radius: 32rpx;
-  font-size: 26rpx;
-  color: $uni-text-color-inverse;
+.level-summary-sub {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
 }
 
-.search-bar {
-  padding: 16rpx 24rpx;
-  background: $uni-bg-color;
-}
-
-.search-input-wrap {
+.level-summary-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
   display: flex;
   align-items: center;
-  height: 72rpx;
-  background: $uni-bg-color-page;
-  border-radius: 36rpx;
-  padding: 0 24rpx;
+  justify-content: center;
+  background: $uni-color-primary-soft;
+  flex-shrink: 0;
 }
 
-.search-icon {
-  font-size: 32rpx;
-  color: $uni-gray-400;
-  margin-right: 12rpx;
+.level-summary-icon image {
+  width: 36rpx;
+  height: 36rpx;
 }
 
-.search-input {
+.level-summary-stats {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+
+.level-summary-stat {
   flex: 1;
-  font-size: 28rpx;
-  color: $uni-gray-700;
+  min-width: 0;
+  padding: 16rpx 10rpx;
+  border-radius: $uni-border-radius-base;
+  background: $uni-bg-color-page;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4rpx;
 }
 
-.search-placeholder {
-  color: $uni-gray-300;
-  font-size: 26rpx;
+.level-summary-stat-value {
+  font-size: $zx-font-subtitle;
+  font-weight: 800;
+  color: $uni-text-color;
+  line-height: 1.1;
 }
 
-.search-clear {
-  font-size: 32rpx;
-  color: $uni-gray-300;
-  padding: 4rpx;
+.level-summary-stat-value--green { color: $uni-color-success; }
+.level-summary-stat-value--muted { color: $uni-gray-400; }
+
+.level-summary-stat-label {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.level-search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 72rpx;
+  margin: 20rpx $uni-spacing-base 0;
+  padding: 0 22rpx;
+  background: $uni-bg-color;
+  border-radius: 36rpx;
+  border: 1rpx solid $zx-black-30;
+}
+
+.level-search-icon {
+  width: 28rpx;
+  height: 28rpx;
+  flex-shrink: 0;
+}
+
+.level-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+}
+
+.level-placeholder { color: $uni-gray-300; }
+
+.level-search-clear {
+  width: 26rpx;
+  height: 26rpx;
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
+.level-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 24rpx $uni-spacing-base 12rpx;
+}
+
+.level-list-title {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.level-list-hint {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.level-loading {
+  padding: 100rpx 0;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
 }
 
 .level-list {
-  padding: $uni-spacing-sm $uni-spacing-lg;
+  padding: 0 $uni-spacing-base;
 }
 
-.level-item {
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs;
-  margin-bottom: $uni-spacing-sm;
-  box-shadow: 0 2rpx 12rpx $zx-black-40;
-  overflow: hidden;
-}
-
-.level-main {
-  padding: $uni-spacing-base;
-}
-
-.level-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.level-card {
   margin-bottom: 16rpx;
+  padding: 22rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card-sm;
 }
 
-.level-name-wrap {
+.level-card-head {
   display: flex;
   align-items: center;
+  gap: 14rpx;
+}
+
+.level-rank {
+  width: 56rpx;
+  height: 56rpx;
+  flex-shrink: 0;
+  border-radius: 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-caption;
+  font-weight: 700;
+  color: $uni-gray-400;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.level-rank--1 { background: $uni-color-primary; color: $uni-text-color-inverse; }
+.level-rank--2 { background: $uni-color-primary-soft; color: $uni-color-primary; }
+.level-rank--3 { background: $uni-color-warning-soft; color: $uni-color-warning; }
+
+.level-rank-icon {
+  width: 34rpx;
+  height: 34rpx;
+}
+
+.level-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.level-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
 }
 
 .level-name {
-  font-size: 32rpx;
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+  line-height: 1.3;
+  word-break: break-all;
+}
+
+.level-status {
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border-radius: $uni-border-radius-pill;
+  font-size: $zx-font-micro;
   font-weight: 600;
-  color: $uni-gray-700;
-  margin-right: $uni-spacing-sm;
 }
 
-.status-tag {
-  padding: 6rpx 16rpx;
-  border-radius: 8rpx;
-  font-size: 24rpx;
-}
+.level-status--active { background: $uni-color-success-soft; color: $uni-color-success; }
+.level-status--disabled { background: $uni-bg-color-soft; color: $uni-gray-400; }
 
-.status-active { background: $uni-color-success-soft; color: $uni-color-success; }
-.status-disabled { background: $uni-color-error-soft; color: $uni-color-error; }
-
-.footer-arrow {
-  font-size: 28rpx;
-  color: $uni-gray-300;
-}
-
-.level-info {
-  background: $uni-gray-50;
-  border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-sm;
-}
-
-.info-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: $uni-spacing-sm;
-}
-
-.info-row:last-child {
-  margin-bottom: 0;
-}
-
-.info-label {
-  font-size: 26rpx;
+.level-range {
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 
-.info-value {
-  font-size: 26rpx;
-  color: $uni-gray-700;
-}
-
-.info-value.highlight {
+.level-more {
+  flex-shrink: 0;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
   font-weight: 600;
 }
 
+.level-metrics {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 18rpx;
+}
+
+.level-metric {
+  flex: 1;
+  min-width: 0;
+  padding: 14rpx 10rpx;
+  border-radius: $uni-border-radius-base;
+  background: $uni-bg-color-page;
+  display: flex;
+  flex-direction: column;
+  gap: 5rpx;
+}
+
+.level-metric-label {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.level-metric-value {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+  line-height: 1.2;
+  word-break: break-all;
+}
+
+.level-metric-value--primary { color: $uni-color-primary; }
+.level-metric-value--muted { color: $uni-gray-400; }
+
+.level-benefit {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 14rpx;
+  padding: 12rpx 14rpx;
+  border-radius: $uni-border-radius-base;
+  background: $uni-color-primary-soft;
+}
+
+.level-benefit-icon {
+  width: 26rpx;
+  height: 26rpx;
+  flex-shrink: 0;
+}
+
+.level-benefit-text {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-micro;
+  line-height: 1.45;
+  color: $uni-color-primary;
+  word-break: break-all;
+}
+
 .level-actions {
   display: flex;
-  border-top: 1rpx solid $uni-bg-color-grey;
+  gap: 10rpx;
+  margin-top: 16rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid $uni-gray-50;
 }
 
-.action-btn {
+.level-action {
   flex: 1;
-  padding: 20rpx;
-  text-align: center;
-  font-size: 28rpx;
-  color: $uni-gray-500;
-  border-right: 1rpx solid $uni-bg-color-grey;
+  height: 58rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $zx-black-30;
+  font-size: $zx-font-caption;
+  color: $uni-gray-600;
 }
 
-.action-btn:last-child {
-  border-right: none;
-}
-
-.action-btn.delete {
+.level-action--danger {
   color: $uni-color-error;
 }
 
-.empty-state {
+.level-action:active { opacity: 0.7; }
+
+.level-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 200rpx 0;
+  margin: 24rpx $uni-spacing-base 0;
+  padding: 70rpx 30rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
 }
 
-.empty-icon {
-  font-size: 80rpx;
-  color: $uni-gray-300;
-  margin-bottom: $uni-spacing-md;
+.level-empty-icon {
+  width: 88rpx;
+  height: 88rpx;
+  opacity: 0.55;
 }
 
-.empty-text {
-  font-size: 28rpx;
-  color: $uni-gray-300;
+.level-empty-title {
+  margin-top: 18rpx;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color;
 }
 
-.safe-bottom {
-  height: env(safe-area-inset-bottom);
+.level-empty-sub {
+  margin-top: 8rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.level-empty-action {
+  margin-top: 22rpx;
+  height: 60rpx;
+  padding: 0 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+}
+
+.level-bottom-space {
+  height: calc(160rpx + env(safe-area-inset-bottom));
+}
+
+.level-fixed-add {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(20rpx + env(safe-area-inset-bottom));
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  box-shadow: 0 10rpx 28rpx $zx-primary-250;
+  z-index: 20;
+}
+
+.level-fixed-add:active { transform: scale(0.98); }
+
+.level-fixed-add-icon {
+  font-size: $zx-font-headline;
+  line-height: 1;
+  font-weight: 300;
+  margin-top: -4rpx;
+}
+
+.level-fixed-add-label {
+  font-size: $zx-font-body;
+  font-weight: 600;
 }
 </style>

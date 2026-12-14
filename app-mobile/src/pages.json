@@ -36,20 +36,76 @@
     {
       "path": "pages/orders/order-detail",
       "style": {
-            "navigationStyle": "custom",
+        "navigationStyle": "custom",
         "navigationBarTitleText": "订单详情"
       }
     },
     {
-      "path": "pages/sales/create-sale",
+      "path": "pages/sales/sales-create",
       "style": {
-        "navigationBarTitleText": "开单",
+        "navigationBarTitleText": "销售开单",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/purchase-create",
+      "style": {
+        "navigationBarTitleText": "采购开单",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/settlement",
+      "style": {
+        "navigationBarTitleText": "收付款",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/returns",
+      "style": {
+        "navigationBarTitleText": "退货单",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/share-preview",
+      "style": {
+        "navigationBarTitleText": "客户页面预览",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/share-verify",
+      "style": {
+        "navigationBarTitleText": "验真码导入",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/share-pc",
+      "style": {
+        "navigationBarTitleText": "扫码枪导入预览",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sales/share-card",
+      "style": {
+        "navigationBarTitleText": "微信分享卡片",
         "navigationStyle": "custom"
       }
     },
     {
       "path": "pages/products/products",
       "style": {
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/products/product-select",
+      "style": {
+        "navigationBarTitleText": "选择商品",
         "navigationStyle": "custom"
       }
     },
@@ -81,8 +137,15 @@
     {
       "path": "pages/profile/edit",
       "style": {
-            "navigationStyle": "custom",
-        "navigationBarTitleText": "编辑资料"
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "账号设置"
+      }
+    },
+    {
+      "path": "pages/profile/gesture-password",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "手势密码"
       }
     },
     {
@@ -102,7 +165,7 @@
     {
       "path": "pages/notifications/notification-detail",
       "style": {
-            "navigationStyle": "custom",
+        "navigationStyle": "custom",
         "navigationBarTitleText": "消息详情"
       }
     },
@@ -152,6 +215,13 @@
             "navigationBarTitleText": "销售单详情",
             "navigationStyle": "custom"
           }
+        },
+        {
+          "path": "document-detail",
+          "style": {
+            "navigationBarTitleText": "单据详情",
+            "navigationStyle": "custom"
+          }
         }
       ]
     },
@@ -170,20 +240,6 @@
           "style": {
             "navigationBarTitleText": "库存管理",
             "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "customers/customers",
-          "style": {
-            "navigationBarTitleText": "客户管理",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "customers/customer-detail",
-          "style": {
-            "navigationStyle": "custom",
-            "navigationBarTitleText": "客户详情"
           }
         },
         {
@@ -273,7 +329,7 @@
         {
           "path": "stock-check/stock-checks",
           "style": {
-            "navigationBarTitleText": "盘点管理",
+            "navigationBarTitleText": "盘点调拨",
             "navigationStyle": "custom"
           }
         },
@@ -317,13 +373,6 @@
     {
       "root": "pages-sub/marketing",
       "pages": [
-        {
-          "path": "marketing/marketing",
-          "style": {
-            "navigationBarTitleText": "营销中心",
-            "navigationStyle": "custom"
-          }
-        },
         {
           "path": "marketing/coupons",
           "style": {
@@ -589,20 +638,6 @@
           }
         },
         {
-          "path": "loss-gain/loss-list",
-          "style": {
-            "navigationBarTitleText": "报损管理",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "loss-gain/gain-list",
-          "style": {
-            "navigationBarTitleText": "报溢管理",
-            "navigationStyle": "custom"
-          }
-        },
-        {
           "path": "loss-gain/create-loss",
           "style": {
             "navigationStyle": "custom",
@@ -626,7 +661,7 @@
         {
           "path": "loss-gain/loss-gain-report",
           "style": {
-            "navigationBarTitleText": "损益统计",
+            "navigationBarTitleText": "报损报益",
             "navigationStyle": "custom"
           }
         },
@@ -701,14 +736,14 @@
         {
           "path": "roles/roles",
           "style": {
-            "navigationBarTitleText": "角色管理",
+            "navigationBarTitleText": "岗位管理",
             "navigationStyle": "custom"
           }
         },
         {
           "path": "roles/role-edit",
           "style": {
-            "navigationBarTitleText": "角色编辑",
+            "navigationBarTitleText": "岗位编辑",
             "navigationStyle": "custom"
           }
         },
@@ -723,6 +758,13 @@
           "path": "stores/store-edit",
           "style": {
             "navigationBarTitleText": "门店编辑",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "stores/business-hours",
+          "style": {
+            "navigationBarTitleText": "营业时间",
             "navigationStyle": "custom"
           }
         },
@@ -792,7 +834,14 @@
         {
           "path": "print/print-records",
           "style": {
-            "navigationBarTitleText": "单据打印",
+            "navigationBarTitleText": "打印列队",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "print/print-settings",
+          "style": {
+            "navigationBarTitleText": "打印设置",
             "navigationStyle": "custom"
           }
         },
@@ -821,6 +870,20 @@
             "navigationBarTitleText": "系统设置",
             "navigationStyle": "custom"
           }
+        },
+        {
+          "path": "about",
+          "style": {
+            "navigationBarTitleText": "关于",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "legal",
+          "style": {
+            "navigationBarTitleText": "隐私与权限",
+            "navigationStyle": "custom"
+          }
         }
       ]
     }
@@ -840,21 +903,21 @@
     "list": [
       {
         "pagePath": "pages/home/home",
-        "text": "首页",
-        "iconPath": "static/tabbar/home.png",
-        "selectedIconPath": "static/tabbar/home-active.png"
+        "text": "经营",
+        "iconPath": "static/tabbar/home.svg",
+        "selectedIconPath": "static/tabbar/home-active.svg"
       },
       {
         "pagePath": "pages/products/products",
         "text": "商品",
-        "iconPath": "static/tabbar/product.png",
-        "selectedIconPath": "static/tabbar/product-active.png"
+        "iconPath": "static/tabbar/product.svg",
+        "selectedIconPath": "static/tabbar/product-active.svg"
       },
       {
         "pagePath": "pages/ai-chat/ai-chat",
         "text": "AI",
-        "iconPath": "static/tabbar/ai.png",
-        "selectedIconPath": "static/tabbar/ai-active.png"
+        "iconPath": "static/tabbar/ai.svg",
+        "selectedIconPath": "static/tabbar/ai-active.svg"
       },
       {
         "pagePath": "pages/functions/functions",

@@ -97,23 +97,15 @@ async function loadDetail(expenseNo: string) {
   }
 }
 
-function onApprove() {
+async function onApprove() {
   if (!expense.value) return
-  uni.showModal({
-    title: '确认通过',
-    content: `确定要通过费用单 ${expense.value.expenseNo} 吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await expenseApi.approve(expense.value!.id)
-          uni.showToast({ title: '审核通过', icon: 'success' })
-          setTimeout(() => uni.navigateBack(), 800)
-        } catch (err) {
-          uni.showToast({ title: '操作失败', icon: 'none' })
-        }
-      }
-    },
-  })
+  try {
+    await expenseApi.approve(expense.value.id)
+    uni.showToast({ title: '审核通过', icon: 'success' })
+    setTimeout(() => uni.navigateBack(), 800)
+  } catch (err) {
+    uni.showToast({ title: '操作失败', icon: 'none' })
+  }
 }
 
 function onReject() {
@@ -144,9 +136,9 @@ onLoad((options: any) => {
 </script>
 
 <style lang="scss" scoped>
-.detail-page { min-height: 100vh; background: $uni-color-primary-soft; padding-bottom: 140rpx; }
+.detail-page { min-height: 100vh; background: transparent;padding-bottom: 140rpx; }
 .page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 
 .status-header {
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
@@ -157,22 +149,22 @@ onLoad((options: any) => {
 .status-badge--pending { background: $zx-orange2-300; }
 .status-badge--approved { background: $zx-antgreen-300; }
 .status-badge--rejected { background: $zx-antred-300; }
-.status-badge-text { font-size: 24rpx; color: $uni-text-color-inverse; font-weight: 500; }
-.order-no { font-size: 28rpx; color: $uni-text-color-inverse; font-weight: 600; }
+.status-badge-text { font-size: $zx-font-caption; color: $uni-text-color-inverse; font-weight: 500; }
+.order-no { font-size: $zx-font-body; color: $uni-text-color-inverse; font-weight: 600; }
 
 .info-card {
   background: $uni-bg-color; margin: $uni-spacing-sm $uni-spacing-base;
   border-radius: $uni-border-radius-xs; padding: $uni-spacing-base; box-shadow: $uni-shadow-card-sm;
 }
 .card-title {
-  font-size: 30rpx; font-weight: 600; color: $uni-gray-700; margin-bottom: $uni-spacing-md;
+  font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; margin-bottom: $uni-spacing-md;
   padding-bottom: $uni-spacing-sm; border-bottom: 1rpx solid $uni-gray-100;
 }
 .info-row { display: flex; justify-content: space-between; align-items: center; padding: $uni-spacing-sm 0; }
-.info-label { font-size: 26rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; }
+.info-label { font-size: $zx-font-body; color: $uni-gray-400; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; }
 .amount { color: $uni-color-error; font-weight: 600; }
-.remark-text { font-size: 26rpx; color: $uni-gray-500; line-height: 1.6; }
+.remark-text { font-size: $zx-font-body; color: $uni-gray-500; line-height: 1.6; }
 
 .bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 16rpx;
@@ -180,7 +172,7 @@ onLoad((options: any) => {
   background: $uni-bg-color; box-shadow: 0 -2rpx 12rpx $zx-black-60;
 }
 .btn {
-  flex: 1; height: 80rpx; line-height: 80rpx; border-radius: 40rpx; font-size: 28rpx;
+  flex: 1; height: 80rpx; line-height: 80rpx; border-radius: 40rpx; font-size: $zx-font-body;
   text-align: center; border: none;
 }
 .btn--outline { background: $uni-bg-color; color: $uni-color-error; border: 2rpx solid $uni-color-error; }
@@ -194,14 +186,14 @@ onLoad((options: any) => {
 .modal-content {
   width: 600rpx; background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-lg;
 }
-.modal-title { font-size: 32rpx; font-weight: 600; color: $uni-gray-700; text-align: center; margin-bottom: $uni-spacing-base; }
+.modal-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; text-align: center; margin-bottom: $uni-spacing-base; }
 .modal-textarea {
   width: 100%; height: 200rpx; background: $uni-bg-color-page; border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-md; font-size: 28rpx; box-sizing: border-box; margin-bottom: $uni-spacing-base;
+  padding: $uni-spacing-md; font-size: $zx-font-body; box-sizing: border-box; margin-bottom: $uni-spacing-base;
 }
 .modal-actions { display: flex; gap: $uni-spacing-sm; }
 .modal-btn {
-  flex: 1; height: 72rpx; line-height: 72rpx; border-radius: 36rpx; font-size: 28rpx; text-align: center; border: none;
+  flex: 1; height: 72rpx; line-height: 72rpx; border-radius: 36rpx; font-size: $zx-font-body; text-align: center; border: none;
 }
 .modal-btn--cancel { background: $uni-bg-color-page; color: $uni-gray-500; }
 .modal-btn--confirm { background: $uni-color-error; color: $uni-text-color-inverse; }

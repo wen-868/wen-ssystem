@@ -7,9 +7,9 @@
       <!-- 操作类型 -->
       <view class="type-header">
         <view class="type-badge" :class="'type-' + logDetail.operationType">
-          <text class="badge-text">{{ logDetail.operationTypeName }}</text>
+          <text class="badge-text">{{ logDetail.operationTypeName || '操作记录' }}</text>
         </view>
-        <text class="log-id">#{{ logDetail.id }}</text>
+        <text class="log-id">记录编号 {{ logDetail.id }}</text>
       </view>
 
       <!-- 基础信息 -->
@@ -27,7 +27,7 @@
           <text class="info-value">{{ logDetail.ip }}</text>
         </view>
         <view class="info-row" v-if="logDetail.targetRole">
-          <text class="info-label">目标角色</text>
+          <text class="info-label">目标岗位</text>
           <text class="info-value">{{ logDetail.targetRole }}</text>
         </view>
         <view class="info-row" v-if="logDetail.targetUser">
@@ -94,7 +94,7 @@ async function loadDetail() {
   const id = Number(options.id)
 
   if (!id) {
-    uni.showToast({ title: '参数错误', icon: 'none' })
+    uni.showToast({ title: '缺少必要信息，请返回重试', icon: 'none' })
     return
   }
 
@@ -117,8 +117,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .audit-detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-}
+  background: transparent;}
 
 .top-bar {
   display: flex;
@@ -137,12 +136,12 @@ onMounted(() => {
 }
 
 .back-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-700;
 }
 
 .bar-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -188,7 +187,7 @@ onMounted(() => {
 }
 
 .badge-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 
@@ -217,7 +216,7 @@ onMounted(() => {
 }
 
 .log-id {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -244,12 +243,12 @@ onMounted(() => {
 }
 
 .info-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .info-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
   text-align: right;
@@ -263,7 +262,7 @@ onMounted(() => {
 }
 
 .title-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -274,13 +273,13 @@ onMounted(() => {
 }
 
 .content-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   line-height: 1.8;
 }
 
 .detail-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   line-height: 1.8;
   white-space: pre-wrap;
@@ -293,7 +292,7 @@ onMounted(() => {
 }
 
 .loading-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 

@@ -263,6 +263,7 @@ export async function listProducts(keyword: string, page: number, pageSize: numb
               p.image_urls AS imageUrls, p.detail, p.sale_channels AS saleChannels,
               p.sort_no AS sortNo, p.is_new AS isNew, p.is_recommend AS isRecommend,
               p.description, p.marketing_tags AS marketingTags, p.status,
+              p.enabled, p.shelf_life_on AS shelfLifeOn, p.batch_on AS batchOn,
               s.id AS skuId, s.sku_code AS skuCode, s.sku_name AS skuName, s.barcode, s.box_barcode AS boxBarcode,
               s.volume, s.packaging, s.base_unit AS baseUnit, s.box_unit AS boxUnit,
               s.box_ratio AS boxRatio, s.temperature, s.trace_enabled AS traceEnabled,
@@ -312,6 +313,7 @@ export async function listProducts(keyword: string, page: number, pageSize: numb
               p.image_urls AS imageUrls, p.detail, p.sale_channels AS saleChannels,
               p.sort_no AS sortNo, p.is_new AS isNew, p.is_recommend AS isRecommend,
               p.description, p.marketing_tags AS marketingTags, p.status,
+              p.enabled, p.shelf_life_on AS shelfLifeOn, p.batch_on AS batchOn,
               s.id AS skuId, s.sku_code AS skuCode, s.sku_name AS skuName, s.barcode, s.box_barcode AS boxBarcode,
               s.volume, s.packaging, s.base_unit AS baseUnit, s.box_unit AS boxUnit,
               s.box_ratio AS boxRatio, s.temperature, s.trace_enabled AS traceEnabled,
@@ -400,7 +402,24 @@ export async function getProductDetail(spuId: number, tenantId: string) {
   }
 
   const skusWithUnits = skus.map((s) => {
-    const units = (unitMap.get(s.id) || []).map((u) => {
+    const sourceUnits = unitMap.get(s.id) || [];
+    // 旧商品/新建商品可能缺少基础单位行：详情始终补齐基础单位列，避免前端把辅单位误当基础单位
+    if (!sourceUnits.some((u) => Number(u.isBase) === 1)) {
+      sourceUnits.unshift({
+        id: 0,
+        skuId: s.id,
+        unitName: (s as any).baseUnit || "瓶",
+        ratio: 1,
+        barcode: (s as any).barcode ?? null,
+        retailPrice: s.retailPrice,
+        wholesalePrice: s.wholesalePrice,
+        storePrice: s.storePrice,
+        miniappPrice: s.miniappPrice,
+        isBase: 1,
+        sortNo: 0,
+      });
+    }
+    const units = sourceUnits.map((u) => {
       if (u.isBase) {
         // 基础单位价格以 SKU 价格（t_product_price）为准
         u.retailPrice = s.retailPrice;
@@ -500,6 +519,13 @@ export async function createProduct(body: {
           `INSERT INTO t_product_price (sku_id, cost_price, retail_price, wholesale_price, miniapp_price, store_price, tenant_id)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [skuId, sku.costPrice, sku.retailPrice, sku.wholesalePrice ?? null, sku.miniappPrice ?? null, sku.storePrice ?? null, tenantId]
+        );
+        // 同步写入基础单位行，保证商品详情/多单位保存有稳定的基础单位（is_base=1）
+        await conn.query(
+          `INSERT IGNORE INTO t_product_sku_unit
+           (sku_id, unit_name, ratio, barcode, retail_price, wholesale_price, store_price, miniapp_price, is_base, sort_no, tenant_id)
+           VALUES (?, ?, 1, ?, ?, ?, ?, ?, 1, 1, ?)`,
+          [skuId, sku.baseUnit ?? "瓶", sku.barcode ?? null, sku.retailPrice, sku.wholesalePrice ?? null, sku.storePrice ?? null, sku.miniappPrice ?? null, tenantId]
         );
         if (rawBody.initialQty !== undefined) {
           await conn.query(
@@ -937,6 +963,42 @@ async function syncSkuLegacyUnits(skuId: number, tenantId: string) {
   );
 }
 
+/** 确保 SKU 存在基础单位行（历史/新建商品缺基础单位时补充，供多单位换算与详情展示） */
+async function ensureBaseSkuUnit(skuId: number, tenantId: string) {
+  const base = await queryOneWithTenant<{ id: number }>(
+    "SELECT id FROM t_product_sku_unit WHERE sku_id = ? AND tenant_id = ? AND is_base = 1 LIMIT 1",
+    [skuId, tenantId],
+    tenantId,
+  );
+  if (base) return;
+  const sku = await queryOneWithTenant<{
+    baseUnit: string | null;
+    barcode: string | null;
+    retailPrice: number | string | null;
+    wholesalePrice: number | string | null;
+    storePrice: number | string | null;
+    miniappPrice: number | string | null;
+  }>(
+    `SELECT s.base_unit AS baseUnit, s.barcode,
+            pp.retail_price AS retailPrice, pp.wholesale_price AS wholesalePrice,
+            pp.store_price AS storePrice, pp.miniapp_price AS miniappPrice
+     FROM t_product_sku s
+     LEFT JOIN t_product_price pp ON pp.sku_id = s.id AND pp.tenant_id = s.tenant_id
+     WHERE s.id = ? AND s.tenant_id = ? LIMIT 1`,
+    [skuId, tenantId],
+    tenantId,
+  );
+  if (!sku) return;
+  await queryWithTenant(
+    `INSERT IGNORE INTO t_product_sku_unit
+     (sku_id, unit_name, ratio, barcode, retail_price, wholesale_price, store_price, miniapp_price, is_base, sort_no, tenant_id)
+     VALUES (?, ?, 1, ?, ?, ?, ?, ?, 1, 0, ?)`,
+    [skuId, sku.baseUnit || "瓶", sku.barcode ?? null, sku.retailPrice ?? null,
+      sku.wholesalePrice ?? null, sku.storePrice ?? null, sku.miniappPrice ?? null, tenantId],
+    tenantId,
+  );
+}
+
 /** 新增 SKU 单位（多单位增加） */
 export async function addSkuUnit(
   skuId: number,
@@ -961,6 +1023,7 @@ export async function addSkuUnit(
   if (!unitName) throw Object.assign(new Error("单位名称不能为空"), { statusCode: 400 });
   const ratio = Number(body.ratio ?? 1);
   if (!(ratio > 0)) throw Object.assign(new Error("换算比例必须大于 0"), { statusCode: 400 });
+  await ensureBaseSkuUnit(skuId, tenantId);
   try {
     const result = await queryWithTenant<{ insertId: number }>(
       `INSERT INTO t_product_sku_unit

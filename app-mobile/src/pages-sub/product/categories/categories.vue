@@ -42,9 +42,15 @@
           <view class="node-actions">
             <!-- S3-230 入口权限门：编辑/排序 → PUT categories/:id(+/sort)（goods:edit）；添加子级 → POST categories/（goods:create）；删除 → DELETE categories/:id（goods:delete） -->
             <text class="action-text edit" v-if="canEntry('goods-category-edit')" @tap.stop="goEdit(node.id)">编辑</text>
-            <text class="action-text sort" v-if="canEntry('goods-category-edit')" @tap.stop="goSort(node)">排序</text>
+            <text class="action-text sort" v-if="canEntry('goods-category-edit')" @tap.stop="goSort(node)">{{ sortingId === node.id ? '收起' : '排序' }}</text>
             <text class="action-text add-sub" v-if="node.level < 2 && canEntry('goods-category-create')" @tap.stop="goAddSub(node.id)">添加子级</text>
             <text class="action-text delete" v-if="canEntry('goods-category-delete')" @tap.stop="onDelete(node)">删除</text>
+          </view>
+          <view class="node-sort-actions" v-if="sortingId === node.id">
+            <text class="sort-action" @tap.stop="applySort(node, -1)">上移</text>
+            <text class="sort-action" @tap.stop="applySort(node, 1)">下移</text>
+            <text class="sort-action" @tap.stop="applySort(node, 'top')">置顶</text>
+            <text class="sort-action" @tap.stop="applySort(node, 'bottom')">置底</text>
           </view>
         </view>
       </view>
@@ -69,7 +75,7 @@ function goBack(){ uni.navigateBack() }
 
 import { ref, computed, onMounted } from 'vue'
 import { categoriesApi, type CategoryInfo } from '@/api/modules/categories'
-// S3-230 入口权限门：分类页只门**写动作**（读能力保留 —— 该页菜单在生产授予 7 个角色，其中 6 个不持 goods:*）
+// S3-230 入口权限门：分类页只门**写动作**（读能力保留 —— 该页菜单在生产授予 7 个岗位，其中 6 个不持 goods:*）
 import { usePermissionGate } from '@/composables/usePermissionGate'
 
 const { canEntry } = usePermissionGate()
@@ -171,43 +177,37 @@ function goEdit(id: number) {
   uni.navigateTo({ url: `/pages-sub/product/categories/category-edit?id=${id}` })
 }
 
+const sortingId = ref<number | null>(null)
+
 function goSort(node: TreeNode) {
-  uni.showActionSheet({
-    itemList: ['上移', '下移', '置顶', '置底'],
-    success: async (res) => {
-      const currentSort = node.sortNo ?? 0
-      let newSort = currentSort
-      if (res.tapIndex === 0) newSort = currentSort - 1
-      else if (res.tapIndex === 1) newSort = currentSort + 1
-      else if (res.tapIndex === 2) newSort = 0
-      else if (res.tapIndex === 3) newSort = 9999
-      try {
-        await categoriesApi.sort(node.id, newSort)
-        uni.showToast({ title: '排序已更新', icon: 'success' })
-        loadCategories()
-      } catch (err) {
-        console.error('排序失败:', err)
-      }
-    },
-  })
+  sortingId.value = sortingId.value === node.id ? null : node.id
 }
 
-function onDelete(node: TreeNode) {
-  uni.showModal({
-    title: '确认删除',
-    content: `确定删除分类「${node.name}」吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await categoriesApi.remove(node.id)
-          uni.showToast({ title: '删除成功', icon: 'success' })
-          loadCategories()
-        } catch (err) {
-          console.error('删除失败:', err)
-        }
-      }
-    },
-  })
+async function applySort(node: TreeNode, action: number | 'top' | 'bottom') {
+  const currentSort = node.sortNo ?? 0
+  let newSort = currentSort
+  if (action === -1) newSort = currentSort - 1
+  else if (action === 1) newSort = currentSort + 1
+  else if (action === 'top') newSort = 0
+  else if (action === 'bottom') newSort = 9999
+  try {
+    await categoriesApi.sort(node.id, newSort)
+    uni.showToast({ title: '排序已更新', icon: 'success' })
+    sortingId.value = null
+    loadCategories()
+  } catch (err) {
+    console.error('排序失败:', err)
+  }
+}
+
+async function onDelete(node: TreeNode) {
+  try {
+    await categoriesApi.remove(node.id)
+    uni.showToast({ title: '删除成功', icon: 'success' })
+    loadCategories()
+  } catch (err) {
+    console.error('删除失败:', err)
+  }
 }
 
 onMounted(() => {
@@ -218,8 +218,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .categories-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 .page-header {
@@ -227,16 +226,16 @@ onMounted(() => {
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
 .search-input-wrap {
   display: flex; align-items: center; height: 72rpx;
   background: $uni-bg-color-page; border-radius: 36rpx; padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .tree-scroll { flex: 1; padding: $uni-spacing-sm $uni-spacing-lg; }
 .tree-list { background: $uni-bg-color; border-radius: $uni-border-radius-xs; overflow: hidden; }
 .tree-node {
@@ -248,31 +247,43 @@ onMounted(() => {
   display: flex; align-items: center; margin-bottom: $uni-spacing-sm;
 }
 .expand-icon {
-  font-size: 28rpx; color: $uni-color-primary; width: 40rpx;
+  font-size: $zx-font-body; color: $uni-color-primary; width: 40rpx;
   display: inline-block; text-align: center;
 }
 .expand-icon--leaf { width: 40rpx; }
 .node-name {
-  font-size: 30rpx; color: $uni-gray-700; font-weight: 500;
+  font-size: $zx-font-subtitle; color: $uni-gray-700; font-weight: 500;
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .offline-badge {
   padding: 2rpx 12rpx; background: $zx-antred-100;
   border-radius: 6rpx; margin-left: 12rpx; flex-shrink: 0;
 }
-.offline-badge-text { font-size: 20rpx; color: $uni-color-error; }
-.node-sort { font-size: 22rpx; color: $uni-gray-300; margin-left: $uni-spacing-sm; flex-shrink: 0; }
+.offline-badge-text { font-size: $zx-font-micro; color: $uni-color-error; }
+.node-sort { font-size: $zx-font-caption; color: $uni-gray-300; margin-left: $uni-spacing-sm; flex-shrink: 0; }
 .node-actions { display: flex; gap: $uni-spacing-md; padding-left: 40rpx; }
-.action-text { font-size: 24rpx; }
+.action-text { font-size: $zx-font-caption; }
 .action-text.edit { color: $uni-color-primary; }
 .action-text.sort { color: $uni-color-success; }
 .action-text.add-sub { color: $uni-color-warning; }
 .action-text.delete { color: $uni-color-error; }
+.node-sort-actions {
+  display: flex;
+  gap: $uni-spacing-sm;
+  padding: 12rpx 0 0 40rpx;
+}
+.sort-action {
+  padding: 8rpx 20rpx;
+  border-radius: 20rpx;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-caption;
+  color: $uni-gray-600;
+}
 .empty-state {
   display: flex; flex-direction: column; align-items: center; padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .fab-btn {
   position: fixed; right: 40rpx; bottom: calc(60rpx + env(safe-area-inset-bottom));
   width: 100rpx; height: 100rpx; border-radius: 50%;
@@ -280,6 +291,6 @@ onMounted(() => {
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 8rpx 24rpx $zx-antblue-400;
 }
-.fab-icon { font-size: 56rpx; color: $uni-text-color-inverse; font-weight: 300; }
+.fab-icon { font-size: $zx-font-display; color: $uni-text-color-inverse; font-weight: 300; }
 .safe-bottom { height: 40rpx; }
 </style>

@@ -235,6 +235,8 @@ export interface BillHistoryItem {
   statusReason?: string | null
   /** 恢复入口标记（后端有则透传；本版后端未实现 store:manual-redeliver ⇒ 仅用于识别） */
   retryEntry?: string | null
+  /** 货品行数（销售单列表 itemCount 子查询） */
+  itemCount?: number
 }
 
 export interface BillHistoryParams {
@@ -277,17 +279,20 @@ function pickDisplayStatus(r: any, billType: string): string {
   const order = str(r.orderStatus ?? r.order_status)
   const coll = str(r.collectionStatus ?? r.collection_status)
   const stock = str(r.stockStatus ?? r.stock_status)
+  // 历史单据接口把各类型状态统一别名成 status（如 collection_status AS status），
+  // 缺少兜底时列表状态恒为空，销售单显示成「—」。
+  const raw = str(r.status)
 
   // ① 失败态优先：任一来源命中即展示失败态（用户必须能看见「拒收/配送失败」）
-  for (const cand of [biz, deliv, order, coll]) {
+  for (const cand of [biz, deliv, order, coll, raw]) {
     if (cand && FAILURE_STATUSES.includes(cand.toUpperCase())) return cand.toUpperCase()
   }
 
   // ② 非失败 ⇒ 严格回到原历史语义（不得让 business/delivery 覆盖正常收款态）
-  if (billType === 'sale_bill') return coll || biz || order || ''
-  if (billType === 'sale_order') return order || deliv || biz || ''
-  if (billType === 'purchase_in_stock') return stock || order || ''
-  return order || stock || biz || ''
+  if (billType === 'sale_bill') return coll || biz || order || raw || ''
+  if (billType === 'sale_order') return order || deliv || biz || raw || ''
+  if (billType === 'purchase_in_stock') return stock || order || raw || ''
+  return order || stock || biz || raw || ''
 }
 
 function str(v: any): string {
@@ -315,6 +320,7 @@ export function mapBillHistoryRow(r: any): BillHistoryItem {
     collectionStatus: r.collectionStatus ?? null,
     statusReason: r.statusReason ?? null,
     retryEntry: r.retryEntry ?? null,
+    itemCount: Number(r.itemCount ?? r.item_count ?? 0),
   }
 }
 

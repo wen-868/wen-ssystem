@@ -1,21 +1,24 @@
 <template>
-  <view class="zx-page-header">
-    <view class="zx-page-header__bar">
-      <view class="zx-page-header__back" v-if="showBack" @tap="onBack">
-        <text class="zx-page-header__back-icon">‹</text>
-      </view>
-      <view class="zx-page-header__title-wrap">
-        <text class="zx-page-header__title">{{ title }}</text>
-        <text v-if="subtitle" class="zx-page-header__subtitle">{{ subtitle }}</text>
-      </view>
-      <view class="zx-page-header__right">
-        <slot name="right"></slot>
+  <view class="zx-page-header-root">
+    <view class="zx-page-header-spacer"></view>
+    <view class="zx-page-header">
+      <view class="zx-page-header__bar">
+        <back-button v-if="showBack" @click="onBack" />
+        <view class="zx-page-header__title-wrap">
+          <text class="zx-page-header__title">{{ title }}</text>
+          <text v-if="subtitle" class="zx-page-header__subtitle">{{ subtitle }}</text>
+        </view>
+        <view class="zx-page-header__right">
+          <slot name="right"></slot>
+        </view>
       </view>
     </view>
   </view>
 </template>
 
 <script setup>
+import BackButton from '@/components/back-button.vue'
+
 defineProps({
   title: { type: String, default: '' },
   subtitle: { type: String, default: '' },
@@ -30,12 +33,26 @@ function onBack() {
 </script>
 
 <style lang="scss" scoped>
-.zx-page-header {
-  position: sticky;
-  top: 0;
-  z-index: 100;
+.zx-page-header-root {
   width: 100%;
-  padding-top: var(--safe-top);
+  flex-shrink: 0;
+}
+
+.zx-page-header-spacer {
+  width: 100%;
+  height: calc(#{$zx-header-height} + var(--safe-top, 0px));
+  flex-shrink: 0;
+}
+
+.zx-page-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 900;
+  width: 100%;
+  box-sizing: border-box;
+  padding-top: var(--safe-top, 0px);
   background: $ai-bg-page;
   border-bottom: 1rpx solid $zx-black-60;
 }
@@ -47,24 +64,11 @@ function onBack() {
   align-items: center;
   /* 标题已绝对定位居中，bar 内左侧=返回键、右侧=按钮区，两端对齐 */
   justify-content: space-between;
-  height: 88rpx;
+  height: $zx-header-height;
   padding: 0 32rpx;
 }
 
-.zx-page-header__back {
-  flex-shrink: 0;
-  width: 64rpx;
-  height: 64rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.zx-page-header__back-icon {
-  font-size: 44rpx;
-  line-height: 1;
-  color: $zx-gray-323;
-}
+/* 返回按钮由全局 BackButton 统一渲染 */
 
 /* 标题：宽度恒占整栏一半并居中于整栏（不受左侧返回键/右侧按钮挤压偏移），
    四个主 tab 页与所有子页面标题位置完全统一 */
@@ -82,7 +86,7 @@ function onBack() {
 
 .zx-page-header__title {
   max-width: 100%;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $zx-gray-1a;
   line-height: 1.25;
@@ -94,7 +98,7 @@ function onBack() {
 
 .zx-page-header__subtitle {
   margin-top: 2rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $zx-gray-969;
   line-height: 1.2;
   text-align: center;

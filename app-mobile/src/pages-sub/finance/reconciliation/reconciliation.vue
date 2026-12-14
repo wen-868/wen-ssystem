@@ -46,7 +46,7 @@
 
       <view class="load-more" v-if="currentList.length > 0">
         <text class="load-more-text" v-if="loadingMore">加载中...</text>
-        <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+        <text class="load-more-text" v-else-if="noMore">没有更多了</text>
       </view>
       <view class="empty-state" v-else-if="!loading">
         <text class="empty-text">暂无对账数据</text>
@@ -154,7 +154,7 @@ function getKey(item: any): number {
   return item.customerId ?? item.supplierId ?? 0
 }
 function getPartyName(item: any): string {
-  return item.customerName ?? item.supplierName ?? '--'
+  return item.customerName ?? item.supplierName ?? '暂无'
 }
 function getTotalAmount(item: any): number {
   return item.totalAmount ?? 0
@@ -202,7 +202,7 @@ function normalizeReconRows(res: any, key: 'customer' | 'supplier'): any[] {
   const rows: any[] = raw?.list ?? raw?.records ?? (Array.isArray(raw) ? raw : [])
   return rows.map((r: any) => {
     const id = r.customerId ?? r.customer_id ?? r.supplierId ?? r.supplier_id ?? 0
-    const name = r.customerName ?? r.customer_name ?? r.supplierName ?? r.supplier_name ?? '--'
+    const name = r.customerName ?? r.customer_name ?? r.supplierName ?? r.supplier_name ?? '暂无'
     const total = Number(r.totalReceivable ?? r.total_amount ?? r.totalAmount ?? 0)
     const received = Number(r.totalReceived ?? r.confirmed_amount ?? r.confirmedAmount ?? 0)
     const balance = Number(r.balance ?? r.unconfirmed_amount ?? r.unconfirmedAmount ?? 0)
@@ -314,63 +314,63 @@ loadCustomer()
 </script>
 
 <style lang="scss" scoped>
-.reconciliation-page { min-height: 100vh; background: $uni-color-primary-soft; display: flex; flex-direction: column; }
+.reconciliation-page { min-height: 100vh; background: transparent;display: flex; flex-direction: column; }
 .page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .tab-bar { display: flex; background: $uni-bg-color; border-bottom: 1rpx solid $uni-gray-100; }
-.tab-item { flex: 1; text-align: center; padding: 24rpx 0; font-size: 28rpx; color: $uni-gray-500; position: relative; }
+.tab-item { flex: 1; text-align: center; padding: 24rpx 0; font-size: $zx-font-body; color: $uni-gray-500; position: relative; }
 .tab-item--active { color: $uni-color-primary; font-weight: 600; }
 .tab-item--active::after { content: ''; position: absolute; bottom: 0; left: 30%; right: 30%; height: 4rpx; background: $uni-color-primary; border-radius: 2rpx; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
-.search-input { width: 100%; height: 64rpx; background: $uni-bg-color-page; border-radius: 32rpx; padding: 0 32rpx; font-size: 26rpx; }
+.search-input { width: 100%; height: 64rpx; background: $uni-bg-color-page; border-radius: 32rpx; padding: 0 32rpx; font-size: $zx-font-body; }
 .content-scroll { flex: 1; padding: 0 $uni-spacing-lg; }
 .recon-card { position: relative; background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base; margin-bottom: $uni-spacing-md; margin-top: $uni-spacing-sm; box-shadow: $uni-shadow-card-sm; }
 .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: $uni-spacing-sm; padding-bottom: $uni-spacing-sm; border-bottom: 1rpx solid $uni-gray-100; }
-.party-name { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; }
+.party-name { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
 .status-tag { padding: 4rpx 16rpx; border-radius: 8rpx; }
 .status-tag--pending { background: $zx-orange2-100; }
 .status-tag--confirmed { background: $zx-antgreen-100; }
 .status-tag--disputed { background: $zx-antred-100; }
-.status-tag-text { font-size: 22rpx; }
+.status-tag-text { font-size: $zx-font-caption; }
 .status-tag--pending .status-tag-text { color: $uni-color-warning; }
 .status-tag--confirmed .status-tag-text { color: $uni-color-success; }
 .status-tag--disputed .status-tag-text { color: $uni-color-error; }
 .card-body { }
 .amount-row { display: flex; gap: $uni-spacing-sm; }
 .amount-block { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.amount-label { font-size: 22rpx; color: $uni-gray-400; margin-bottom: 6rpx; }
-.amount-value { font-size: 26rpx; font-weight: 600; color: $uni-gray-700; }
+.amount-label { font-size: $zx-font-caption; color: $uni-gray-400; margin-bottom: 6rpx; }
+.amount-value { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-700; }
 .text-danger { color: $uni-color-error; }
 .text-success { color: $uni-color-success; }
 .card-arrow { position: absolute; right: 24rpx; top: 50%; transform: translateY(-50%); }
-.arrow-icon { font-size: 28rpx; color: $uni-gray-300; }
+.arrow-icon { font-size: $zx-font-body; color: $uni-gray-300; }
 .load-more { text-align: center; padding: $uni-spacing-base 0; }
-.load-more-text { font-size: 24rpx; color: $uni-gray-300; }
+.load-more-text { font-size: $zx-font-caption; color: $uni-gray-300; }
 .empty-state { display: flex; justify-content: center; padding: 100rpx 0; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .safe-bottom { height: 40rpx; }
 .detail-modal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: $zx-black-500; z-index: 999; display: flex; align-items: flex-end; }
 .detail-content { width: 100%; max-height: 80vh; background: $uni-bg-color; border-radius: $uni-border-radius-sm $uni-border-radius-sm 0 0; display: flex; flex-direction: column; }
 .detail-header { display: flex; justify-content: space-between; align-items: center; padding: 24rpx 32rpx; border-bottom: 1rpx solid $uni-gray-100; }
-.detail-title { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; }
-.close-btn { font-size: 32rpx; color: $uni-gray-400; padding: 8rpx 16rpx; }
+.detail-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
+.close-btn { font-size: $zx-font-subtitle; color: $uni-gray-400; padding: 8rpx 16rpx; }
 .detail-scroll { flex: 1; max-height: 50vh; padding: $uni-spacing-sm $uni-spacing-lg; }
 .detail-info { padding: $uni-spacing-sm 0; border-bottom: 1rpx solid $uni-gray-100; }
 .detail-row { display: flex; justify-content: space-between; padding: $uni-spacing-xs 0; }
-.detail-label { font-size: 26rpx; color: $uni-gray-400; }
-.detail-value { font-size: 28rpx; color: $uni-gray-700; font-weight: 500; }
+.detail-label { font-size: $zx-font-body; color: $uni-gray-400; }
+.detail-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .records-section { padding: $uni-spacing-sm 0; }
-.records-title { font-size: 28rpx; font-weight: 600; color: $uni-gray-700; display: block; margin-bottom: $uni-spacing-sm; }
+.records-title { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-700; display: block; margin-bottom: $uni-spacing-sm; }
 .record-item { padding: $uni-spacing-sm 0; border-bottom: 1rpx solid $uni-bg-color-grey; }
 .record-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: $uni-spacing-xs; }
-.record-no { font-size: 26rpx; color: $uni-gray-700; }
-.record-type { font-size: 22rpx; color: $uni-color-primary; background: $zx-antblue-80; padding: 2rpx $uni-spacing-sm; border-radius: 6rpx; }
+.record-no { font-size: $zx-font-body; color: $uni-gray-700; }
+.record-type { font-size: $zx-font-caption; color: $uni-color-primary; background: $zx-antblue-80; padding: 2rpx $uni-spacing-sm; border-radius: 6rpx; }
 .record-info { display: flex; justify-content: space-between; }
-.record-amount { font-size: 28rpx; font-weight: 600; color: $uni-gray-700; }
-.record-date { font-size: 22rpx; color: $uni-gray-400; }
-.record-remark { font-size: 22rpx; color: $uni-gray-400; margin-top: 4rpx; }
+.record-amount { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-700; }
+.record-date { font-size: $zx-font-caption; color: $uni-gray-400; }
+.record-remark { font-size: $zx-font-caption; color: $uni-gray-400; margin-top: 4rpx; }
 .detail-bottom { padding: $uni-spacing-sm $uni-spacing-lg; padding-bottom: calc(16rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid $uni-gray-100; }
-.btn { height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 28rpx; text-align: center; border: none; }
+.btn { height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: $zx-font-body; text-align: center; border: none; }
 .btn--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
 .btn--block { width: 100%; }
 </style>

@@ -1,9 +1,28 @@
-import { get, post } from '../request'
+import { get, post, put, del } from '../request'
 
 // ==================== 拼团活动 ====================
 
 export interface GroupBuyActivity {
   id: number
+  name: string
+  productId: number
+  skuId: number
+  productName?: string
+  groupPrice: number
+  originalPrice: number
+  minGroupSize: number
+  maxGroupSize: number
+  timeLimitHours: number
+  totalStock: number
+  soldCount: number
+  status: 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ENDED'
+  startTime: string
+  endTime: string
+  createdAt: string
+  updatedAt?: string
+}
+
+export interface GroupBuyPayload {
   name: string
   productId: number
   skuId: number
@@ -13,12 +32,8 @@ export interface GroupBuyActivity {
   maxGroupSize: number
   timeLimitHours: number
   totalStock: number
-  soldCount: number
-  status: 'DRAFT' | 'ACTIVE' | 'ENDED'
   startTime: string
   endTime: string
-  createdAt: string
-  updatedAt?: string
 }
 
 export interface GroupBuyTeam {
@@ -175,7 +190,51 @@ export interface ParticipationRecordListResult {
 // ==================== API ====================
 
 const communityMarketingApi = {
-  // ---- 拼团 ----
+  // ---- 拼团（管理端真实接口 /api/admin/marketing/group-buys） ----
+  async adminListGroupBuys(params?: GroupBuyListParams): Promise<GroupBuyListResult> {
+    const res: any = await get('/admin/marketing/group-buys', params)
+    const raw = res?.result ?? res ?? {}
+    const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    return {
+      total: Number(raw?.total ?? rows.length),
+      page: Number(raw?.page ?? params?.page ?? 1),
+      pageSize: Number(raw?.pageSize ?? params?.pageSize ?? 20),
+      records: rows.map(mapGroupBuy),
+    }
+  },
+
+  async adminGetGroupBuy(id: number): Promise<GroupBuyActivity> {
+    const res: any = await get(`/admin/marketing/group-buys/${id}`)
+    return mapGroupBuy(res?.result ?? res ?? {})
+  },
+
+  async createGroupBuyActivity(data: GroupBuyPayload): Promise<GroupBuyActivity> {
+    const res: any = await post('/admin/marketing/group-buys', data)
+    return mapGroupBuy(res?.result ?? res ?? data)
+  },
+
+  async updateGroupBuyActivity(id: number, data: GroupBuyPayload): Promise<GroupBuyActivity> {
+    const res: any = await put(`/admin/marketing/group-buys/${id}`, data)
+    return mapGroupBuy(res?.result ?? res ?? data)
+  },
+
+  async deleteGroupBuyActivity(id: number): Promise<void> {
+    await del(`/admin/marketing/group-buys/${id}`)
+  },
+
+  async activateGroupBuyActivity(id: number): Promise<void> {
+    await post(`/admin/marketing/group-buys/${id}/activate`)
+  },
+
+  /** 小程序商城真实投放列表：判断拼团活动是否已在 C 端可见 */
+  async miniappActiveGroupBuyIds(): Promise<Set<number>> {
+    const res: any = await get('/miniapp/marketing/group-buys/active')
+    const raw = res?.result ?? res ?? {}
+    const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    return new Set(rows.map(r => Number(r?.id ?? 0)).filter(Boolean))
+  },
+
+  // ---- 拼团（C 端参与） ----
   async listGroupBuys(params?: GroupBuyListParams): Promise<GroupBuyListResult> {
     const res: any = await get('/marketing/group-buy', params)
     return (res?.result ?? res) as GroupBuyListResult
@@ -276,6 +335,28 @@ const communityMarketingApi = {
     const res: any = await get(`/marketing/seckill/${activityId}/records`, { page: 1, pageSize: 20, ...params })
     return (res?.result ?? res) as ParticipationRecordListResult
   },
+}
+
+function mapGroupBuy(r: any): GroupBuyActivity {
+  return {
+    id: Number(r?.id ?? 0),
+    name: String(r?.name ?? ''),
+    productId: Number(r?.productId ?? r?.product_id ?? 0),
+    skuId: Number(r?.skuId ?? r?.sku_id ?? 0),
+    productName: r?.productName ?? r?.product_name ?? undefined,
+    groupPrice: Number(r?.groupPrice ?? r?.group_price ?? 0),
+    originalPrice: Number(r?.originalPrice ?? r?.original_price ?? 0),
+    minGroupSize: Number(r?.minGroupSize ?? r?.min_group_size ?? 0),
+    maxGroupSize: Number(r?.maxGroupSize ?? r?.max_group_size ?? 0),
+    timeLimitHours: Number(r?.timeLimitHours ?? r?.time_limit_hours ?? 0),
+    totalStock: Number(r?.totalStock ?? r?.total_stock ?? 0),
+    soldCount: Number(r?.soldCount ?? r?.sold_count ?? 0),
+    status: String(r?.status ?? 'DRAFT') as GroupBuyActivity['status'],
+    startTime: String(r?.startTime ?? r?.start_time ?? ''),
+    endTime: String(r?.endTime ?? r?.end_time ?? ''),
+    createdAt: String(r?.createdAt ?? r?.created_at ?? ''),
+    updatedAt: r?.updatedAt ?? r?.updated_at ?? undefined,
+  }
 }
 
 export { communityMarketingApi }

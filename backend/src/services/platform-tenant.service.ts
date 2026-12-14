@@ -16,6 +16,7 @@ import {
 // S3-205（总清单第 26 项）：开通租户时首个管理员的口令哈希一律走 `shared/password.ts` 的唯一封装
 // （`v2$` + cost 12），禁止裸 `bcrypt.hash`（两种口径并存会让裸 bcrypt 校验对 `v2$` 哈希恒 false）。
 import { hashPassword } from "../shared/password";
+import { syncApprovedLibraryProductsToTenant } from "./admin/library-copy.service";
 
 /**
  * S3-150：租户 status 的**对外唯一口径**（字符串）。
@@ -188,6 +189,11 @@ export async function createTenant(data: {
     // 克隆角色 + 菜单（照 197 口径），再把该租户首个管理员绑到**本租户自己的** SUPER_ADMIN 角色行
     await provisionTenantRbac(run, tenantId);
     await bindTenantAdminToOwnSuperAdmin(run, tenantId, Number(userResult.insertId));
+    await syncApprovedLibraryProductsToTenant(conn, {
+      tenantId,
+      operatorId: null,
+      operatorName: "平台开通租户",
+    });
   });
 
   return tenantId;

@@ -1,6 +1,6 @@
 import { get, post, put } from '../request'
 
-/** 角色信息 */
+/** 岗位信息 */
 export interface RoleItem {
   id: number
   name: string
@@ -110,42 +110,64 @@ const REPORT_CATALOG: ReportItem[] = [
   { id: 'customer_analysis', name: '客户分析报表', category: 'customer', categoryName: '客户报表' },
 ]
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  CREATE: '创建', UPDATE: '修改', DELETE: '删除', APPROVE: '审核', REJECT: '驳回',
+  LOGIN: '登录', LOGOUT: '登出', EXPORT: '导出', IMPORT: '导入', CANCEL: '取消', OTHER: '其他',
+}
+const AUDIT_FIELD_LABELS: Record<string, string> = {
+  canView: '可查看', canExport: '可导出', roleIds: '分配岗位', reportId: '报表',
+  reportCode: '报表', storeIds: '可查看门店', dataScope: '数据范围',
+  extraPermissions: '附加权限', userId: '用户', scope: '数据范围',
+}
+function auditActionLabel(action?: string, text?: string): string {
+  if (text && /[一-龥]/.test(text)) return text
+  const code = String(action || '').trim()
+  return AUDIT_ACTION_LABELS[code.toUpperCase()] || '操作记录'
+}
+function formatAuditScalar(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '暂无'
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (Array.isArray(value)) return value.length ? value.map((v) => formatAuditScalar(v)).join('、') : '暂无'
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => `${AUDIT_FIELD_LABELS[k] || '信息'}：${formatAuditScalar(v)}`)
+      .join('；')
+  }
+  return String(value)
+}
 /** 格式化变更前后值 */
 function formatChangeValue(value: any): string {
   if (value === null || value === undefined || value === '') return ''
   if (typeof value === 'string') return value
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
+  return formatAuditScalar(value)
 }
-
 /** 后端审计日志行 → 前端审计日志项 */
 function normalizeAuditLog(r: any): PermissionAuditLog {
-  const targetRole = r.targetType === 'ROLE' ? (r.targetName ?? `角色#${r.targetId}`) : undefined
-  const targetUser = r.targetType === 'USER' ? (r.targetName ?? `用户#${r.targetId}`) : undefined
+  const targetRole = r.targetType === 'ROLE' ? (r.targetName ?? '未命名岗位') : undefined
+  const targetUser = r.targetType === 'USER' ? (r.targetName ?? '未命名用户') : undefined
   const before = formatChangeValue(r.beforeValue ?? r.before_value)
   const after = formatChangeValue(r.afterValue ?? r.after_value)
+  const action = r.action ?? r.operationType ?? ''
+  const actionText = auditActionLabel(action, r.actionText ?? r.operationTypeName)
   return {
     id: Number(r.id),
-    operator: r.operatorName ?? r.operator ?? '',
+    operator: r.operatorName ?? r.operator ?? '系统',
     operatorId: Number(r.operatorId ?? r.operator_id ?? 0),
-    operationType: r.action ?? r.operationType ?? '',
-    operationTypeName: r.actionText ?? r.operationTypeName ?? r.action ?? '',
-    content: r.remark ?? r.content ?? '',
+    operationType: action,
+    operationTypeName: actionText,
+    content: r.remark ?? r.content ?? actionText,
     targetUser,
     targetRole,
     ip: r.ip ?? '',
     createdAt: r.createdAt ?? r.created_at ?? '',
-    detail: before || after ? `${before || '无'} → ${after || '无'}` : undefined,
+    detail: before || after ? `变更前：${before || '暂无'}；变更后：${after || '暂无'}` : undefined,
   }
 }
 
 const reportPermissionApi = {
-  /** 获取角色列表 */
+  /** 获取岗位列表 */
   async getRoles(): Promise<RoleItem[]> {
-    // R94-03：原 /admin/report-permissions/roles 不存在；角色列表真实接口为 /admin/system/roles（rbac.routes.ts）
+    // R94-03：原 /admin/report-permissions/roles 不存在；岗位列表真实接口为 /admin/system/roles（rbac.routes.ts）
     const res: any = await get('/admin/system/roles')
     const rows: any[] = res?.list ?? res?.records ?? (Array.isArray(res) ? res : [])
     return rows.map((r: any) => ({
@@ -327,12 +349,12 @@ const reportPermissionApi = {
   /** 获取操作类型（静态枚举，与后端审计 action 语义对齐） */
   async getAuditTypes(): Promise<{ value: string; label: string }[]> {
     return [
-      { value: 'ROLE_PERMISSION_CHANGE', label: '角色权限变更' },
+      { value: 'ROLE_PERMISSION_CHANGE', label: '岗位权限变更' },
       { value: 'DATA_SCOPE_CHANGE', label: '数据范围变更' },
-      { value: 'USER_ROLE_ASSIGN', label: '用户角色分配' },
+      { value: 'USER_ROLE_ASSIGN', label: '用户岗位分配' },
       { value: 'USER_PERMISSION_CHANGE', label: '用户权限变更' },
-      { value: 'ROLE_CREATE', label: '角色创建' },
-      { value: 'ROLE_DELETE', label: '角色删除' },
+      { value: 'ROLE_CREATE', label: '岗位创建' },
+      { value: 'ROLE_DELETE', label: '岗位删除' },
     ]
   },
 

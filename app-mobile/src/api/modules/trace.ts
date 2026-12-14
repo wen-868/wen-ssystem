@@ -120,6 +120,64 @@ export interface TraceVerifyResult {
 
 // ====================== API 封装 ======================
 
+function mapTraceEvent(raw: any): TraceChainEvent {
+  return {
+    id: Number(raw?.id ?? 0),
+    traceCode: raw?.traceCode ?? raw?.trace_code ?? '',
+    eventType: raw?.eventType ?? raw?.event_type ?? '',
+    fromStatus: raw?.fromStatus ?? raw?.from_status ?? null,
+    toStatus: raw?.toStatus ?? raw?.to_status ?? null,
+    operatorType: raw?.operatorType ?? raw?.operator_type ?? null,
+    operatorName: raw?.operatorName ?? raw?.operator_name ?? null,
+    location: raw?.location ?? null,
+    remark: raw?.remark ?? null,
+    createdAt: raw?.createdAt ?? raw?.created_at ?? '',
+  }
+}
+
+function mapTraceChain(raw: any): TraceChainResult {
+  const rawEvents = Array.isArray(raw?.events)
+    ? raw.events
+    : typeof raw?.events === 'string'
+      ? (() => { try { return JSON.parse(raw.events) } catch { return [] } })()
+      : []
+  return {
+    id: Number(raw?.id ?? 0),
+    traceCode: raw?.traceCode ?? raw?.trace_code ?? '',
+    skuId: raw?.skuId ?? raw?.sku_id ?? '',
+    skuName: raw?.skuName ?? raw?.sku_name ?? '',
+    batchNo: raw?.batchNo ?? raw?.batch_no ?? '',
+    productionDate: raw?.productionDate ?? raw?.production_date ?? null,
+    expiryDate: raw?.expiryDate ?? raw?.expiry_date ?? null,
+    shelfLifeDays: raw?.shelfLifeDays ?? raw?.shelf_life_days ?? null,
+    codeMode: raw?.codeMode ?? raw?.code_mode ?? '',
+    categoryId: raw?.categoryId ?? raw?.category_id ?? null,
+    currentStatus: (raw?.currentStatus ?? raw?.current_status ?? 'PRODUCED') as TraceStatus,
+    currentLocation: raw?.currentLocation ?? raw?.current_location ?? null,
+    storeId: raw?.storeId ?? raw?.store_id ?? null,
+    warehouseId: raw?.warehouseId ?? raw?.warehouse_id ?? null,
+    qualityCheckResult: raw?.qualityCheckResult ?? raw?.quality_check_result ?? null,
+    scanCount: Number(raw?.scanCount ?? raw?.scan_count ?? 0),
+    fraudAlert: Number(raw?.fraudAlert ?? raw?.fraud_alert ?? 0),
+    producedAt: raw?.producedAt ?? raw?.produced_at ?? null,
+    createdAt: raw?.createdAt ?? raw?.created_at ?? '',
+    events: rawEvents.map(mapTraceEvent),
+  }
+}
+
+function mapVerifyResult(raw: any): TraceVerifyResult {
+  return {
+    result: raw?.result ?? raw?.verify_result ?? 'INVALID',
+    message: raw?.message ?? raw?.msg ?? '',
+    traceCode: raw?.traceCode ?? raw?.trace_code ?? '',
+    skuName: raw?.skuName ?? raw?.sku_name ?? null,
+    batchNo: raw?.batchNo ?? raw?.batch_no ?? null,
+    currentStatus: raw?.currentStatus ?? raw?.current_status ?? null,
+    qualityCheckResult: raw?.qualityCheckResult ?? raw?.quality_check_result ?? null,
+    scanCount: raw?.scanCount != null || raw?.scan_count != null ? Number(raw.scanCount ?? raw.scan_count) : undefined,
+  }
+}
+
 const traceApi = {
   /**
    * 查询追溯码详情
@@ -140,7 +198,8 @@ const traceApi = {
    * @returns 追溯码 + 追溯链事件列表（不存在时后端返回 404）
    */
   async queryChain(traceCode: string): Promise<TraceChainResult> {
-    return get(`/admin/trace/query/${encodeURIComponent(traceCode)}`)
+    const res: any = await get(`/admin/trace/query/${encodeURIComponent(traceCode)}`)
+    return mapTraceChain(res?.data ?? res)
   },
 
   /**
@@ -151,7 +210,8 @@ const traceApi = {
    * @returns 验证结果（SUCCESS/INVALID/NOT_FOUND/FRAUD_ALERT/EXPIRED）
    */
   async verify(params: TraceVerifyParams): Promise<TraceVerifyResult> {
-    return post('/admin/trace/verify', params)
+    const res: any = await post('/admin/trace/verify', params)
+    return mapVerifyResult(res?.data ?? res)
   },
 }
 

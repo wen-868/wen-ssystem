@@ -295,11 +295,23 @@ export interface ProductInfo {
   costPrice?: number | null
   stock: number
   unit: string
+  /** 基础单位（瓶）/ 箱单位 / 箱规（1 箱 = N 基础单位） */
+  baseUnit?: string
+  boxUnit?: string
+  boxRatio?: number
   image?: string
   specs?: string
   origin?: string
   safetyStock?: number
   status: 'ON' | 'OFF'
+  /** 商品启用（0=停用，开单选品不可见） */
+  enabled?: number
+  /** 保质期开关（开单需录入生产日期与保质期） */
+  shelfLifeOn?: number
+  /** 批次开关（开单需选择批次） */
+  batchOn?: number
+  /** 追溯码开关（开单需录入/扫描追溯码） */
+  traceEnabled?: number
   allowOnlineSale?: number
 }
 
@@ -368,13 +380,20 @@ export function mapProductRecords(records: any[]): ProductInfo[] {
       costPrice: r.costPrice != null ? Number(r.costPrice) : null,
       // 库存取该 SKU 行自己的 available_qty（t_inventory_balance 按 ib.sku_id JOIN），不得累加别的规格
       stock: Number(r.availableQty ?? r.stock ?? 0),
-      unit: r.unit ?? '',
+      unit: r.baseUnit ?? r.unit ?? '瓶',
+      baseUnit: r.baseUnit ?? r.unit ?? '瓶',
+      boxUnit: r.boxUnit ?? '箱',
+      boxRatio: r.boxRatio != null && Number(r.boxRatio) > 0 ? Number(r.boxRatio) : 1,
       image: r.mainImage ?? r.image,
       specs: r.specs,
       origin: r.origin,
       safetyStock: r.warningThreshold != null ? Number(r.warningThreshold) : undefined,
       // 后端状态枚举为大写 ON_SALE / OFF_SALE / DRAFT，上架 → ON，其余 → OFF
       status: r.status === 'ON_SALE' ? 'ON' : 'OFF',
+      enabled: r.enabled === undefined || r.enabled === null ? 1 : Number(r.enabled),
+      shelfLifeOn: r.shelfLifeOn === undefined || r.shelfLifeOn === null ? 1 : Number(r.shelfLifeOn),
+      batchOn: r.batchOn === undefined || r.batchOn === null ? 0 : Number(r.batchOn),
+      traceEnabled: r.traceEnabled === undefined || r.traceEnabled === null ? 0 : Number(r.traceEnabled),
       // 分类级 allow_online_sale：0 = 该分类商品仅线下销售
       allowOnlineSale: r.allowOnlineSale,
     })

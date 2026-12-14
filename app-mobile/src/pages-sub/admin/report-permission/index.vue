@@ -1,13 +1,13 @@
 <template>
   <view class="permission-page">
-    <page-header title="权限管理" subtitle="报表权限与数据权限配置" @back="goBack" />
+    <page-header title="权限管理" @back="goBack" />
 
     <view class="permission-menu">
       <view class="menu-card" @tap="goReportMatrix">
         <view class="menu-icon menu-icon--matrix"><image class="ic" src="/static/icons/ic/pen.svg" mode="aspectFit"/></view>
         <view class="menu-content">
           <text class="menu-title">报表权限矩阵</text>
-          <text class="menu-desc">配置角色对各报表的查看、导出权限</text>
+          <text class="menu-desc">配置岗位对各报表的查看、导出权限</text>
         </view>
         <view class="menu-arrow"><image class="ic" src="/static/icons/ic/chevron-right.svg" mode="aspectFit"/></view>
       </view>
@@ -16,7 +16,7 @@
         <view class="menu-icon menu-icon--store"><image class="ic" src="/static/icons/ic/trash.svg" mode="aspectFit"/></view>
         <view class="menu-content">
           <text class="menu-title">门店数据权限</text>
-          <text class="menu-desc">设置角色可查看的门店数据范围</text>
+          <text class="menu-desc">设置岗位可查看的门店数据范围</text>
         </view>
         <view class="menu-arrow"><image class="ic" src="/static/icons/ic/chevron-right.svg" mode="aspectFit"/></view>
       </view>
@@ -25,7 +25,7 @@
         <view class="menu-icon menu-icon--user"><image class="ic" src="/static/icons/ic/chart.svg" mode="aspectFit"/></view>
         <view class="menu-content">
           <text class="menu-title">权限分配</text>
-          <text class="menu-desc">为用户分配角色和额外权限</text>
+          <text class="menu-desc">为用户分配岗位和额外权限</text>
         </view>
         <view class="menu-arrow"><image class="ic" src="/static/icons/ic/chevron-right.svg" mode="aspectFit"/></view>
       </view>
@@ -80,8 +80,7 @@ function goMyPermission() {
 <style lang="scss" scoped>
 .permission-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .page-header {
   padding: 32rpx;
@@ -90,14 +89,14 @@ function goMyPermission() {
 }
 
 .header-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color-inverse;
   display: block;
 }
 
 .header-subtitle {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $zx-white-800;
   margin-top: 8rpx;
   display: block;
@@ -124,7 +123,7 @@ function goMyPermission() {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   color: $uni-text-color-inverse;
   flex-shrink: 0;
 }
@@ -159,18 +158,18 @@ function goMyPermission() {
 }
 
 .menu-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .menu-desc {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .menu-arrow {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
   flex-shrink: 0;
 }

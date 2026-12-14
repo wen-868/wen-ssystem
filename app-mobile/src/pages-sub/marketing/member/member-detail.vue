@@ -1,6 +1,6 @@
 <template>
     <view class="member-detail-page">
-        <page-header :title="isNew ? '新增客户' : (member?.name || '客户详情')" @back="goBack" />
+        <page-header :title="isNew ? '新增客户' : '客户详情'" @back="goBack" />
 
         <view v-if="loading" class="loading-overlay">
             <view class="loading-spinner"></view>
@@ -51,23 +51,90 @@
                         <text class="ov-sv">¥{{ fmt(totalSpent) }}</text>
                     </view>
                 </view>
+                <view class="ov-foot">
+                    <text class="ov-foot-item">注册：{{ regDate }}</text>
+                    <text class="ov-foot-item">最近消费：{{ lastConsumeText }}</text>
+                    <text class="ov-foot-item">消费次数：{{ orders.length }} 次</text>
+                    <text class="ov-foot-item">客单价：¥{{ fmt(avgOrder) }}</text>
+                </view>
             </view>
 
-            <!-- 2. 客户类型 -->
+            <!-- 4. 基本信息（对齐原稿：卡号/名称/联系人(批发)/手机/性别/生日） -->
             <view class="pd-group">
-                <view class="pd-gtitle"><view class="gt-bar"></view><text>客户类型</text></view>
-                <view class="chips-row">
+                <view class="pd-gtitle"><view class="gt-bar"></view><text>基本信息</text></view>
+                <view class="chips-row chips-row--in-card" v-if="editMode">
+                    <text class="chips-lb">客户类型</text>
                     <text class="chip" :class="editForm.customerType === 'WHOLESALE' ? 'chip--on' : ''" @tap="pickVal('customerType', 'WHOLESALE')">批发客户</text>
                     <text class="chip" :class="editForm.customerType !== 'WHOLESALE' ? 'chip--on' : ''" @tap="pickVal('customerType', 'RETAIL')">零售客户</text>
                 </view>
                 <view class="f-row">
-                    <text class="f-label">注册日期</text>
-                    <text class="f-value">{{ regDate }}</text>
+                    <text class="f-label">会员卡号</text>
+                    <input v-if="editMode" class="f-inp" v-model="editForm.cardNo" placeholder="如 8801 2345 6789" placeholder-class="f-ph" />
+                    <text v-else class="f-value" :class="{ 'ph': !member.cardNo }">{{ member.cardNo || '如 8801 2345 6789' }}</text>
                 </view>
                 <view class="f-row">
-                    <text class="f-label">最近消费</text>
-                    <text class="f-value" :class="member.lastConsumeAt ? '' : 'ph'">{{ lastConsumeText }}</text>
+                    <text class="f-label">客户名称</text>
+                    <input v-if="editMode" class="f-inp" v-model="editForm.name" :placeholder="editForm.customerType === 'WHOLESALE' ? '商号名称，如 红星商行' : '请输入姓名'" placeholder-class="f-ph" />
+                    <text v-else class="f-value">{{ member.name || '—' }}</text>
                 </view>
+                <view class="f-row">
+                    <text class="f-label">联系人</text>
+                    <input v-if="editMode" class="f-inp" v-model="editForm.contact" placeholder="对接人姓名" placeholder-class="f-ph" />
+                    <text v-else class="f-value" :class="{ 'ph': !member.contact }">{{ member.contact || '对接人姓名' }}</text>
+                </view>
+                <view class="f-row">
+                    <text class="f-label">手机号</text>
+                    <input v-if="editMode" class="f-inp" v-model="editForm.mobile" type="number" placeholder="11 位手机号" placeholder-class="f-ph" />
+                    <text v-else class="f-value f-value--link" @tap="callPhone">{{ member.mobile || '—' }}</text>
+                </view>
+                <view class="f-row f-row--split">
+                    <view class="fs-field">
+                        <text class="f-label f-label--compact">性别</text>
+                        <picker
+                            v-if="editMode"
+                            mode="selector"
+                            :range="['男', '女', '未填写']"
+                            :value="['男', '女', '未填写'].indexOf(editForm.gender)"
+                            @change="onGenderPick"
+                        >
+                            <view class="fs-value">
+                                <text>{{ editForm.gender }}</text>
+                                <text class="fs-arrow">▾</text>
+                            </view>
+                        </picker>
+                        <view v-else class="fs-value">
+                            <text>{{ genderToLabel(member?.gender) }}</text>
+                        </view>
+                    </view>
+                    <view class="fs-divider"></view>
+                    <view class="fs-field">
+                        <text class="f-label f-label--compact">生日</text>
+                        <input v-if="editMode" class="f-inp f-inp--compact" v-model="editForm.birthday" placeholder="如 1990-01-01" placeholder-class="f-ph" />
+                        <text v-else class="f-value fs-value-text" :class="{ 'ph': !member.birthday }">{{ member.birthday || '未填写' }}</text>
+                    </view>
+                </view>
+<view class="f-row" v-if="!editMode">
+                    <text class="f-label">地址</text>
+                    <text class="f-value" :class="{ 'ph': !fullAddressText }">{{ fullAddressText || '未填写地址' }}</text>
+                </view>
+                <block v-else>
+                    <view class="f-row">
+                        <text class="f-label">省份</text>
+                        <input class="f-inp" v-model="editForm.province" placeholder="如 广东省" placeholder-class="f-ph" />
+                    </view>
+                    <view class="f-row">
+                        <text class="f-label">城市</text>
+                        <input class="f-inp" v-model="editForm.city" placeholder="如 广州市" placeholder-class="f-ph" />
+                    </view>
+                    <view class="f-row">
+                        <text class="f-label">区/县</text>
+                        <input class="f-inp" v-model="editForm.district" placeholder="如 白云区" placeholder-class="f-ph" />
+                    </view>
+                    <view class="f-row">
+                        <text class="f-label">详细地址</text>
+                        <input class="f-inp" v-model="editForm.address" placeholder="街道、门牌号等" placeholder-class="f-ph" />
+                    </view>
+                </block>
             </view>
 
             <!-- 3. 会员等级（autoRetailLevel，真实数据驱动） -->
@@ -97,121 +164,58 @@
                 </view>
             </view>
 
-            <!-- 4. 基本信息（对齐原稿：卡号/名称/联系人(批发)/手机/性别/生日） -->
-            <view class="pd-group">
-                <view class="pd-gtitle"><view class="gt-bar"></view><text>基本信息</text></view>
-                <view class="f-row">
-                    <text class="f-label">会员卡号</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.cardNo" placeholder="如 8801 2345 6789" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.cardNo }">{{ member.cardNo || '如 8801 2345 6789' }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">客户名称</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.name" :placeholder="editForm.customerType === 'WHOLESALE' ? '商号名称，如 红星商行' : '请输入姓名'" placeholder-class="f-ph" />
-                    <text v-else class="f-value">{{ member.name || '—' }}</text>
-                </view>
-                <view class="f-row" v-if="editForm.customerType === 'WHOLESALE'">
-                    <text class="f-label">联系人</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.contact" placeholder="对接人姓名" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.contact }">{{ member.contact || '对接人姓名' }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">手机号</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.mobile" type="number" placeholder="11 位手机号" placeholder-class="f-ph" />
-                    <text v-else class="f-value f-value--link" @tap="callPhone">{{ member.mobile || '—' }}</text>
-                </view>
-                <view class="chips-row">
-                    <text class="chips-lb">性别</text>
-                    <text
-                        class="chip"
-                        v-for="g in ['男', '女', '未填写']"
-                        :key="g"
-                        :class="(editMode ? editForm.gender : genderToLabel(member?.gender)) === g ? 'chip--on' : ''"
-                        @tap="pickVal('gender', g)"
-                    >
-                        {{ g }}
-                    </text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">生日</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.birthday" placeholder="如 1990-01-01" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.birthday }">{{ member.birthday || '如 1990-01-01' }}</text>
-                </view>
-            </view>
-
-            <!-- 5. 地址信息 -->
-            <view class="pd-group">
-                <view class="pd-gtitle"><view class="gt-bar"></view><text>地址信息</text></view>
-                <view class="f-row">
-                    <text class="f-label">省份</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.province" placeholder="如 广东省" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.province }">{{ member.province || '如 广东省' }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">城市</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.city" placeholder="如 广州市" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.city }">{{ member.city || '如 广州市' }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">区/县</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.district" placeholder="如 白云区" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.district }">{{ member.district || '如 白云区' }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">详细地址</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.address" placeholder="街道、门牌号等" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.address }">{{ member.address || '街道、门牌号等' }}</text>
-                </view>
-            </view>
-
-            <!-- 6. 账户信息 -->
-            <view class="pd-group">
-                <view class="pd-gtitle"><view class="gt-bar"></view><text>账户信息</text></view>
-                <view class="f-row">
-                    <text class="f-label">可用积分</text>
-                    <text class="f-value f-value--gold">{{ availablePoints }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">储值余额</text>
-                    <text class="f-value f-value--blue">¥{{ fmt(balance) }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">累计消费</text>
-                    <text class="f-value">¥{{ fmt(totalSpent) }}</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">消费次数</text>
-                    <text class="f-value">{{ orders.length }} 次</text>
-                </view>
-                <view class="f-row">
-                    <text class="f-label">客单价</text>
-                    <text class="f-value">¥{{ fmt(avgOrder) }}</text>
-                </view>
-            </view>
-
             <!-- 7. 标签与备注（对齐原稿：标签回车添加/点删 + 备注；167 迁移后 t_member 有 tags 列） -->
             <view class="pd-group">
                 <view class="pd-gtitle"><view class="gt-bar"></view><text>标签与备注</text></view>
-                <view class="tag-box">
-                    <view class="tag-list" v-if="tagList.length">
-                        <view class="tag-item" v-for="(t, i) in tagList" :key="t" @tap="editMode && removeTag(i)">
-                            <text>{{ t }}</text><text class="tag-rm" v-if="editMode">×</text>
+                <view class="tag-field">
+                    <text class="f-label tag-field-label">标签</text>
+                    <view class="tag-content">
+                        <view class="tag-list" v-if="tagList.length">
+                            <view
+                                class="tag-item"
+                                v-for="(t, i) in tagList"
+                                :key="t"
+                                :class="{ 'tag-item--editable': editMode }"
+                                @tap="editMode && removeTag(i)"
+                            >
+                                <text>{{ t }}</text><text class="tag-rm" v-if="editMode">×</text>
+                            </view>
+                        </view>
+                        <text v-else-if="!editMode" class="tag-empty">暂未添加标签</text>
+                        <view v-if="editMode" class="tag-edit">
+                            <view class="tag-input-wrap">
+                                <input
+                                    class="tag-input"
+                                    v-model="tagInput"
+                                    placeholder="输入标签，回车添加"
+                                    confirm-type="done"
+                                    @confirm="addTag"
+                                />
+                                <text class="tag-add-btn" @tap="addTag">添加</text>
+                            </view>
+                            <view class="tag-suggest" v-if="suggestedTags.length">
+                                <text class="tag-suggest-label">常用</text>
+                                <text
+                                    class="tag-suggest-item"
+                                    v-for="tag in suggestedTags"
+                                    :key="tag"
+                                    @tap="addPresetTag(tag)"
+                                >+ {{ tag }}</text>
+                            </view>
                         </view>
                     </view>
-                    <input
-                        v-if="editMode"
-                        class="tag-input"
-                        v-model="tagInput"
-                        placeholder="输入标签，回车添加"
-                        confirm-type="done"
-                        @confirm="addTag"
-                    />
-                    <text v-else-if="!tagList.length" class="tag-empty">暂无标签</text>
                 </view>
-                <view class="f-row">
-                    <text class="f-label">备注</text>
-                    <input v-if="editMode" class="f-inp" v-model="editForm.remark" placeholder="消费偏好、配送要求等" placeholder-class="f-ph" />
-                    <text v-else class="f-value" :class="{ 'ph': !member.remark }">{{ member.remark || '消费偏好、配送要求等' }}</text>
+                <view class="tag-field tag-field--remark">
+                    <text class="f-label tag-field-label">备注</text>
+                    <textarea
+                        v-if="editMode"
+                        class="tag-remark-input"
+                        v-model="editForm.remark"
+                        placeholder="消费偏好、配送要求等"
+                        placeholder-class="f-ph"
+                        :maxlength="200"
+                    />
+                    <text v-else class="tag-remark-text" :class="{ 'ph': !member.remark }">{{ member.remark || '暂未填写备注' }}</text>
                 </view>
             </view>
 
@@ -223,7 +227,8 @@
                         <text class="f-label f-label--auto">账户正常</text>
                         <text class="f-hint">关闭后该客户无法享受积分与储值消费</text>
                     </view>
-                    <view class="sw" :class="[member.status === 1 ? 'sw--on' : '', !gateMemberStatus.enabled ? 'sw--disabled' : '']" @tap="gateMemberStatus.enabled && toggleStatus()"></view>
+                    <view v-if="editMode" class="sw" :class="[member.status === 1 ? 'sw--on' : '', !gateMemberStatus.enabled ? 'sw--disabled' : '']" @tap="gateMemberStatus.enabled && toggleStatus()"></view>
+                    <text v-else class="st-badge" :class="member.status === 1 ? 'st-on' : 'st-off'">{{ member.status === 1 ? '正常' : '已冻结' }}</text>
                 </view>
             </view>
 
@@ -470,6 +475,11 @@ const hasAddr = computed(() => {
   if (!m) return false
   return !!(m.province || m.city || m.district || m.address)
 })
+const fullAddressText = computed(() => {
+  const m = member.value
+  if (!m) return ''
+  return [m.province, m.city, m.district, m.address].filter(Boolean).join('')
+})
 
 const docRows = computed<DocRow[]>(() =>
   orders.value.map((o) => ({
@@ -520,6 +530,10 @@ const tagList = computed(() => {
   const src = editMode.value ? editForm.value.tags : (member.value?.tags || '')
   return (src || '').split(',').map((t) => t.trim()).filter(Boolean)
 })
+const SUGGESTED_TAGS = ['重点客户', '高频复购', '价格敏感', '需配送', '月结客户', '新客户']
+const suggestedTags = computed(() =>
+  SUGGESTED_TAGS.filter((tag) => !tagList.value.includes(tag)).slice(0, 4)
+)
 
 function addTag() {
   const v = (tagInput.value || '').trim()
@@ -539,12 +553,22 @@ function removeTag(i: number) {
   editForm.value.tags = list.join(',')
 }
 
+function addPresetTag(tag: string) {
+  if (tagList.value.includes(tag)) return
+  editForm.value.tags = [...tagList.value, tag].join(',')
+}
+
 function pickVal(k: 'customerType' | 'gender', v: string) {
   if (!editMode.value) {
     uni.showToast({ title: '当前为只读状态，请点「修改」', icon: 'none' })
     return
   }
   (editForm.value as any)[k] = v
+}
+
+function onGenderPick(e: any) {
+  const options = ['男', '女', '未填写']
+  pickVal('gender', options[Number(e.detail.value)] || '未填写')
 }
 const editStatusCls = computed(() => (editMode.value ? 'hd-status--draft' : 'hd-status--saved'))
 // 进入编辑/加载填充表单不算改动；watcher 在异步 flush 中触发，故在 nextTick 复位
@@ -898,8 +922,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 
 .member-detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
 }
 
 /* 分组卡片（对齐原稿 .pd-group） */
@@ -915,7 +938,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   align-items: center;
   gap: 14rpx;
   padding: 24rpx 32rpx 16rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-text-color-secondary;
 }
@@ -942,7 +965,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-text-color-inverse;
   flex-shrink: 0;
@@ -955,7 +978,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   margin-bottom: 8rpx;
 }
 .ov-name-text {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
   overflow: hidden;
@@ -963,7 +986,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   white-space: nowrap;
 }
 .lv-badge {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -975,7 +998,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   display: flex;
   align-items: center;
   gap: 12rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   flex-wrap: wrap;
 }
@@ -984,7 +1007,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   color: $uni-gray-400;
 }
 .ty-badge {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -993,7 +1016,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .ty-wholesale { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .ty-retail { background: $uni-color-warning-soft; color: $uni-color-warning; }
 .st-badge {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -1014,19 +1037,36 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 }
 .ov-si + .ov-si { border-left: 1rpx solid $uni-border-color-light; }
 .ov-sl {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-bottom: 4rpx;
   display: block;
 }
 .ov-sv {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
 }
 .ov-sv--gold { color: $zx-badge-warning-strong; }
 .ov-sv--blue { color: $uni-color-primary; }
+
+.ov-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8rpx 18rpx;
+  padding: 16rpx 32rpx;
+  border-top: 1rpx solid $uni-border-color-light;
+  background: $uni-bg-color;
+}
+
+.ov-foot-item {
+  font-size: $zx-font-micro;
+  color: $uni-gray-500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* chips */
 .chips-row {
@@ -1036,11 +1076,31 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   padding: 22rpx 32rpx;
   border-bottom: 1rpx solid $uni-border-color-light;
 }
+
+.chips-row--in-card {
+  padding: 10rpx 32rpx 16rpx;
+  border-bottom: none;
+  align-items: center;
+}
+
+.chips-row--in-card .chips-lb {
+  width: 176rpx;
+  flex-shrink: 0;
+  font-size: $zx-font-body;
+  color: $uni-gray-500;
+  line-height: 1.2;
+}
+
+.chips-row--in-card .chip {
+  padding: 8rpx 18rpx;
+  font-size: $zx-font-caption;
+  line-height: 1.2;
+}
 .chip {
   padding: 12rpx 26rpx;
   border-radius: $uni-border-radius-pill;
   background: $uni-bg-color-soft;
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-500;
 }
@@ -1050,6 +1110,189 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 }
 
 /* 字段行（对齐原稿 .f-row） */
+.f-row--split {
+  align-items: center;
+  gap: 20rpx;
+}
+
+.fs-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.f-label--compact {
+  width: auto;
+  flex-shrink: 0;
+  font-size: $zx-font-body;
+}
+
+.fs-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6rpx;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+}
+
+.fs-value-text {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.fs-arrow {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.fs-divider {
+  width: 1rpx;
+  height: 44rpx;
+  background: $uni-border-color-light;
+  flex-shrink: 0;
+}
+
+.f-inp--compact {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.tag-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 20rpx;
+  padding: 22rpx 32rpx;
+  border-bottom: 1rpx solid $uni-border-color-light;
+}
+
+.tag-field--remark {
+  border-bottom: none;
+}
+
+.tag-field-label {
+  padding-top: 4rpx;
+}
+
+.tag-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.tag-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 6rpx 16rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary-soft;
+  color: $uni-color-primary;
+  font-size: $zx-font-caption;
+  font-weight: 500;
+}
+
+.tag-item--editable:active {
+  opacity: 0.7;
+}
+
+.tag-rm {
+  font-size: $zx-font-caption;
+  line-height: 1;
+}
+
+.tag-empty {
+  font-size: $zx-font-caption;
+  color: $uni-gray-300;
+}
+
+.tag-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.tag-input-wrap {
+  display: flex;
+  align-items: center;
+  height: 64rpx;
+  padding: 0 8rpx 0 20rpx;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $uni-border-color;
+  background: $uni-bg-color-page;
+}
+
+.tag-input {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-caption;
+}
+
+.tag-add-btn {
+  flex-shrink: 0;
+  padding: 8rpx 20rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+}
+
+.tag-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.tag-suggest-label {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.tag-suggest-item {
+  padding: 4rpx 12rpx;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $uni-gray-200;
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+}
+
+.tag-remark-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 120rpx;
+  padding: 14rpx 18rpx;
+  border-radius: $uni-border-radius-base;
+  border: 1rpx solid $uni-border-color;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-caption;
+  line-height: 1.5;
+}
+
+.tag-remark-text {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-caption;
+  line-height: 1.6;
+  color: $uni-text-color-secondary;
+  word-break: break-all;
+}
+
 .f-row {
   display: flex;
   align-items: flex-start;
@@ -1061,7 +1304,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .f-row--static { align-items: center; }
 .f-label {
   width: 164rpx;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   flex-shrink: 0;
   padding-top: 1rpx;
@@ -1070,7 +1313,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .f-value {
   flex: 1;
   min-width: 0;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
 }
@@ -1081,7 +1324,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .f-value--blue { color: $uni-color-primary; font-weight: 700; }
 .f-flex { flex: 1; min-width: 0; }
 .f-hint {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-top: 4rpx;
   line-height: 1.4;
@@ -1122,13 +1365,13 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   margin-bottom: 20rpx;
 }
 .lv-cur {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   flex: 1;
   color: $uni-text-color;
 }
 .lv-auto {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -1150,7 +1393,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   transition: width $uni-transition-slow;
 }
 .lv-tip {
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   line-height: 1.5;
 }
@@ -1159,7 +1402,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   margin-top: 16rpx;
   padding-top: 16rpx;
   border-top: 1rpx dashed $uni-border-color-light;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   line-height: 1.6;
 }
@@ -1175,7 +1418,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .doc-row:last-child { border-bottom: none; }
 .doc-main { flex: 1; min-width: 0; }
 .doc-no {
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -1184,11 +1427,11 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   align-items: center;
   gap: 16rpx;
   margin-top: 6rpx;
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 .dt-type {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 4rpx 14rpx;
   border-radius: $uni-border-radius-pill;
@@ -1197,13 +1440,13 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .dt-sale { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .dt-refund { background: $uni-color-warning-soft; color: $uni-color-warning; }
 .doc-amt {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   flex-shrink: 0;
 }
 .doc-che {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
   flex-shrink: 0;
 }
@@ -1211,7 +1454,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .empty {
   padding: 48rpx 40rpx;
   text-align: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -1229,10 +1472,9 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   border: 4rpx solid $uni-gray-200;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-.loading-text { font-size: 24rpx; color: $uni-gray-400; }
+.loading-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .empty-state {
   padding: 160rpx 0;
   display: flex;
@@ -1241,7 +1483,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 }
 
 .error-sub-text {
-    font-size: 24rpx;
+    font-size: $zx-font-caption;
     color: $uni-gray-500;
     margin-top: 8rpx;
 }
@@ -1258,10 +1500,10 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 }
 
 .retry-btn text {
-    font-size: 28rpx;
+    font-size: $zx-font-body;
     color: $uni-text-color-inverse;
 }
-.empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 
 .safe-bottom { height: 40rpx; }
 
@@ -1282,7 +1524,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   flex: 1;
   height: 88rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1298,7 +1540,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 
 /* 编辑状态徽标（对齐原稿详情头部：已保存 / 编辑中 / 未保存） */
 .hd-status {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -1330,7 +1572,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 }
 .dlg-t {
   display: block;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color;
   text-align: center;
@@ -1338,7 +1580,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .dlg-d {
   display: block;
   margin-top: 12rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   text-align: center;
 }
@@ -1349,7 +1591,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   border-radius: $uni-border-radius-sm;
   background: $uni-bg-color-soft;
   padding: 0 24rpx;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-text-color;
   text-align: center;
 }
@@ -1364,7 +1606,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   border: 2rpx solid transparent;
 }
@@ -1377,7 +1619,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .dlg-tip {
   display: block;
   margin-top: 14rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   text-align: center;
   line-height: 1.5;
@@ -1394,7 +1636,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 .dlg-b--cancel {
@@ -1418,14 +1660,14 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .dlg-row:last-of-type { border-bottom: none; }
 .dlg-lb {
   width: 150rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   flex-shrink: 0;
 }
 .dlg-inp--row {
   flex: 1;
   min-width: 0;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
 }

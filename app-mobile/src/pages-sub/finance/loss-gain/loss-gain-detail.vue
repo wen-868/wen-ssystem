@@ -23,11 +23,11 @@
       </view>
       <view class="info-row">
         <text class="info-label">门店</text>
-        <text class="info-value">{{ order.storeName || '--' }}</text>
+        <text class="info-value">{{ order.storeName || '暂无' }}</text>
       </view>
       <view class="info-row">
         <text class="info-label">制单人</text>
-        <text class="info-value">{{ order.operatorName || '--' }}</text>
+        <text class="info-value">{{ order.operatorName || '暂无' }}</text>
       </view>
       <view class="info-row">
         <text class="info-label">创建时间</text>
@@ -201,22 +201,14 @@ async function loadDetail(id: number, type: LossGainType = 'LOSS') {
 
 async function onApprove() {
   if (!order.value) return
-  uni.showModal({
-    title: '确认通过',
-    content: '确定要审核通过此单据吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await inventoryLossGainApi.approve(order.value!.id, order.value!.type)
-          uni.showToast({ title: '审核通过', icon: 'success' })
-          loadDetail(order.value!.id)
-        } catch (err) {
-          console.error('审核失败:', err)
-          uni.showToast({ title: '操作失败', icon: 'none' })
-        }
-      }
-    },
-  })
+  try {
+    await inventoryLossGainApi.approve(order.value.id, order.value.type)
+    uni.showToast({ title: '审核通过', icon: 'success' })
+    loadDetail(order.value.id)
+  } catch (err) {
+    console.error('审核失败:', err)
+    uni.showToast({ title: '操作失败', icon: 'none' })
+  }
 }
 
 function onReject() {
@@ -249,9 +241,9 @@ onLoad((options: any) => {
 </script>
 
 <style lang="scss" scoped>
-.detail-page { min-height: 100vh; background: $uni-color-primary-soft; padding-bottom: 140rpx; }
+.detail-page { min-height: 100vh; background: transparent;padding-bottom: 140rpx; }
 .page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 
 .status-header {
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
@@ -270,8 +262,8 @@ onLoad((options: any) => {
 .status-badge--pending { background: $zx-orange2-300; }
 .status-badge--approved { background: $zx-antgreen-300; }
 .status-badge--rejected { background: $zx-antred-300; }
-.status-badge-text { font-size: 24rpx; color: $uni-text-color-inverse; font-weight: 500; }
-.order-no { font-size: 28rpx; color: $uni-text-color-inverse; font-weight: 600; }
+.status-badge-text { font-size: $zx-font-caption; color: $uni-text-color-inverse; font-weight: 500; }
+.order-no { font-size: $zx-font-body; color: $uni-text-color-inverse; font-weight: 600; }
 
 .info-card {
   background: $uni-bg-color;
@@ -282,7 +274,7 @@ onLoad((options: any) => {
 }
 
 .card-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-md;
@@ -296,8 +288,8 @@ onLoad((options: any) => {
   align-items: center;
   padding: $uni-spacing-sm 0;
 }
-.info-label { font-size: 26rpx; color: $uni-gray-400; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; }
+.info-label { font-size: $zx-font-body; color: $uni-gray-400; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; }
 
 /* 商品明细 */
 .goods-item {
@@ -308,11 +300,11 @@ onLoad((options: any) => {
 }
 .goods-item:last-child { margin-bottom: 0; }
 .goods-header { margin-bottom: 16rpx; }
-.goods-name { font-size: 28rpx; font-weight: 500; color: $uni-gray-700; }
+.goods-name { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 .goods-body { display: flex; gap: $uni-spacing-base; }
 .goods-info { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.goods-info-label { font-size: 22rpx; color: $uni-gray-400; margin-bottom: $uni-spacing-xs; }
-.goods-info-value { font-size: 28rpx; color: $uni-gray-700; font-weight: 500; }
+.goods-info-label { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; margin-bottom: $uni-spacing-xs; }
+.goods-info-value { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 
 .text-danger { color: $uni-color-error; }
 .text-success { color: $uni-color-success; }
@@ -331,7 +323,7 @@ onLoad((options: any) => {
 
 /* 备注 */
 .remark-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   line-height: 1.6;
 }
@@ -377,10 +369,10 @@ onLoad((options: any) => {
   align-items: center;
   margin-bottom: 8rpx;
 }
-.timeline-action { font-size: 26rpx; font-weight: 500; color: $uni-gray-700; }
-.timeline-time { font-size: 22rpx; color: $uni-gray-400; }
-.timeline-operator { font-size: 24rpx; color: $uni-gray-500; display: block; margin-bottom: 4rpx; }
-.timeline-remark { font-size: 24rpx; color: $uni-color-error; display: block; }
+.timeline-action { font-size: $zx-font-body; font-weight: 500; color: $uni-gray-700; }
+.timeline-time { font-size: $zx-font-caption; color: $uni-gray-400; }
+.timeline-operator { font-size: $zx-font-caption; color: $uni-gray-500; display: block; margin-bottom: 4rpx; }
+.timeline-remark { font-size: $zx-font-caption; color: $uni-color-error; display: block; }
 
 /* 合计卡片 */
 .total-card {
@@ -401,9 +393,9 @@ onLoad((options: any) => {
   margin-top: $uni-spacing-xs;
   border-top: 1rpx solid $uni-gray-100;
 }
-.total-label { font-size: 26rpx; color: $uni-gray-500; }
-.total-value { font-size: 28rpx; color: $uni-gray-700; font-weight: 500; }
-.total-amount { font-size: 36rpx; font-weight: 700; }
+.total-label { font-size: $zx-font-body; color: $uni-gray-500; }
+.total-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
+.total-amount { font-size: $zx-font-title; font-weight: 700; }
 
 /* 底部操作栏 */
 .bottom-bar {
@@ -423,7 +415,7 @@ onLoad((options: any) => {
   height: 80rpx;
   line-height: 80rpx;
   border-radius: 40rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   text-align: center;
   border: none;
 }
@@ -459,7 +451,7 @@ onLoad((options: any) => {
   padding: $uni-spacing-lg;
 }
 .modal-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   text-align: center;
@@ -471,7 +463,7 @@ onLoad((options: any) => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   box-sizing: border-box;
   margin-bottom: $uni-spacing-base;
 }
@@ -484,7 +476,7 @@ onLoad((options: any) => {
   height: 72rpx;
   line-height: 72rpx;
   border-radius: 36rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   text-align: center;
   border: none;
 }

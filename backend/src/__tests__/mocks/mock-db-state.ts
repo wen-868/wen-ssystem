@@ -16,7 +16,8 @@ export const state = {
     { id: 3, username: "demo", password_hash: hashPasswordSync("s3-203-demo-random-disabled"), real_name: "演示账号", store_id: null, status: 0, tenant_id: "default" }
   ],
   roles: [
-    { id: 1, role_code: "SUPER_ADMIN", role_name: "超级管理员", status: 1 }
+    // 与真实迁移种子一致：SUPER_ADMIN 持有通配权限 ["*"]（docs/migrations/099_seed_data.sql）
+    { id: 1, role_code: "SUPER_ADMIN", role_name: "超级管理员", permissions: '["*"]', status: 1 }
   ],
   userRoles: [
     { user_id: 1, role_code: "SUPER_ADMIN" },
@@ -35,18 +36,29 @@ export const state = {
     { id: 2, name: "啤酒", parentId: null, sortNo: 2, status: 1 },
     { id: 3, name: "葡萄酒", parentId: null, sortNo: 3, status: 1 },
     { id: 4, name: "洋酒", parentId: null, sortNo: 4, status: 1 },
-    { id: 5, name: "其他", parentId: null, sortNo: 5, status: 1 }
+    { id: 5, name: "其他", parentId: null, sortNo: 5, status: 1 },
+    { id: 6, name: "酱香型", parentId: 1, sortNo: 1, status: 1 },
+    { id: 7, name: "浓香型", parentId: 1, sortNo: 2, status: 1 },
+    { id: 8, name: "清香型", parentId: 1, sortNo: 3, status: 1 },
+    { id: 9, name: "精酿啤酒", parentId: 2, sortNo: 1, status: 1 },
+    { id: 10, name: "拉格啤酒", parentId: 2, sortNo: 2, status: 1 },
+    { id: 11, name: "红葡萄酒", parentId: 3, sortNo: 1, status: 1 },
+    { id: 12, name: "白葡萄酒", parentId: 3, sortNo: 2, status: 1 },
+    { id: 13, name: "威士忌", parentId: 4, sortNo: 1, status: 1 },
+    { id: 14, name: "白兰地", parentId: 4, sortNo: 2, status: 1 },
+    { id: 15, name: "饮料", parentId: 5, sortNo: 1, status: 1 },
+    { id: 16, name: "零食", parentId: 5, sortNo: 2, status: 1 }
   ] as Row[],
   products: [
-    { spuId: 1, skuId: 1, categoryId: 1, name: "示例白酒 53度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=Wine", skuName: "示例白酒 53度 500ml 常温", skuCode: "SKU-DEMO-001", barcode: "690000000001", retailPrice: 129, wholesalePrice: 99, miniappPrice: 119, costPrice: 0, storePrice: null as number | null, status: "ON_SALE" },
-    { spuId: 2, skuId: 2, categoryId: 1, name: "茅台飞天 53度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=MT", skuName: "茅台飞天 53度 500ml 单瓶", skuCode: "SKU-MT-53", barcode: "6901234567001", retailPrice: 1499, wholesalePrice: 1399, miniappPrice: 1450, costPrice: 1100, storePrice: 1499, status: "ON_SALE" },
-    { spuId: 3, skuId: 3, categoryId: 1, name: "五粮液 52度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=WLY", skuName: "五粮液 52度 500ml 单瓶", skuCode: "SKU-WLY-52", barcode: "6901234567002", retailPrice: 1099, wholesalePrice: 999, miniappPrice: 1060, costPrice: 800, storePrice: 1099, status: "ON_SALE" },
-    { spuId: 4, skuId: 4, categoryId: 2, name: "青岛啤酒 经典10度 330ml", mainImage: "https://dummyimage.com/120x120/0b6e4f/ffffff&text=QD", skuName: "青岛啤酒 经典10度 330ml 罐装", skuCode: "SKU-QD-TS", barcode: "6901234567003", retailPrice: 6, wholesalePrice: 4.5, miniappPrice: 5.5, costPrice: 3, storePrice: 6, status: "ON_SALE" },
-    { spuId: 5, skuId: 5, categoryId: 2, name: "雪花啤酒 勇闯天涯 500ml", mainImage: "https://dummyimage.com/120x120/0b6e4f/ffffff&text=XH", skuName: "雪花啤酒 勇闯天涯 500ml 瓶装", skuCode: "SKU-SN-TS", barcode: "6901234567004", retailPrice: 5, wholesalePrice: 3.8, miniappPrice: 4.6, costPrice: 2.5, storePrice: 5, status: "ON_SALE" },
-    { spuId: 6, skuId: 6, categoryId: 3, name: "张裕干红葡萄酒 750ml", mainImage: "https://dummyimage.com/120x120/5b2d8e/ffffff&text=ZY", skuName: "张裕干红葡萄酒 750ml 单瓶", skuCode: "SKU-ZY-DR", barcode: "6901234567005", retailPrice: 88, wholesalePrice: 72, miniappPrice: 82, costPrice: 55, storePrice: 88, status: "ON_SALE" },
-    { spuId: 7, skuId: 7, categoryId: 4, name: "轩尼诗VSOP 干邑白兰地 700ml", mainImage: "https://dummyimage.com/120x120/7a4a1a/ffffff&text=HNS", skuName: "轩尼诗VSOP 干邑白兰地 700ml 单瓶", skuCode: "SKU-HX-VS", barcode: "6901234567007", retailPrice: 980, wholesalePrice: 880, miniappPrice: 950, costPrice: 700, storePrice: 980, status: "ON_SALE" },
-    { spuId: 8, skuId: 8, categoryId: 5, name: "茅台王子酒 酱香经典 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=MTWZ", skuName: "茅台王子酒 酱香经典 500ml 单瓶", skuCode: "SKU-MT-JC", barcode: "6901234567009", retailPrice: 428, wholesalePrice: 388, miniappPrice: 410, costPrice: 300, storePrice: 428, status: "ON_SALE" },
-    { spuId: 9, skuId: 9, categoryId: 5, name: "剑南春 水晶剑 52度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=JNC", skuName: "剑南春 水晶剑 52度 500ml 单瓶", skuCode: "SKU-JNC-52", barcode: "6901234567010", retailPrice: 468, wholesalePrice: 428, miniappPrice: 450, costPrice: 320, storePrice: 468, status: "ON_SALE" }
+    { spuId: 1, skuId: 1, categoryId: 1, name: "示例白酒 53度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=Wine", skuName: "示例白酒 53度 500ml 常温", skuCode: "SKU-DEMO-001", barcode: "690000000001", retailPrice: 129, wholesalePrice: 99, miniappPrice: 119, costPrice: 0, storePrice: null as number | null, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6, traceEnabled: 1 },
+    { spuId: 2, skuId: 2, categoryId: 1, name: "茅台飞天 53度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=MT", skuName: "茅台飞天 53度 500ml 单瓶", skuCode: "SKU-MT-53", barcode: "6901234567001", retailPrice: 1499, wholesalePrice: 1399, miniappPrice: 1450, costPrice: 1100, storePrice: 1499, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6, traceEnabled: 1 },
+    { spuId: 3, skuId: 3, categoryId: 1, name: "五粮液 52度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=WLY", skuName: "五粮液 52度 500ml 单瓶", skuCode: "SKU-WLY-52", barcode: "6901234567002", retailPrice: 1099, wholesalePrice: 999, miniappPrice: 1060, costPrice: 800, storePrice: 1099, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6 },
+    { spuId: 4, skuId: 4, categoryId: 2, name: "青岛啤酒 经典10度 330ml", mainImage: "https://dummyimage.com/120x120/0b6e4f/ffffff&text=QD", skuName: "青岛啤酒 经典10度 330ml 罐装", skuCode: "SKU-QD-TS", barcode: "6901234567003", retailPrice: 6, wholesalePrice: 4.5, miniappPrice: 5.5, costPrice: 3, storePrice: 6, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 12 },
+    { spuId: 5, skuId: 5, categoryId: 2, name: "雪花啤酒 勇闯天涯 500ml", mainImage: "https://dummyimage.com/120x120/0b6e4f/ffffff&text=XH", skuName: "雪花啤酒 勇闯天涯 500ml 瓶装", skuCode: "SKU-SN-TS", barcode: "6901234567004", retailPrice: 5, wholesalePrice: 3.8, miniappPrice: 4.6, costPrice: 2.5, storePrice: 5, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 12 },
+    { spuId: 6, skuId: 6, categoryId: 3, name: "张裕干红葡萄酒 750ml", mainImage: "https://dummyimage.com/120x120/5b2d8e/ffffff&text=ZY", skuName: "张裕干红葡萄酒 750ml 单瓶", skuCode: "SKU-ZY-DR", barcode: "6901234567005", retailPrice: 88, wholesalePrice: 72, miniappPrice: 82, costPrice: 55, storePrice: 88, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6 },
+    { spuId: 7, skuId: 7, categoryId: 4, name: "轩尼诗VSOP 干邑白兰地 700ml", mainImage: "https://dummyimage.com/120x120/7a4a1a/ffffff&text=HNS", skuName: "轩尼诗VSOP 干邑白兰地 700ml 单瓶", skuCode: "SKU-HX-VS", barcode: "6901234567007", retailPrice: 980, wholesalePrice: 880, miniappPrice: 950, costPrice: 700, storePrice: 980, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6 },
+    { spuId: 8, skuId: 8, categoryId: 5, name: "茅台王子酒 酱香经典 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=MTWZ", skuName: "茅台王子酒 酱香经典 500ml 单瓶", skuCode: "SKU-MT-JC", barcode: "6901234567009", retailPrice: 428, wholesalePrice: 388, miniappPrice: 410, costPrice: 300, storePrice: 428, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6 },
+    { spuId: 9, skuId: 9, categoryId: 5, name: "剑南春 水晶剑 52度 500ml", mainImage: "https://dummyimage.com/120x120/9b1c31/ffffff&text=JNC", skuName: "剑南春 水晶剑 52度 500ml 单瓶", skuCode: "SKU-JNC-52", barcode: "6901234567010", retailPrice: 468, wholesalePrice: 428, miniappPrice: 450, costPrice: 320, storePrice: 468, status: "ON_SALE", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6 }
   ] as Row[],
   inventory: [
     { storeId: 1, skuId: 1, skuName: "示例白酒 53度 500ml 常温", stockType: "ONLINE", physicalQty: 120, lockedQty: 0, availableQty: 120 },
@@ -70,6 +82,17 @@ export const state = {
   ],
   saleBills: [] as Row[],
   saleBillItems: [] as Row[],
+  // 本地演示追溯码：销售单创建会校验追溯码存在，种子数据保证演示单据可落库
+  traceCodes: [
+    { id: 1, trace_code: "DEMO-TRACE-1001", sku_id: 1, sku_name: "示例白酒 53度 500ml", batch_no: "DEMO-BATCH-01", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2028-12-31", tenant_id: "default" },
+    { id: 2, trace_code: "DEMO-TRACE-1002", sku_id: 1, sku_name: "示例白酒 53度 500ml", batch_no: "DEMO-BATCH-01", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2028-12-31", tenant_id: "default" },
+    { id: 3, trace_code: "DEMO-TRACE-1003", sku_id: 1, sku_name: "示例白酒 53度 500ml", batch_no: "DEMO-BATCH-01", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2028-12-31", tenant_id: "default" },
+    { id: 4, trace_code: "DEMO-TRACE-1004", sku_id: 1, sku_name: "示例白酒 53度 500ml", batch_no: "DEMO-BATCH-01", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2028-12-31", tenant_id: "default" },
+    { id: 5, trace_code: "DEMO-TRACE-2001", sku_id: 2, sku_name: "茅台飞天 53度 500ml", batch_no: "DEMO-BATCH-02", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2029-06-30", tenant_id: "default" },
+    { id: 6, trace_code: "DEMO-TRACE-2002", sku_id: 2, sku_name: "茅台飞天 53度 500ml", batch_no: "DEMO-BATCH-02", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2029-06-30", tenant_id: "default" },
+    { id: 7, trace_code: "DEMO-TRACE-2003", sku_id: 2, sku_name: "茅台飞天 53度 500ml", batch_no: "DEMO-BATCH-02", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2029-06-30", tenant_id: "default" },
+    { id: 8, trace_code: "DEMO-TRACE-2004", sku_id: 2, sku_name: "茅台飞天 53度 500ml", batch_no: "DEMO-BATCH-02", current_status: "IN_STOCK", fraud_alert: 0, expiry_date: "2029-06-30", tenant_id: "default" }
+  ] as Row[],
   miniappOrders: [] as Row[],
   miniappOrderItems: [] as Row[],
   collectionLinks: [] as Row[],
@@ -270,22 +293,32 @@ export function result(insertId: number = Date.now()): any {
 
 /** 检查 SQL 是否为 SELECT FROM 指定表（支持 t_ 前缀和无前缀） */
 export function fromTable(s: string, table: string): boolean {
-  return s.includes(`from ${table}`) || s.includes(`from t_${table}`);
+  return matchTable(s, "from", table);
 }
 
 /** 检查 SQL 是否为 UPDATE 指定表（支持 t_ 前缀和无前缀） */
 export function updateTable(s: string, table: string): boolean {
-  return s.includes(`update ${table}`) || s.includes(`update t_${table}`);
+  return matchTable(s, "update", table);
 }
 
 /** 检查 SQL 是否为 INSERT INTO 指定表（支持 t_ 前缀和无前缀） */
 export function insertIntoTable(s: string, table: string): boolean {
-  return s.includes(`insert into ${table}`) || s.includes(`insert into t_${table}`);
+  return matchTable(s, "insert into", table);
 }
 
 /** 检查 SQL 是否为 DELETE FROM 指定表（支持 t_ 前缀和无前缀） */
 export function deleteFromTable(s: string, table: string): boolean {
-  return s.includes(`delete from ${table}`) || s.includes(`delete from t_${table}`);
+  return matchTable(s, "delete from", table);
+}
+
+/**
+ * 表名按词边界匹配：`sale_bill` 不能匹配 `sale_bill_item`。
+ * 原实现用 includes 前缀匹配，明细表的 INSERT/SELECT 会被主表 handler 提前兜走，
+ * 导致演示环境销售单列表混入商品明细行、总数虚高。
+ */
+function matchTable(s: string, verb: string, table: string): boolean {
+  const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${verb}\\s+t_?${escaped}\\b`).test(s);
 }
 
 const initialState = JSON.parse(JSON.stringify(state));

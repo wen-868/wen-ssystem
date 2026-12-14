@@ -43,13 +43,11 @@
         </div>
       </div>
       <div class="brand-title-wrap visible"><div class="brand-title">智享全链</div></div>
-      <div class="brand-subtitle visible">AI 数字员工<span class="dot-sep"></span>正在为你开工</div>
       <div class="status-text visible"><span>{{ statusText }}</span></div>
       <div class="agent-dots-wrap visible">
         <div class="agent-dots">
           <span v-for="n in 14" :key="n" class="agent-dot" :class="{ lit: n <= litCount, violet: n % 2 === 0 }"></span>
         </div>
-        <div class="agent-dots-label">{{ dotsLabel }}</div>
       </div>
       </div>
     </div>
@@ -69,7 +67,6 @@ const leaving = ref(false);
 const morphing = ref(false);
 const lit = ref(false);
 const statusText = ref("正在唤醒 AI 底座");
-const dotsLabel = ref("数字员工唤醒中");
 const litCount = ref(0);
 const logoPaths = ref<LogoPath[]>([]);
 const logoTransform = ref("translate(0.000000,392.000000) scale(0.100000,-0.100000)");
@@ -100,7 +97,7 @@ onMounted(async () => {
   schedule(9500, () => { if (show.value) { show.value = false; finish(); } });
   for (let n = 1; n <= 14; n++) schedule(240 + n * 235, () => { litCount.value = n; });
   schedule(1500, () => { statusText.value = "数字员工就位"; });
-  schedule(3350, () => { statusText.value = "工作区准备完毕"; dotsLabel.value = "数字员工准备到位"; });
+  schedule(3350, () => { statusText.value = "工作区准备完毕"; });
   await nextTick();
   if (style) { style.textContent = startupSplashStyles; document.head.appendChild(style); }
   prepareLogo();
@@ -180,7 +177,7 @@ function startMorph(): void {
   const from = `translate(${rect.left - targetRect.left}px, ${rect.top - targetRect.top}px) scale(${scaleX}, ${scaleY})`;
   morph.style.transform = from;
   document.body.appendChild(morph);
-  animation = morph.animate([{ transform: from }, { transform: "translate(0px, 0px) scale(1, 1)" }], { duration: getCssNumber("--t-shrink", 860), easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
+  animation = morph.animate([{ transform: from }, { transform: "translate(0px, 0px) scale(1, 1)" }], { duration: getCssNumber("--t-shrink", 300), easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
   animation.finished.then(() => { morph.remove(); leaving.value = true; show.value = false; }).catch(() => { morph.remove(); leaving.value = true; show.value = false; });
 }
 

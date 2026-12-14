@@ -15,7 +15,7 @@ export interface MenuItem {
   children?: MenuItem[]
 }
 
-/** 当前用户可见菜单（按角色过滤；超管全量） */
+/** 当前用户可见菜单（按岗位过滤；超管全量） */
 export async function getUserMenus(): Promise<MenuItem[]> {
   // silent：接口未就绪/网络异常时不弹「资源不存在」等丑 toast，由调用方（stores/menu.ts）决定回退策略
   return request<MenuItem[]>({ url: '/admin/menus/user', method: 'GET', silent: true })

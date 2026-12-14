@@ -2,10 +2,34 @@
  * 系统表 mock handlers: users, roles, userRoles, error_logs, operation_logs, platform_config, platform_credentials, platform_orders
  */
 import { state, result, Row } from "./mock-db-state";
+import { APP_MOBILE_MENU_CATALOG } from "../../shared/app-mobile-menu-catalog";
 
 // ==================== mockQuery handlers ====================
 
 export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null> = [
+  // t_sys_menu：超级管理员菜单（getUserMenus 的 FROM t_sys_menu 全量分支）
+  // mock 补齐「9 个模块前缀 + 移动端 25 个页面码」，与真实库种子同源；
+  // 否则 /admin/menus/user 返回空数组 ⇒ 功能页 visibility 为空集 ⇒ 整页功能消失。
+  (s) => {
+    if (!s.includes("from t_sys_menu")) return null;
+    if (s.includes("join t_sys_role_menu")) return [];
+    const prefixes = ["customer", "finance", "goods", "marketing", "purchase", "report", "sale", "store", "system"];
+    const rows = [
+      ...prefixes.map((code, i) => ({ menuCode: code, menuName: code, path: `/${code}`, sortNo: 10 + i })),
+      ...APP_MOBILE_MENU_CATALOG.map((e) => ({ menuCode: e.code, menuName: e.name, path: e.path, sortNo: 100 + e.sortNo })),
+    ];
+    return rows.map((r, i) => ({
+      id: 9000 + i,
+      parentId: null,
+      menuName: r.menuName,
+      menuCode: r.menuCode,
+      menuType: "PAGE",
+      path: r.path,
+      icon: null,
+      sortNo: r.sortNo,
+      status: 1,
+    }));
+  },
   // t_tenant（getTenantInfo：SELECT ... FROM t_tenant WHERE id = ? → /admin/sys-config/tenant-info）
   (s, params) => {
     if ((s.includes("from t_tenant where id = ?") || s.includes("from tenant where id = ?")) && !s.includes("tenant_code")) {
@@ -45,7 +69,18 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
     }
     if ((s.includes("from t_sys_user_role") || s.includes("from t_sys_user_role")) && (s.includes("join t_sys_role") || s.includes("join t_sys_role"))) {
       const userId = Number(params[0]);
-      return state.userRoles.filter((role) => role.user_id === userId).map((role) => ({ role_code: role.role_code }));
+      // getUserPermissions 读取 r.permissions；mock 必须一并返回，否则真实登录后权限恒为空，
+      // 首页快捷入口等带码入口会被 canEntry 全部隐藏（与真实 SUPER_ADMIN 的 ["*"] 不符）。
+      return state.userRoles.filter((role) => role.user_id === userId).map((role) => {
+        const roleRow = state.roles.find((r) => r.role_code === role.role_code);
+        // getUserMenus 读取 roleId / roleCode（驼峰）；只返回 role_code 会让超管旁路失效。
+        return {
+          roleId: roleRow?.id ?? 0,
+          roleCode: role.role_code,
+          role_code: role.role_code,
+          permissions: roleRow?.permissions,
+        };
+      });
     }
     if ((s.includes("from t_sys_user") || s.includes("from t_sys_user")) && !s.includes("where username")) {
       return state.users.map((u) => ({

@@ -5,6 +5,18 @@
 import { state, result, Row, updateTable, fromTable, insertIntoTable } from "./mock-db-state";
 
 export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null> = [
+  // t_trace_code：销售单创建时校验追溯码是否存在；返回种子行
+  (s, params) => {
+    if (!fromTable(s, "trace_code")) return null;
+    if (s.includes("where trace_code = ?")) {
+      const found = state.traceCodes.find(
+        (t) => t.trace_code === params[0] && (!params[1] || t.tenant_id === params[1])
+      );
+      return found ? [found] : [];
+    }
+    return state.traceCodes;
+  },
+
   // inventory_balance UPDATE
   (s, params) => {
     if (updateTable(s, "inventory_balance")) {

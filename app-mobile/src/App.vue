@@ -1,13 +1,44 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app'
 import { checkAppUpdate } from '@/utils/update'
+import { initGlobalMotion } from '@/motion'
+import { initGlobalNumberInput } from '@/utils/number-input'
 import { useUserStore } from '@/stores/user'
+import { applyUITheme } from '@/theme'
+// #ifdef H5
+import { initH5PickerInteraction } from '@/utils/h5-picker'
+// #endif
 
 const userStore = useUserStore()
 
+/** 客户通过分享链接打开单据页：无需登录，不触发登录跳转与更新弹窗 */
+function isPublicShareRoute(): boolean {
+  let publicShare = false
+  // #ifdef H5
+  try {
+    publicShare = /pages\/sales\/share-preview(?:[?#]|$)/.test(window.location.hash || '')
+  } catch {
+    publicShare = false
+  }
+  // #endif
+  return publicShare
+}
+
 onLaunch(() => {
-  // 启动检查更新（有新版本及时提示）
-  checkAppUpdate()
+  const publicShare = isPublicShareRoute()
+  // 主题中心：统一下发字号、卡片、按钮、输入框、导航等组件变量
+  applyUITheme()
+  // 启动检查更新（有新版本及时提示；客户分享页不打断查看）
+  if (!publicShare) checkAppUpdate()
+  // #ifndef MP-WEIXIN
+  initGlobalMotion()
+  // 数字输入统一交互：聚焦归零 + 前导零归一
+  initGlobalNumberInput()
+  // #endif
+  // #ifdef H5
+  // 选择器统一交互：点选项直接上屏，点空白取消
+  initH5PickerInteraction()
+  // #endif
   // #ifndef MP-WEIXIN
   // 原生 tabBar 的 custom:true 只有微信小程序认（App 与 H5 都不认），原生栏会与自绘
   // app-tab-bar 叠成双栏；启动即隐藏原生栏（页面组件挂载后还会兜底隐藏一次）。
@@ -22,16 +53,20 @@ onLaunch(() => {
   // 检查登录状态
   const token = uni.getStorageSync('merchant_token')
   if (!token) {
+    // 客户分享落地页允许匿名访问，不能把客户送到商家登录页
+    if (publicShare) return
     // #ifdef H5
     // H5 端统一使用原型启动登录页（成品稿：启动动画 + 自动登录 + 注册）
     // 直接替换为静态页，避免旧登录页一闪而过
     window.location.replace('/static/zxql-startup-login.html')
-    return
     // #endif
-    // 未登录，跳转登录页
+    // #ifndef H5
+    // App / 小程序未登录时跳转原生登录页
     uni.reLaunch({ url: '/pages/login/login' })
+    // #endif
     return
   }
+  if (publicShare) return
   // S3-161：本地已有 token ⇒ 恢复用户态（拉 /me 重建 user/initialized）。
   // 缺口补齐：stores/user.ts 的 init() 此前定义了但全仓无人调用，
   // 导致「有 token 却停在登录页/首页拿不到用户信息」。
@@ -50,6 +85,7 @@ onHide(() => {
 </script>
 
 <style lang="scss">
+@import './motion/styles.scss';
 /* 全局样式 */
 /* R96-01: 此处原为 @import '@/uni.scss'; 已删除。
    原因：@dcloudio/vite-plugin-uni 会把 src/uni.scss 全文作为 additionalData
@@ -58,13 +94,260 @@ onHide(() => {
    且它会导致 uni.scss 的 30 个 CSS 类在每个组件里被重复输出一遍，
    同时触发 Dart Sass 的 @import 弃用警告（Dart Sass 3.0.0 将移除该规则）。 */
 
+html,
+body,
+page,
+uni-page-body {
+  font-family: var(
+    --zx-font-family,
+    -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "HarmonyOS Sans SC",
+    "Noto Sans SC",
+    "Microsoft YaHei",
+    "Helvetica Neue",
+    Arial,
+    sans-serif
+  );
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
+}
+
+html,
+body,
 page {
-  background-color: $zx-bg-f5;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-  /* 安全区统一变量：H5/浏览器用 env；App webview 中 env 恒为 0，
-     导致页头顶进系统信号栏，App 端改用 uni 内置 --status-bar-height */
+  /* 底布底板：纯白，页面层半透明白叠上去保持通透 */
+  background-color: #ffffff;
+}
+
+uni-page-body {
+  /* 全站底布：由主题中心统一管理，页面根节点不要各自写死 */
+  background-color: var(--zx-page-backdrop, rgba(255,255,255,.76));
   --safe-top: env(safe-area-inset-top);
 }
+
+/* 全站标准卡片：高度、圆角、内边距、阴影、边框统一由主题中心控制 */
+.zx-card {
+  box-sizing: border-box;
+  min-height: $zx-card-min-height;
+  padding: $zx-card-padding;
+  background: $zx-card-bg;
+  border: 1rpx solid $zx-card-border;
+  border-radius: $zx-card-radius;
+  box-shadow: $zx-card-shadow;
+}
+
+/* #ifndef MP-WEIXIN */
+/* 全局卡片文字层级：页面不再各自定义不一致的卡片字号 */
+uni-page-body [class*="-card-title"],
+uni-page-body [class*="-card-name"] {
+  font-size: $zx-card-title-font !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0 !important;
+}
+
+/* 操作按钮类卡片标题按全局标签档，不套用卡片主标题 */
+uni-page-body .action-card-title {
+  font-size: $zx-info-label-font !important;
+  font-weight: $zx-info-weight !important;
+  line-height: 1.35 !important;
+}
+
+/* 统一模块/页面标题字重，避免中文合成粗体发糙 */
+uni-page-body .section-title,
+uni-page-body .pd-gtitle,
+uni-page-body .header-title,
+uni-page-body .hd-title,
+uni-page-body .about-card-title {
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+}
+
+uni-page-body [class*="-card-label"],
+uni-page-body [class*="-card-desc"],
+uni-page-body [class*="-card-meta"],
+uni-page-body [class*="-card-sub"],
+uni-page-body [class*="-card-date"],
+uni-page-body [class*="-card-foot"],
+uni-page-body [class*="-card-badge"] {
+  font-size: $zx-card-label-font !important;
+  font-weight: $zx-info-weight !important;
+  line-height: 1.4 !important;
+}
+
+uni-page-body [class*="-card-no"] {
+  font-size: $zx-font-body !important;
+  line-height: 1.4 !important;
+}
+
+/* 信息行统一：商品/客户/门店等普通信息只靠字号和颜色分层，不用粗体 */
+uni-page-body .prod-name,
+uni-page-body .prod-spec,
+uni-page-body .fr-label,
+uni-page-body .fr-value,
+uni-page-body .fr-value--date,
+uni-page-body .sc-label,
+uni-page-body .sc-name,
+uni-page-body .qc-val,
+uni-page-body .ho-name,
+uni-page-body .todo-row-title,
+uni-page-body .todo-row-desc,
+uni-page-body [class*="-info-name"],
+uni-page-body [class*="-info-value"],
+uni-page-body [class*="-card-label"],
+uni-page-body [class*="-card-desc"] {
+  font-weight: $zx-info-weight !important;
+  line-height: 1.35 !important;
+}
+
+uni-page-body .prod-name,
+uni-page-body .fr-value,
+uni-page-body .sc-name,
+uni-page-body .qc-val,
+uni-page-body .ho-name,
+uni-page-body [class*="-info-name"] {
+  font-size: $zx-info-name-font !important;
+}
+
+uni-page-body .prod-spec,
+uni-page-body .fr-label,
+uni-page-body .sc-label,
+uni-page-body .todo-row-desc,
+uni-page-body [class*="-info-label"],
+uni-page-body [class*="-info-desc"] {
+  font-size: $zx-info-label-font !important;
+}
+
+uni-page-body .todo-row-title {
+  font-size: $zx-list-title-font !important;
+  line-height: 1.35 !important;
+}
+
+uni-page-body .todo-row-desc,
+uni-page-body .todo-card-badge {
+  font-size: $zx-list-desc-font !important;
+  line-height: 1.35 !important;
+}
+
+uni-page-body .ho-summary {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx !important;
+}
+
+uni-page-body .ho-progress-row {
+  align-items: center !important;
+}
+
+uni-page-body .ho-step,
+uni-page-body .ho-step-dot,
+uni-page-body .ho-step-label {
+  line-height: 1.2 !important;
+}
+
+uni-page-body .ho-step--current .ho-step-label {
+  font-weight: $zx-info-weight !important;
+}
+
+uni-page-body .ho-step-dot--current,
+uni-page-body .ho-step-dot--done {
+  background: currentColor;
+}
+
+uni-page-body .ho-step-dot--current {
+  color: $uni-color-primary;
+  background: $uni-color-primary !important;
+}
+
+uni-page-body .ho-step-dot--done {
+  color: $uni-color-success;
+  background: $uni-color-success !important;
+}
+
+uni-page-body .ho-step-dot--done .ho-step-check {
+  color: #fff !important;
+}
+
+uni-page-body .ho-step-check {
+  color: #fff !important;
+  font-weight: $zx-info-weight !important;
+}
+
+uni-page-body [class*="-card-amount"],
+uni-page-body [class*="-card-value"] {
+  font-size: $zx-card-value-font !important;
+  line-height: 1.2 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图标与文字垂直对齐规范 */
+image.ic,
+uni-page-body [class*="-ico"],
+uni-page-body [class*="-icon"] {
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+uni-page-body [class*="-ico"],
+uni-page-body [class*="-icon"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  vertical-align: $zx-icon-align !important;
+  line-height: $zx-icon-line-height !important;
+  flex-shrink: 0;
+}
+
+/* 图标与相邻文字行高一致：H5/App 统一收口到主题中心，页面不重复定义 */
+uni-page-body .sc-ico,
+uni-page-body .fr-ico,
+uni-page-body .hp-ico,
+uni-page-body .icon-btn,
+uni-page-body .todo-dot,
+uni-page-body [class*="-ico"],
+uni-page-body [class*="-icon"] {
+  align-items: center !important;
+  justify-content: center !important;
+  vertical-align: $zx-icon-align !important;
+  line-height: $zx-icon-line-height !important;
+  flex-shrink: 0;
+}
+
+/* 全站图标列 + 文字列对齐网格：门店卡、客户/配送/日期行共用同一图标框和行间距 */
+uni-page-body .sc-ico,
+uni-page-body .fr-ico {
+  width: $zx-icon-box !important;
+  height: $zx-icon-box !important;
+  border-radius: $zx-icon-radius !important;
+  flex-shrink: 0;
+}
+
+uni-page-body .sc-ico-img,
+uni-page-body .fr-ico-img {
+  width: $zx-icon-inner !important;
+  height: $zx-icon-inner !important;
+}
+
+uni-page-body .sc-main,
+uni-page-body .form-row {
+  gap: $zx-row-gap !important;
+  align-items: center !important;
+}
+
+uni-page-body .sc-arrow,
+uni-page-body .fr-arrow {
+  font-size: $zx-font-subtitle !important;
+  line-height: 1 !important;
+  flex-shrink: 0;
+}
+/* #endif */
 
 /* #ifdef APP-PLUS */
 page {
@@ -124,18 +407,4 @@ image.ic {
   height: 1em;
 }
 
-/* 无障碍：用户开启「减少动态效果」时全局降级动画与过渡（spec06/12）
-   ★ MOBILE-28F1：prelude 为 `*` 通配，微信 WXSS 不支持 ⇒ 同样只在非微信小程序端编译；
-     H5/App 的 reduced-motion 降级行为保持不变（不得删规则）。 */
-/* #ifndef MP-WEIXIN */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-/* #endif */
 </style>

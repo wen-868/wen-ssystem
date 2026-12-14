@@ -7,11 +7,11 @@
     <view class="inv-stats">
       <view class="inv-stat">
         <text class="is-val">{{ totalSku }}</text>
-        <text class="is-label">总SKU数</text>
+        <text class="is-label">商品规格</text>
       </view>
       <view class="inv-stat">
-        <text class="is-val">—</text>
-        <text class="is-label">库存价值</text>
+        <text class="is-val">{{ normalCount }}</text>
+        <text class="is-label">库存正常</text>
       </view>
       <view class="inv-stat inv-stat--warn">
         <text class="is-val">{{ warnCount }}</text>
@@ -25,7 +25,7 @@
         <view class="inv-act-ico"><image class="inv-act-icon ic" src="/static/icons/fn-stockin.svg" mode="aspectFit" /></view>
         <text class="inv-act-label">入库</text>
       </view>
-      <view class="inv-act" @tap="goto('/pages-sub/finance/loss-gain/create-loss')">
+      <view class="inv-act" @tap="onOutboundTap">
         <view class="inv-act-ico"><image class="inv-act-icon ic" src="/static/icons/ic/truck.svg" mode="aspectFit" /></view>
         <text class="inv-act-label">出库</text>
       </view>
@@ -36,15 +36,17 @@
       <view class="inv-act" @tap="goto('/pages-sub/product/stock-warning/stock-warning')">
         <view class="inv-act-ico"><image class="inv-act-icon ic" src="/static/icons/fn-alert.svg" mode="aspectFit" /></view>
         <text class="inv-act-label">库存预警</text>
+        <text class="inv-act-badge" v-if="warnCount > 0">{{ warnCount }}</text>
       </view>
     </view>
 
-    <!-- 库存预警（原稿分区标题；点击进入预警明细） -->
-    <view class="section-title section-title--clickable" @tap="goto('/pages-sub/product/stock-warning/stock-warning')">
-      <text class="st-text">库存预警</text>
-      <text class="st-count" v-if="warnCount > 0">{{ warnCount }}</text>
-      <text class="st-arrow">›</text>
+    <view class="inv-outbound-menu" v-if="outboundMenuOpen">
+      <view class="inv-outbound-item" @tap="goto('/pages-sub/finance/transfer/create')">调拨出库</view>
+      <view class="inv-outbound-item" @tap="goto('/pages-sub/finance/loss-gain/create-loss')">报损出库</view>
+      <view class="inv-outbound-item inv-outbound-item--ghost" @tap="outboundMenuOpen = false">取消</view>
     </view>
+
+    <!-- 库存预警用快捷操作入口，不再重复放可点击分区标题 -->
 
     <!-- 搜索表单：ref + :model + :rules -->
     <form ref="formRef" :model="searchForm" class="search-form">
@@ -67,14 +69,14 @@
     <!-- 库存列表分区标题 -->
     <view class="section-title">
       <text class="st-text">库存列表</text>
-      <text class="st-sub">共 {{ totalSku }} 个SKU</text>
+      <text class="st-sub">共 {{ totalSku }} 个规格</text>
     </view>
 
     <scroll-view class="inventory-list" scroll-y v-if="list.length > 0">
       <view class="inventory-card" v-for="item in list" :key="item.id">
         <view class="card-left">
           <view class="product-image-wrap">
-            <image v-if="item.productImage" class="product-image" :src="item.productImage" mode="aspectFill" />
+            <image v-if="item.productImage" class="product-image" :src="item.productImage" lazy-load mode="aspectFill" />
             <view v-else class="product-image-placeholder">
               <image class="placeholder-icon ic" src="/static/icons/ic/image.svg" mode="aspectFit"/>
             </view>
@@ -82,24 +84,30 @@
         </view>
         <view class="card-right">
           <view class="product-header">
-            <text class="product-name">{{ item.productName }}</text>
+            <view class="product-title-wrap">
+              <text class="product-name">{{ item.productName }}</text>
+              <text class="product-meta" v-if="item.categoryName || item.unit">{{ [item.categoryName, item.unit].filter(Boolean).join(' · ') }}</text>
+            </view>
             <view class="stock-status" :class="'status-' + item.status">
-              <text class="status-text">{{ item.statusText }}</text>
+              <text class="status-text">{{ getStatusText(item) }}</text>
             </view>
           </view>
           <view class="stock-info">
-            <view class="stock-row">
+            <view class="stock-cell">
               <text class="stock-label">当前库存</text>
-              <text class="stock-value" :class="getStockClass(item)">{{ item.stock }}</text>
-              <text class="stock-unit" v-if="item.unit">{{ item.unit }}</text>
+              <view class="stock-value-wrap">
+                <text class="stock-value" :class="getStockClass(item)">{{ item.stock }}</text>
+                <text class="stock-unit" v-if="item.unit">{{ item.unit }}</text>
+              </view>
             </view>
-            <view class="stock-row">
+            <view class="stock-cell">
               <text class="stock-label">安全库存</text>
-              <text class="stock-value stock-value--safe">{{ item.safetyStock }}</text>
-              <text class="stock-unit" v-if="item.unit">{{ item.unit }}</text>
+              <view class="stock-value-wrap">
+                <text class="stock-value stock-value--safe">{{ item.safetyStock }}</text>
+                <text class="stock-unit" v-if="item.unit">{{ item.unit }}</text>
+              </view>
             </view>
           </view>
-          <!-- 库存进度条 -->
           <view class="stock-bar">
             <view class="stock-bar-bg">
               <view
@@ -147,6 +155,7 @@ const loading = ref(false)
 
 const totalSku = computed(() => list.value.length)
 const warnCount = computed(() => list.value.filter((item) => item.status === 'warning' || item.status === 'shortage' || item.status === 'danger').length)
+const normalCount = computed(() => list.value.filter((item) => item.status === 'normal').length)
 
 function goBack() {
   const pages = getCurrentPages()
@@ -159,6 +168,12 @@ function goBack() {
 
 function goto(path: string) {
   uni.navigateTo({ url: path })
+}
+
+const outboundMenuOpen = ref(false)
+
+function onOutboundTap() {
+  outboundMenuOpen.value = !outboundMenuOpen.value
 }
 
 function onSearch() {
@@ -177,13 +192,19 @@ function getStockClass(item: InventoryItem): string {
 }
 
 function getBarClass(item: InventoryItem): string {
-  if (item.status === 'danger') return 'bar-fill--danger'
+  if (item.status === 'danger' || item.status === 'shortage') return 'bar-fill--danger'
   if (item.status === 'warning') return 'bar-fill--warning'
   return 'bar-fill--normal'
 }
 
+function getStatusText(item: InventoryItem): string {
+  if (item.status === 'danger' || item.status === 'shortage') return '已缺货'
+  if (item.status === 'warning') return '低库存'
+  return item.statusText || '正常'
+}
+
 function getBarWidth(item: InventoryItem): string {
-  const maxStock = item.safetyStock * 2
+  const maxStock = Math.max(item.safetyStock * 2, item.stock, 1)
   const ratio = Math.min(item.stock / maxStock, 1)
   return (ratio * 100).toFixed(0) + '%'
 }
@@ -212,8 +233,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .inventory-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-}
+  background: transparent;}
 
 /* 页头 */
 .inv-hd {
@@ -236,14 +256,14 @@ onMounted(() => {
 }
 
 .header-back-icon {
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-600;
   line-height: 1;
   margin-top: -4rpx;
 }
 
 .header-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -267,7 +287,7 @@ onMounted(() => {
 
 .is-val {
   display: block;
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 800;
   color: $uni-text-color;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -279,7 +299,7 @@ onMounted(() => {
 
 .is-label {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: $uni-spacing-xs;
 }
@@ -297,6 +317,7 @@ onMounted(() => {
 }
 
 .inv-act {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -306,6 +327,31 @@ onMounted(() => {
 
 .inv-act:active {
   transform: scale(0.94);
+}
+
+.inv-outbound-menu {
+  display: flex;
+  gap: $uni-spacing-sm;
+  margin: $uni-spacing-sm $uni-spacing-base 0;
+  padding: $uni-spacing-sm;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-base;
+  box-shadow: $uni-shadow-card-sm;
+}
+.inv-outbound-item {
+  flex: 1;
+  height: 64rpx;
+  border-radius: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-caption;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+}
+.inv-outbound-item--ghost {
+  background: $uni-bg-color-page;
+  color: $uni-gray-500;
 }
 
 .inv-act-ico {
@@ -324,8 +370,24 @@ onMounted(() => {
 }
 
 .inv-act-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
+  font-weight: 600;
+}
+
+.inv-act-badge {
+  position: absolute;
+  top: -4rpx;
+  right: 30rpx;
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: 15rpx;
+  background: $uni-color-error;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-micro;
+  line-height: 30rpx;
+  text-align: center;
   font-weight: 600;
 }
 
@@ -337,12 +399,8 @@ onMounted(() => {
   margin: $uni-spacing-lg $uni-spacing-lg $uni-spacing-xs;
 }
 
-.section-title--clickable:active {
-  opacity: 0.7;
-}
-
 .st-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -354,26 +412,19 @@ onMounted(() => {
   border-radius: $uni-border-radius-xs;
   background: $uni-color-error;
   color: $uni-text-color-inverse;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   line-height: 32rpx;
   text-align: center;
   font-weight: 600;
 }
 
 .st-sub {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   font-weight: 400;
 }
 
-.st-arrow {
-  margin-left: auto;
-  font-size: 32rpx;
-  color: $uni-gray-300;
-  line-height: 1;
-}
 
-/* 搜索栏 */
 .search-bar {
   padding: 16rpx 24rpx;
   background: $uni-bg-color;
@@ -390,24 +441,24 @@ onMounted(() => {
 }
 
 .search-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-400;
   margin-right: 12rpx;
 }
 
 .search-input {
   flex: 1;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
 .search-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .search-clear {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
   padding: 4rpx;
 }
@@ -454,7 +505,7 @@ onMounted(() => {
 }
 
 .placeholder-icon {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-300;
 }
 
@@ -465,54 +516,86 @@ onMounted(() => {
 .product-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 16rpx;
   margin-bottom: 16rpx;
 }
 
-.product-name {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
+.product-title-wrap {
   flex: 1;
-  margin-right: $uni-spacing-sm;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.product-name {
+  font-size: $zx-font-subtitle;
+  font-weight: 600;
+  color: $uni-text-color;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.product-meta {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+  line-height: 1.3;
 }
 
 .stock-status {
   padding: 4rpx 14rpx;
   border-radius: 8rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   flex-shrink: 0;
 }
 
 .status-normal { background: $uni-color-success-soft; }
 .status-normal .status-text { color: $uni-color-success; }
 
-.status-warning { background: $uni-color-warning-soft; }
-.status-warning .status-text { color: $uni-color-warning; }
+.status-warning,
+.status-shortage { background: $uni-color-warning-soft; }
+.status-warning .status-text,
+.status-shortage .status-text { color: $uni-color-warning; }
 
 .status-danger { background: $uni-color-error-soft; }
 .status-danger .status-text { color: $uni-color-error; }
 
 .stock-info {
+  display: flex;
+  gap: 16rpx;
   margin-bottom: $uni-spacing-sm;
 }
 
-.stock-row {
+.stock-cell {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  margin-bottom: $uni-spacing-xs;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8rpx;
+  padding: 12rpx 14rpx;
+  background: $uni-bg-color-page;
+  border-radius: $uni-border-radius-xs;
 }
 
 .stock-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
-  width: 120rpx;
+  white-space: nowrap;
+}
+
+.stock-value-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 4rpx;
+  min-width: 0;
 }
 
 .stock-value {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
-  margin-right: 6rpx;
+  line-height: 1;
 }
 
 .stock-value--normal { color: $uni-color-success; }
@@ -521,7 +604,7 @@ onMounted(() => {
 .stock-value--safe { color: $uni-color-primary; }
 
 .stock-unit {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -556,13 +639,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 

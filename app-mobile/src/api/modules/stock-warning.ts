@@ -26,8 +26,8 @@ export interface WarningConfig {
 function mapWarning(r: any): StockWarningItem {
   return {
     id: r.id,
-    productId: r.productId ?? r.product_id,
-    productName: r.productName ?? r.product_name ?? '',
+    productId: r.productId ?? r.product_id ?? r.spuId ?? r.spu_id ?? r.skuId ?? r.sku_id,
+    productName: r.productName ?? r.product_name ?? r.skuName ?? r.sku_name ?? '',
     skuId: r.skuId ?? r.sku_id,
     categoryName: r.categoryName ?? r.category_name,
     stock: Number(r.stock ?? r.availableQty ?? r.available_qty ?? 0),

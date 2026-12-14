@@ -47,6 +47,8 @@ export const createAppVersion = asyncHandler(async (req, res) => {
     updateUrlIa32: z.string().max(512).default(""),
     updateUrlArm64: z.string().max(512).default(""),
     packageUrl: z.string().max(512).default(""),
+    packageSha256: z.string().trim().regex(/^(?:[0-9a-fA-F]{64})?$/, "packageSha256 必须是 64 位十六进制").default(""),
+    packageSize: z.number().int().nonnegative().nullable().optional(),
     updateNote: z.string().max(2000).default(""),
     enabled: z.boolean().default(true),
   }).parse(req.body);
@@ -98,6 +100,8 @@ export const saveAppVersionDraft = asyncHandler(async (req, res) => {
     updateUrlIa32: z.string().max(512).default(""),
     updateUrlArm64: z.string().max(512).default(""),
     packageUrl: z.string().max(512).default(""),
+    packageSha256: z.string().trim().regex(/^(?:[0-9a-fA-F]{64})?$/, "packageSha256 必须是 64 位十六进制").default(""),
+    packageSize: z.number().int().nonnegative().nullable().optional(),
     updateNote: z.string().max(2000).default("")
   }).parse(req.body);
   const data = await saveDraftVersion(body);

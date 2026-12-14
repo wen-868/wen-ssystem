@@ -19,7 +19,6 @@
         @tap="togglePop(tab.k)"
       >
         <text class="top-tab-label">{{ tab.label }}</text>
-        <text class="top-tab-val">{{ tab.val }}</text>
       </view>
 
       <view class="flt-pop" v-if="activePop" @tap.stop>
@@ -31,7 +30,7 @@
           @tap="pickFilter(activePop, opt.value)"
         >
           <text class="flt-pop-label">{{ opt.label }}</text>
-          <text class="flt-pop-ck" v-if="opt.value === activePopValue">✓</text>
+          <check-icon class="flt-pop-ck" v-if="opt.value === activePopValue" />
         </view>
       </view>
     </view>
@@ -55,7 +54,6 @@
       <view class="card">
         <view class="card-title">
           <text>调价规则</text>
-          <text class="card-sub">{{ ADJ.types.length > 0 ? `已选 ${ADJ.types.length} 个价格类型` : '请选择价格类型' }}</text>
         </view>
 
         <view class="pt-chips">
@@ -146,7 +144,6 @@
         <view class="trial-hd">
           <text class="trial-hd-icon">⚠</text>
           <text>影响试算</text>
-          <text class="trial-sub">{{ selectedList.length }} 件商品</text>
         </view>
         <view class="trial-empty" v-if="selectedList.length === 0">
           <text>请先勾选要调价的商品</text>
@@ -201,15 +198,10 @@
           :class="{ 'pitem--off': !sel[p.id], 'pitem--warn': sel[p.id] && isBad(p) }"
         >
           <view class="pi-hd" @tap="toggleSel(p.id)">
-            <view class="pi-ck" :class="{ 'pi-ck--on': sel[p.id] }"><text class="pi-ck-mark">✓</text></view>
+            <view class="pi-ck" :class="{ 'pi-ck--on': sel[p.id] }"><check-icon class="pi-ck-mark" /></view>
             <view class="pi-thumb"><text class="pi-thumb-letter">{{ (p.name || '?')[0] }}</text></view>
             <view class="pi-info">
               <text class="pi-name">{{ p.name }}</text>
-              <view class="pi-sub">
-                <text v-if="p.specs">{{ p.specs }}</text>
-                <text v-if="p.brandName">{{ p.brandName }}</text>
-                <text v-if="p.status === 'OFF'" class="pi-sub-off">已停用</text>
-              </view>
             </view>
             <text class="pi-stock">{{ p.stock }}{{ p.unit }}</text>
             <view class="pi-exp" :class="{ 'pi-exp--on': !!expanded[p.id] }" @tap.stop="toggleExp(p.id)">
@@ -250,7 +242,7 @@
     <!-- 底部操作栏 -->
     <view class="act-bar">
       <view class="sel-all" @tap="selAll(!allSelected)">
-        <view class="sa" :class="{ 'sa--on': allSelected }"><text class="sa-mark">✓</text></view>
+        <view class="sa" :class="{ 'sa--on': allSelected }"><check-icon class="sa-mark" /></view>
         <text>全选</text>
       </view>
       <view class="ab-btn ab-btn--ghost" :class="{ 'ab-btn--dis': UNDO.length === 0 }" @tap="doUndo">
@@ -311,9 +303,8 @@
         <view class="panel-title"><text>调价完成</text></view>
         <scroll-view class="panel-body" scroll-y>
           <view class="done-wrap">
-            <view class="done-icon"><text class="done-icon-mark">✓</text></view>
+            <view class="done-icon"><check-icon class="done-icon-mark" /></view>
             <text class="done-title">{{ doneInfo.total }} 件商品价格已更新</text>
-            <text class="done-sub">共 {{ doneInfo.changed }} 处价格变动{{ doneInfo.manual > 0 ? `，含手动调整 ${doneInfo.manual} 处` : '' }}{{ doneInfo.failed > 0 ? `，失败 ${doneInfo.failed} 件` : '' }}</text>
           </view>
           <view class="panel-rule panel-rule--center"><text>{{ doneInfo.rules }}</text></view>
         </scroll-view>
@@ -361,18 +352,16 @@ import {
   type ProductInfo,
   type CategoryInfo,
 } from '@/api/modules/products'
+import { SYSTEM_PRICE_TYPES } from '@/constants/price-types'
 
 function goBack() {
   uni.navigateBack()
 }
 
-/* ── 价格类型：可调四档 + 进货价（仅作亏本预警参照，不可调不可见） ── */
-const SELL_TYPES = [
-  { k: 'wholesalePrice', name: '批发价' },
-  { k: 'retailPrice', name: '零售价' },
-  { k: 'storePrice', name: '门店价' },
-  { k: 'miniappPrice', name: '小程序价' },
-] as const
+/* ── 价格类型：引用系统五档价格定义；成本价仅作亏本预警参照，不可调不可见 ── */
+const SELL_TYPES = SYSTEM_PRICE_TYPES
+  .filter((t) => t.key !== 'costPrice')
+  .map((t) => ({ k: t.key, name: t.label }))
 const COST_KEY = 'costPrice'
 
 function typeName(k: string): string {
@@ -540,19 +529,11 @@ const brandOptions = computed(() => {
   return Array.from(set).sort()
 })
 
-const filterTabs = computed(() => [
-  {
-    k: 'cat' as const,
-    label: '分类',
-    val: activeCat.value === 0 ? '全部分类' : categories.value.find((c) => c.id === activeCat.value)?.name ?? '全部分类',
-  },
-  { k: 'brand' as const, label: '品牌', val: activeBrand.value || '全部品牌' },
-  {
-    k: 'status' as const,
-    label: '状态',
-    val: activeStatus.value === 'ON' ? '已启用' : activeStatus.value === 'OFF' ? '已停用' : '全部状态',
-  },
-])
+const filterTabs = [
+  { k: 'cat' as const, label: '分类' },
+  { k: 'brand' as const, label: '品牌' },
+  { k: 'status' as const, label: '状态' },
+]
 
 const activePop = ref<'' | 'cat' | 'brand' | 'status'>('')
 const activePopOptions = computed(() => {
@@ -913,8 +894,7 @@ onMounted(() => {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: $uni-bg-color-grey;
-}
+  background: transparent;}
 
 /* 页头记录入口 */
 .log-btn {
@@ -927,7 +907,7 @@ onMounted(() => {
 }
 
 .log-btn-icon {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   color: $uni-gray-600;
   line-height: 1;
 }
@@ -942,7 +922,7 @@ onMounted(() => {
   border-radius: 999rpx;
   background: $uni-color-error;
   color: $ai-bg-page;
-  font-size: 18rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -955,55 +935,49 @@ onMounted(() => {
   position: relative;
   z-index: 30;
   display: flex;
-  background: $uni-bg-color;
-  border-bottom: 1rpx solid $zx-black-50;
+  gap: 12rpx;
+  padding: 12rpx 24rpx;
+  background: transparent;
+  border-bottom: none;
   flex-shrink: 0;
 }
 
 .top-tab {
   flex: 1;
+  height: 72rpx;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2rpx;
-  padding: 16rpx 8rpx;
+  padding: 0 20rpx;
   position: relative;
+  border-radius: 36rpx;
+  background: $uni-bg-color-page;
+  border: 1rpx solid $uni-gray-100;
+  transition:
+    background-color var(--zx-motion-fast) var(--zx-ease-out),
+    border-color var(--zx-motion-fast) var(--zx-ease-out),
+    color var(--zx-motion-fast) var(--zx-ease-out);
 }
 
 .top-tab-label {
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
   color: $uni-gray-600;
   line-height: 1.2;
 }
 
-.top-tab-val {
-  max-width: 192rpx;
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.2;
+.top-tab--active {
+  background: $uni-color-primary-soft;
+  border-color: $zx-primary-250;
 }
 
-.top-tab--active .top-tab-label,
-.top-tab--active .top-tab-val {
+.top-tab--active .top-tab-label {
   color: $uni-color-primary;
   font-weight: 700;
 }
 
 .top-tab--active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 52rpx;
-  height: 6rpx;
-  border-radius: 4rpx;
-  background: $uni-color-primary;
+  display: none;
 }
 
 .flt-pop {
@@ -1025,7 +999,7 @@ onMounted(() => {
   align-items: center;
   gap: 16rpx;
   padding: 22rpx 28rpx;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   border-bottom: 1rpx solid $zx-black-40;
 }
 
@@ -1076,7 +1050,7 @@ onMounted(() => {
 }
 
 .search-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-400;
 }
 
@@ -1084,7 +1058,7 @@ onMounted(() => {
   flex: 1;
   min-width: 0;
   height: 100%;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
 }
 
@@ -1098,7 +1072,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   color: $uni-gray-400;
 }
 
@@ -1112,20 +1086,13 @@ onMounted(() => {
 }
 
 .card-title {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   margin-bottom: 20rpx;
   display: flex;
   align-items: center;
   gap: 16rpx;
   color: $uni-text-color;
-}
-
-.card-sub {
-  margin-left: auto;
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  font-weight: 400;
 }
 
 /* 价格类型多选 chips */
@@ -1137,7 +1104,7 @@ onMounted(() => {
 }
 
 .pt-chip {
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   padding: 12rpx 26rpx;
   border-radius: 999rpx;
   background: $uni-bg-color-grey;
@@ -1153,7 +1120,7 @@ onMounted(() => {
 }
 
 .rule-empty {
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   text-align: center;
   padding: 20rpx 0;
@@ -1181,7 +1148,7 @@ onMounted(() => {
 .mode-chip {
   padding: 8rpx 18rpx;
   border-radius: 12rpx;
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-600;
 }
@@ -1198,7 +1165,7 @@ onMounted(() => {
   border: 1rpx solid $uni-border-color;
   border-radius: 16rpx;
   background: $uni-bg-color-grey;
-  font-size: 44rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-gray-600;
   display: flex;
@@ -1230,9 +1197,9 @@ onMounted(() => {
   min-width: 0;
   height: 68rpx;
   text-align: right;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
-  color: $uni-color-primary;
+  color: $uni-text-color;
 }
 
 .rule-inp-placeholder {
@@ -1240,7 +1207,7 @@ onMounted(() => {
 }
 
 .inp-lb {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
@@ -1256,7 +1223,7 @@ onMounted(() => {
 .td-row {
   display: flex;
   align-items: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   background: $uni-bg-color-grey;
   border-radius: 12rpx;
@@ -1275,7 +1242,7 @@ onMounted(() => {
 }
 
 .td-empty {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   text-align: center;
   padding: 12rpx 0;
@@ -1294,7 +1261,7 @@ onMounted(() => {
 }
 
 .round-lb {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   flex-shrink: 0;
 }
@@ -1309,7 +1276,7 @@ onMounted(() => {
   padding: 8rpx 18rpx;
   border-radius: 999rpx;
   background: $uni-bg-color-grey;
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-600;
 }
@@ -1329,7 +1296,7 @@ onMounted(() => {
 }
 
 .trial-hd {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $zx-amber-700;
   display: flex;
@@ -1339,21 +1306,14 @@ onMounted(() => {
 }
 
 .trial-hd-icon {
-  font-size: 26rpx;
-}
-
-.trial-sub {
-  margin-left: auto;
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  font-weight: 400;
+  font-size: $zx-font-body;
 }
 
 .trial-row {
   display: flex;
   align-items: center;
   gap: 16rpx;
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   margin-bottom: 12rpx;
 }
 
@@ -1370,7 +1330,7 @@ onMounted(() => {
 
 .trial-row .ar {
   color: $uni-gray-300;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .trial-row .nv {
@@ -1380,7 +1340,7 @@ onMounted(() => {
 
 .pc {
   margin-left: auto;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 2rpx 12rpx;
   border-radius: 8rpx;
@@ -1397,7 +1357,7 @@ onMounted(() => {
 }
 
 .trial-empty {
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   text-align: center;
   padding: 12rpx 0;
@@ -1407,7 +1367,7 @@ onMounted(() => {
   margin-top: 16rpx;
   padding-top: 16rpx;
   border-top: 1rpx dashed $zx-amber-300;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
   display: flex;
   align-items: center;
@@ -1436,14 +1396,14 @@ onMounted(() => {
 }
 
 .plist-title {
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   flex: 1;
   color: $uni-text-color;
 }
 
 .plist-badge {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-color-primary;
   background: $zx-primary-80;
@@ -1452,7 +1412,7 @@ onMounted(() => {
 }
 
 .plink {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
   font-weight: 600;
   padding: 8rpx 12rpx;
@@ -1467,13 +1427,13 @@ onMounted(() => {
 }
 
 .pempty-t {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-500;
 }
 
 .pempty-s {
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -1520,7 +1480,7 @@ onMounted(() => {
 
 .pi-ck-mark {
   color: $ai-bg-page;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   display: none;
 }
@@ -1541,7 +1501,7 @@ onMounted(() => {
 }
 
 .pi-thumb-letter {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-color-primary;
 }
@@ -1552,7 +1512,7 @@ onMounted(() => {
 }
 
 .pi-name {
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   line-height: 1.35;
   color: $uni-text-color;
@@ -1560,24 +1520,8 @@ onMounted(() => {
   display: block;
 }
 
-.pi-sub {
-  display: flex;
-  gap: 12rpx;
-  flex-wrap: wrap;
-  margin-top: 4rpx;
-}
-
-.pi-sub text {
-  font-size: 22rpx;
-  color: $uni-gray-400;
-}
-
-.pi-sub-off {
-  color: $uni-color-error !important;
-}
-
 .pi-stock {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
   margin-top: 4rpx;
@@ -1598,7 +1542,7 @@ onMounted(() => {
 }
 
 .pi-exp-arrow {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -1618,21 +1562,21 @@ onMounted(() => {
 }
 
 .prow-lb {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-600;
   width: 96rpx;
   flex-shrink: 0;
 }
 
 .prow-old {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
 
 .prow-ar {
   color: $uni-gray-300;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   flex-shrink: 0;
 }
 
@@ -1644,9 +1588,9 @@ onMounted(() => {
   border-radius: 12rpx;
   text-align: right;
   padding: 0 14rpx;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
-  color: $uni-color-primary;
+  color: $uni-text-color;
   background: $uni-bg-color;
   box-sizing: border-box;
 }
@@ -1662,7 +1606,7 @@ onMounted(() => {
 }
 
 .tag-m {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   color: $uni-color-warning;
   background: $zx-badge-draft-bg;
@@ -1672,7 +1616,7 @@ onMounted(() => {
 }
 
 .pi-note {
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   padding: 0 26rpx 20rpx 82rpx;
 }
@@ -1697,7 +1641,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 12rpx;
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-600;
   padding: 8rpx 4rpx;
@@ -1721,7 +1665,7 @@ onMounted(() => {
 
 .sa-mark {
   color: $ai-bg-page;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   display: none;
 }
@@ -1733,7 +1677,7 @@ onMounted(() => {
 .ab-btn {
   height: 84rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1782,7 +1726,7 @@ onMounted(() => {
 }
 
 .panel-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   margin-bottom: 28rpx;
   color: $uni-text-color;
@@ -1808,7 +1752,7 @@ onMounted(() => {
 }
 
 .panel-line {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-600;
   line-height: 1.6;
   display: block;
@@ -1824,7 +1768,7 @@ onMounted(() => {
 }
 
 .panel-rule {
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-600;
   margin: 16rpx 0 8rpx;
   padding: 16rpx 20rpx;
@@ -1840,7 +1784,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 16rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   margin-top: 16rpx;
 }
 
@@ -1857,7 +1801,7 @@ onMounted(() => {
 
 .m-sum-ar {
   color: $uni-gray-300;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .m-sum-new {
@@ -1866,7 +1810,7 @@ onMounted(() => {
 }
 
 .panel-tip {
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   line-height: 1.5;
   background: $uni-bg-color;
@@ -1875,7 +1819,7 @@ onMounted(() => {
 }
 
 .panel-danger-line {
-  font-size: 25rpx;
+  font-size: $zx-font-body;
   color: $uni-color-error;
   line-height: 1.5;
 }
@@ -1890,7 +1834,7 @@ onMounted(() => {
   flex: 1;
   height: 88rpx;
   border-radius: $uni-border-radius-sm;
-  font-size: 29rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1928,21 +1872,15 @@ onMounted(() => {
 }
 
 .done-icon-mark {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   font-weight: 700;
   color: $uni-color-success;
 }
 
 .done-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-color-success;
-}
-
-.done-sub {
-  font-size: 25rpx;
-  color: $uni-gray-400;
-  margin-top: 12rpx;
 }
 
 /* 记录 */
@@ -1954,13 +1892,13 @@ onMounted(() => {
 }
 
 .log-t {
-  font-size: 23rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: 12rpx;
 }
 
 .log-r {
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   margin-bottom: 8rpx;
   display: block;
@@ -1968,7 +1906,7 @@ onMounted(() => {
 }
 
 .log-d {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 </style>

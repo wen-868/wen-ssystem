@@ -170,15 +170,16 @@ const STATIC = {
   priceCallWithRowId: countOf(SRC_BATCH_PRICE, 'updateSkuPrice(Number(p.id)'),
   /** 交付物 2/3：商品列表 :key 用 SKU id，详情跳转用 spuId */
   listKeyItem: countOf(SRC_PRODUCTS_PAGE, ':key="item.id"'),
-  detailTapSpu: countOf(SRC_PRODUCTS_PAGE, '@tap="goDetail(item.spuId)"'),
-  detailTapRowId: countOf(SRC_PRODUCTS_PAGE, '@tap="goDetail(item.id)"'),
+  productTapHandler: countOf(SRC_PRODUCTS_PAGE, '@tap="onProductTap(item)"'),
+  detailTapSpu: countOf(SRC_PRODUCTS_PAGE, 'goDetail(product.spuId)'),
+  detailTapRowId: countOf(SRC_PRODUCTS_PAGE, 'goDetail(product.id)'),
   scanDetailSpu: countOf(SRC_PRODUCTS_PAGE, 'goDetail(matched.spuId)'),
   homeDetailSpu: countOf(SRC_HOME, 'product-detail?id=${matched.spuId}'),
   homeDetailRowId: countOf(SRC_HOME, 'product-detail?id=${matched.id}'),
-  /** 交付物 2：销售页加购去重/待选数量/明细 productId 均 SKU 维度 */
+  /** 交付物 2：销售页加购去重/明细 productId 均 SKU 维度（新版已移除待选数量面板） */
   saleProductId: countOf(SRC_CREATE_SALE, 'productId: product.id,'),
-  salePickQtyKey: countOf(SRC_CREATE_SALE, 'pendingPicks[product.id]'),
-  saleListKey: countOf(SRC_CREATE_SALE, ':key="product.id"'),
+  saleDedupeSku: countOf(SRC_CREATE_SALE, 'item.productId === product.id'),
+  saleSkuAssignment: countOf(SRC_CREATE_SALE, 'skuId: product.skuId ? Number(product.skuId) : undefined'),
   saleNameIdentity: countOf(SRC_CREATE_SALE, 'p.name === name'),
   /** 核价列表 :key 收口为 SKU 行主键 */
   reviewKeyItem: countOf(SRC_PRICE_REVIEW, ':key="item.id"'),
@@ -468,6 +469,7 @@ describe('E · 静态源门', () => {
 
   it('E10 商品列表 :key 用 SKU 行主键、进详情用 spuId', () => {
     expect(STATIC.listKeyItem).toBe(1)
+    expect(STATIC.productTapHandler).toBe(1)
     expect(STATIC.detailTapSpu).toBe(1)
     expect(STATIC.detailTapRowId).toBe(0)
     expect(STATIC.scanDetailSpu).toBe(1)
@@ -479,9 +481,9 @@ describe('E · 静态源门', () => {
   })
 
   it('E12 销售页加购去重/待选数量/明细 productId 均 SKU 维度', () => {
-    expect(STATIC.saleProductId).toBe(2)
-    expect(STATIC.salePickQtyKey).toBe(6)
-    expect(STATIC.saleListKey).toBe(1)
+    expect(STATIC.saleProductId).toBe(1)
+    expect(STATIC.saleDedupeSku).toBe(1)
+    expect(STATIC.saleSkuAssignment).toBe(1)
   })
 
   it('E13 销售页不得再用名称当身份定位新商品', () => {

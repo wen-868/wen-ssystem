@@ -1,287 +1,333 @@
 <template>
-  <view class="report-page">
-    <page-header title="损益统计" @back="goBack" />
+  <view class="lg-page">
+    <page-header title="报损报益" @back="goBack" />
 
-    <!-- 总览卡片 -->
-    <view class="overview-section">
-      <view class="overview-card">
-        <view class="overview-item">
-          <text class="overview-value overview-value--danger">{{ stats.totalLossCount }}</text>
-          <text class="overview-label">报损单数</text>
+    <!-- 损益概览 -->
+    <view class="lg-summary">
+      <view class="lg-summary-top">
+        <view class="lg-summary-copy">
+          <text class="lg-summary-title">库存损益概览</text>
+          <text class="lg-summary-sub">报损与报溢累计数据</text>
         </view>
-        <view class="overview-divider"></view>
-        <view class="overview-item">
-          <text class="overview-value overview-value--success">{{ stats.totalGainCount }}</text>
-          <text class="overview-label">报溢单数</text>
+        <view class="lg-net" :class="netAmount >= 0 ? 'lg-net--gain' : 'lg-net--loss'">
+          <text class="lg-net-label">净损益</text>
+          <text class="lg-net-value">{{ netAmount >= 0 ? '+' : '-' }}¥{{ Math.abs(netAmount).toFixed(2) }}</text>
         </view>
       </view>
-      <view class="overview-card">
-        <view class="overview-item">
-          <text class="overview-value overview-value--danger">¥{{ stats.totalLossAmount.toFixed(2) }}</text>
-          <text class="overview-label">报损总金额</text>
+
+      <view class="lg-summary-grid">
+        <view class="lg-metric lg-metric--loss">
+          <text class="lg-metric-label">报损金额</text>
+          <text class="lg-metric-value">¥{{ stats.totalLossAmount.toFixed(2) }}</text>
+          <text class="lg-metric-sub">{{ stats.totalLossCount }} 单</text>
         </view>
-        <view class="overview-divider"></view>
-        <view class="overview-item">
-          <text class="overview-value overview-value--success">¥{{ stats.totalGainAmount.toFixed(2) }}</text>
-          <text class="overview-label">报溢总金额</text>
+        <view class="lg-metric lg-metric--gain">
+          <text class="lg-metric-label">报溢金额</text>
+          <text class="lg-metric-value">¥{{ stats.totalGainAmount.toFixed(2) }}</text>
+          <text class="lg-metric-sub">{{ stats.totalGainCount }} 单</text>
+        </view>
+        <view class="lg-metric lg-metric--pending" @tap="showPending">
+          <text class="lg-metric-label">待审核</text>
+          <text class="lg-metric-value">{{ stats.pendingCount }}</text>
+          <text class="lg-metric-sub">去处理 ›</text>
         </view>
       </view>
     </view>
 
-    <!-- 状态统计 -->
-    <view class="section-card">
-      <view class="card-title">状态分布</view>
-      <view class="status-stats">
-        <view class="status-stat-item">
-          <view class="status-dot status-dot--warning"></view>
-          <text class="status-stat-label">待审核</text>
-          <text class="status-stat-value">{{ stats.pendingCount }}</text>
-        </view>
-        <view class="status-stat-item">
-          <view class="status-dot status-dot--success"></view>
-          <text class="status-stat-label">已通过</text>
-          <text class="status-stat-value">{{ stats.approvedCount }}</text>
-        </view>
-        <view class="status-stat-item">
-          <view class="status-dot status-dot--danger"></view>
-          <text class="status-stat-label">已驳回</text>
-          <text class="status-stat-value">{{ stats.rejectedCount }}</text>
+    <!-- 新建入口 -->
+    <view class="lg-actions">
+      <view class="lg-action lg-action--loss" @tap="goCreate('LOSS')">
+        <view class="lg-action-icon">+</view>
+        <view class="lg-action-copy">
+          <text class="lg-action-title">新建报损单</text>
+          <text class="lg-action-sub">破损 / 过期 / 丢失</text>
         </view>
       </view>
-      <!-- 状态分布条形图 -->
-      <view class="bar-chart">
-        <view class="bar-item">
-          <view class="bar-label">待审核</view>
-          <view class="bar-track">
-            <view class="bar-fill bar-fill--warning" :style="{ width: pendingPercent + '%' }"></view>
-          </view>
-          <view class="bar-value">{{ stats.pendingCount }}</view>
-        </view>
-        <view class="bar-item">
-          <view class="bar-label">已通过</view>
-          <view class="bar-track">
-            <view class="bar-fill bar-fill--success" :style="{ width: approvedPercent + '%' }"></view>
-          </view>
-          <view class="bar-value">{{ stats.approvedCount }}</view>
-        </view>
-        <view class="bar-item">
-          <view class="bar-label">已驳回</view>
-          <view class="bar-track">
-            <view class="bar-fill bar-fill--danger" :style="{ width: rejectedPercent + '%' }"></view>
-          </view>
-          <view class="bar-value">{{ stats.rejectedCount }}</view>
+      <view class="lg-action lg-action--gain" @tap="goCreate('GAIN')">
+        <view class="lg-action-icon">+</view>
+        <view class="lg-action-copy">
+          <text class="lg-action-title">新建报溢单</text>
+          <text class="lg-action-sub">盘盈 / 录入差异</text>
         </view>
       </view>
     </view>
 
-    <!-- 月度趋势 -->
-    <view class="section-card">
-      <view class="card-title">月度趋势</view>
-      <view class="trend-chart">
-        <view class="trend-item" v-for="item in stats.monthlyTrend" :key="item.month">
-          <view class="trend-bars">
-            <view class="trend-bar-wrap">
-              <view
-                class="trend-bar trend-bar--loss"
-                :style="{ height: getLossBarHeight(item.lossAmount) + '%' }"
-              ></view>
-            </view>
-            <view class="trend-bar-wrap">
-              <view
-                class="trend-bar trend-bar--gain"
-                :style="{ height: getGainBarHeight(item.gainAmount) + '%' }"
-              ></view>
-            </view>
-          </view>
-          <text class="trend-month">{{ item.month }}</text>
+    <!-- 类型切换与导出 -->
+    <view class="lg-toolbar">
+      <view class="lg-type-switch">
+        <view class="lg-type" :class="{ 'lg-type--active': activeType === 'LOSS' }" @tap="switchType('LOSS')">
+          <text>报损</text>
+          <text class="lg-type-count">{{ stats.totalLossCount }}</text>
+        </view>
+        <view class="lg-type" :class="{ 'lg-type--active lg-type--gain': activeType === 'GAIN' }" @tap="switchType('GAIN')">
+          <text>报溢</text>
+          <text class="lg-type-count">{{ stats.totalGainCount }}</text>
         </view>
       </view>
-      <view class="trend-legend">
-        <view class="legend-item">
-          <view class="legend-dot legend-dot--danger"></view>
-          <text class="legend-text">报损金额</text>
+      <text class="lg-export" @tap="onExport">导出</text>
+    </view>
+
+    <!-- 搜索与状态筛选 -->
+    <view class="lg-search">
+      <image class="lg-search-icon" src="/static/icons/ic/search.svg" mode="aspectFit" />
+      <input
+        class="lg-search-input"
+        v-model="keyword"
+        type="text"
+        placeholder="搜索单号 / 原因"
+        placeholder-class="lg-placeholder"
+        @confirm="loadList(true)"
+      />
+      <text class="lg-search-clear" v-if="keyword" @tap="clearSearch">×</text>
+    </view>
+
+    <scroll-view class="lg-filters" scroll-x :show-scrollbar="false">
+      <view
+        v-for="f in statusFilters"
+        :key="f.label"
+        class="lg-filter"
+        :class="{ 'lg-filter--active': activeStatus === f.value }"
+        @tap="switchStatus(f.value)"
+      >{{ f.label }}</view>
+    </scroll-view>
+
+    <view class="lg-list-head">
+      <text class="lg-list-title">{{ activeType === 'LOSS' ? '报损记录' : '报溢记录' }}</text>
+      <text class="lg-list-count">{{ total }} 单</text>
+    </view>
+
+    <view class="lg-loading" v-if="loading && list.length === 0">加载中...</view>
+
+    <view class="lg-list" v-else-if="list.length > 0">
+      <view class="lg-card" v-for="item in list" :key="item.type + '-' + item.id" @tap="goDetail(item)">
+        <view class="lg-card-top">
+          <text class="lg-card-no">{{ item.orderNo || '待生成单号' }}</text>
+          <text class="lg-status" :class="'lg-status--' + item.status.toLowerCase()">{{ statusText(item.status) }}</text>
         </view>
-        <view class="legend-item">
-          <view class="legend-dot legend-dot--success"></view>
-          <text class="legend-text">报溢金额</text>
+
+        <view class="lg-card-body">
+          <text class="lg-card-goods">{{ firstGoods(item) }}</text>
+          <text class="lg-card-amount" :class="item.type === 'LOSS' ? 'lg-amount--loss' : 'lg-amount--gain'">
+            {{ item.type === 'LOSS' ? '-' : '+' }}¥{{ item.totalAmount.toFixed(2) }}
+          </text>
         </view>
+
+        <view class="lg-card-meta">
+          <text>{{ item.totalQty }} 件</text>
+          <text>{{ item.reasonText || '未填写原因' }}</text>
+          <text>{{ formatTime(item.createdAt) }}</text>
+        </view>
+
+        <view class="lg-card-foot">
+          <text class="lg-card-store">{{ item.storeName || item.operatorName || '本店' }}</text>
+          <text class="lg-card-action">{{ item.status === 'PENDING' ? '去审核 ›' : '查看详情 ›' }}</text>
+        </view>
+      </view>
+
+      <view class="lg-load-more">
+        <text v-if="loadingMore">加载中...</text>
+        <text v-else-if="noMore">没有更多了</text>
       </view>
     </view>
 
-    <!-- 原因分布 -->
-    <view class="section-card">
-      <view class="card-title">原因分布</view>
-      <view class="reason-tabs">
-        <view
-          class="reason-tab"
-          :class="{ active: activeReasonTab === 'LOSS' }"
-          @tap="activeReasonTab = 'LOSS'"
-        >
-          <text>报损原因</text>
-        </view>
-        <view
-          class="reason-tab"
-          :class="{ active: activeReasonTab === 'GAIN' }"
-          @tap="activeReasonTab = 'GAIN'"
-        >
-          <text>报溢原因</text>
-        </view>
-      </view>
-      <view class="reason-list">
-        <view class="reason-item" v-for="item in filteredReasonStats" :key="item.reason">
-          <view class="reason-info">
-            <text class="reason-name">{{ item.reasonText }}</text>
-            <text class="reason-count">{{ item.count }}单</text>
-          </view>
-          <view class="reason-bar-wrap">
-            <view
-              class="reason-bar"
-              :class="item.type === 'LOSS' ? 'reason-bar--loss' : 'reason-bar--gain'"
-              :style="{ width: getReasonPercent(item) + '%' }"
-            ></view>
-          </view>
-          <text class="reason-amount">¥{{ item.amount.toFixed(0) }}</text>
-        </view>
-      </view>
+    <view class="lg-empty" v-else-if="!loading">
+      <image class="lg-empty-icon" src="/static/icons/ic/empty.svg" mode="aspectFit" />
+      <text class="lg-empty-title">暂无{{ activeType === 'LOSS' ? '报损' : '报溢' }}记录</text>
+      <text class="lg-empty-sub">新建一张单据后会显示在这里</text>
+      <view class="lg-empty-btn" @tap="goCreate(activeType)">+ 新建{{ activeType === 'LOSS' ? '报损' : '报溢' }}单</view>
     </view>
 
-    <!-- 商品排行 -->
-    <view class="section-card">
-      <view class="card-title">商品排行 TOP5</view>
-      <view class="product-list">
-        <view class="product-item" v-for="(item, index) in stats.productTop" :key="item.skuId">
-          <view class="product-rank" :class="'product-rank--' + (index + 1)">{{ index + 1 }}</view>
-          <view class="product-info">
-            <text class="product-name">{{ item.skuName }}</text>
-            <text class="product-type">{{ item.type === 'LOSS' ? '报损' : '报溢' }}</text>
-          </view>
-          <view class="product-data">
-            <text class="product-qty">{{ item.quantity }}件</text>
-            <text
-              class="product-amount"
-              :class="item.type === 'LOSS' ? 'text-danger' : 'text-success'"
-            >¥{{ item.amount.toFixed(0) }}</text>
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <!-- 导出按钮 -->
-    <view class="export-bar">
-      <view class="export-btn" @tap="onExport">
-        <image class="export-icon ic" src="/static/icons/ic/download.svg" mode="aspectFit"/>
-        <text class="export-text">导出报表</text>
-      </view>
-    </view>
-
-    <view class="safe-bottom"></view>
+    <view class="lg-bottom-space"></view>
   </view>
 </template>
 
 <script setup lang="ts">
-function goBack(){ uni.navigateBack() }
-
-import { ref, reactive, computed, onMounted } from 'vue'
-import { inventoryLossGainApi, type LossGainStatistics } from '@/api/modules/inventory-loss-gain'
+import { computed, ref } from 'vue'
+import { onReachBottom, onShow } from '@dcloudio/uni-app'
+import {
+  inventoryLossGainApi,
+  type LossGainOrder,
+  type LossGainStatistics,
+  type LossGainStatus,
+  type LossGainType,
+} from '@/api/modules/inventory-loss-gain'
 import { reportsApi } from '@/api/modules/reports'
 
-const stats = reactive<LossGainStatistics>({
-  totalLossCount: 0,
-  totalGainCount: 0,
-  pendingCount: 0,
-  approvedCount: 0,
-  rejectedCount: 0,
-  totalLossAmount: 0,
-  totalGainAmount: 0,
-  monthlyTrend: [],
-  reasonStats: [],
-  productTop: [],
-})
-
-const activeReasonTab = ref<'LOSS' | 'GAIN'>('LOSS')
-
-const totalStatusCount = computed(() => {
-  return stats.pendingCount + stats.approvedCount + stats.rejectedCount || 1
-})
-
-const pendingPercent = computed(() => {
-  return Math.round((stats.pendingCount / totalStatusCount.value) * 100)
-})
-
-const approvedPercent = computed(() => {
-  return Math.round((stats.approvedCount / totalStatusCount.value) * 100)
-})
-
-const rejectedPercent = computed(() => {
-  return Math.round((stats.rejectedCount / totalStatusCount.value) * 100)
-})
-
-const maxLossAmount = computed(() => {
-  if (stats.monthlyTrend.length === 0) return 1
-  return Math.max(...stats.monthlyTrend.map(m => m.lossAmount), 1)
-})
-
-const maxGainAmount = computed(() => {
-  if (stats.monthlyTrend.length === 0) return 1
-  return Math.max(...stats.monthlyTrend.map(m => m.gainAmount), 1)
-})
-
-const maxAmount = computed(() => {
-  return Math.max(maxLossAmount.value, maxGainAmount.value)
-})
-
-const filteredReasonStats = computed(() => {
-  return stats.reasonStats.filter(r => r.type === activeReasonTab.value)
-})
-
-const maxReasonAmount = computed(() => {
-  if (filteredReasonStats.value.length === 0) return 1
-  return Math.max(...filteredReasonStats.value.map(r => r.amount), 1)
-})
-
-function getLossBarHeight(amount: number): number {
-  return (amount / maxAmount.value) * 100
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/functions/functions' })
 }
 
-function getGainBarHeight(amount: number): number {
-  return (amount / maxAmount.value) * 100
+function emptyStats(): LossGainStatistics {
+  return {
+    totalLossCount: 0,
+    totalGainCount: 0,
+    pendingCount: 0,
+    approvedCount: 0,
+    rejectedCount: 0,
+    totalLossAmount: 0,
+    totalGainAmount: 0,
+    monthlyTrend: [],
+    reasonStats: [],
+    productTop: [],
+  }
 }
 
-function getReasonPercent(item: { amount: number }): number {
-  return (item.amount / maxReasonAmount.value) * 100
+const stats = ref<LossGainStatistics>(emptyStats())
+const activeType = ref<LossGainType>('LOSS')
+const activeStatus = ref<'' | LossGainStatus>('')
+const keyword = ref('')
+const list = ref<LossGainOrder[]>([])
+const total = ref(0)
+const loading = ref(false)
+const loadingMore = ref(false)
+const page = ref(1)
+const pageSize = 20
+const noMore = ref(false)
+
+const statusFilters: Array<{ value: '' | LossGainStatus; label: string }> = [
+  { value: '', label: '全部' },
+  { value: 'PENDING', label: '待审核' },
+  { value: 'APPROVED', label: '已通过' },
+  { value: 'REJECTED', label: '已驳回' },
+]
+
+const netAmount = computed(() => stats.value.totalGainAmount - stats.value.totalLossAmount)
+
+function statusText(status: LossGainStatus): string {
+  const labels: Record<LossGainStatus, string> = {
+    PENDING: '待审核',
+    APPROVED: '已通过',
+    REJECTED: '已驳回',
+  }
+  return labels[status] || status
+}
+
+function firstGoods(item: LossGainOrder): string {
+  const first = item.items?.[0]
+  if (first?.skuName) {
+    const more = item.items && item.items.length > 1 ? ` 等${item.items.length}种商品` : ''
+    return `${first.skuName}${more}`
+  }
+  return item.reasonText || '商品明细'
+}
+
+function formatTime(value?: string): string {
+  if (!value) return '暂无'
+  return value.replace('T', ' ').slice(0, 16)
 }
 
 async function loadStats() {
   try {
     const result = await inventoryLossGainApi.statistics()
-    Object.assign(stats, result)
+    Object.assign(stats.value, result)
   } catch (err) {
-    console.error('加载统计失败:', err)
+    console.error('加载损益统计失败:', err)
   }
 }
 
-function onExport() {
-  uni.showModal({
-    title: '导出报表',
-    content: '确认导出当前期间的报损/报溢报表？',
-    success: async (res) => {
-      if (!res.confirm) return
-      uni.showLoading({ title: '导出中...' })
-      try {
-        const result = await reportsApi.exportLossGainReport()
-        if (result.format === 'csv' && typeof result.data === 'string' && result.data) {
-          saveCsv(result.data, `报损报溢报表_${formatDate(new Date())}.csv`)
-        } else {
-          uni.showToast({ title: '暂无可导出的数据', icon: 'none' })
-        }
-      } catch (err) {
-        console.error('导出报损报溢报表失败:', err)
-        uni.showToast({ title: '导出失败，请稍后重试', icon: 'none' })
-      } finally {
-        uni.hideLoading()
-      }
-    },
+async function loadList(reset = false) {
+  if (loading.value) return
+  if (reset) {
+    page.value = 1
+    noMore.value = false
+  }
+  loading.value = true
+  try {
+    const result = await inventoryLossGainApi.list({
+      page: page.value,
+      pageSize,
+      type: activeType.value,
+      status: activeStatus.value || undefined,
+      keyword: keyword.value.trim() || undefined,
+    })
+    list.value = result.list
+    total.value = result.total
+    noMore.value = result.list.length < pageSize
+  } catch (err) {
+    console.error('加载损益单失败:', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onLoadMore() {
+  if (loading.value || loadingMore.value || noMore.value) return
+  loadingMore.value = true
+  const nextPage = page.value + 1
+  try {
+    const result = await inventoryLossGainApi.list({
+      page: nextPage,
+      pageSize,
+      type: activeType.value,
+      status: activeStatus.value || undefined,
+      keyword: keyword.value.trim() || undefined,
+    })
+    if (result.list.length === 0) {
+      noMore.value = true
+    } else {
+      page.value = nextPage
+      list.value = [...list.value, ...result.list]
+    }
+    total.value = result.total
+  } catch (err) {
+    console.error('加载更多损益单失败:', err)
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+function switchType(type: LossGainType) {
+  if (activeType.value === type) return
+  activeType.value = type
+  activeStatus.value = ''
+  keyword.value = ''
+  loadList(true)
+}
+
+function switchStatus(status: '' | LossGainStatus) {
+  activeStatus.value = status
+  loadList(true)
+}
+
+function showPending() {
+  activeStatus.value = 'PENDING'
+  loadList(true)
+}
+
+function clearSearch() {
+  keyword.value = ''
+  loadList(true)
+}
+
+function goCreate(type: LossGainType) {
+  uni.navigateTo({
+    url: type === 'LOSS'
+      ? '/pages-sub/finance/loss-gain/create-loss'
+      : '/pages-sub/finance/loss-gain/create-gain',
   })
+}
+
+function goDetail(item: LossGainOrder) {
+  uni.navigateTo({ url: `/pages-sub/finance/loss-gain/loss-gain-detail?id=${item.id}&type=${item.type}` })
+}
+
+async function onExport() {
+  uni.showLoading({ title: '导出中...' })
+  try {
+    const result = await reportsApi.exportLossGainReport()
+    if (result.format === 'csv' && typeof result.data === 'string' && result.data) {
+      saveCsv(result.data, `报损报溢报表_${formatDate(new Date())}.csv`)
+    } else {
+      uni.showToast({ title: '暂无可导出的数据', icon: 'none' })
+    }
+  } catch (err) {
+    console.error('导出报损报溢报表失败:', err)
+    uni.showToast({ title: '导出失败，请稍后重试', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+  }
 }
 
 function formatDate(date: Date): string {
@@ -292,7 +338,6 @@ function formatDate(date: Date): string {
 }
 
 function saveCsv(csv: string, fileName: string) {
-  // H5 端：通过 Blob 触发浏览器下载
   // #ifdef H5
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
   const url = window.URL.createObjectURL(blob)
@@ -305,7 +350,6 @@ function saveCsv(csv: string, fileName: string) {
   window.URL.revokeObjectURL(url)
   uni.showToast({ title: '导出成功', icon: 'none' })
   // #endif
-  // APP 原生端：写入应用文档目录并提示
   // #ifdef APP-PLUS
   const plusObj: any = (globalThis as any).plus
   if (plusObj?.io) {
@@ -326,274 +370,483 @@ function saveCsv(csv: string, fileName: string) {
       }, () => uni.showToast({ title: '导出文件保存失败', icon: 'none' }))
     }, () => uni.showToast({ title: '导出文件保存失败', icon: 'none' }))
   } else {
-    uni.showToast({ title: '当前环境暂不支持导出', icon: 'none' })
+    uni.showToast({ title: '请在手机 App 中导出', icon: 'none' })
   }
   // #endif
 }
 
-onMounted(() => {
+onShow(() => {
   loadStats()
+  loadList(true)
+})
+
+onReachBottom(() => {
+  onLoadMore()
 })
 </script>
 
 <style lang="scss" scoped>
-.report-page { min-height: 100vh; background: $uni-color-primary-soft; padding-bottom: 120rpx; }
-.page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
-
-/* 总览卡片 */
-.overview-section {
-  padding: $uni-spacing-md $uni-spacing-lg;
-  display: flex;
-  flex-direction: column;
-  gap: $uni-spacing-sm;
+.lg-page {
+  min-height: 100vh;
+  background: transparent;padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
 }
-.overview-card {
+
+.lg-summary {
+  margin: $uni-spacing-base $uni-spacing-base 0;
+  padding: 26rpx;
   background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-base;
-  display: flex;
-  align-items: center;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
   box-shadow: $uni-shadow-card-sm;
 }
-.overview-item {
+
+.lg-summary-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.lg-summary-copy {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: $uni-spacing-xs;
+  gap: 6rpx;
 }
-.overview-value {
-  font-size: 40rpx;
+
+.lg-summary-title {
+  font-size: $zx-font-subtitle;
   font-weight: 700;
+  color: $uni-text-color;
 }
-.overview-value--danger { color: $uni-color-error; }
-.overview-value--success { color: $uni-color-success; }
-.overview-label {
-  font-size: 24rpx;
+
+.lg-summary-sub {
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
-.overview-divider {
-  width: 2rpx;
-  height: 60rpx;
-  background: $uni-gray-100;
-}
 
-/* 区块卡片 */
-.section-card {
-  background: $uni-bg-color;
-  margin: 0 $uni-spacing-base $uni-spacing-md;
-  border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-base;
-  box-shadow: $uni-shadow-card-sm;
-}
-.card-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
-  margin-bottom: $uni-spacing-base;
-}
-
-/* 状态统计 */
-.status-stats {
-  display: flex;
-  justify-content: space-around;
-  margin-bottom: 24rpx;
-  padding-bottom: 24rpx;
-  border-bottom: 1rpx solid $uni-gray-100;
-}
-.status-stat-item {
+.lg-net {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8rpx;
-}
-.status-dot {
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50%;
-}
-.status-dot--warning { background: $uni-color-warning; }
-.status-dot--success { background: $uni-color-success; }
-.status-dot--danger { background: $uni-color-error; }
-.status-stat-label { font-size: 24rpx; color: $uni-gray-500; }
-.status-stat-value { font-size: 32rpx; font-weight: 600; color: $uni-gray-700; }
-
-/* 条形图 */
-.bar-chart { display: flex; flex-direction: column; gap: $uni-spacing-md; }
-.bar-item {
-  display: flex;
-  align-items: center;
-  gap: $uni-spacing-sm;
-}
-.bar-label { width: 100rpx; font-size: 24rpx; color: $uni-gray-500; flex-shrink: 0; }
-.bar-track {
-  flex: 1;
-  height: 24rpx;
-  background: $uni-bg-color-grey;
-  border-radius: $uni-border-radius-xs;
-  overflow: hidden;
-}
-.bar-fill { height: 100%; border-radius: $uni-border-radius-xs; transition: width 0.3s; }
-.bar-fill--warning { background: linear-gradient(90deg, $uni-color-warning, $uni-color-warning); }
-.bar-fill--success { background: linear-gradient(90deg, $uni-color-success, $uni-color-success); }
-.bar-fill--danger { background: linear-gradient(90deg, $uni-color-error, $uni-color-error); }
-.bar-value { width: 80rpx; font-size: 24rpx; color: $uni-gray-700; text-align: right; flex-shrink: 0; }
-
-/* 月度趋势 */
-.trend-chart {
-  display: flex;
-  justify-content: space-around;
   align-items: flex-end;
-  height: 300rpx;
-  padding: $uni-spacing-md 0;
+  gap: 4rpx;
 }
-.trend-item {
+
+.lg-net-label {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.lg-net-value {
+  font-size: $zx-font-title;
+  font-weight: 800;
+  line-height: 1.1;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.lg-net--gain .lg-net-value { color: $uni-color-success; }
+.lg-net--loss .lg-net-value { color: $uni-color-error; }
+
+.lg-summary-grid {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 22rpx;
+}
+
+.lg-metric {
   flex: 1;
+  min-width: 0;
+  padding: 18rpx 14rpx;
+  border-radius: $uni-border-radius-base;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: $uni-spacing-sm;
+  gap: 5rpx;
 }
-.trend-bars {
+
+.lg-metric--loss { background: $uni-color-error-soft; }
+.lg-metric--gain { background: $uni-color-success-soft; }
+.lg-metric--pending { background: $uni-color-warning-soft; }
+
+.lg-metric-label {
+  font-size: $zx-font-micro;
+  color: $uni-gray-500;
+}
+
+.lg-metric-value {
+  font-size: $zx-font-subtitle;
+  font-weight: 700;
+  color: $uni-text-color;
+  line-height: 1.15;
+  word-break: break-all;
+}
+
+.lg-metric--loss .lg-metric-value { color: $uni-color-error; }
+.lg-metric--gain .lg-metric-value { color: $uni-color-success; }
+.lg-metric--pending .lg-metric-value { color: $uni-color-warning; }
+
+.lg-metric-sub {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.lg-actions {
+  display: flex;
+  gap: 16rpx;
+  margin: 20rpx $uni-spacing-base 0;
+}
+
+.lg-action {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 20rpx 18rpx;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+}
+
+.lg-action--loss { background: $uni-color-error-soft; }
+.lg-action--gain { background: $uni-color-success-soft; }
+
+.lg-action-icon {
+  width: 48rpx;
+  height: 48rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-title;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.lg-action--loss .lg-action-icon {
+  background: $uni-color-error;
+  color: $uni-text-color-inverse;
+}
+
+.lg-action--gain .lg-action-icon {
+  background: $uni-color-success;
+  color: $uni-text-color-inverse;
+}
+
+.lg-action-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.lg-action-title {
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color;
+}
+
+.lg-action-sub {
+  font-size: $zx-font-micro;
+  color: $uni-gray-500;
+}
+
+.lg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin: 24rpx $uni-spacing-base 0;
+}
+
+.lg-type-switch {
   display: flex;
   gap: 6rpx;
-  align-items: flex-end;
-  height: 220rpx;
-}
-.trend-bar-wrap {
-  width: 20rpx;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-}
-.trend-bar {
-  width: 100%;
-  border-radius: 4rpx 4rpx 0 0;
-  transition: height 0.3s;
-}
-.trend-bar--loss { background: linear-gradient(180deg, $uni-color-error, $uni-color-error); }
-.trend-bar--gain { background: linear-gradient(180deg, $uni-color-success, $uni-color-success); }
-.trend-month { font-size: 22rpx; color: $uni-gray-400; }
-
-.trend-legend {
-  display: flex;
-  justify-content: center;
-  gap: $uni-spacing-lg;
-  margin-top: $uni-spacing-sm;
-  padding-top: $uni-spacing-sm;
-  border-top: 1rpx solid $uni-gray-100;
-}
-.legend-item { display: flex; align-items: center; gap: $uni-spacing-xs; }
-.legend-dot { width: 16rpx; height: 16rpx; border-radius: 4rpx; }
-.legend-dot--danger { background: $uni-color-error; }
-.legend-dot--success { background: $uni-color-success; }
-.legend-text { font-size: 22rpx; color: $uni-gray-500; }
-
-/* 原因分布 */
-.reason-tabs {
-  display: flex;
-  background: $uni-bg-color-page;
-  border-radius: 12rpx;
   padding: 6rpx;
-  margin-bottom: 20rpx;
-}
-.reason-tab {
-  flex: 1;
-  text-align: center;
-  padding: 12rpx 0;
-  font-size: 26rpx;
-  color: $uni-gray-500;
-  border-radius: 8rpx;
-  transition: all 0.2s;
-}
-.reason-tab.active {
   background: $uni-bg-color;
-  color: $uni-color-primary;
-  font-weight: 500;
-  box-shadow: 0 2rpx 8rpx $zx-black-60;
+  border: 1rpx solid $zx-black-30;
+  border-radius: $uni-border-radius-pill;
 }
 
-.reason-list { display: flex; flex-direction: column; gap: $uni-spacing-md; }
-.reason-item {
+.lg-type {
   display: flex;
   align-items: center;
-  gap: $uni-spacing-sm;
+  gap: 8rpx;
+  padding: 12rpx 24rpx;
+  border-radius: $uni-border-radius-pill;
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
 }
-.reason-info { width: 120rpx; flex-shrink: 0; }
-.reason-name { font-size: 26rpx; color: $uni-gray-700; display: block; }
-.reason-count { font-size: 22rpx; color: $uni-gray-400; }
-.reason-bar-wrap {
-  flex: 1;
-  height: 20rpx;
-  background: $uni-bg-color-grey;
-  border-radius: 10rpx;
-  overflow: hidden;
-}
-.reason-bar { height: 100%; border-radius: 10rpx; transition: width 0.3s; }
-.reason-bar--loss { background: linear-gradient(90deg, $uni-color-error, $uni-color-error); }
-.reason-bar--gain { background: linear-gradient(90deg, $uni-color-success, $uni-color-success); }
-.reason-amount { width: 120rpx; font-size: 24rpx; color: $uni-gray-700; text-align: right; flex-shrink: 0; }
 
-/* 商品排行 */
-.product-list { display: flex; flex-direction: column; gap: $uni-spacing-md; }
-.product-item {
-  display: flex;
-  align-items: center;
-  gap: $uni-spacing-sm;
-  padding: $uni-spacing-sm;
-  background: $uni-gray-50;
-  border-radius: $uni-border-radius-xs;
-}
-.product-rank {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 8rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24rpx;
-  font-weight: 600;
+.lg-type--active {
+  background: $uni-color-error;
   color: $uni-text-color-inverse;
+  font-weight: 600;
+}
+
+.lg-type--gain.lg-type--active {
+  background: $uni-color-success;
+}
+
+.lg-type-count {
+  min-width: 28rpx;
+  height: 28rpx;
+  padding: 0 8rpx;
+  border-radius: 14rpx;
+  background: $zx-black-60;
+  font-size: $zx-font-micro;
+  line-height: 28rpx;
+  text-align: center;
+}
+
+.lg-type--active .lg-type-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: $uni-text-color-inverse;
+}
+
+.lg-export {
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
+  font-weight: 600;
+}
+
+.lg-search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 70rpx;
+  margin: 16rpx $uni-spacing-base 0;
+  padding: 0 22rpx;
+  background: $uni-bg-color;
+  border-radius: 35rpx;
+  border: 1rpx solid $zx-black-30;
+}
+
+.lg-search-icon {
+  width: 28rpx;
+  height: 28rpx;
   flex-shrink: 0;
 }
-.product-rank--1 { background: linear-gradient(135deg, $zx-chart-gold2, $zx-chart-gold); }
-.product-rank--2 { background: linear-gradient(135deg, $zx-chart-silver, $zx-chart-gray); }
-.product-rank--3 { background: linear-gradient(135deg, $zx-chart-bronze, $zx-chart-copper); }
-.product-rank--4, .product-rank--5 { background: $uni-gray-400; }
 
-.product-info { flex: 1; }
-.product-name { font-size: 26rpx; color: $uni-gray-700; display: block; margin-bottom: 4rpx; }
-.product-type { font-size: 22rpx; color: $uni-gray-400; }
-.product-data { text-align: right; flex-shrink: 0; }
-.product-qty { font-size: 24rpx; color: $uni-gray-500; display: block; margin-bottom: 4rpx; }
-.product-amount { font-size: 28rpx; font-weight: 600; }
-
-.text-danger { color: $uni-color-error; }
-.text-success { color: $uni-color-success; }
-
-/* 导出按钮 */
-.export-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: $uni-spacing-md $uni-spacing-base;
-  padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
-  background: $uni-bg-color;
-  box-shadow: 0 -2rpx 12rpx $zx-black-60;
+.lg-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
 }
-.export-btn {
-  height: 88rpx;
-  background: $uni-color-primary;
-  border-radius: 44rpx;
+
+.lg-placeholder { color: $uni-gray-300; }
+
+.lg-search-clear {
+  font-size: $zx-font-subtitle;
+  color: $uni-gray-300;
+  line-height: 1;
+}
+
+.lg-filters {
+  white-space: nowrap;
+  padding: 16rpx $uni-spacing-base 2rpx;
+}
+
+.lg-filter {
+  display: inline-flex;
+  align-items: center;
+  height: 52rpx;
+  padding: 0 22rpx;
+  margin-right: 10rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-bg-color;
+  border: 1rpx solid $zx-black-30;
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+}
+
+.lg-filter--active {
+  background: $uni-text-color;
+  border-color: $uni-text-color;
+  color: $uni-text-color-inverse;
+  font-weight: 600;
+}
+
+.lg-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 20rpx $uni-spacing-base 12rpx;
+}
+
+.lg-list-title {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.lg-list-count {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.lg-loading {
+  padding: 80rpx 0;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.lg-list {
+  padding: 0 $uni-spacing-base;
+}
+
+.lg-card {
+  padding: 22rpx;
+  margin-bottom: 16rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card-sm;
+}
+
+.lg-card:active { opacity: 0.78; }
+
+.lg-card-top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12rpx;
+  justify-content: space-between;
+  gap: 16rpx;
 }
-.export-icon { font-size: 32rpx; color: $uni-text-color-inverse; }
-.export-text { font-size: 30rpx; font-weight: 600; color: $uni-text-color-inverse; }
 
-.safe-bottom { height: 40rpx; }
+.lg-card-no {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.lg-status {
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border-radius: $uni-border-radius-pill;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+}
+
+.lg-status--pending { background: $uni-color-warning-soft; color: $uni-color-warning; }
+.lg-status--approved { background: $uni-color-success-soft; color: $uni-color-success; }
+.lg-status--rejected { background: $uni-color-error-soft; color: $uni-color-error; }
+
+.lg-card-body {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 14rpx;
+}
+
+.lg-card-goods {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.lg-card-amount {
+  flex-shrink: 0;
+  font-size: $zx-font-subtitle;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lg-amount--loss { color: $uni-color-error; }
+.lg-amount--gain { color: $uni-color-success; }
+
+.lg-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx 18rpx;
+  margin-top: 12rpx;
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.lg-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid $uni-gray-50;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.lg-card-store {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lg-card-action {
+  flex-shrink: 0;
+  color: $uni-color-primary;
+  font-weight: 600;
+}
+
+.lg-load-more {
+  padding: 16rpx 0 8rpx;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-300;
+}
+
+.lg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 70rpx 40rpx 40rpx;
+}
+
+.lg-empty-icon {
+  width: 88rpx;
+  height: 88rpx;
+  opacity: 0.55;
+}
+
+.lg-empty-title {
+  margin-top: 18rpx;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color;
+}
+
+.lg-empty-sub {
+  margin-top: 8rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.lg-empty-btn {
+  margin-top: 24rpx;
+  height: 64rpx;
+  padding: 0 28rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  line-height: 64rpx;
+}
+
+.lg-bottom-space {
+  height: calc(40rpx + env(safe-area-inset-bottom));
+}
 </style>

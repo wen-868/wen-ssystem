@@ -27,11 +27,11 @@
       </view>
       <view class="card-row">
         <text class="card-label">盘点人</text>
-        <text class="card-value">{{ check.operatorName || '--' }}</text>
+        <text class="card-value">{{ check.operatorName || '暂无' }}</text>
       </view>
       <view class="card-row">
         <text class="card-label">创建时间</text>
-        <text class="card-value">{{ check.createdAt || '--' }}</text>
+        <text class="card-value">{{ check.createdAt || '暂无' }}</text>
       </view>
     </view>
 
@@ -67,7 +67,7 @@
               placeholder="输入"
               @blur="calcDiff(item)"
             />
-            <text class="info-value" v-else>{{ item.actualQty ?? '--' }}{{ item.unit || '' }}</text>
+            <text class="info-value" v-else>{{ item.actualQty ?? '暂无' }}{{ item.unit || '' }}</text>
           </view>
           <view class="item-info" v-if="check?.status === 'IN_PROGRESS' || check?.status === 'COMPLETED'">
             <text class="info-label">差异</text>
@@ -212,22 +212,14 @@ async function onComplete() {
 
 async function onCancel() {
   if (!check.value) return
-  uni.showModal({
-    title: '确认取消',
-    content: '确定要取消此盘点单吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await stockCheckApi.cancel(check.value!.id)
-          uni.showToast({ title: '已取消', icon: 'success' })
-          setTimeout(() => uni.navigateBack(), 1000)
-        } catch (err) {
-          console.error('取消盘点失败:', err)
-          uni.showToast({ title: '操作失败', icon: 'none' })
-        }
-      }
-    },
-  })
+  try {
+    await stockCheckApi.cancel(check.value.id)
+    uni.showToast({ title: '已取消', icon: 'success' })
+    setTimeout(() => uni.navigateBack(), 1000)
+  } catch (err) {
+    console.error('取消盘点失败:', err)
+    uni.showToast({ title: '操作失败', icon: 'none' })
+  }
 }
 
 async function onHandleDiff() {
@@ -258,13 +250,13 @@ onLoad((options: any) => {
 </script>
 
 <style lang="scss" scoped>
-.check-detail-page { min-height: 100vh; background: $uni-color-primary-soft; padding-bottom: 120rpx; }
+.check-detail-page { min-height: 100vh; background: transparent;padding-bottom: 120rpx; }
 .page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .info-card { background: $uni-bg-color; margin: $uni-spacing-sm $uni-spacing-base; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base; box-shadow: $uni-shadow-card-sm; }
 .card-row { display: flex; justify-content: space-between; align-items: center; padding: $uni-spacing-sm 0; }
-.card-label { font-size: 26rpx; color: $uni-gray-400; }
-.card-value { font-size: 28rpx; color: $uni-gray-700; font-weight: 500; }
+.card-label { font-size: $zx-font-body; color: $uni-gray-400; }
+.card-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .text-danger { color: $uni-color-error; }
 .text-success { color: $uni-color-success; }
 .status-tag { padding: 4rpx 16rpx; border-radius: 8rpx; }
@@ -272,34 +264,34 @@ onLoad((options: any) => {
 .status-tag--progress { background: $zx-orange2-100; }
 .status-tag--success { background: $zx-antgreen-100; }
 .status-tag--cancel { background: $zx-antred-100; }
-.status-tag-text { font-size: 22rpx; }
+.status-tag-text { font-size: $zx-font-caption; }
 .status-tag--draft .status-tag-text { color: $uni-gray-400; }
 .status-tag--progress .status-tag-text { color: $uni-color-warning; }
 .status-tag--success .status-tag-text { color: $uni-color-success; }
 .status-tag--cancel .status-tag-text { color: $uni-color-error; }
 .action-bar { display: flex; gap: 16rpx; padding: 16rpx 24rpx; }
-.btn { flex: 1; height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 28rpx; text-align: center; border: none; }
+.btn { flex: 1; height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: $zx-font-body; text-align: center; border: none; }
 .btn--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
 .btn--success { background: $uni-color-success; color: $uni-text-color-inverse; }
 .btn--danger { background: $uni-text-color-inverse; color: $uni-color-error; border: 1rpx solid $uni-color-error; }
 .btn--block { width: 100%; }
 .items-section { padding: 0 $uni-spacing-lg; }
-.section-title { display: flex; justify-content: space-between; align-items: center; padding: $uni-spacing-base 0 $uni-spacing-sm; font-size: 30rpx; font-weight: 600; color: $uni-gray-700; }
-.section-count { font-size: 24rpx; color: $uni-gray-400; font-weight: 400; }
+.section-title { display: flex; justify-content: space-between; align-items: center; padding: $uni-spacing-base 0 $uni-spacing-sm; font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
+.section-count { font-size: $zx-font-caption; color: $uni-gray-400; font-weight: 400; }
 .item-card { background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base; margin-bottom: $uni-spacing-md; box-shadow: $uni-shadow-card-sm; }
 .item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; padding-bottom: 12rpx; border-bottom: 1rpx solid $uni-gray-100; }
-.item-name { font-size: 28rpx; font-weight: 600; color: $uni-gray-700; }
-.item-sku { font-size: 22rpx; color: $uni-gray-400; }
+.item-name { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
+.item-sku { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
 .item-body { display: flex; gap: $uni-spacing-base; }
 .item-info { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.info-label { font-size: 22rpx; color: $uni-gray-400; margin-bottom: $uni-spacing-xs; }
-.info-value { font-size: 28rpx; color: $uni-gray-700; font-weight: 500; }
-.qty-input { width: 120rpx; height: 60rpx; border: 1rpx solid $uni-gray-300; border-radius: 8rpx; text-align: center; font-size: 28rpx; }
+.info-label { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; margin-bottom: $uni-spacing-xs; }
+.info-value { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
+.qty-input { width: 120rpx; height: 60rpx; border: 1rpx solid $uni-gray-300; border-radius: 8rpx; text-align: center; font-size: $zx-font-body; }
 .diff-action { margin-top: $uni-spacing-sm; padding-top: $uni-spacing-sm; border-top: 1rpx solid $uni-gray-100; }
-.diff-label { font-size: 24rpx; color: $uni-gray-500; margin-bottom: $uni-spacing-xs; }
-.radio-item { display: inline-flex; align-items: center; margin-right: $uni-spacing-lg; font-size: 26rpx; }
+.diff-label { font-size: $zx-font-caption; color: $uni-gray-500; margin-bottom: $uni-spacing-xs; }
+.radio-item { display: inline-flex; align-items: center; margin-right: $uni-spacing-lg; font-size: $zx-font-body; }
 .empty-state { display: flex; justify-content: center; padding: 100rpx 0; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 16rpx 24rpx; padding-bottom: calc(16rpx + env(safe-area-inset-bottom)); background: $uni-bg-color; box-shadow: 0 -2rpx 12rpx $zx-black-60; }
 .safe-bottom { height: 40rpx; }
 </style>

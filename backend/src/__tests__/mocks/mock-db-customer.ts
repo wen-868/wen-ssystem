@@ -2,8 +2,9 @@ import { state, Row } from "./mock-db-state";
 
 export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null> = [
   (s, params) => {
-    // 会员管理列表汇总：SQL 含 wholesaleCount 时一并返回批发/零售家数
-    if (s.includes("count(*) as total from t_member") && s.includes("wholesalecount")) {
+    // 会员管理列表汇总：真实 SQL 为 COUNT(*) AS total, ... wholesaleCount ... FROM t_member，
+    // 聚合列夹在中间，不能用 "count(*) as total from t_member" 连续匹配。
+    if (s.includes("from t_member") && s.includes("wholesalecount") && s.includes("count(*) as total")) {
       const actives = state.members.filter((m) => Number(m.status) === 1);
       const wholesale = actives.filter((m) => String(m.customer_type || "").toUpperCase() === "WHOLESALE").length;
       return [{
@@ -12,6 +13,7 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
         active30d: 0,
         wholesaleCount: wholesale,
         retailCount: actives.length - wholesale,
+        balanceSum: 0,
       }];
     }
     if (s.includes("count(*) as total from t_member")) return [{ total: state.members.length }];

@@ -128,8 +128,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .member-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .page-header {
   padding: 24rpx 32rpx;
@@ -138,7 +137,7 @@ onMounted(() => {
 }
 
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -170,7 +169,7 @@ onMounted(() => {
 }
 
 .avatar-placeholder {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   color: $uni-text-color-inverse;
   font-weight: 700;
 }
@@ -180,7 +179,7 @@ onMounted(() => {
 }
 
 .member-name {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color-inverse;
   margin-bottom: $uni-spacing-xs;
@@ -195,7 +194,7 @@ onMounted(() => {
   padding: 4rpx 20rpx;
   background: $zx-white-250;
   border-radius: 20rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
@@ -218,13 +217,13 @@ onMounted(() => {
 }
 
 .asset-value {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-color-primary;
 }
 
 .asset-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -255,7 +254,7 @@ onMounted(() => {
 }
 
 .menu-icon {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
 }
 
 .menu-icon-img {
@@ -264,7 +263,7 @@ onMounted(() => {
 }
 
 .menu-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -275,12 +274,12 @@ onMounted(() => {
 }
 
 .level-progress-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
 }
 
 .menu-arrow {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
 }
 

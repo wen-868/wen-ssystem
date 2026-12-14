@@ -58,7 +58,7 @@
                 :class="{ 'channel-check--active': pushForm.channels.includes(ch.value) }"
                 @tap="toggleChannel(ch.value)"
               >
-                <text v-if="pushForm.channels.includes(ch.value)">✓</text>
+                <check-icon v-if="pushForm.channels.includes(ch.value)" />
               </view>
               <text class="channel-label">{{ ch.label }}</text>
             </view>
@@ -176,21 +176,13 @@ async function handlePush() {
 }
 
 async function resendQuote(item: any) {
-  uni.showModal({
-    title: '重新推送',
-    content: '确定要重新推送此报价单吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await post(`/admin/quote-push/${item.quoteNo}/resend`, {})
-          uni.showToast({ title: '已推送', icon: 'success' })
-          loadQuoteHistory()
-        } catch (err: any) {
-          uni.showToast({ title: err?.message || '推送失败', icon: 'none' })
-        }
-      }
-    }
-  })
+  try {
+    await post(`/admin/quote-push/${item.quoteNo}/resend`, {})
+    uni.showToast({ title: '已推送', icon: 'success' })
+    loadQuoteHistory()
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '推送失败', icon: 'none' })
+  }
 }
 
 async function loadQuoteHistory() {
@@ -211,8 +203,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .price-push-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .page-header {
   padding: 24rpx 32rpx;
@@ -221,7 +212,7 @@ onMounted(() => {
 }
 
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -239,7 +230,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-md;
@@ -250,7 +241,7 @@ onMounted(() => {
 }
 
 .form-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   margin-bottom: $uni-spacing-xs;
 }
@@ -261,7 +252,7 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -275,19 +266,19 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
 
 .picker-arrow {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
 }
 
 .input-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .channel-group {
@@ -310,7 +301,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
@@ -320,7 +311,7 @@ onMounted(() => {
 }
 
 .channel-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -330,7 +321,7 @@ onMounted(() => {
 }
 
 .error-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
 }
 
@@ -339,7 +330,7 @@ onMounted(() => {
   height: 88rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 44rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
   display: flex;
@@ -373,7 +364,7 @@ onMounted(() => {
 }
 
 .quote-no {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 600;
 }
@@ -381,7 +372,7 @@ onMounted(() => {
 .quote-status {
   padding: 4rpx 16rpx;
   border-radius: 20rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .quote-status.sent {
@@ -395,7 +386,7 @@ onMounted(() => {
 }
 
 .status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .quote-body {
@@ -405,7 +396,7 @@ onMounted(() => {
 }
 
 .quote-info {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
@@ -417,7 +408,7 @@ onMounted(() => {
   flex: 1;
   height: 64rpx;
   border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   display: flex;
   align-items: center;
   justify-content: center;

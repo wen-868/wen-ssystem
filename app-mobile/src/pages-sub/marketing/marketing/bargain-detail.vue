@@ -289,26 +289,18 @@ async function loadDetail() {
   }
 }
 
-function startBargain() {
+async function startBargain() {
   if (!activity.value) return
-  uni.showModal({
-    title: '发起砍价',
-    content: `确定发起砍价吗？邀请好友帮忙砍，最低可砍至¥${activity.value.minPrice}`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          const result = await communityMarketingApi.startBargain(activity.value!.id)
-          myBargain.value = result
-          uni.showToast({ title: '砍价发起成功', icon: 'success' })
-        } catch (err) {
-          console.error('发起砍价失败:', err)
-        }
-      }
-    }
-  })
+  try {
+    const result = await communityMarketingApi.startBargain(activity.value.id)
+    myBargain.value = result
+    uni.showToast({ title: '砍价发起成功', icon: 'success' })
+  } catch (err) {
+    console.error('发起砍价失败:', err)
+  }
 }
 
-function helpBargain() {
+async function helpBargain() {
   const pages = getCurrentPages()
   const currentPage = pages[pages.length - 1] as any
   const recordId = Number(currentPage?.options?.recordId || 0)
@@ -317,29 +309,21 @@ function helpBargain() {
     return
   }
   const user = getUser()
-  uni.showModal({
-    title: '帮砍确认',
-    content: '确定帮好友砍一刀吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          const result = await communityMarketingApi.helpBargain(
-            recordId,
-            user?.realName || user?.name || user?.username || ''
-          )
-          uni.showToast({ title: `砍了¥${result.bargainAmount}`, icon: 'success' })
-          // 更新进度
-          if (myBargain.value) {
-            myBargain.value.currentPrice = result.currentPrice
-            myBargain.value.bargainCount = result.bargainCount
-            myBargain.value.status = result.status as any
-          }
-        } catch (err) {
-          console.error('帮砍失败:', err)
-        }
-      }
+  try {
+    const result = await communityMarketingApi.helpBargain(
+      recordId,
+      user?.realName || user?.name || user?.username || ''
+    )
+    uni.showToast({ title: `砍了¥${result.bargainAmount}`, icon: 'success' })
+    // 更新进度
+    if (myBargain.value) {
+      myBargain.value.currentPrice = result.currentPrice
+      myBargain.value.bargainCount = result.bargainCount
+      myBargain.value.status = result.status as any
     }
-  })
+  } catch (err) {
+    console.error('帮砍失败:', err)
+  }
 }
 
 function buyWithBargain() {
@@ -354,8 +338,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .bargain-detail-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  position: relative;
+  background: transparent;position: relative;
 }
 
 .detail-scroll {
@@ -389,7 +372,7 @@ onMounted(() => {
 }
 
 .image-icon {
-  font-size: 70rpx;
+  font-size: $zx-icon-lg;
 }
 
 .bargain-badge {
@@ -398,7 +381,7 @@ onMounted(() => {
   left: 0;
   background: $uni-color-error;
   color: $uni-text-color-inverse;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   padding: 4rpx 12rpx;
   border-bottom-right-radius: 12rpx;
 }
@@ -412,7 +395,7 @@ onMounted(() => {
 }
 
 .product-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
   line-height: 1.4;
@@ -441,18 +424,18 @@ onMounted(() => {
 }
 
 .price-label {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 
 .price-min {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-color-error;
 }
 
 .price-original {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
   text-decoration: line-through;
 }
@@ -473,13 +456,13 @@ onMounted(() => {
 }
 
 .stat-value {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .stat-label {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
   margin-top: 4rpx;
 }
@@ -511,7 +494,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -530,12 +513,12 @@ onMounted(() => {
 }
 
 .progress-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
 .progress-price {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-color-error;
 }
@@ -566,13 +549,13 @@ onMounted(() => {
 
 .progress-start,
 .progress-end {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 
 .progress-count {
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   margin-bottom: $uni-spacing-sm;
 }
@@ -581,7 +564,7 @@ onMounted(() => {
   text-align: center;
   padding: 8rpx 0;
   border-radius: 20rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 500;
 }
 
@@ -615,12 +598,12 @@ onMounted(() => {
 
 .rule-dot {
   color: $uni-color-error;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1.6;
 }
 
 .rule-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   line-height: 1.6;
   flex: 1;
@@ -639,12 +622,12 @@ onMounted(() => {
 }
 
 .time-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
 .time-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -672,7 +655,7 @@ onMounted(() => {
   border-radius: 50%;
   background: $uni-color-error;
   color: $uni-text-color-inverse;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -688,18 +671,18 @@ onMounted(() => {
 }
 
 .help-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .help-time {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .help-status {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-color-primary;
   flex-shrink: 0;
@@ -711,7 +694,7 @@ onMounted(() => {
 }
 
 .empty-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -738,7 +721,7 @@ onMounted(() => {
   flex-shrink: 0;
   padding: 8rpx 20rpx;
   border-radius: 20rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
 }
 
 .tag-DRAFT { background: $uni-color-primary-soft; color: $uni-color-primary; }
@@ -749,7 +732,7 @@ onMounted(() => {
   flex: 1;
   height: 80rpx;
   border-radius: 40rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -787,7 +770,7 @@ onMounted(() => {
   justify-content: center;
   padding: 200rpx 0;
   color: $uni-gray-400;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .image-icon-img{width:120rpx;height:120rpx}

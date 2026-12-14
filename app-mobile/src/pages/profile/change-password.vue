@@ -113,41 +113,34 @@ async function onSubmit() {
   if (!valid) return
   if (submitting.value) return
 
-  uni.showModal({
-    title: '确认修改',
-    content: '确认修改密码？修改后需重新登录',
-    success: async (res) => {
-      if (!res.confirm) return
-      submitting.value = true
-      uni.showLoading({ title: '修改中...' })
-      try {
-        await authApi.changePassword(form.oldPassword, form.newPassword)
-        uni.hideLoading()
-        uni.showToast({ title: '修改成功，请重新登录', icon: 'none' })
-        // 改密成功后旧 token 已失效/应失效，回到登录页重新认证
-        setTimeout(() => {
-          uni.reLaunch({ url: '/pages/login/login' })
-        }, 1500)
-      } catch (err: any) {
-        uni.hideLoading()
-        const msg = err?.message || err?.msg || '修改失败，请确认旧密码是否正确'
-        uni.showToast({ title: msg, icon: 'none' })
-      } finally {
-        submitting.value = false
-      }
-    }
-  })
+  submitting.value = true
+  uni.showLoading({ title: '修改中...' })
+  try {
+    await authApi.changePassword(form.oldPassword, form.newPassword)
+    uni.hideLoading()
+    uni.showToast({ title: '修改成功，请重新登录', icon: 'none' })
+    // 改密成功后旧 token 已失效/应失效，回到登录页重新认证
+    setTimeout(() => {
+      uni.reLaunch({ url: '/pages/login/login' })
+    }, 1500)
+  } catch (err: any) {
+    uni.hideLoading()
+    const msg = err?.message || err?.msg || '修改失败，请确认旧密码是否正确'
+    uni.showToast({ title: msg, icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
 <style lang="scss" scoped>
-.change-password-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.change-password-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .password-form { padding: $uni-spacing-base; }
 .form-group {
   background: $uni-bg-color;
@@ -162,7 +155,7 @@ async function onSubmit() {
 }
 .form-item--last { border-bottom: none; }
 .form-label {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
   margin-bottom: $uni-spacing-sm;
@@ -175,19 +168,19 @@ async function onSubmit() {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: 0 $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
-.input-placeholder { color: $uni-gray-300; font-size: 26rpx; }
+.input-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
 .field-error { margin-top: $uni-spacing-xs; }
-.error-text { font-size: 24rpx; color: $uni-color-error; }
+.error-text { font-size: $zx-font-caption; color: $uni-color-error; }
 .submit-btn {
   width: 100%;
   height: 88rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 44rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
   border: none;

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   queryOne: vi.fn(),
   connExecute: vi.fn(),
   transaction: vi.fn(),
+  syncApprovedLibraryProductsToTenant: vi.fn(),
 }));
 
 vi.mock("../../shared/db", () => ({
@@ -16,6 +17,10 @@ vi.mock("../../shared/db", () => ({
 
 vi.mock("bcryptjs", () => ({
   default: { hash: vi.fn().mockResolvedValue("hashed_password") },
+}));
+
+vi.mock("../../services/admin/library-copy.service", () => ({
+  syncApprovedLibraryProductsToTenant: mocks.syncApprovedLibraryProductsToTenant,
 }));
 
 import {
@@ -35,6 +40,11 @@ const UUID_ID = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.query.mockResolvedValue({ insertId: 0 });
+  mocks.syncApprovedLibraryProductsToTenant.mockResolvedValue({
+    total: 0,
+    created: 0,
+    skipped: 0,
+  });
 });
 
 describe("platform-tenant.service - 平台租户管理", () => {
@@ -252,6 +262,10 @@ describe("platform-tenant.service - 平台租户管理", () => {
       expect(String(sql)).toContain("'MANUAL', 1");
       expect(params[0]).toBe(tenantId);
       expect(params[1]).toMatch(/^T\d{8}\d{5}$/);
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ tenantId })
+      );
     });
 
     it("租户编码按 T+日期+随机 生成且同批两次不同", async () => {

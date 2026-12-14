@@ -5,6 +5,67 @@
 import { state, result, Row, fromTable, insertIntoTable, updateTable } from "./mock-db-state";
 
 export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null> = [
+  // 首页概览销售统计：今日/本月订单数与营业额同源于 t_sale_bill
+  (s, _params) => {
+    if (s.includes("todayordercount") && fromTable(s, "sale_bill")) {
+      const day = (v: unknown) => String(v || "").slice(0, 10);
+      const month = (v: unknown) => String(v || "").slice(0, 7);
+      const year = (v: unknown) => String(v || "").slice(0, 4);
+      const today = new Date().toISOString().slice(0, 10);
+      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const lastMonthDate = new Date();
+      lastMonthDate.setUTCMonth(lastMonthDate.getUTCMonth() - 1, 1);
+      const lastMonth = lastMonthDate.toISOString().slice(0, 7);
+      const bills = state.saleBills.filter((b) => {
+        const status = String(b.businessStatus || b.business_status || "CREATED").toUpperCase();
+        return status !== "DRAFT" && status !== "VOIDED";
+      });
+      const sum = (rows: Row[]) => rows.reduce((n, b) => n + Number(b.receivableAmount ?? b.receivable_amount ?? 0), 0);
+      const received = (rows: Row[]) => rows.reduce((n, b) => n + Number(b.receivedAmount ?? b.received_amount ?? 0), 0);
+      const inDay = bills.filter((b) => day(b.createdAt) === today);
+      const inYesterday = bills.filter((b) => day(b.createdAt) === yesterday);
+      const inMonth = bills.filter((b) => month(b.createdAt) === today.slice(0, 7));
+      const inLastMonth = bills.filter((b) => month(b.createdAt) === lastMonth);
+      const inYear = bills.filter((b) => year(b.createdAt) === today.slice(0, 4));
+      return [{
+        todaySalesAmount: sum(inDay),
+        todayOrderCount: inDay.length,
+        todayReceivedAmount: received(inDay),
+        yesterdaySalesAmount: sum(inYesterday),
+        yesterdayOrderCount: inYesterday.length,
+        monthSalesAmount: sum(inMonth),
+        monthOrderCount: inMonth.length,
+        monthReceivedAmount: received(inMonth),
+        lastMonthSalesAmount: sum(inLastMonth),
+        lastMonthOrderCount: inLastMonth.length,
+        yearSalesAmount: sum(inYear),
+        yearOrderCount: inYear.length,
+        yearReceivedAmount: received(inYear),
+        receivableAmount: bills.reduce((n, b) => n + Number(b.unreceivedAmount ?? b.unreceived_amount ?? 0), 0),
+      }];
+    }
+    return null;
+  },
+
+  // 单据管理「全部/销售单」：/admin/bills/history 的 UNION 聚合查询
+  (s, _params) => {
+    if (s.includes("'sale_bill' as billtype")) {
+      const rows = state.saleBills
+        .filter((b) => String(b.businessStatus || b.business_status || "CREATED").toUpperCase() !== "VOIDED")
+        .map((b) => ({
+          billType: "sale_bill",
+          billNo: b.billNo || b.bill_no,
+          partyName: b.customerName || "",
+          amount: Number(b.receivableAmount ?? b.receivable_amount ?? 0),
+          status: b.collectionStatus || b.collection_status || "",
+          createdAt: b.createdAt || "",
+        }));
+      if (s.startsWith("select count(*)")) return [{ total: rows.length }];
+      return rows;
+    }
+    return null;
+  },
+
   // sale_bill 汇总 (sum received_amount, unreceived_amount)
   (s, _params) => {
     if (s.includes("sum(received_amount)")) {
@@ -135,9 +196,14 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
     return null;
   },
 
-  // sale_bill count
+  // sale_bill count（只匹配顶层 COUNT 查询；列表 SQL 带 itemCount 子查询，不能提前兜走）
   (s, _params) => {
-    if (fromTable(s, "sale_bill") && s.includes("count(*)")) return [{ total: state.saleBills.length }];
+    if (/^select count\(\*\)(?: as (?:total|cnt))? from t_sale_bill\b/.test(s)) {
+      const rows = s.includes("unreceived_amount > 0")
+        ? state.saleBills.filter((b) => Number(b.unreceivedAmount ?? b.unreceived_amount ?? 0) > 0)
+        : state.saleBills;
+      return [{ total: rows.length, cnt: rows.length }];
+    }
     return null;
   },
 
@@ -158,15 +224,22 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
     return null;
   },
 
-  // sale_bill general
+  // sale_bill general（列表 SQL 含 itemCount 子查询，允许通过）
   (s, _params) => {
-    if (fromTable(s, "sale_bill") && !s.includes("join") && !s.includes("group by") && !s.includes("count(*)")) return state.saleBills;
+    if (fromTable(s, "sale_bill") && !s.includes("join") && !s.includes("group by") && !/^select count\(\*\)/.test(s)) {
+      return state.saleBills.map((bill) => ({
+        ...bill,
+        itemCount: state.saleBillItems.filter(
+          (item) => (item.billNo || item.bill_no) === (bill.billNo || bill.bill_no)
+        ).length,
+      }));
+    }
     return null;
   },
 
   // hold_order
   (s, params) => {
-    if (s.includes("count(*) from t_hold_order")) {
+    if (/select count\(\*\).* from t_hold_order\b/.test(s)) {
       return [{ total: state.holdOrders.filter((h) => h.status !== "DELETED").length }];
     }
     if (s.includes("from t_hold_order") && s.includes("where hold_no = ?")) {
@@ -254,7 +327,7 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
     return null;
   },
 
-  // sale_bill_item INSERT
+  // sale_bill_item INSERT（字段顺序对齐 sale-bill.service.ts 的 16 列）
   (s, params) => {
     if (insertIntoTable(s, "sale_bill_item")) {
       state.saleBillItems.push({
@@ -262,12 +335,19 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
         bill_no: params[0],
         skuId: params[1],
         skuName: params[2],
-        boxQty: params[3],
-        bottleQty: params[4],
-        totalBottleQty: params[5],
-        unitPrice: params[6],
-        priceType: params[7],
-        subtotalAmount: params[8]
+        skuSpec: params[3],
+        unit: params[4],
+        barcode: params[5],
+        boxQty: params[6],
+        bottleQty: params[7],
+        totalBottleQty: params[8],
+        unitPrice: params[9],
+        priceType: params[10],
+        subtotalAmount: params[11],
+        remark: params[12],
+        itemDiscount: params[13],
+        traceCodes: params[14],
+        tenant_id: params[15]
       });
       return result();
     }

@@ -50,6 +50,12 @@ export const receiptApi = {
     return get(`/admin/receipts/${id}`)
   },
 
+  /** 按收款单号取详情（GET /admin/receipts/:receiptNo） */
+  async getByNo(receiptNo: string): Promise<any> {
+    const res: any = await get('/admin/receipts/' + encodeURIComponent(receiptNo))
+    return res?.result ?? res
+  },
+
   async create(data: CreateReceiptPayload): Promise<Receipt> {
     return post('/admin/receipts', data)
   },

@@ -80,7 +80,7 @@
             <text class="about-label">服务端</text>
             <text class="about-value">{{ apiBase }}</text>
           </view>
-          <view class="about-row">
+          <view class="about-row" @tap="checkUpdate">
             <text class="about-label">更新状态</text>
             <text class="about-value">{{ versionNote }}</text>
           </view>
@@ -150,6 +150,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { sysConfigApi, type SysConfigItem } from '@/api/modules/sys-config'
 import { authApi } from '@/api/modules/auth'
 import { API_BASE_H5, API_BASE_NATIVE } from '@/config/env'
+import { checkAppUpdate, getCurrentVersion } from '@/utils/update'
 
 const tabs = [
   { label: '公司信息', value: 'company' },
@@ -176,8 +177,8 @@ const mfa = reactive<{ enabled: boolean; setupData: { secret: string; otpauthUrl
 const mfaCode = ref('')
 const mfaBusy = ref(false)
 
-const version = '1.0.0'
-const versionNote = ref('已是最新版本')
+const version = getCurrentVersion()
+const versionNote = ref('点击检查更新')
 // apiBase 按端取值：先取原生基址做默认值，H5 端由条件编译整行覆盖为 H5 基址。
 // 原形态是 IIFE 内两个并列 return，非本端那段 return 在源码形态下不可达 ⇒ no-unreachable；
 // 改为「默认值 + 按端覆盖」后两段都不再互相遮蔽，编译期每端读到的值与改动前完全一致。
@@ -188,6 +189,14 @@ apiBase = API_BASE_H5
 
 function switchTab(val: string) {
   activeTab.value = val
+}
+
+async function checkUpdate() {
+  versionNote.value = '正在检查更新...'
+  const result = await checkAppUpdate({ manual: true })
+  if (result.state === 'latest') versionNote.value = '已是最新版本'
+  else if (result.state === 'update') versionNote.value = `发现新版本 v${result.versionName}`
+  else versionNote.value = result.message || '检查更新失败，请稍后重试'
 }
 
 async function loadCompanyInfo() {
@@ -281,24 +290,17 @@ async function closeMfa() {
     uni.showToast({ title: '请输入 6 位验证码', icon: 'none' })
     return
   }
-  uni.showModal({
-    title: '关闭双因素认证',
-    content: '关闭后账号仅凭密码登录，安全性降低，确认关闭？',
-    success: async (res) => {
-      if (!res.confirm) return
-      mfaBusy.value = true
-      try {
-        await authApi.disableMfa(mfaCode.value)
-        mfa.enabled = false
-        mfaCode.value = ''
-        uni.showToast({ title: '已关闭', icon: 'success' })
-      } catch (err: any) {
-        uni.showToast({ title: err?.message || '关闭失败', icon: 'none' })
-      } finally {
-        mfaBusy.value = false
-      }
-    },
-  })
+  mfaBusy.value = true
+  try {
+    await authApi.disableMfa(mfaCode.value)
+    mfa.enabled = false
+    mfaCode.value = ''
+    uni.showToast({ title: '已关闭', icon: 'success' })
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '关闭失败', icon: 'none' })
+  } finally {
+    mfaBusy.value = false
+  }
 }
 
 onMounted(() => {
@@ -317,8 +319,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .settings-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 .tab-bar {
   display: flex;
   background: $uni-bg-color;
@@ -341,7 +342,7 @@ onMounted(() => {
   color: $uni-text-color-inverse;
 }
 .tab-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 .page-body {
@@ -354,12 +355,12 @@ onMounted(() => {
   margin-bottom: 16rpx;
 }
 .title-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-gray-700;
 }
 .title-tip {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 .info-card,
@@ -380,11 +381,11 @@ onMounted(() => {
   border-bottom: none;
 }
 .info-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 .info-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   max-width: 60%;
   text-align: right;
@@ -400,13 +401,13 @@ onMounted(() => {
 }
 .form-label {
   width: 200rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 .form-input {
   flex: 1;
   height: 64rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   background: $uni-bg-color-page;
   border-radius: 12rpx;
@@ -414,12 +415,12 @@ onMounted(() => {
 }
 .form-placeholder {
   color: $uni-gray-300;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
 }
 .form-unit {
   width: 60rpx;
   text-align: right;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 .save-bar {
@@ -428,7 +429,7 @@ onMounted(() => {
 .save-btn {
   height: 76rpx;
   line-height: 76rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
   background: $uni-color-warning;
   border-radius: 38rpx;
@@ -441,11 +442,11 @@ onMounted(() => {
   border-bottom: 1rpx solid $uni-bg-color-page;
 }
 .mfa-status-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 .mfa-status-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 .mfa-status-value.on {
@@ -461,18 +462,18 @@ onMounted(() => {
   gap: 12rpx;
 }
 .mfa-secret-title {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-700;
   margin-top: 8rpx;
 }
 .mfa-secret-key {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-color-primary;
   letter-spacing: 2rpx;
 }
 .mfa-secret-hint {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
   word-break: break-all;
 }
@@ -490,7 +491,7 @@ onMounted(() => {
   text-align: center;
 }
 .empty-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 .about-card {
@@ -510,23 +511,23 @@ onMounted(() => {
   margin-bottom: 20rpx;
 }
 .logo-text {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-text-color-inverse;
 }
 .about-name {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
   margin-bottom: 8rpx;
 }
 .about-version {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: 16rpx;
 }
 .about-desc {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-bottom: 32rpx;
 }
@@ -538,11 +539,11 @@ onMounted(() => {
   border-top: 1rpx solid $uni-bg-color-page;
 }
 .about-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 .about-value {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-700;
   max-width: 70%;
   text-align: right;

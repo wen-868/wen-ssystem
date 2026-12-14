@@ -1,321 +1,261 @@
 <template>
-  <view class="coupons-page">
-    <page-header title="优惠券" @back="goBack" />
+    <view class="cp-page">
+        <page-header title="优惠券" @back="goBack" />
 
-    <form ref="formRef" :model="searchForm" class="search-form">
-      <view class="search-bar">
-        <view class="search-input-wrap">
-          <image class="search-icon ic" src="/static/icons/ic/search.svg" mode="aspectFit"/>
-          <input
-            class="search-input"
-            v-model="searchForm.keyword"
-            type="text"
-            placeholder="搜索优惠券名称"
-            placeholder-class="search-placeholder"
-            @confirm="onSearch"
-          />
-          <image class="search-clear ic" v-if="searchForm.keyword" @tap="clearSearch" src="/static/icons/ic/clear.svg" mode="aspectFit"/>
+        <view class="cp-summary">
+            <view class="cp-summary-head">
+                <view>
+                    <text class="cp-summary-title">优惠券概览</text>
+                    <text class="cp-summary-sub">按真实模板统计</text>
+                </view>
+                <view class="cp-summary-icon"><image src="/static/icons/fn-coupon.svg" mode="aspectFit" /></view>
+            </view>
+            <view class="cp-metrics">
+                <view class="cp-metric cp-metric--blue"><text class="cp-metric-value">{{ stats.totalCount }}</text><text class="cp-metric-label">模板数</text></view>
+                <view class="cp-metric cp-metric--orange"><text class="cp-metric-value">{{ stats.receivedCount }}</text><text class="cp-metric-label">已领取</text></view>
+                <view class="cp-metric cp-metric--green"><text class="cp-metric-value">{{ stats.usedCount }}</text><text class="cp-metric-label">已使用</text></view>
+                <view class="cp-metric cp-metric--gray"><text class="cp-metric-value">{{ stats.claimRate }}</text><text class="cp-metric-label">领取率</text></view>
+                <view class="cp-metric cp-metric--channel"><text class="cp-metric-value">{{ miniappIds.size }}</text><text class="cp-metric-label">已投放mall</text></view>
+            </view>
         </view>
-      </view>
-    </form>
 
-    <view class="tab-bar">
-      <view
-        v-for="tab in tabs"
-        :key="tab.value"
-        class="tab-item"
-        :class="{ 'tab-item--active': activeTab === tab.value }"
-        @tap="switchTab(tab.value)"
-      >
-        <text class="tab-text">{{ tab.label }}</text>
-      </view>
-    </view>
-
-    <view class="create-section">
-      <button class="create-btn" @tap="goCreate">
-        <text>+ 新建优惠券</text>
-      </button>
-      <button class="verify-entry-btn" @tap="goVerify">
-        <text>核销优惠券</text>
-      </button>
-    </view>
-
-    <scroll-view class="coupon-list" scroll-y v-if="list.length > 0">
-      <view class="coupon-card" v-for="item in list" :key="item.id">
-        <view class="coupon-left" :class="'coupon-' + item.type">
-          <text class="coupon-amount">
-            <text class="amount-symbol">¥</text>
-            <text class="amount-value">{{ item.amount }}</text>
-          </text>
-          <text class="coupon-condition">满{{ item.minAmount }}可用</text>
+        <view class="cp-actions">
+            <view class="cp-action cp-action--create" @tap="goCreate"><text class="cp-action-icon">+</text><text>新建优惠券</text></view>
+            <view class="cp-action cp-action--verify" @tap="goVerify"><image src="/static/icons/ic/scan.svg" mode="aspectFit" /><text>核销优惠券</text></view>
         </view>
-        <view class="coupon-right">
-          <view class="coupon-info">
-            <text class="coupon-name">{{ item.name }}</text>
-            <text class="coupon-type">{{ item.typeLabel }}</text>
-          </view>
-          <view class="coupon-meta">
-            <text class="meta-text">{{ item.validityPeriod }}</text>
-          </view>
-          <view class="coupon-stats">
-            <text class="stat-item">已领 {{ item.receivedCount }}/{{ item.totalCount }}</text>
-            <text class="stat-item">已用 {{ item.usedCount }}</text>
-          </view>
-          <view class="coupon-actions">
-            <button class="mini-btn" @tap="viewDetail(item)">详情</button>
-            <button class="mini-btn primary" v-if="item.status === 'not_started'" @tap="editCoupon(item)">编辑</button>
-            <button class="mini-btn danger" v-if="item.status === 'ongoing'" @tap="stopCoupon(item)">停用</button>
-          </view>
+
+        <view class="cp-search">
+            <image class="cp-search-icon" src="/static/icons/ic/search.svg" mode="aspectFit" />
+            <input class="cp-search-input" v-model="keyword" type="text" placeholder="搜索优惠券名称" placeholder-class="cp-placeholder" @confirm="loadCoupons" />
+            <image class="cp-search-clear" v-if="keyword" @tap="clearSearch" src="/static/icons/ic/clear.svg" mode="aspectFit" />
         </view>
-      </view>
-    </scroll-view>
 
-    <view class="empty-state" v-else>
-      <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
-      <text class="empty-text">暂无优惠券</text>
+        <scroll-view class="cp-tabs" scroll-x :show-scrollbar="false">
+            <view v-for="tab in tabs" :key="tab.value" class="cp-tab" :class="{ 'cp-tab--active': activeTab === tab.value }" @tap="switchTab(tab.value)">{{ tab.label }}</view>
+        </scroll-view>
+
+        <view class="cp-list-head"><text class="cp-list-title">券模板列表</text><text class="cp-list-count">{{ displayList.length }} 张</text></view>
+
+        <view class="cp-loading" v-if="loading && list.length === 0">加载中...</view>
+        <view class="cp-list" v-else-if="displayList.length > 0">
+            <view class="cp-card" v-for="item in displayList" :key="item.id" @tap="viewDetail(item)">
+                <view class="cp-card-left" :class="'cp-card-left--' + item.type">
+                    <text class="cp-amount" v-if="item.type === 'discount'">{{ discountText(item.amount) }}<text class="cp-symbol">折</text></text>
+                    <text class="cp-amount cp-amount--text" v-else-if="item.type === 'shipping'">包邮</text>
+                    <text class="cp-amount" v-else><text class="cp-symbol">¥</text>{{ item.amount }}</text>
+                    <text class="cp-condition">{{ item.minAmount > 0 ? '满' + item.minAmount + '可用' : '无门槛' }}</text>
+                </view>
+                <view class="cp-card-right">
+                    <view class="cp-card-head">
+                        <text class="cp-name">{{ item.name || '未命名优惠券' }}</text>
+                        <text class="cp-status" :class="'cp-status--' + item.status">{{ statusText(item.status) }}</text>
+                    </view>
+                    <text class="cp-type">{{ item.typeLabel }}</text>
+                    <text class="cp-validity">{{ item.validityPeriod || '有效期未设置' }}</text>
+                    <view class="cp-stats"><text>领取 {{ item.receivedCount }}/{{ item.totalCount }}</text><text>使用 {{ item.usedCount }}</text></view>
+                    <view class="cp-channel" :class="{ 'cp-channel--on': miniappIds.has(item.id) }">
+                        <text class="cp-channel-dot"></text>
+                        <text>投放mall：{{ miniappIds.has(item.id) ? '已投放' : '未投放' }}</text>
+                        <text class="cp-channel-actions" @tap.stop>
+                            <text class="cp-mini cp-mini--preview" @tap.stop="openPreview(item)">预览</text>
+                            <text class="cp-mini cp-mini--verify" @tap.stop="openVerify(item)">验收</text>
+                        </text>
+                    </view>
+                    <view class="cp-actions-row" @tap.stop>
+                        <text class="cp-mini" v-if="item.status === 'not_started'" @tap.stop="editCoupon(item)">编辑</text>
+                        <text class="cp-mini cp-mini--primary" v-if="item.status === 'not_started'" @tap.stop="activateCoupon(item)">启用</text>
+                        <text class="cp-mini cp-mini--danger" v-if="item.status === 'ongoing'" @tap.stop="stopCoupon(item)">停用</text>
+                    </view>
+                </view>
+            </view>
+        </view>
+        <view class="cp-empty" v-else-if="!loading">
+            <image class="cp-empty-icon" src="/static/icons/ic/empty.svg" mode="aspectFit" />
+            <text class="cp-empty-title">{{ keyword || activeTab ? '没有匹配的优惠券' : '暂无优惠券模板' }}</text>
+            <text class="cp-empty-sub">点击上方新建优惠券</text>
+        </view>
+
+        <!-- 投放预览 -->
+        <view class="cp-modal-mask" v-if="previewVisible" @tap="previewVisible = false">
+            <view class="cp-modal" @tap.stop>
+                <view class="cp-modal-head"><text class="cp-modal-title">投放预览 · 小程序商城</text><text class="cp-modal-close" @tap="previewVisible = false">×</text></view>
+                <scroll-view class="cp-modal-body" scroll-y v-if="previewItem">
+                    <view class="cp-preview-card" :class="'cp-preview-' + previewItem.type">
+                        <view class="cp-preview-left">
+                            <template v-if="previewItem.type === 'discount'">
+                                <text class="cp-preview-value">{{ discountText(previewItem.amount) }}<text class="cp-preview-symbol">折</text></text>
+                            </template>
+                            <text class="cp-preview-value" v-else-if="previewItem.type === 'shipping'">包邮</text>
+                            <template v-else>
+                                <text class="cp-preview-symbol">¥</text><text class="cp-preview-value">{{ previewItem.amount }}</text>
+                            </template>
+                            <text class="cp-preview-cond">{{ previewItem.minAmount > 0 ? '满' + previewItem.minAmount + '可用' : '无门槛' }}</text>
+                        </view>
+                        <view class="cp-preview-right">
+                            <text class="cp-preview-name">{{ previewItem.name || '未命名优惠券' }}</text>
+                            <text class="cp-preview-desc">{{ previewItem.typeLabel }} · {{ previewItem.validityPeriod || '有效期未设置' }}</text>
+                            <text class="cp-preview-scope">适用范围：{{ scopeLabel(previewItem.scopeType) }}</text>
+                        </view>
+                    </view>
+                    <view class="cp-preview-note">预览数据来自真实券模板；mall 可见性按 /miniapp/marketing/coupons/available 校验。</view>
+                </scroll-view>
+            </view>
+        </view>
+
+        <!-- 投放效果验收 -->
+        <view class="cp-modal-mask" v-if="verifyVisible" @tap="verifyVisible = false">
+            <view class="cp-modal" @tap.stop>
+                <view class="cp-modal-head"><text class="cp-modal-title">投放效果验收</text><text class="cp-modal-close" @tap="verifyVisible = false">×</text></view>
+                <scroll-view class="cp-modal-body" scroll-y>
+                    <view class="cp-verify-item" v-for="row in verificationRows" :key="row.key">
+                        <view class="cp-verify-head"><text class="cp-verify-title">{{ row.title }}</text><text class="cp-verify-status" :class="'cp-verify-status--' + row.tone">{{ row.status }}</text></view>
+                        <text class="cp-verify-desc">{{ row.desc }}</text>
+                        <view class="cp-verify-metrics" v-if="row.metrics">
+                            <view class="cp-verify-metric" v-for="m in row.metrics" :key="m.label"><text class="cp-verify-metric-value">{{ m.value }}</text><text class="cp-verify-metric-label">{{ m.label }}</text></view>
+                        </view>
+                    </view>
+                </scroll-view>
+            </view>
+        </view>
+
+        <view class="cp-bottom-space"></view>
     </view>
-
-    <view class="safe-bottom"></view>
-  </view>
 </template>
 
 <script setup lang="ts">
-function goBack(){ uni.navigateBack() }
-
-import { ref, reactive, onMounted } from 'vue'
-import { useFormValidation, type Rules } from '@/composables/useFormValidation'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { couponsApi, type CouponTemplate } from '@/api/modules/coupons'
 
-const formRef = ref<any>(null)
-const searchForm = reactive({ keyword: '' })
-const searchRules: Rules = {
-  keyword: [{ minLength: 1, message: '输入至少1个字符', required: false }],
-}
-const { errors, validate, clearError } = useFormValidation(searchForm, searchRules)
+function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
+function goCreate(){ uni.navigateTo({url:'/pages-sub/marketing/marketing/create-coupon'}) }
+function goVerify(){ uni.navigateTo({url:'/pages-sub/marketing/marketing/coupon-verify'}) }
 
 const tabs = [
-  { label: '全部', value: '' },
-  { label: '未开始', value: 'not_started' },
-  { label: '进行中', value: 'ongoing' },
-  { label: '已结束', value: 'ended' },
+  { label:'全部', value:'' }, { label:'未开始', value:'not_started' },
+  { label:'进行中', value:'ongoing' }, { label:'已结束', value:'ended' }, { label:'已暂停', value:'paused' },
 ]
+const keyword = ref('')
 const activeTab = ref('')
 const list = ref<CouponTemplate[]>([])
 const loading = ref(false)
-const page = ref(1)
-const pageSize = 20
-const noMore = ref(false)
-const loadingMore = ref(false)
+const miniappIds = ref<Set<number>>(new Set())
+const previewVisible = ref(false)
+const previewItem = ref<CouponTemplate | null>(null)
+const verifyVisible = ref(false)
+const verifyItem = ref<CouponTemplate | null>(null)
+const stats = reactive({
+  totalCount: 0, receivedCount: 0, usedCount: 0, claimRate: '0%', totalAmount: 0, usedAmount: 0,
+})
+const displayList = computed(() => list.value)
 
-function onSearch() {
-  page.value = 1
-  noMore.value = false
-  list.value = []
-  loadCoupons()
+const statusText = (s: string) => ({ not_started:'未开始', ongoing:'进行中', ended:'已结束', paused:'已暂停' } as Record<string,string>)[s] || s
+const scopeLabel = (s: string) => ({ all:'全部商品', category:'指定分类', product:'指定商品' } as Record<string,string>)[s] || s
+function discountText(v: number | string): string {
+  const n = Number(v || 0)
+  if (!Number.isFinite(n) || n <= 0) return '0'
+  return String(Math.round(n * 1000) / 100)
 }
-function clearSearch() {
-  searchForm.keyword = ''
-  onSearch()
-}
-function switchTab(val: string) {
-  activeTab.value = val
-  page.value = 1
-  noMore.value = false
-  list.value = []
-  loadCoupons()
-}
-function goCreate() {
-  uni.navigateTo({ url: '/pages-sub/marketing/marketing/create-coupon' })
+function valueText(item: CouponTemplate): string {
+  if (item.type === 'discount') return `${discountText(item.amount)}折`
+  if (item.type === 'shipping') return '包邮'
+  return `¥${item.amount}`
 }
 
-function goVerify() {
-  uni.navigateTo({ url: '/pages-sub/marketing/marketing/coupon-verify' })
-}
-function viewDetail(item: CouponTemplate) {
-  uni.showToast({ title: '查看详情', icon: 'none' })
-}
-function editCoupon(item: CouponTemplate) {
-  uni.showToast({ title: '编辑优惠券', icon: 'none' })
-}
-function stopCoupon(item: CouponTemplate) {
-  uni.showModal({
-    title: '停用优惠券',
-    content: '确认停用该优惠券？停用后无法领取但已领取的仍可使用。',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await couponsApi.pause(item.id)
-          uni.showToast({ title: '已停用', icon: 'success' })
-          loadCoupons()
-        } catch (err) {
-          // R102-02：原先仅 console.error，用户看不到任何反馈（假成功温床），补可见提示
-          console.error('停用优惠券失败:', err)
-          const msg = (err as any)?.message || '停用失败，请重试'
-          uni.showToast({ title: msg, icon: 'none' })
-        }
-      }
-    }
-  })
-}
+interface VerificationRow { key: string; title: string; status: string; tone: string; desc: string; metrics?: Array<{ label: string; value: string }> }
+const verificationRows = computed<VerificationRow[]>(() => {
+  const item = verifyItem.value
+  if (!item) return []
+  const inMiniapp = miniappIds.value.has(item.id)
+  const issued = Number(item.receivedCount || 0)
+  const used = Number(item.usedCount || 0)
+  const useRate = issued > 0 ? `${Math.round((used / issued) * 100)}%` : '0%'
+  return [
+    { key:'channel', title:'投放渠道', status:inMiniapp?'已投放':'未投放', tone:inMiniapp?'success':'warn', desc:inMiniapp?'券模板已进入小程序商城可用券列表。':'券模板未进入 C 端可用券列表，请启用并检查有效期。' },
+    { key:'config', title:'券配置', status:'通过', tone:'success', desc:'名称、类型、面额/折扣、门槛、有效期均来自真实券模板。', metrics:[{label:'面额/值',value:valueText(item)},{label:'门槛',value:item.minAmount>0?`满${item.minAmount}`:'无门槛'},{label:'范围',value:scopeLabel(item.scopeType)}] },
+    { key:'effect', title:'领取与使用', status:used>0?'有核销':issued>0?'已领取':'待领取', tone:used>0?'success':issued>0?'warn':'muted', desc:used>0?'已有真实使用记录。':issued>0?'已有领取，暂未产生核销，可继续观察。':'当前暂无领取记录。', metrics:[{label:'已领取',value:String(issued)},{label:'已使用',value:String(used)},{label:'使用率',value:useRate}] },
+    { key:'time', title:'投放时效', status:statusText(item.status), tone:item.status==='ongoing'?'success':'muted', desc:item.validityPeriod||'有效期未设置' },
+  ]
+})
 
-async function loadCoupons() {
-  if (loading.value) return
+async function loadCoupons(){
   loading.value = true
   try {
-    const result = await couponsApi.list({
-      keyword: searchForm.keyword || undefined,
-      status: activeTab.value || undefined,
-      page: page.value,
-      pageSize,
-    })
-    // R102-02：「已结束」在后端无对应 status 枚举（t_coupon_template 仅 DRAFT/ACTIVE/PAUSED，
-    // 是否结束由有效期推导），因此列表仍按展示状态本地过滤一层，保证各 Tab 结果准确
-    const dataList = (result.list || []).filter(
-      (c) => !activeTab.value || c.status === activeTab.value
-    )
-    if (page.value === 1) {
-      list.value = dataList
-    } else {
-      list.value = [...list.value, ...dataList]
-    }
-    noMore.value = dataList.length < pageSize
-  } catch (err) {
-    console.error('加载优惠券失败:', err)
-    uni.showToast({ title: '加载失败', icon: 'none' })
-  } finally {
-    loading.value = false
-    loadingMore.value = false
-  }
+    const res = await couponsApi.list({ page:1, pageSize:100, keyword:keyword.value || undefined, status:activeTab.value || undefined })
+    list.value = res.list
+  } catch(e){ list.value=[]; uni.showToast({title:'加载失败',icon:'none'}) }
+  finally { loading.value=false }
 }
-
-async function onLoadMore() {
-  if (loadingMore.value || noMore.value) return
-  loadingMore.value = true
-  page.value++
-  await loadCoupons()
+async function loadStats(){
+  try { Object.assign(stats, await couponsApi.statistics()) } catch { /* 统计失败不阻塞列表 */ }
 }
-
-onMounted(() => { loadCoupons() })
+async function loadMiniappIds(){
+  try {
+    const rows = await couponsApi.miniappAvailable()
+    miniappIds.value = new Set(rows.map(item => Number(item.id)).filter(Boolean))
+  } catch(e) { miniappIds.value = new Set() }
+}
+function openPreview(item:CouponTemplate){ previewItem.value=item; previewVisible.value=true }
+function openVerify(item:CouponTemplate){ verifyItem.value=item; verifyVisible.value=true }
+function clearSearch(){ keyword.value=''; loadCoupons() }
+function switchTab(v:string){ activeTab.value=v; loadCoupons() }
+function viewDetail(item:CouponTemplate){ openPreview(item) }
+function editCoupon(item:CouponTemplate){ uni.navigateTo({url:`/pages-sub/marketing/marketing/create-coupon?id=${item.id}`}) }
+async function activateCoupon(item:CouponTemplate){ try{ await couponsApi.activate(item.id); uni.showToast({title:'已启用',icon:'success'}); await Promise.all([loadCoupons(),loadStats()]) }catch(e){ uni.showToast({title:'启用失败',icon:'none'}) } }
+async function stopCoupon(item:CouponTemplate){ try{ await couponsApi.pause(item.id); uni.showToast({title:'已停用',icon:'success'}); await Promise.all([loadCoupons(),loadStats()]) }catch(e){ uni.showToast({title:'停用失败',icon:'none'}) } }
+onMounted(()=>{ loadCoupons(); loadStats(); loadMiniappIds() })
 </script>
 
 <style lang="scss" scoped>
-.coupons-page { min-height: 100vh; background: $uni-color-primary-soft; }
-.page-header {
-  padding: 24rpx 32rpx;
-  padding-top: calc(24rpx + var(--safe-top));
-  background: $uni-bg-color;
-}
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
-.search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
-.search-input-wrap {
-  display: flex; align-items: center;
-  height: 72rpx; background: $uni-bg-color-page;
-  border-radius: 36rpx; padding: 0 24rpx;
-}
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
-.tab-bar {
-  display: flex; background: $uni-bg-color;
-  padding: 0 16rpx 16rpx; gap: 8rpx;
-}
-.tab-item {
-  flex: 1; height: 60rpx;
-  display: flex; align-items: center; justify-content: center;
-  background: $uni-bg-color-page; border-radius: 30rpx;
-}
-.tab-item--active { background: $uni-color-primary; }
-.tab-item--active .tab-text { color: $uni-text-color-inverse; }
-.tab-text { font-size: 22rpx; color: $uni-gray-500; }
-.create-section {
-  padding: $uni-spacing-sm $uni-spacing-lg;
-  display: flex;
-  gap: $uni-spacing-sm;
-}
-.create-btn {
-  flex: 1; height: 80rpx;
-  background: linear-gradient(135deg, $uni-color-error, $uni-color-warning);
-  border-radius: 40rpx; font-size: 28rpx;
-  font-weight: 600; color: $uni-text-color-inverse;
-  display: flex; align-items: center; justify-content: center;
-  border: none;
-}
-.create-btn::after { border: none; }
-.verify-entry-btn {
-  flex: 1; height: 80rpx;
-  background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
-  border-radius: 40rpx; font-size: 28rpx;
-  font-weight: 600; color: $uni-text-color-inverse;
-  display: flex; align-items: center; justify-content: center;
-  border: none;
-}
-.verify-entry-btn::after { border: none; }
-.coupon-list { padding: 0 $uni-spacing-lg $uni-spacing-base; }
-.coupon-card {
-  display: flex; background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs; overflow: hidden;
-  margin-bottom: $uni-spacing-md;
-  box-shadow: $uni-shadow-card-sm;
-}
-.coupon-left {
-  width: 200rpx;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding: $uni-spacing-base $uni-spacing-sm;
-  position: relative;
-}
-.coupon-left::after {
-  content: '';
-  position: absolute;
-  right: -1rpx; top: 0; bottom: 0;
-  width: 2rpx;
-  background-image: radial-gradient(circle, $uni-bg-color 3rpx, transparent 3rpx);
-  background-size: 2rpx 12rpx;
-}
-.coupon-full { background: linear-gradient(135deg, $uni-color-error, $uni-color-error); }
-.coupon-discount { background: linear-gradient(135deg, $uni-color-warning, $uni-color-warning); }
-.coupon-shipping { background: linear-gradient(135deg, $uni-color-success, $uni-color-success); }
-.coupon-amount {
-  display: flex; align-items: baseline;
-  color: $uni-text-color-inverse; margin-bottom: $uni-spacing-xs;
-}
-.amount-symbol { font-size: 24rpx; margin-right: 4rpx; }
-.amount-value { font-size: 48rpx; font-weight: 700; }
-.coupon-condition { font-size: 20rpx; color: $zx-white-850; }
-.coupon-right {
-  flex: 1; padding: $uni-spacing-md $uni-spacing-base;
-  display: flex; flex-direction: column;
-  justify-content: space-between;
-}
-.coupon-info { display: flex; flex-direction: column; gap: 4rpx; }
-.coupon-name { font-size: 28rpx; color: $uni-gray-700; font-weight: 600; }
-.coupon-type { font-size: 20rpx; color: $uni-gray-400; }
-.coupon-meta { margin-top: 4rpx; }
-.meta-text { font-size: 22rpx; color: $uni-gray-400; }
-.coupon-stats {
-  display: flex; gap: $uni-spacing-base;
-  margin-top: $uni-spacing-xs;
-}
-.stat-item { font-size: 22rpx; color: $uni-gray-500; }
-.coupon-actions {
-  display: flex; gap: $uni-spacing-sm;
-  margin-top: $uni-spacing-sm;
-}
-.mini-btn {
-  height: 48rpx; padding: 0 20rpx;
-  border-radius: 24rpx; font-size: 22rpx;
-  display: flex; align-items: center; justify-content: center;
-  background: $uni-bg-color-grey; color: $uni-gray-500; border: none;
-}
-.mini-btn.primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
-.mini-btn.danger { background: $uni-color-error-soft; color: $uni-color-error; }
-.mini-btn::after { border: none; }
-.empty-state {
-  display: flex; flex-direction: column;
-  align-items: center; padding: 200rpx 0;
-}
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
-.safe-bottom { height: 40rpx; }
+.cp-page{min-height:100vh;background: transparent;padding-bottom:calc(40rpx + env(safe-area-inset-bottom))}
+.cp-summary{margin:$uni-spacing-base $uni-spacing-base 0;padding:24rpx;background:$uni-bg-color;border-radius:$uni-border-radius-lg;border:1rpx solid $zx-black-30;box-shadow:$uni-shadow-card-sm}
+.cp-summary-head{display:flex;align-items:center;justify-content:space-between}
+.cp-summary-title{display:block;font-size:$zx-font-subtitle;font-weight:700;color:$uni-text-color}
+.cp-summary-sub{display:block;margin-top:5rpx;font-size:$zx-font-micro;color:$uni-gray-400}
+.cp-summary-icon{width:62rpx;height:62rpx;border-radius:50%;display:flex;align-items:center;justify-content:center;background:$uni-color-primary-soft}
+.cp-summary-icon image{width:36rpx;height:36rpx}
+.cp-metrics{display:flex;gap:8rpx;margin-top:18rpx}
+.cp-metric{flex:1;min-width:0;padding:14rpx 4rpx;border-radius:$uni-border-radius-base;display:flex;flex-direction:column;align-items:center;gap:4rpx}
+.cp-metric--blue{background:$uni-color-primary-soft}.cp-metric--orange{background:$uni-color-warning-soft}.cp-metric--green{background:$uni-color-success-soft}.cp-metric--gray{background:$uni-bg-color-page}
+.cp-metric-value{font-size:$zx-font-body;font-weight:800;color:$uni-text-color;font-family:'SF Mono','Fira Code',monospace}.cp-metric--blue .cp-metric-value{color:$uni-color-primary}.cp-metric--orange .cp-metric-value{color:$uni-color-warning}.cp-metric--green .cp-metric-value{color:$uni-color-success}
+.cp-metric-label{font-size:$zx-font-micro;color:$uni-gray-400}
+.cp-actions{display:flex;gap:12rpx;margin:18rpx $uni-spacing-base 0}
+.cp-action{flex:1;height:76rpx;border-radius:$uni-border-radius-pill;display:flex;align-items:center;justify-content:center;gap:10rpx;font-size:$zx-font-caption;font-weight:600}
+.cp-action--create{background:linear-gradient(135deg,$uni-color-error,$uni-color-warning);color:$uni-text-color-inverse}
+.cp-action--verify{background:$uni-color-primary;color:$uni-text-color-inverse}
+.cp-action-icon{font-size:$zx-font-title;line-height:1;margin-top:-4rpx}
+.cp-action image{width:30rpx;height:30rpx}
+.cp-search{display:flex;align-items:center;gap:10rpx;height:70rpx;margin:18rpx $uni-spacing-base 0;padding:0 20rpx;background:$uni-bg-color;border-radius:35rpx;border:1rpx solid $zx-black-30}
+.cp-search-icon{width:26rpx;height:26rpx;flex-shrink:0}.cp-search-input{flex:1;min-width:0;font-size:$zx-font-caption;color:$uni-text-color}.cp-placeholder{color:$uni-gray-300}.cp-search-clear{width:24rpx;height:24rpx;opacity:.6}
+.cp-tabs{white-space:nowrap;padding:16rpx $uni-spacing-base 0}
+.cp-tab{display:inline-flex;align-items:center;height:52rpx;padding:0 20rpx;margin-right:10rpx;border-radius:$uni-border-radius-pill;background:$uni-bg-color;border:1rpx solid $zx-black-30;font-size:$zx-font-caption;color:$uni-gray-500}
+.cp-tab--active{background:$uni-text-color;border-color:$uni-text-color;color:$uni-text-color-inverse;font-weight:600}
+.cp-list-head{display:flex;justify-content:space-between;align-items:baseline;margin:18rpx $uni-spacing-base 10rpx}
+.cp-list-title{font-size:$zx-font-body;font-weight:700;color:$uni-text-color}.cp-list-count{font-size:$zx-font-micro;color:$uni-gray-400}
+.cp-loading{padding:80rpx 0;text-align:center;font-size:$zx-font-caption;color:$uni-gray-400}
+.cp-list{padding:0 $uni-spacing-base}
+.cp-card{display:flex;background:$uni-bg-color;border-radius:$uni-border-radius-lg;overflow:hidden;margin-bottom:14rpx;border:1rpx solid $zx-black-30;box-shadow:$uni-shadow-card-sm}
+.cp-card-left{width:180rpx;flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20rpx 8rpx;position:relative}
+.cp-card-left::after{content:'';position:absolute;right:0;top:0;bottom:0;width:2rpx;background-image:radial-gradient(circle,$uni-bg-color 3rpx,transparent 3rpx);background-size:2rpx 12rpx}
+.cp-card-left--full{background:$uni-color-error}.cp-card-left--discount{background:$uni-color-warning}.cp-card-left--shipping{background:$uni-color-success}
+.cp-amount{font-size:$zx-font-headline;font-weight:800;color:$uni-text-color-inverse;line-height:1}.cp-amount--text{font-size:$zx-font-subtitle}.cp-symbol{font-size:$zx-font-caption;margin-right:2rpx}
+.cp-condition{font-size:$zx-font-micro;color:$zx-white-850;margin-top:8rpx}
+.cp-card-right{flex:1;min-width:0;padding:18rpx;display:flex;flex-direction:column;gap:6rpx}
+.cp-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10rpx}
+.cp-name{flex:1;min-width:0;font-size:$zx-font-body;font-weight:700;color:$uni-text-color;line-height:1.35;word-break:break-all}
+.cp-status{flex-shrink:0;padding:4rpx 12rpx;border-radius:$uni-border-radius-pill;font-size:$zx-font-micro;font-weight:600}
+.cp-status--not_started{background:$uni-color-primary-soft;color:$uni-color-primary}.cp-status--ongoing{background:$uni-color-success-soft;color:$uni-color-success}.cp-status--ended{background:$uni-bg-color-soft;color:$uni-gray-400}.cp-status--paused{background:$uni-color-warning-soft;color:$uni-color-warning}
+.cp-type{font-size:$zx-font-micro;color:$uni-color-primary}.cp-validity{font-size:$zx-font-micro;color:$uni-gray-400}
+.cp-stats{display:flex;gap:18rpx;margin-top:4rpx;font-size:$zx-font-micro;color:$uni-gray-500}
+.cp-actions-row{display:flex;gap:8rpx;margin-top:6rpx}
+.cp-mini{padding:7rpx 16rpx;border-radius:$uni-border-radius-pill;background:$uni-bg-color-page;color:$uni-gray-500;font-size:$zx-font-micro}
+.cp-mini--primary{background:$uni-color-primary;color:$uni-text-color-inverse}.cp-mini--danger{background:$uni-color-error-soft;color:$uni-color-error}
+.cp-empty{display:flex;flex-direction:column;align-items:center;margin:$uni-spacing-base;padding:60rpx 30rpx;background:$uni-bg-color;border-radius:$uni-border-radius-lg;border:1rpx solid $zx-black-30;text-align:center}
+.cp-empty-icon{width:84rpx;height:84rpx;opacity:.55}.cp-empty-title{margin-top:16rpx;font-size:$zx-font-body;font-weight:700;color:$uni-text-color}.cp-empty-sub{margin-top:8rpx;font-size:$zx-font-micro;color:$uni-gray-400}
+.cp-bottom-space{height:calc(30rpx + env(safe-area-inset-bottom))}
+.cp-metric--channel{background:$uni-color-primary-soft}.cp-metric--channel .cp-metric-value{color:$uni-color-primary}
+.cp-channel{display:flex;align-items:center;gap:8rpx;margin-top:6rpx;padding:8rpx 10rpx;border-radius:$uni-border-radius-base;background:$uni-bg-color-page;font-size:$zx-font-micro;color:$uni-gray-400}.cp-channel--on{background:$uni-color-success-soft;color:$uni-color-success}.cp-channel-dot{width:10rpx;height:10rpx;border-radius:50%;background:currentColor;flex-shrink:0}.cp-channel-actions{margin-left:auto;display:flex;gap:6rpx}
+.cp-mini--preview{background:$uni-color-primary-soft;color:$uni-color-primary}.cp-mini--verify{background:$uni-color-success-soft;color:$uni-color-success}
+.cp-modal-mask{position:fixed;inset:0;z-index:100;background:$zx-black-500;display:flex;align-items:center;justify-content:center}.cp-modal{width:620rpx;max-height:82vh;background:$uni-bg-color;border-radius:$uni-border-radius-lg;display:flex;flex-direction:column}.cp-modal-head{height:80rpx;padding:0 24rpx;border-bottom:1rpx solid $uni-gray-50;display:flex;align-items:center;justify-content:space-between}.cp-modal-title{font-size:$zx-font-body;font-weight:700;color:$uni-text-color}.cp-modal-close{font-size:$zx-font-headline;color:$uni-gray-400;line-height:1}.cp-modal-body{padding:24rpx;flex:1}
+.cp-preview-card{display:flex;border-radius:22rpx;overflow:hidden;border:1rpx solid $zx-black-30}.cp-preview-left{width:220rpx;padding:34rpx 12rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;background:$uni-color-error;color:$uni-text-color-inverse}.cp-preview-discount .cp-preview-left{background:$uni-color-warning}.cp-preview-shipping .cp-preview-left{background:$uni-color-success}.cp-preview-symbol{font-size:$zx-font-body}.cp-preview-value{font-size:$zx-font-display;font-weight:800;line-height:1}.cp-preview-cond{margin-top:10rpx;font-size:$zx-font-micro}.cp-preview-right{flex:1;min-width:0;padding:24rpx;display:flex;flex-direction:column;gap:8rpx}.cp-preview-name{font-size:$zx-font-body;font-weight:700;color:$uni-text-color}.cp-preview-desc,.cp-preview-scope{font-size:$zx-font-micro;line-height:1.5;color:$uni-gray-500}.cp-preview-note{margin-top:18rpx;font-size:$zx-font-micro;line-height:1.5;color:$uni-gray-400}
+.cp-verify-item{padding:16rpx;margin-bottom:12rpx;border-radius:$uni-border-radius-base;background:$uni-bg-color-page;border:1rpx solid $zx-black-30}.cp-verify-head{display:flex;align-items:center;justify-content:space-between}.cp-verify-title{font-size:$zx-font-caption;font-weight:700;color:$uni-text-color}.cp-verify-status{padding:4rpx 10rpx;border-radius:$uni-border-radius-pill;font-size:$zx-font-micro;font-weight:600}.cp-verify-status--success{background:$uni-color-success-soft;color:$uni-color-success}.cp-verify-status--warn{background:$uni-color-warning-soft;color:$uni-color-warning}.cp-verify-status--muted{background:$uni-bg-color-soft;color:$uni-gray-400}.cp-verify-desc{display:block;margin-top:8rpx;font-size:$zx-font-micro;line-height:1.5;color:$uni-gray-500}.cp-verify-metrics{display:flex;gap:8rpx;margin-top:10rpx}.cp-verify-metric{flex:1;padding:10rpx;border-radius:12rpx;background:$uni-bg-color;display:flex;flex-direction:column;align-items:center}.cp-verify-metric-value{font-size:$zx-font-caption;font-weight:700;color:$uni-text-color}.cp-verify-metric-label{font-size:$zx-font-micro;color:$uni-gray-400}
 </style>

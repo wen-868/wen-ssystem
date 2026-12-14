@@ -112,8 +112,13 @@ const notificationsApi = {
     const res: any = await get('/admin/notifications', query)
     const raw = res?.result ?? res
     const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    const items = rows.map(normalizeItem)
+    // 后端部分版本会忽略 type 参数，前端按归一后的分类再过滤一次，避免业务事件混入消息中心
+    const filtered = params?.type && params.type !== 'all'
+      ? items.filter((item) => item.type === params.type)
+      : items
     return {
-      list: rows.map(normalizeItem),
+      list: filtered,
       total: Number(raw?.total ?? rows.length),
       page: Number(raw?.page ?? query.page),
       pageSize: Number(raw?.pageSize ?? query.pageSize),
@@ -126,7 +131,8 @@ const notificationsApi = {
    * GET /admin/notifications/:id
    */
   async detail(id: number): Promise<NotificationItem> {
-    const res: any = await get(`/admin/notifications/${id}`)
+    // 已删除的消息返回 404 时由详情页直接回列表，不弹全局错误提示
+    const res: any = await get(`/admin/notifications/${id}`, undefined, { silent: true })
     const raw = res?.result ?? res
     return normalizeItem(raw)
   },

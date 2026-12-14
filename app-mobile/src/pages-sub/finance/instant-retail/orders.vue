@@ -86,8 +86,28 @@
           </text>
           <text class="delivery-address" v-if="item.address">{{ item.address }}</text>
         </view>
+        <view class="order-detail-inline" v-if="detailNo === item.orderNo">
+          <text class="detail-line">平台：{{ item.platformText || item.platform }}</text>
+          <text class="detail-line">金额：¥{{ Number(item.totalAmount || 0).toFixed(2) }}</text>
+          <text class="detail-line">收件人：{{ item.customerName || '—' }} {{ item.customerPhone || '' }}</text>
+          <text class="detail-line">地址：{{ item.address || '—' }}</text>
+          <text class="detail-line" v-if="item.remark">备注：{{ item.remark }}</text>
+        </view>
+        <view class="reject-inline" v-if="rejectNo === item.orderNo">
+          <input
+            class="reject-input"
+            v-model="rejectReasonInput"
+            type="text"
+            placeholder="请输入拒单原因"
+            @confirm="confirmRejectOrder(item)"
+          />
+          <view class="reject-actions">
+            <button class="action-btn primary-btn" @tap="confirmRejectOrder(item)">确认拒单</button>
+            <button class="action-btn outline-btn" @tap="cancelReject">取消</button>
+          </view>
+        </view>
         <view class="card-actions">
-          <button class="action-btn outline-btn" @tap="viewDetail(item)">订单详情</button>
+          <button class="action-btn outline-btn" @tap="viewDetail(item)">{{ detailNo === item.orderNo ? '收起详情' : '订单详情' }}</button>
           <button class="action-btn primary-btn" v-if="canAccept(item)" @tap="acceptOrder(item)">接单</button>
           <button class="action-btn primary-btn" v-if="canShip(item)" @tap="shipOrder(item)">发货</button>
           <button class="action-btn danger-btn" v-if="canAccept(item)" @tap="rejectOrder(item)">拒单</button>
@@ -209,78 +229,63 @@ function clearSearch() { searchForm.keyword = ''; loadOrders() }
 function switchPlatform(val: string) { activePlatform.value = val; refreshCounts() }
 function switchTab(val: string) { activeTab.value = val; refreshCounts() }
 
+const detailNo = ref('')
+const rejectNo = ref('')
+const rejectReasonInput = ref('')
+
 function viewDetail(item: RetailOrder) {
-  const lines = [
-    `订单号：${item.orderNo}`,
-    `平台：${item.platformText || item.platform}`,
-    `金额：¥${Number(item.totalAmount || 0).toFixed(2)}`,
-    `收件人：${item.customerName || '—'} ${item.customerPhone || ''}`,
-    `地址：${item.address || '—'}`,
-    item.remark ? `备注：${item.remark}` : '',
-  ].filter(Boolean).join('\n')
-  uni.showModal({ title: '订单详情', content: lines, showCancel: false })
+  detailNo.value = detailNo.value === item.orderNo ? '' : item.orderNo
 }
 
-function acceptOrder(item: RetailOrder) {
-  uni.showModal({
-    title: '确认接单',
-    content: `确认接收订单 ${item.orderNo}？`,
-    success: async (res) => {
-      if (!res.confirm) return
-      uni.showLoading({ title: '提交中...' })
-      try {
-        await instantRetailApi.confirmOrder(item.orderNo)
-        uni.hideLoading()
-        uni.showToast({ title: '已接单', icon: 'success' })
-        await loadOrders()
-      } catch (err: any) {
-        uni.hideLoading()
-        uni.showToast({ title: err?.message || '接单失败', icon: 'none' })
-      }
-    }
-  })
+async function acceptOrder(item: RetailOrder) {
+  uni.showLoading({ title: '提交中...' })
+  try {
+    await instantRetailApi.confirmOrder(item.orderNo)
+    uni.hideLoading()
+    uni.showToast({ title: '已接单', icon: 'success' })
+    await loadOrders()
+  } catch (err: any) {
+    uni.hideLoading()
+    uni.showToast({ title: err?.message || '接单失败', icon: 'none' })
+  }
 }
 
 function rejectOrder(item: RetailOrder) {
-  uni.showModal({
-    title: '拒单',
-    content: `确认拒绝订单 ${item.orderNo}？请填写拒单原因`,
-    editable: true,
-    placeholderText: '请输入拒单原因',
-    success: async (res) => {
-      if (!res.confirm) return
-      uni.showLoading({ title: '提交中...' })
-      try {
-        await instantRetailApi.cancelOrder(item.orderNo, (res.content || '').trim() || '商家拒单')
-        uni.hideLoading()
-        uni.showToast({ title: '已拒单', icon: 'none' })
-        await loadOrders()
-      } catch (err: any) {
-        uni.hideLoading()
-        uni.showToast({ title: err?.message || '拒单失败', icon: 'none' })
-      }
-    }
-  })
+  rejectNo.value = item.orderNo
+  rejectReasonInput.value = ''
 }
 
-function shipOrder(item: RetailOrder) {
-  uni.showModal({
-    title: '确认发货',
-    content: '确认商品已出库配送？',
-    success: async (res) => {
-      if (!res.confirm) return
-      uni.showLoading({ title: '提交中...' })
-      try {
-        await instantRetailApi.updateOrderStatus(item.orderNo, 'SHIPPING')
-        uni.hideLoading()
-        uni.showToast({ title: '已发货', icon: 'success' })
-        await loadOrders()
-      } catch (err: any) {
-        uni.hideLoading()
-        uni.showToast({ title: err?.message || '发货失败', icon: 'none' })
-      }
-    }
-  })
+function cancelReject() {
+  rejectNo.value = ''
+  rejectReasonInput.value = ''
+}
+
+async function confirmRejectOrder(item: RetailOrder) {
+  uni.showLoading({ title: '提交中...' })
+  try {
+    await instantRetailApi.cancelOrder(item.orderNo, rejectReasonInput.value.trim() || '商家拒单')
+    uni.hideLoading()
+    rejectNo.value = ''
+    rejectReasonInput.value = ''
+    uni.showToast({ title: '已拒单', icon: 'none' })
+    await loadOrders()
+  } catch (err: any) {
+    uni.hideLoading()
+    uni.showToast({ title: err?.message || '拒单失败', icon: 'none' })
+  }
+}
+
+async function shipOrder(item: RetailOrder) {
+  uni.showLoading({ title: '提交中...' })
+  try {
+    await instantRetailApi.updateOrderStatus(item.orderNo, 'SHIPPING')
+    uni.hideLoading()
+    uni.showToast({ title: '已发货', icon: 'success' })
+    await loadOrders()
+  } catch (err: any) {
+    uni.hideLoading()
+    uni.showToast({ title: err?.message || '发货失败', icon: 'none' })
+  }
 }
 
 async function loadOrders() {
@@ -302,23 +307,23 @@ onMounted(() => { loadOrders() })
 </script>
 
 <style lang="scss" scoped>
-.instant-retail-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.instant-retail-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
 .search-input-wrap {
   display: flex; align-items: center;
   height: 72rpx; background: $uni-bg-color-page;
   border-radius: 36rpx; padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .platform-bar {
   display: flex; background: $uni-bg-color;
   padding: 0 16rpx 16rpx; gap: 8rpx;
@@ -330,7 +335,7 @@ onMounted(() => { loadOrders() })
 }
 .platform-item--active { background: $uni-color-primary-soft; }
 .platform-item--active .platform-text { color: $uni-color-primary; font-weight: 600; }
-.platform-text { font-size: 22rpx; color: $uni-gray-500; }
+.platform-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .tab-bar {
   display: flex; background: $uni-bg-color;
   padding: 0 8rpx 16rpx; gap: 4rpx;
@@ -342,11 +347,11 @@ onMounted(() => { loadOrders() })
   gap: 6rpx; position: relative;
 }
 .tab-item--active .tab-text { color: $uni-color-primary; font-weight: 600; }
-.tab-text { font-size: 24rpx; color: $uni-gray-500; }
+.tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .tab-count {
   min-width: 32rpx; height: 32rpx;
   background: $uni-color-error; color: $uni-text-color-inverse;
-  border-radius: 16rpx; font-size: 20rpx;
+  border-radius: 16rpx; font-size: $zx-font-micro;
   display: flex; align-items: center; justify-content: center;
   padding: 0 8rpx;
 }
@@ -370,8 +375,8 @@ onMounted(() => { loadOrders() })
 .plat--douyin .plat-text { color: $uni-color-purple; }
 .plat--other { background: $uni-bg-color-grey; }
 .plat--other .plat-text { color: $uni-gray-500; }
-.plat-text { font-size: 20rpx; font-weight: 600; }
-.order-status { font-size: 24rpx; font-weight: 600; }
+.plat-text { font-size: $zx-info-label-font; font-weight: $zx-info-weight; }
+.order-status { font-size: $zx-info-label-font; font-weight: $zx-info-weight; }
 .status--pending { color: $uni-color-warning; }
 .status--accepted { color: $uni-color-primary; }
 .status--shipping { color: $uni-color-success; }
@@ -382,8 +387,8 @@ onMounted(() => { loadOrders() })
   display: flex; justify-content: space-between;
   margin-bottom: $uni-spacing-sm;
 }
-.order-no { font-size: 24rpx; color: $uni-gray-500; }
-.order-time { font-size: 22rpx; color: $uni-gray-400; }
+.order-no { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-500; }
+.order-time { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
 .goods-list { display: flex; flex-direction: column; gap: $uni-spacing-sm; }
 .goods-item { display: flex; align-items: center; gap: $uni-spacing-sm; }
 .goods-img {
@@ -393,24 +398,24 @@ onMounted(() => { loadOrders() })
 .goods-img--placeholder {
   display: flex; align-items: center; justify-content: center;
 }
-.goods-img-text { font-size: 32rpx; color: $uni-gray-300; }
+.goods-img-text { font-size: $zx-font-subtitle; color: $uni-gray-300; }
 .goods-info { flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
-.goods-name { font-size: 26rpx; color: $uni-gray-700; line-height: 1.3; }
+.goods-name { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; line-height: 1.35; }
 .goods-price-wrap {
   display: flex; flex-direction: column;
   align-items: flex-end; gap: 4rpx;
 }
-.goods-price { font-size: 26rpx; color: $uni-gray-700; font-weight: 600; }
-.goods-qty { font-size: 22rpx; color: $uni-gray-400; }
+.goods-price { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
+.goods-qty { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
 .order-summary {
   display: flex; justify-content: space-between;
   align-items: center;
   margin-top: $uni-spacing-sm; padding-top: $uni-spacing-sm;
   border-top: 1rpx dashed $uni-gray-100;
 }
-.summary-text { font-size: 24rpx; color: $uni-gray-400; }
-.summary-total { font-size: 24rpx; color: $uni-gray-500; }
-.total-price { font-size: 30rpx; color: $uni-color-error; font-weight: 700; }
+.summary-text { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
+.summary-total { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-500; }
+.total-price { font-size: $zx-card-value-font; font-weight: $zx-info-weight; color: $uni-color-error; }
 .card-footer {
   padding: $uni-spacing-sm $uni-spacing-base;
   background: $uni-gray-50;
@@ -418,11 +423,11 @@ onMounted(() => { loadOrders() })
   gap: $uni-spacing-xs;
 }
 .delivery-info {
-  font-size: 24rpx; color: $uni-gray-700;
+  font-size: $zx-font-caption; color: $uni-gray-700;
   display: flex; align-items: center; gap: $uni-spacing-xs;
 }
-.delivery-icon { font-size: 24rpx; color: $uni-color-primary; }
-.delivery-address { font-size: 22rpx; color: $uni-gray-400; line-height: 1.4; }
+.delivery-icon { font-size: $zx-font-caption; color: $uni-color-primary; }
+.delivery-address { font-size: $zx-font-caption; color: $uni-gray-400; line-height: 1.4; }
 .card-actions {
   padding: $uni-spacing-sm $uni-spacing-base;
   display: flex; justify-content: flex-end; gap: $uni-spacing-sm;
@@ -430,7 +435,7 @@ onMounted(() => { loadOrders() })
 }
 .action-btn {
   height: 60rpx; padding: 0 28rpx;
-  border-radius: 30rpx; font-size: 24rpx;
+  border-radius: 30rpx; font-size: $zx-font-caption;
   display: flex; align-items: center; justify-content: center;
   border: none;
 }
@@ -438,15 +443,38 @@ onMounted(() => { loadOrders() })
 .primary-btn { background: $uni-color-primary; color: $uni-text-color-inverse; }
 .danger-btn { background: $uni-color-error-soft; color: $uni-color-error; }
 .action-btn::after { border: none; }
+.order-detail-inline {
+  display: flex; flex-direction: column; gap: 6rpx;
+  margin: 0 $uni-spacing-base $uni-spacing-sm;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: $uni-bg-color-page;
+}
+.detail-line { font-size: $zx-font-caption; color: $uni-gray-500; }
+.reject-inline {
+  margin: 0 $uni-spacing-base $uni-spacing-sm;
+  padding: 16rpx;
+  border-radius: 12rpx;
+  background: $uni-color-error-soft;
+}
+.reject-input {
+  height: 64rpx; padding: 0 20rpx;
+  border-radius: 32rpx;
+  background: $uni-bg-color;
+  font-size: $zx-font-caption;
+}
+.reject-actions {
+  display: flex; gap: $uni-spacing-sm; margin-top: $uni-spacing-sm;
+}
 .empty-state {
   display: flex; flex-direction: column;
   align-items: center; padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .empty-retry {
   margin-top: $uni-spacing-md; padding: 0 $uni-spacing-lg; height: 64rpx; line-height: 64rpx;
-  border-radius: 32rpx; font-size: 26rpx;
+  border-radius: 32rpx; font-size: $zx-font-body;
   background: $uni-bg-color; color: $uni-color-primary;
   border: 1rpx solid $uni-color-primary;
 }

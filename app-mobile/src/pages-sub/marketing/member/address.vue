@@ -314,22 +314,14 @@ async function saveAddress() {
 }
 
 // 删除地址
-function deleteAddress(item: AddressInfo) {
-  uni.showModal({
-    title: '确认删除',
-    content: '确定要删除该收货地址吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await addressApi.delete(item.id)
-          uni.showToast({ title: '删除成功', icon: 'success' })
-          loadAddresses()
-        } catch (err) {
-          console.error('删除地址失败:', err)
-        }
-      }
-    }
-  })
+async function deleteAddress(item: AddressInfo) {
+  try {
+    await addressApi.delete(item.id)
+    uni.showToast({ title: '删除成功', icon: 'success' })
+    loadAddresses()
+  } catch (err) {
+    console.error('删除地址失败:', err)
+  }
 }
 
 // 设为默认
@@ -352,8 +344,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .address-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-  padding-bottom: 160rpx;
+  background: transparent;padding-bottom: 160rpx;
 }
 
 .page-header {
@@ -363,7 +354,7 @@ onMounted(() => {
 }
 
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -392,13 +383,13 @@ onMounted(() => {
 }
 
 .address-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .address-mobile {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -409,7 +400,7 @@ onMounted(() => {
 }
 
 .default-text {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-color-primary;
 }
 
@@ -418,7 +409,7 @@ onMounted(() => {
 }
 
 .detail-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   line-height: 1.5;
 }
@@ -449,7 +440,7 @@ onMounted(() => {
 }
 
 .action-icon {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -458,7 +449,7 @@ onMounted(() => {
 }
 
 .action-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
@@ -491,19 +482,19 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-xs;
 }
 
 .empty-desc {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 
@@ -520,15 +511,11 @@ onMounted(() => {
   border: 4rpx solid $uni-gray-200;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
+  animation: zxSpin 0.8s linear infinite;
 }
 
 .loading-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   margin-top: $uni-spacing-md;
 }
@@ -549,7 +536,7 @@ onMounted(() => {
   height: 88rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 44rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
   display: flex;
@@ -564,12 +551,12 @@ onMounted(() => {
 }
 
 .add-icon {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 400;
 }
 
 .add-text {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
 }
 
 .safe-bottom {
@@ -608,13 +595,13 @@ onMounted(() => {
 }
 
 .edit-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .edit-close {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-400;
   line-height: 1;
 }
@@ -639,7 +626,7 @@ onMounted(() => {
 }
 
 .form-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   margin-bottom: $uni-spacing-sm;
   display: block;
@@ -647,7 +634,7 @@ onMounted(() => {
 
 .form-item--switch .form-label {
   margin-bottom: 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -670,7 +657,7 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: 0 $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -681,14 +668,14 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
 
 .input-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .switch-btn {
@@ -725,7 +712,7 @@ onMounted(() => {
 }
 
 .error-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
 }
 
@@ -741,7 +728,7 @@ onMounted(() => {
   height: 88rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 44rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
   display: flex;

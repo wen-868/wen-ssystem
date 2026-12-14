@@ -17,20 +17,30 @@
           <view class="gt-act" v-if="!coEdit" @tap="startCoEdit"><text>修改</text></view>
         </view>
 
-        <view class="f-row">
-          <text class="f-label">公司名称</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.companyName" placeholder="请输入营业执照全称" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyName }">{{ company.companyName || '请输入营业执照全称' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">公司简称</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.companyShortName" placeholder="用于单据抬头" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyShortName }">{{ company.companyShortName || '用于单据抬头' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">税号</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.taxNo" placeholder="统一社会信用代码" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !taxNoView }">{{ taxNoView || '统一社会信用代码' }}</text>
+        <view class="co-identity">
+          <view class="co-logo" :class="{ 'co-logo--edit': coEdit }" @tap="onLogoClick">
+            <image class="co-logo-img" :src="companyLogo" mode="aspectFit" />
+            <view class="co-logo-mask" v-if="coEdit">
+              <text class="co-logo-plus">+</text>
+            </view>
+          </view>
+          <view class="co-identity-main">
+            <view class="f-row">
+              <text class="f-label">公司名称</text>
+              <input v-if="coEdit" class="f-inp" v-model="company.companyName" placeholder="请输入营业执照全称" placeholder-class="f-ph" />
+              <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyName }">{{ company.companyName || '请输入营业执照全称' }}</text>
+            </view>
+            <view class="f-row">
+              <text class="f-label">公司简称</text>
+              <input v-if="coEdit" class="f-inp" v-model="company.companyShortName" placeholder="用于单据抬头" placeholder-class="f-ph" />
+              <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyShortName }">{{ company.companyShortName || '用于单据抬头' }}</text>
+            </view>
+            <view class="f-row">
+              <text class="f-label">税号</text>
+              <input v-if="coEdit" class="f-inp" v-model="company.taxNo" placeholder="统一社会信用代码" placeholder-class="f-ph" />
+              <text v-else class="f-val" :class="{ 'f-val--ph': !taxNoView }">{{ taxNoView || '统一社会信用代码' }}</text>
+            </view>
+          </view>
         </view>
         <view class="f-row">
           <text class="f-label">法人代表</text>
@@ -51,6 +61,22 @@
           <text class="f-label">注册地址</text>
           <input v-if="coEdit" class="f-inp" v-model="company.address" placeholder="营业执照登记地址" placeholder-class="f-ph" />
           <text v-else class="f-val" :class="{ 'f-val--ph': !company.address }">{{ company.address || '营业执照登记地址' }}</text>
+        </view>
+
+        <!-- 收款账号（企业微信/支付宝收款账号，编辑态可维护） -->
+        <view class="pd-gtitle pd-gtitle--sub">
+          <view class="gt-bar"></view>
+          <text>收款账号</text>
+        </view>
+        <view class="f-row">
+          <text class="f-label">微信支付</text>
+          <input v-if="coEdit" class="f-inp" v-model="payAccounts.wechat" placeholder="请输入微信支付收款账号" placeholder-class="f-ph" />
+          <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.wechat }">{{ payAccounts.wechat || '未填写' }}</text>
+        </view>
+        <view class="f-row">
+          <text class="f-label">支付宝支付</text>
+          <input v-if="coEdit" class="f-inp" v-model="payAccounts.alipay" placeholder="请输入支付宝收款账号" placeholder-class="f-ph" />
+          <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.alipay }">{{ payAccounts.alipay || '未填写' }}</text>
         </view>
 
         <!-- 收款银行卡（对齐原稿：编辑态可增加/删除，操作走真实接口） -->
@@ -178,7 +204,81 @@ import { usePermissionGate } from '@/composables/usePermissionGate'
 const { canEntry } = usePermissionGate()
 import { sysConfigApi, type TenantInfo } from '@/api/modules/sys-config'
 
-function goBack() { uni.navigateBack() }
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) {
+    uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/home/home' }) })
+  } else {
+    // 直接打开/刷新的页面没有上一页，回到经营首页，避免返回键无响应
+    uni.reLaunch({ url: '/pages/home/home' })
+  }
+}
+
+// 公司 LOGO：企业信息接口暂无 logo 字段，先保存本机并在编辑态支持替换
+const COMPANY_LOGO_STORAGE_KEY = '{{SECRET_u5m2hs8n}}-logo'
+function loadCompanyLogo(): string {
+  try {
+    const saved = uni.getStorageSync(COMPANY_LOGO_STORAGE_KEY)
+    return typeof saved === 'string' && saved ? saved : '/static/logo.png'
+  } catch {
+    return '/static/logo.png'
+  }
+}
+function saveCompanyLogo(path: string) {
+  try { uni.setStorageSync(COMPANY_LOGO_STORAGE_KEY, path) } catch { /* 本机保存失败不阻断编辑 */ }
+}
+const companyLogo = ref(loadCompanyLogo())
+let logoSnap = companyLogo.value
+
+// 微信/支付宝收款账号：企业信息接口暂无对应字段，先保存本机
+const PAY_ACCOUNTS_STORAGE_KEY = '{{SECRET_u5m2hs8n}}-pay-accounts'
+interface PayAccounts { wechat: string; alipay: string }
+function loadPayAccounts(): PayAccounts {
+  try {
+    const saved = uni.getStorageSync(PAY_ACCOUNTS_STORAGE_KEY)
+    if (saved && typeof saved === 'object') {
+      return {
+        wechat: typeof saved.wechat === 'string' ? saved.wechat : '',
+        alipay: typeof saved.alipay === 'string' ? saved.alipay : '',
+      }
+    }
+  } catch { /* 本机读取失败时回退为空 */ }
+  return { wechat: '', alipay: '' }
+}
+function savePayAccounts(value: PayAccounts) {
+  try { uni.setStorageSync(PAY_ACCOUNTS_STORAGE_KEY, value) } catch { /* 本机保存失败不阻断编辑 */ }
+}
+const payAccounts = reactive<PayAccounts>(loadPayAccounts())
+const payAccountsSnap = ref<PayAccounts>({ ...payAccounts })
+
+function onLogoClick() {
+  if (!coEdit.value) return
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: async (res) => {
+      const path = res.tempFilePaths?.[0]
+      if (!path) return
+      let next = path
+      // #ifdef H5
+      try {
+        const blob = await fetch(path).then((r) => r.blob())
+        next = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result || path))
+          reader.onerror = reject
+          reader.readAsDataURL(blob)
+        })
+      } catch {
+        next = path
+      }
+      // #endif
+      companyLogo.value = next
+      coDirty.value = true
+    },
+  })
+}
 
 const loading = ref(false)
 const list = ref<StoreInfo[]>([])
@@ -259,20 +359,13 @@ async function confirmBankAdd() {
 
 async function removeBank(b: CompanyBankAccount) {
   if (!b.id) return
-  uni.showModal({
-    title: '删除银行卡',
-    content: `确认删除「${b.bankName || '未命名账户'}」？`,
-    success: async (m) => {
-      if (!m.confirm) return
-      try {
-        await bankAccountsApi.close(b.id!)
-        uni.showToast({ title: '已删除', icon: 'success' })
-        loadCompanyBanks()
-      } catch (err: any) {
-        uni.showToast({ title: err?.message || '删除失败', icon: 'none' })
-      }
-    },
-  })
+  try {
+    await bankAccountsApi.close(b.id)
+    uni.showToast({ title: '已删除', icon: 'success' })
+    loadCompanyBanks()
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '删除失败', icon: 'none' })
+  }
 }
 
 // —— 公司信息编辑（对齐原稿：修改进入行内编辑，头部徽标 已保存/编辑中/未保存） ——
@@ -282,15 +375,20 @@ const coSnap = ref<TenantInfo | null>(null)
 const savingCompany = ref(false)
 
 watch(company, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
+watch(payAccounts, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
 
 function startCoEdit() {
   coSnap.value = { ...company.value }
+  logoSnap = companyLogo.value
+  payAccountsSnap.value = { ...payAccounts }
   coEdit.value = true
   coDirty.value = false
 }
 
 function cancelCoEdit() {
   if (coSnap.value) company.value = { ...coSnap.value }
+  companyLogo.value = logoSnap
+  Object.assign(payAccounts, payAccountsSnap.value)
   coEdit.value = false
   coDirty.value = false
 }
@@ -315,6 +413,8 @@ async function saveCompany() {
     })
     coEdit.value = false
     coDirty.value = false
+    saveCompanyLogo(companyLogo.value)
+    savePayAccounts({ ...payAccounts })
     await loadCompany()
     uni.showToast({ title: '公司信息已保存', icon: 'success' })
   } catch (err: any) {
@@ -360,14 +460,13 @@ onShow(() => {
 <style lang="scss" scoped>
 .stores-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-  padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
+  background: transparent;padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
 }
 .content-inner { padding: 14rpx 20rpx 40rpx; }
 
 /* 头部状态徽标（对齐原稿 hd-status） */
 .hd-status {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   padding: 6rpx 20rpx;
   border-radius: $uni-border-radius-pill;
@@ -387,7 +486,7 @@ onShow(() => {
   align-items: center;
   gap: 14rpx;
   padding: 24rpx 32rpx 16rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-gray-600;
 }
@@ -400,7 +499,7 @@ onShow(() => {
 }
 .gt-act {
   margin-left: auto;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-color-primary;
   padding: 6rpx 20rpx;
@@ -409,6 +508,64 @@ onShow(() => {
 }
 
 /* 字段行（对齐原稿 f-row：只读值 / 行内输入） */
+.co-identity {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  padding: 20rpx 32rpx 0;
+}
+
+.co-logo {
+  position: relative;
+  width: 200rpx;
+  height: 200rpx;
+  flex-shrink: 0;
+  border-radius: $uni-border-radius-base;
+  background: $uni-bg-color-page;
+  border: 1rpx solid $uni-border-color-light;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.co-logo-img {
+  width: 100%;
+  height: 100%;
+}
+
+.co-logo-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(0, 0, 0, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.co-logo-plus {
+  font-size: $zx-icon-lg;
+  line-height: 1;
+  font-weight: 300;
+  color: #fff;
+}
+
+.co-identity-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.co-identity-main .f-row {
+  padding-left: 0;
+  padding-right: 0;
+  gap: 12rpx;
+}
+
+.co-identity-main .f-label {
+  width: 120rpx;
+}
+
 .f-row {
   display: flex;
   align-items: center;
@@ -419,14 +576,14 @@ onShow(() => {
 .f-row:last-child { border-bottom: none; }
 .f-label {
   width: 176rpx;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   flex-shrink: 0;
 }
 .f-val {
   flex: 1;
   min-width: 0;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
   word-break: break-all;
@@ -436,7 +593,7 @@ onShow(() => {
   flex: 1;
   min-width: 0;
   height: 60rpx;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
   background: $uni-bg-color-page;
@@ -454,17 +611,17 @@ onShow(() => {
   border-bottom: 1rpx solid $uni-border-color-light;
 }
 .bank-row:last-child { border-bottom: none; }
-.bank-name { font-size: 27rpx; font-weight: 600; color: $uni-text-color; }
-.bank-no { font-size: 24rpx; color: $uni-gray-500; font-family: 'SF Mono', 'Fira Code', monospace; }
-.bank-owner { font-size: 22rpx; color: $uni-gray-400; }
+.bank-name { font-size: $zx-font-body; font-weight: 600; color: $uni-text-color; }
+.bank-no { font-size: $zx-font-caption; color: $uni-gray-500; font-family: 'SF Mono', 'Fira Code', monospace; }
+.bank-owner { font-size: $zx-font-caption; color: $uni-gray-400; }
 .bank-empty { padding: 20rpx 32rpx; }
-.bank-empty-text { font-size: 24rpx; color: $uni-gray-400; }
+.bank-empty-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .bank-line { display: flex; align-items: center; justify-content: space-between; }
-.bank-del { font-size: 24rpx; font-weight: 600; color: $uni-color-error; padding: 4rpx 12rpx; }
+.bank-del { font-size: $zx-font-caption; font-weight: 600; color: $uni-color-error; padding: 4rpx 12rpx; }
 .bank-add { border-top: 1rpx solid $uni-border-color-light; background: $uni-bg-color-page; }
 .bank-add .f-row { border-bottom: none; padding: 16rpx 32rpx; }
 .bank-add-btns { display: flex; gap: 16rpx; padding: 16rpx 32rpx 24rpx; }
-.bank-add-btns .ab-btn { height: 68rpx; font-size: 26rpx; }
+.bank-add-btns .ab-btn { height: 68rpx; font-size: $zx-font-body; }
 
 /* 统计 */
 .sum-row { display: flex; gap: 16rpx; margin-bottom: $uni-spacing-base; }
@@ -475,8 +632,8 @@ onShow(() => {
   padding: 20rpx 24rpx;
   box-shadow: $uni-shadow-card-sm;
 }
-.sum-lb { font-size: 21rpx; color: $uni-gray-500; margin-bottom: 6rpx; display: block; }
-.sum-vl { font-size: 32rpx; font-weight: 700; letter-spacing: -0.3px; color: $uni-text-color; }
+.sum-lb { font-size: $zx-font-caption; color: $uni-gray-500; margin-bottom: 6rpx; display: block; }
+.sum-vl { font-size: $zx-font-subtitle; font-weight: 700; letter-spacing: -0.3px; color: $uni-text-color; }
 .sum-vl--blue { color: $uni-color-primary; }
 .sum-vl--teal { color: $zx-warehouse; }
 
@@ -485,7 +642,7 @@ onShow(() => {
 .sub-tab {
   flex: 1;
   padding: 16rpx 0;
-  font-size: 27rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   font-weight: 600;
   text-align: center;
@@ -520,11 +677,11 @@ onShow(() => {
 }
 .stc-ico--store { background: $zx-badge-warning-strong; }
 .stc-ico--wh { background: $zx-warehouse; }
-.stc-ico-text { font-size: 34rpx; font-weight: 700; color: $uni-text-color-inverse; }
+.stc-ico-text { font-size: $zx-font-title; font-weight: 700; color: $uni-text-color-inverse; }
 .stc-main { flex: 1; min-width: 0; }
 .stc-t { display: flex; align-items: center; gap: 12rpx; margin-bottom: 6rpx; }
 .stc-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-text-color;
   flex: 1;
@@ -534,7 +691,7 @@ onShow(() => {
   white-space: nowrap;
 }
 .ty-badge {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
@@ -543,11 +700,11 @@ onShow(() => {
 }
 .ty-store { background: $zx-badge-warning-strong; }
 .ty-wh { background: $zx-warehouse; }
-.stc-sub { font-size: 24rpx; color: $uni-gray-600; margin-bottom: 4rpx; }
-.stc-sub--addr { font-size: 23rpx; color: $uni-gray-400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stc-sub { font-size: $zx-font-caption; color: $uni-gray-600; margin-bottom: 4rpx; }
+.stc-sub--addr { font-size: $zx-font-caption; color: $uni-gray-400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stc-tags { display: flex; gap: 10rpx; flex-wrap: wrap; margin-top: 10rpx; }
 .stc-tag {
-  font-size: 21rpx;
+  font-size: $zx-font-caption;
   padding: 4rpx 14rpx;
   border-radius: $uni-border-radius-pill;
   background: $uni-bg-color-page;
@@ -559,7 +716,7 @@ onShow(() => {
 .stc-tag--off { background: $uni-gray-100; color: $uni-gray-400; }
 
 .empty { padding: 80rpx 40rpx; text-align: center; }
-.empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 
 /* 底部操作栏（对齐原稿 act-bar） */
 .act-bar {
@@ -583,7 +740,7 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 .ab-btn--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }

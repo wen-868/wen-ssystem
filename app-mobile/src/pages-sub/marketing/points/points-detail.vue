@@ -134,8 +134,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .points-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .search-bar {
   padding: 16rpx 24rpx;
@@ -153,24 +152,24 @@ onMounted(() => {
 }
 
 .search-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-400;
   margin-right: 12rpx;
 }
 
 .search-input {
   flex: 1;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
 .search-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .search-clear {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-300;
   padding: 4rpx;
 }
@@ -186,7 +185,7 @@ onMounted(() => {
   flex: 1;
   padding: 24rpx 0;
   text-align: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   position: relative;
 }
@@ -238,7 +237,7 @@ onMounted(() => {
 
 .icon-earn text {
   color: $uni-color-success;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -248,7 +247,7 @@ onMounted(() => {
 
 .icon-spend text {
   color: $uni-color-warning;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -258,7 +257,7 @@ onMounted(() => {
 
 .icon-expire text {
   color: $uni-color-error;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -274,13 +273,13 @@ onMounted(() => {
 }
 
 .record-type {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .record-time {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -290,12 +289,12 @@ onMounted(() => {
 }
 
 .record-member {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
 .record-reason {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: 4rpx;
 }
@@ -305,7 +304,7 @@ onMounted(() => {
 }
 
 .points-value {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -329,13 +328,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 

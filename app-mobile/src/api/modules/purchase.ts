@@ -130,16 +130,21 @@ export const purchaseApi = {
     }
   },
 
-  async getOrderById(id: number): Promise<PurchaseOrder> {
-    return get(`/admin/purchase-orders/${id}`)
+  async getOrderByNo(orderNo: string): Promise<PurchaseOrder> {
+    return get(`/admin/purchase-orders/${encodeURIComponent(orderNo)}`)
   },
 
   async createOrder(data: Partial<PurchaseOrder>): Promise<PurchaseOrder> {
     return post('/admin/purchase-orders', data)
   },
 
-  async updateOrder(id: number, data: Partial<PurchaseOrder>): Promise<PurchaseOrder> {
-    return put(`/admin/purchase-orders/${id}`, data)
+  async updateOrder(orderNo: string, data: any): Promise<PurchaseOrder> {
+    return put(`/admin/purchase-orders/${encodeURIComponent(orderNo)}`, data)
+  },
+
+  /** 采购订单直接入库（POST /admin/purchase-orders/:orderNo/in-stock） */
+  async inStockOrder(orderNo: string, data: any): Promise<any> {
+    return post(`/admin/purchase-orders/${encodeURIComponent(orderNo)}/in-stock`, data)
   },
 
   async getInStockList(query: InStockQuery): Promise<InStockListResponse> {
@@ -174,9 +179,8 @@ export const purchaseApi = {
     }
   },
 
-  async getInStockById(id: number): Promise<InStockRecord> {
-    // R94-03：原 /admin/purchase-orders/in-stock/:id 不存在，改为 /admin/purchase-in-stocks/:stockNo
-    return get(`/admin/purchase-in-stocks/${id}`)
+  async getInStockByNo(stockNo: string): Promise<InStockRecord> {
+    return get(`/admin/purchase-in-stocks/${encodeURIComponent(stockNo)}`)
   },
 
   async createInStock(data: CreatePurchaseInStockPayload): Promise<InStockRecord> {

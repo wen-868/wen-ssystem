@@ -67,8 +67,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .records-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .page-header {
   display: flex;
@@ -88,12 +87,12 @@ onMounted(() => {
 }
 
 .back-icon {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   color: $uni-gray-700;
 }
 
 .page-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -132,7 +131,7 @@ onMounted(() => {
 
 .icon-recharge text {
   color: $uni-color-success;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 
@@ -148,13 +147,13 @@ onMounted(() => {
 }
 
 .record-card-no {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .record-time {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -164,12 +163,12 @@ onMounted(() => {
 }
 
 .record-member {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
 .record-operator {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: 4rpx;
 }
@@ -179,7 +178,7 @@ onMounted(() => {
 }
 
 .amount-value {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
   color: $uni-color-success;
 }
@@ -192,13 +191,13 @@ onMounted(() => {
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   color: $uni-gray-300;
   margin-bottom: $uni-spacing-md;
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 

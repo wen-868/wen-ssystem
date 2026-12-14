@@ -1,6 +1,18 @@
 import { defineConfig } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
 import path from 'path'
+import fs from 'node:fs'
+
+// HBuilderX / Windows 下系统 %TEMP% 常被安全软件锁定，esbuild 清理临时文件会 Access denied。
+// 统一把构建临时目录落到项目内，避免系统临时目录权限问题。
+const BUILD_TMP_DIR = path.resolve(__dirname, '.tmp-build')
+try {
+  fs.mkdirSync(BUILD_TMP_DIR, { recursive: true })
+  process.env.TMP = BUILD_TMP_DIR
+  process.env.TEMP = BUILD_TMP_DIR
+} catch {
+  // 创建失败时继续使用系统临时目录
+}
 
 /** 1x1 透明GIF（base64），替代 uni-h5 默认的 shadow-grey CDN 资源，避免控制台出现 CDN 请求失败 */
 const TRANSPARENT_PIXEL =
@@ -9,6 +21,8 @@ const SHADOW_CDN_RE = /https:\/\/cdn\.dcloud\.net\.cn\/img\/shadow-grey\.png/g
 
 // API 代理目标：默认本地后端 8080；本地预览连服务器时可设 VITE_PROXY_TARGET 覆盖
 const API_PROXY_TARGET = process.env.VITE_PROXY_TARGET || 'http://localhost:8080'
+// AI 底座代理目标：默认本地 3016；前端请求 /ai-api/api/... 需剥离 /ai-api 前缀再转发到 AI 底座 /api/...
+const AI_PROXY_TARGET = process.env.VITE_AI_PROXY_TARGET || 'http://localhost:3016'
 
 export default defineConfig({
   // dev 环境 API 代理：H5 本地走查时 /api 转发到后端 8080（生产由 nginx 处理）
@@ -17,6 +31,11 @@ export default defineConfig({
       '/api': {
         target: API_PROXY_TARGET,
         changeOrigin: true,
+      },
+      '/ai-api': {
+        target: AI_PROXY_TARGET,
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/ai-api/, ''),
       },
     },
   },

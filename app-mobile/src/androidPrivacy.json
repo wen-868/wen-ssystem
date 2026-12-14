@@ -1,3 +1,52 @@
 {
-    "prompt" : "template"
+    "version" : "1",
+    "prompt" : "template",
+    "title" : "用户隐私保护提示",
+    "message" : "感谢您使用智享全链。为保障您的个人信息安全，请在使用前仔细阅读《用户协议》和《隐私政策》。我们会在您使用扫码、打印、定位、通知、语音等功能时，按必要范围申请权限并说明用途。您可以在“我的 - 关于 - 隐私与权限”中查看完整内容。",
+    "buttonAccept" : "同意并继续",
+    "buttonRefuse" : "不同意",
+    "hrefLoader" : "system",
+    "backToExit" : "false",
+    "second" : {
+        "title" : "确认提示",
+        "message" : "如您不同意《用户协议》和《隐私政策》，将无法正常使用本应用的经营管理功能。您可以退出后再次阅读并决定是否同意。",
+        "buttonAccept" : "同意并继续",
+        "buttonRefuse" : "退出应用"
+    },
+    "disagreeMode" : {
+        "support" : false,
+        "loadNativePlugins" : false,
+        "visitorEntry" : false,
+        "showAlways" : false
+    },
+    "privacyItems" : [
+        {
+            "name" : "相机",
+            "description" : "用于扫描商品条码、追溯码、优惠券码，以及拍摄商品和单据凭证。"
+        },
+        {
+            "name" : "相册与文件",
+            "description" : "用于选择商品图片、企业 LOGO、头像和单据附件。"
+        },
+        {
+            "name" : "位置信息",
+            "description" : "用于门店定位、配送范围和即时零售配置。"
+        },
+        {
+            "name" : "蓝牙",
+            "description" : "用于连接蓝牙打印机打印销售单和相关小票。"
+        },
+        {
+            "name" : "麦克风",
+            "description" : "用于 AI 经营助手语音输入和语音播报。"
+        },
+        {
+            "name" : "通知",
+            "description" : "用于订单、库存、审批和系统消息提醒。"
+        },
+        {
+            "name" : "设备信息",
+            "description" : "用于系统兼容性适配、安全审计和问题排查。"
+        }
+    ]
 }

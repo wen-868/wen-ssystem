@@ -4,14 +4,18 @@
 
     <form ref="formRef" :model="filterForm" class="filter-form">
       <view class="filter-row">
-        <view class="filter-item" @tap="chooseStartDate">
-          <text class="filter-label">开始日期</text>
-          <text class="filter-value">{{ filterForm.startDate || '请选择' }}</text>
-        </view>
-        <view class="filter-item" @tap="chooseEndDate">
-          <text class="filter-label">结束日期</text>
-          <text class="filter-value">{{ filterForm.endDate || '请选择' }}</text>
-        </view>
+        <picker mode="date" :value="filterForm.startDate" @change="onStartDateChange">
+          <view class="filter-item">
+            <text class="filter-label">开始日期</text>
+            <text class="filter-value">{{ filterForm.startDate || '请选择' }}</text>
+          </view>
+        </picker>
+        <picker mode="date" :value="filterForm.endDate" @change="onEndDateChange">
+          <view class="filter-item">
+            <text class="filter-label">结束日期</text>
+            <text class="filter-value">{{ filterForm.endDate || '请选择' }}</text>
+          </view>
+        </picker>
       </view>
       <button class="query-btn" @tap="onQuery">查询</button>
     </form>
@@ -65,7 +69,7 @@
     <view class="section">
       <view class="section-title">
         <text>出入库明细</text>
-        <text class="title-more" @tap="goDetail">查看全部</text>
+        <text class="title-more" @tap="goDetail">{{ showAllDetail ? '收起' : '查看全部' }}</text>
       </view>
       <view class="detail-list">
         <view class="detail-item" v-for="item in detailList" :key="item.id">
@@ -116,19 +120,31 @@ const summary = ref<any>({
 const rankList = ref<any[]>([])
 const detailList = ref<any[]>([])
 const trendList = ref<any[]>([])
+const showAllDetail = ref(false)
 
-function chooseStartDate() {
-  uni.showToast({ title: '日期选择', icon: 'none' })
+function onStartDateChange(e: any) {
+  filterForm.startDate = e?.detail?.value || ''
 }
-function chooseEndDate() {
-  uni.showToast({ title: '日期选择', icon: 'none' })
+function onEndDateChange(e: any) {
+  filterForm.endDate = e?.detail?.value || ''
 }
 async function onQuery() {
   await validate()
   loadReportData()
 }
-function goDetail() {
-  uni.showToast({ title: '查看全部出入库明细', icon: 'none' })
+async function goDetail() {
+  showAllDetail.value = !showAllDetail.value
+  await loadInventoryDetails(showAllDetail.value ? 100 : 20)
+}
+
+async function loadInventoryDetails(pageSize: number) {
+  detailList.value = await reportsApi.getInventoryDetail({
+    startDate: filterForm.startDate || undefined,
+    endDate: filterForm.endDate || undefined,
+    type: 'all',
+    page: 1,
+    pageSize,
+  })
 }
 
 async function loadReportData() {
@@ -149,7 +165,7 @@ async function loadReportData() {
         endDate: filterForm.endDate || undefined,
         type: 'all',
         page: 1,
-        pageSize: 20
+        pageSize: showAllDetail.value ? 100 : 20
       })
     ])
     summary.value = {
@@ -169,13 +185,13 @@ onMounted(() => { loadReportData() })
 </script>
 
 <style lang="scss" scoped>
-.inventory-reports-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.inventory-reports-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .filter-form {
   margin: $uni-spacing-sm $uni-spacing-base;
   background: $uni-bg-color;
@@ -193,14 +209,14 @@ onMounted(() => { loadReportData() })
   display: flex; flex-direction: column;
   gap: $uni-spacing-xs;
 }
-.filter-label { font-size: 22rpx; color: $uni-gray-400; }
-.filter-value { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.filter-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.filter-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .query-btn {
   width: 100%;
   height: 72rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 36rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color-inverse;
   margin-top: 16rpx;
@@ -224,15 +240,15 @@ onMounted(() => { loadReportData() })
   align-items: center;
   gap: $uni-spacing-xs;
 }
-.summary-value { font-size: 32rpx; font-weight: 700; color: $uni-gray-700; }
-.summary-label { font-size: 22rpx; color: $uni-gray-400; }
+.summary-value { font-size: $zx-font-subtitle; font-weight: 700; color: $uni-gray-700; }
+.summary-label { font-size: $zx-font-caption; color: $uni-gray-400; }
 .summary-divider {
   width: 1rpx; height: 48rpx;
   background: $uni-gray-100;
 }
 .section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -240,7 +256,7 @@ onMounted(() => { loadReportData() })
   justify-content: space-between;
   align-items: center;
 }
-.title-more { font-size: 24rpx; color: $uni-color-primary; font-weight: 400; }
+.title-more { font-size: $zx-font-caption; color: $uni-color-primary; font-weight: 400; }
 .chart-placeholder {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -252,8 +268,8 @@ onMounted(() => { loadReportData() })
   gap: $uni-spacing-sm;
   box-shadow: $uni-shadow-card-sm;
 }
-.chart-icon { font-size: 64rpx; color: $uni-gray-300; }
-.chart-text { font-size: 26rpx; color: $uni-gray-300; }
+.chart-icon { font-size: $zx-icon-lg; color: $uni-gray-300; }
+.chart-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .rank-list {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -272,7 +288,7 @@ onMounted(() => { loadReportData() })
   width: 40rpx; height: 40rpx;
   border-radius: $uni-border-radius-xs;
   display: flex; align-items: center; justify-content: center;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   background: $uni-bg-color-grey;
   color: $uni-gray-400;
@@ -288,21 +304,21 @@ onMounted(() => { loadReportData() })
   min-width: 0;
 }
 .rank-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rank-spec { font-size: 22rpx; color: $uni-gray-400; }
+.rank-spec { font-size: $zx-font-caption; color: $uni-gray-400; }
 .rank-data {
   display: flex; flex-direction: column;
   align-items: flex-end;
   gap: 4rpx;
   flex-shrink: 0;
 }
-.rank-qty { font-size: 24rpx; color: $uni-gray-500; }
-.rank-value { font-size: 26rpx; color: $uni-color-primary; font-weight: 600; }
+.rank-qty { font-size: $zx-font-caption; color: $uni-gray-500; }
+.rank-value { font-size: $zx-font-body; color: $uni-color-primary; font-weight: 600; }
 .detail-list {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -327,13 +343,13 @@ onMounted(() => { loadReportData() })
 .detail-type {
   padding: 4rpx $uni-spacing-sm;
   border-radius: $uni-border-radius-xs;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   flex-shrink: 0;
 }
 .type-in { background: $uni-color-success-soft; color: $uni-color-success; }
 .type-out { background: $uni-color-error-soft; color: $uni-color-error; }
 .detail-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -347,12 +363,12 @@ onMounted(() => { loadReportData() })
   flex-shrink: 0;
 }
 .detail-qty {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 .qty-in { color: $uni-color-success; }
 .qty-out { color: $uni-color-error; }
-.detail-date { font-size: 22rpx; color: $uni-gray-400; }
+.detail-date { font-size: $zx-font-caption; color: $uni-gray-400; }
 .safe-bottom { height: 40rpx; }
 </style>
 

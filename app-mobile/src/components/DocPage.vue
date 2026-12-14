@@ -39,7 +39,7 @@
 
         <view v-else class="doc-empty">
           <text class="doc-empty-text">暂无单据</text>
-          <text class="doc-empty-hint" v-if="pendingBackend">（后端单据接口对接中）</text>
+          <text class="doc-empty-hint" v-if="pendingBackend">（可稍后再补充）</text>
         </view>
       </scroll-view>
     </view>
@@ -136,7 +136,7 @@ function formatMoney(n: number): string {
 }
 
 .doc-title {
-  font-size: $uni-font-size-lg;
+  font-size: $zx-font-subtitle;
   font-weight: $uni-font-bold;
   color: $uni-text-color;
 }
@@ -151,7 +151,7 @@ function formatMoney(n: number): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-400;
   border-radius: $uni-border-radius-circle;
   background: $uni-bg-color-soft;
@@ -172,18 +172,18 @@ function formatMoney(n: number): string {
 }
 
 .doc-summary-count {
-  font-size: $uni-font-size-sm;
+  font-size: $zx-font-caption;
   font-weight: $uni-font-semibold;
   color: $uni-text-color-secondary;
 }
 
 .doc-summary-label {
-  font-size: $uni-font-size-xs;
+  font-size: $zx-font-caption;
   color: $uni-text-color-grey;
 }
 
 .doc-summary-amount {
-  font-size: $uni-font-size-xxl;
+  font-size: $zx-font-headline;
   font-weight: $uni-font-bold;
   color: $uni-color-primary;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -209,7 +209,7 @@ function formatMoney(n: number): string {
 }
 
 .doc-item-no {
-  font-size: $uni-font-size-base;
+  font-size: $zx-font-body;
   font-weight: $uni-font-semibold;
   color: $uni-text-color;
 }
@@ -222,12 +222,12 @@ function formatMoney(n: number): string {
 }
 
 .doc-item-date {
-  font-size: $uni-font-size-xs;
+  font-size: $zx-font-caption;
   color: $uni-text-color-grey;
 }
 
 .doc-item-extra {
-  font-size: $uni-font-size-xs;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -235,7 +235,7 @@ function formatMoney(n: number): string {
   position: absolute;
   right: 0;
   bottom: 24rpx;
-  font-size: $uni-font-size-lg;
+  font-size: $zx-font-subtitle;
   font-weight: $uni-font-semibold;
   color: $uni-text-color;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -252,12 +252,12 @@ function formatMoney(n: number): string {
 
 .doc-empty-text,
 .doc-tip-text {
-  font-size: $uni-font-size-sm;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 
 .doc-empty-hint {
-  font-size: $uni-font-size-xs;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 </style>

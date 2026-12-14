@@ -67,6 +67,19 @@
             <text class="info-value">{{ formatDate(item.createdAt) }}</text>
           </view>
         </view>
+        <view class="reject-inline" v-if="rejectId === item.id">
+          <input
+            class="reject-input"
+            v-model="rejectReasonInput"
+            type="text"
+            placeholder="请输入拒绝原因（必填）"
+            @confirm="confirmReject(item)"
+          />
+          <view class="reject-actions">
+            <button class="action-btn reject-btn" @tap="confirmReject(item)">确认拒绝</button>
+            <button class="action-btn" @tap="rejectId = null">取消</button>
+          </view>
+        </view>
         <view class="card-actions" v-if="item.status === 'PENDING' && canEntry('island-aftersale')">
           <button class="action-btn approve-btn" :disabled="acting" @tap="handleApprove(item)">同意</button>
           <button class="action-btn reject-btn" :disabled="acting" @tap="handleReject(item)">拒绝</button>
@@ -135,61 +148,51 @@ function formatDate(date?: string): string {
   return String(date).replace('T', ' ').slice(0, 16)
 }
 
+const rejectId = ref<number | null>(null)
+const rejectReasonInput = ref('')
+
 async function handleApprove(item: AftersaleRecord) {
-  uni.showModal({
-    title: '同意售后',
-    content: `确认同意售后单 ${item.aftersaleNo} 的申请？`,
-    success: async (res) => {
-      if (!res.confirm) return
-      acting.value = true
-      uni.showLoading({ title: '提交中...' })
-      try {
-        await aftersaleApi.approve(item.id, '同意售后申请', (item as any).version)
-        uni.hideLoading()
-        uni.showToast({ title: '已同意', icon: 'success' })
-        loadAftersales()
-      } catch (err: any) {
-        uni.hideLoading()
-        uni.showToast({ title: err?.message || '操作失败', icon: 'none' })
-      } finally {
-        acting.value = false
-      }
-    }
-  })
+  acting.value = true
+  uni.showLoading({ title: '提交中...' })
+  try {
+    await aftersaleApi.approve(item.id, '同意售后申请', (item as any).version)
+    uni.hideLoading()
+    uni.showToast({ title: '已同意', icon: 'success' })
+    loadAftersales()
+  } catch (err: any) {
+    uni.hideLoading()
+    uni.showToast({ title: err?.message || '操作失败', icon: 'none' })
+  } finally {
+    acting.value = false
+  }
 }
 
-async function handleReject(item: AftersaleRecord) {
-  uni.showModal({
-    title: '拒绝售后',
-    content: `确认拒绝售后单 ${item.aftersaleNo}？请填写拒绝原因`,
-    editable: true,
-    placeholderText: '请输入拒绝原因（必填）',
-    success: async (res) => {
-      if (!res.confirm) return
-      // editable 为 H5/小程序 2.17.1+ / 新版 App 才支持的输入能力：
-      // 不支持时 res.content 为 undefined（视为无需填写，用默认原因）；
-      // 支持但用户留空则拦截，避免无理由拒绝。
-      const hasInput = typeof (res as any).content === 'string'
-      const remark = hasInput ? ((res as any).content || '').trim() : ''
-      if (hasInput && !remark) {
-        uni.showToast({ title: '请填写拒绝原因', icon: 'none' })
-        return
-      }
-      acting.value = true
-      uni.showLoading({ title: '提交中...' })
-      try {
-        await aftersaleApi.reject(item.id, remark || '商家拒绝售后申请', (item as any).version)
-        uni.hideLoading()
-        uni.showToast({ title: '已拒绝', icon: 'success' })
-        loadAftersales()
-      } catch (err: any) {
-        uni.hideLoading()
-        uni.showToast({ title: err?.message || '操作失败', icon: 'none' })
-      } finally {
-        acting.value = false
-      }
-    }
-  })
+function handleReject(item: AftersaleRecord) {
+  rejectId.value = item.id
+  rejectReasonInput.value = ''
+}
+
+async function confirmReject(item: AftersaleRecord) {
+  const remark = rejectReasonInput.value.trim()
+  if (!remark) {
+    uni.showToast({ title: '请填写拒绝原因', icon: 'none' })
+    return
+  }
+  acting.value = true
+  uni.showLoading({ title: '提交中...' })
+  try {
+    await aftersaleApi.reject(item.id, remark, (item as any).version)
+    uni.hideLoading()
+    rejectId.value = null
+    rejectReasonInput.value = ''
+    uni.showToast({ title: '已拒绝', icon: 'success' })
+    loadAftersales()
+  } catch (err: any) {
+    uni.hideLoading()
+    uni.showToast({ title: err?.message || '操作失败', icon: 'none' })
+  } finally {
+    acting.value = false
+  }
 }
 
 async function loadAftersales() {
@@ -215,23 +218,23 @@ onMounted(() => { loadAftersales() })
 </script>
 
 <style lang="scss" scoped>
-.aftersale-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.aftersale-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .search-bar { padding: 16rpx 24rpx; background: $uni-bg-color; }
 .search-input-wrap {
   display: flex; align-items: center;
   height: 72rpx; background: $uni-bg-color-page;
   border-radius: 36rpx; padding: 0 24rpx;
 }
-.search-icon { font-size: 32rpx; color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 28rpx; color: $uni-gray-700; }
-.search-placeholder { color: $uni-gray-300; font-size: 26rpx; }
-.search-clear { font-size: 32rpx; color: $uni-gray-300; padding: 4rpx; }
+.search-icon { font-size: $zx-font-subtitle; color: $uni-gray-400; margin-right: 12rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.search-placeholder { color: $uni-gray-300; font-size: $zx-font-body; }
+.search-clear { font-size: $zx-font-subtitle; color: $uni-gray-300; padding: 4rpx; }
 .tab-bar {
   display: flex; background: $uni-bg-color;
   padding: 0 16rpx 16rpx; gap: 8rpx;
@@ -243,7 +246,7 @@ onMounted(() => { loadAftersales() })
 }
 .tab-item--active { background: $uni-color-purple; }
 .tab-item--active .tab-text { color: $uni-text-color-inverse; }
-.tab-text { font-size: 22rpx; color: $uni-gray-500; }
+.tab-text { font-size: $zx-font-caption; color: $uni-gray-500; }
 .aftersale-list { padding: $uni-spacing-sm $uni-spacing-lg; }
 .aftersale-card {
   background: $uni-bg-color; border-radius: $uni-border-radius-xs;
@@ -257,14 +260,14 @@ onMounted(() => { loadAftersales() })
 }
 .header-left { display: flex; align-items: center; gap: 12rpx; }
 .aftersale-type {
-  padding: 4rpx $uni-spacing-sm; border-radius: 8rpx; font-size: 22rpx;
+  padding: 4rpx $uni-spacing-sm; border-radius: 8rpx; font-size: $zx-font-caption;
 }
 .type--return { background: $uni-color-warning-soft; color: $uni-color-warning; }
 .type--exchange { background: $uni-color-primary-soft; color: $uni-color-primary; }
 .type--refund { background: $uni-color-error-soft; color: $uni-color-error; }
 .type--repair { background: $uni-color-success-soft; color: $uni-color-success; }
 .type--other { background: $uni-bg-color-grey; color: $uni-gray-500; }
-.aftersale-no { font-size: 24rpx; color: $uni-gray-400; }
+.aftersale-no { font-size: $zx-font-caption; color: $uni-gray-400; }
 .aftersale-status { padding: 4rpx 16rpx; border-radius: 20rpx; }
 .status--pending { background: $uni-color-warning-soft; }
 .status--pending .status-text { color: $uni-color-warning; }
@@ -276,11 +279,11 @@ onMounted(() => { loadAftersales() })
 .status--completed .status-text { color: $uni-color-success; }
 .status--rejected, .status--cancelled { background: $uni-color-error-soft; }
 .status--rejected .status-text, .status--cancelled .status-text { color: $uni-color-error; }
-.status-text { font-size: 22rpx; }
+.status-text { font-size: $zx-font-caption; }
 .card-body { display: flex; flex-direction: column; gap: 10rpx; }
 .info-row { display: flex; justify-content: space-between; }
-.info-label { font-size: 24rpx; color: $uni-gray-400; flex-shrink: 0; margin-right: $uni-spacing-base; }
-.info-value { font-size: 26rpx; color: $uni-gray-700; text-align: right; }
+.info-label { font-size: $zx-font-caption; color: $uni-gray-400; flex-shrink: 0; margin-right: $uni-spacing-base; }
+.info-value { font-size: $zx-font-body; color: $uni-gray-700; text-align: right; }
 .info-value--refund { color: $uni-color-error; font-weight: 600; }
 .info-value--reason { max-width: 440rpx; }
 .card-actions {
@@ -290,22 +293,40 @@ onMounted(() => { loadAftersales() })
 }
 .action-btn {
   flex: 1; height: 64rpx; border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   display: flex; align-items: center; justify-content: center;
   border: none;
 }
 .approve-btn { background: $uni-color-success; color: $uni-text-color-inverse; }
 .reject-btn { background: $uni-color-error-soft; color: $uni-color-error; }
 .action-btn::after { border: none; }
+.reject-inline {
+  margin: 0 $uni-spacing-base $uni-spacing-sm;
+  padding: 16rpx;
+  border-radius: 12rpx;
+  background: $uni-color-error-soft;
+}
+.reject-input {
+  height: 64rpx;
+  padding: 0 20rpx;
+  border-radius: 32rpx;
+  background: $uni-bg-color;
+  font-size: $zx-font-caption;
+}
+.reject-actions {
+  display: flex;
+  gap: $uni-spacing-sm;
+  margin-top: $uni-spacing-sm;
+}
 .empty-state {
   display: flex; flex-direction: column;
   align-items: center; padding: 200rpx 0;
 }
-.empty-icon { font-size: 80rpx; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; margin-bottom: $uni-spacing-md; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .empty-retry {
   margin-top: $uni-spacing-md; padding: 0 $uni-spacing-lg; height: 64rpx; line-height: 64rpx;
-  border-radius: 32rpx; font-size: 26rpx;
+  border-radius: 32rpx; font-size: $zx-font-body;
   background: $uni-bg-color; color: $uni-color-primary;
   border: 1rpx solid $uni-color-primary;
 }

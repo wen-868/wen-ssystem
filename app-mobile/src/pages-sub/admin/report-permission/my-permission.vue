@@ -12,10 +12,10 @@
       </view>
     </view>
 
-    <!-- 角色标签 -->
+    <!-- 岗位标签 -->
     <view class="section">
       <view class="section-header">
-        <text class="section-title">我的角色</text>
+        <text class="section-title">我的岗位</text>
         <text class="section-count">{{ myPermission.roles.length }}个</text>
       </view>
       <view class="role-tags">
@@ -23,7 +23,7 @@
           <text class="role-tag-text">{{ role.name }}</text>
         </view>
         <view class="role-empty" v-if="myPermission.roles.length === 0">
-          <text class="empty-text">暂无角色</text>
+          <text class="empty-text">暂无岗位</text>
         </view>
       </view>
     </view>
@@ -201,8 +201,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .my-permission-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-}
+  background: transparent;}
 
 .user-header {
   display: flex;
@@ -225,7 +224,7 @@ onMounted(() => {
 }
 
 .avatar-text {
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   color: $uni-text-color-inverse;
   font-weight: 600;
 }
@@ -237,13 +236,13 @@ onMounted(() => {
 }
 
 .user-name {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color-inverse;
 }
 
 .user-account {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $zx-white-800;
 }
 
@@ -264,13 +263,13 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .section-count {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -289,7 +288,7 @@ onMounted(() => {
 }
 
 .role-tag-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   font-weight: 500;
 }
@@ -301,7 +300,7 @@ onMounted(() => {
 }
 
 .empty-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -324,7 +323,7 @@ onMounted(() => {
 }
 
 .icon-text {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-text-color-inverse;
 }
 
@@ -336,13 +335,13 @@ onMounted(() => {
 }
 
 .scope-name {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .scope-desc {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -359,13 +358,13 @@ onMounted(() => {
 }
 
 .title-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   font-weight: 500;
 }
 
 .store-count {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -401,7 +400,7 @@ onMounted(() => {
 }
 
 .store-name {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -409,7 +408,7 @@ onMounted(() => {
 }
 
 .store-code {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 
@@ -435,7 +434,7 @@ onMounted(() => {
 }
 
 .category-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
@@ -465,7 +464,7 @@ onMounted(() => {
 }
 
 .perm-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
@@ -491,7 +490,7 @@ onMounted(() => {
 }
 
 .status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 

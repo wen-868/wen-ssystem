@@ -23,7 +23,7 @@
   --gray-800:#262626;--gray-900:#171717;--violet-500:#8b5cf6;
   --red-400:#f87171;--red-500:#ef4444;--green-500:#22c55e;
   /* 动效令牌（唯一真值） */
-  --t-enter:280ms;--t-stagger:35ms;--t-fade:180ms;--t-switch:280ms;--t-shrink:860ms;
+  --t-enter:280ms;--t-stagger:35ms;--t-fade:180ms;--t-switch:280ms;--t-shrink:300ms;
   --t-micro:120ms;--t-fast:80ms;--t-slow:450ms;--t-bg:400ms;--t-shake:150ms;--t-shine:2200ms;
   --t-draw:620ms;--t-draw-gap:90ms;--t-draw-fill:260ms;--t-draw-fill-gap:110ms;--t-draw-hold:260ms;
   --spring:cubic-bezier(.34,1.56,.64,1);
@@ -535,11 +535,9 @@ l-74 -69 1538 2 c1539 3 1539 3 1579 24 116 63 225 256 225 399 0 41 0 41
       </div>
     </div>
     <div class="brand-title-wrap" id="brandTitleWrap"><div class="brand-title">智享全链</div></div>
-    <div class="brand-subtitle" id="brandSubtitle">AI 数字员工<span class="dot-sep"></span>正在为你开工</div>
     <div class="status-text" id="statusText"><span id="statusSpan">正在唤醒 AI 底座</span></div>
     <div class="agent-dots-wrap" id="agentDotsWrap">
       <div class="agent-dots" id="agentDots"></div>
-      <div class="agent-dots-label" id="agentLabel">数字员工唤醒中</div>
     </div>
   </div>
 
@@ -635,6 +633,7 @@ l-74 -69 1538 2 c1539 3 1539 3 1579 24 116 63 225 256 225 399 0 41 0 41
 var AUTH_KEY='zxql_auth',WORKBENCH='/#/dashboard';
 var STAGGER_MS=75,DOT_COUNT=14,READY_DELAY=400,REDIRECT_DELAY=350;
 var LOADING_MS=600,SUCCESS_MS=500,TOAST_MS=2200;
+var LOCAL_DEV_ACCOUNT='admin',LOCAL_DEV_PASSWORD='admin@2026',LOCAL_DEV_TOKEN='local-dev-platform';
 var STATUS_STEPS=['正在唤醒 AI 底座','数字员工就位','工作区准备完毕'];
 var READY_TEXTS={auth:'正在为你准备工位…',workbench:'检测到已保存账号，正在进入…',login:'即将前往登录…'};
 var AGENTS=['销售助理','采购助理','库存助理','财务助理','客户助理','营销助理','数据助理','调度助理','客服助理','风控助理','报表助理','运营助理','供应链助理','决策助理'];
@@ -651,7 +650,7 @@ var dom={};
 function cacheDom(){
   ['bg:splashBg','noise:splashNoise','splashParticles:splashParticles','brandLogoWrap:brandLogoWrap','brandLogo:brandLogo','flowSvg:flowSvg','logoStage:logoStage',
    'titleWrap:brandTitleWrap','subtitle:brandSubtitle','dotsWrap:agentDotsWrap',
-   'agentDots:agentDots','agentLabel:agentLabel','statusText:statusText','statusSpan:statusSpan','animPhase:animPhase',
+   'agentDots:agentDots','statusText:statusText','statusSpan:statusSpan','animPhase:animPhase',
    'readyArea:readyArea','readySpinner:readySpinner','readySub:readySub','loginWrap:loginCardWrap','card:loginCard',
    'loginLogoSlot:loginLogoSlot','accountInput:accountInput','passwordInput:passwordInput','accountError:accountError','passwordError:passwordError',
    'captchaInput:captchaInput','captchaImg:captchaImg','captchaError:captchaError',
@@ -738,6 +737,19 @@ function safeTimer(fn,delay){var id=setTimeout(function(){var i=state.timers.ind
 function clearAllTimers(){for(var i=0;i<state.timers.length;i++)clearTimeout(state.timers[i]);state.timers=[]}
 function addClass($el,cls){if($el&&$el.classList&&!$el.classList.contains(cls))$el.classList.add(cls)}
 function removeClass($el,cls){if($el&&$el.classList&&$el.classList.contains(cls))$el.classList.remove(cls)}
+function isLocalDevHost(){var h=String(location.hostname||'').toLowerCase();return h==='localhost'||h==='127.0.0.1'||h==='::1'||h==='[::1]'}
+function isLocalDevLogin(account,password){return isLocalDevHost()&&account===LOCAL_DEV_ACCOUNT&&password===LOCAL_DEV_PASSWORD}
+function finishLocalDevLogin(account,password){
+  var info={id:0,username:account,realName:'本地开发',role:'PLATFORM_SUPER_ADMIN',mfaEnabled:false};
+  try{localStorage.setItem('platform_cred',JSON.stringify({u:account,p:password}))}catch(e){}
+  try{localStorage.setItem('platform_token',LOCAL_DEV_TOKEN)}catch(e){}
+  try{localStorage.setItem('platform_csrf_token','local-dev-csrf')}catch(e){}
+  try{localStorage.setItem('platform_dev_auth',JSON.stringify(info))}catch(e){}
+  dom.statusSpan.textContent='本地开发账号已验证，正在进入…';
+  removeClass(dom.loginBtn,'loading');addClass(dom.loginBtn,'success');
+  setTimeout(function(){addClass(dom.card,'success-transition')},200);
+  setTimeout(function(){window.location.href=WORKBENCH},900)
+}
 function savedCred(){try{var raw=localStorage.getItem('platform_cred');if(!raw)return null;var d=JSON.parse(raw);return(d&&d.u&&d.p)?d:null}catch(e){return null}}
 function readAuth(){return savedCred()?{user:'saved'}:null}
 function writeAuth(u){try{localStorage.setItem(AUTH_KEY,JSON.stringify({user:u,savedAt:new Date().toISOString()}));return true}catch(e){return false}}
@@ -759,8 +771,6 @@ function jumpTo(url){if(state.redirected)return;state.redirected=true;state.jump
 function switchStatus(idx){if(idx>=STATUS_STEPS.length)return;var s=dom.statusSpan;addClass(s,'switching');
   safeTimer(function(){s.textContent=STATUS_STEPS[idx];removeClass(s,'switching');addClass(s,'entering');
     void s.offsetWidth;safeTimer(function(){removeClass(s,'entering')},30)},150)}
-function updateAgentLabel(n){if(n>=DOT_COUNT){dom.agentLabel.textContent='数字员工准备到位';dom.agentLabel.style.color='var(--brand-600)'}
-  else dom.agentLabel.textContent='数字员工唤醒中'}
 
 /* ── 两阶段：① 逐笔书写式描边生长（一笔接一笔）；② 轮廓停顿后逐笔填充成蓝色实体 ── */
 /* 书写编排：一笔画到 82% 时下一笔起笔（湿笔衔接），笔间提笔停顿；长笔慢、短笔快 */
@@ -1033,7 +1043,7 @@ function morphToLogin(onArrive){
   tb.innerHTML='<span class="morph-title">智享全链</span>';
   layer.appendChild(tb);
 
-  var D=cssVar('--t-shrink',860), ease='cubic-bezier(.65,0,.35,1)';
+  var D=cssVar('--t-shrink',300), ease='cubic-bezier(.65,0,.35,1)';
   var flyAnims=[];
   function fly(box,src,dst){
     var sx=src.w/dst.w, sy=src.h/dst.h;
@@ -1094,11 +1104,10 @@ function enterDotsBridge(){
   var dots=dom.agentDots.children,i;
   for(i=0;i<DOT_COUNT;i++){removeClass(dots[i],'lit');removeClass(dots[i],'violet')}
   removeClass(dom.agentDots,'all-lit');removeClass(dom.agentDots,'dots-float');
-  dom.agentLabel.textContent='数字员工唤醒中';dom.agentLabel.style.color='';
   addClass(dom.dotsWrap,'visible');addClass(dom.statusText,'visible');
   dom.statusSpan.textContent='正在进入工作台';
   for(i=0;i<DOT_COUNT;i++){(function(idx){safeTimer(function(){
-    addClass(dots[idx],'lit');updateAgentLabel(idx+1)
+    addClass(dots[idx],'lit')
   },idx*45)})(i)}
   safeTimer(function(){window.location.href=WORKBENCH},DOT_COUNT*45+520)
 }
@@ -1111,7 +1120,7 @@ function runSequence(){
     addClass(dom.brandLogoWrap,'lit');addClass(dom.titleWrap,'visible');addClass(dom.subtitle,'visible');
     addClass(dom.dotsWrap,'visible');addClass(dom.statusText,'visible');addClass(dom.footer,'visible');
     for(var i=0;i<DOT_COUNT;i++)addClass(dom.agentDots.children[i],'lit');
-    addClass(dom.agentDots,'all-lit');updateAgentLabel(14);safeTimer(function(){enterReady()},100);return}
+    addClass(dom.agentDots,'all-lit');safeTimer(function(){enterReady()},100);return}
   /* 背景与装饰 */
   addClass(dom.bg,'visible');addClass(dom.noise,'visible');
   safeTimer(function(){addClass(dom.splashParticles,'active')},200);
@@ -1126,7 +1135,6 @@ function runSequence(){
     switchStatus(0);
     for(var i=0;i<DOT_COUNT;i++){(function(idx){safeTimer(function(){
       var dot=dom.agentDots.children[idx];addClass(dot,'lit');
-      updateAgentLabel(idx+1);
       if(idx===4)switchStatus(1);
       if(idx===DOT_COUNT-1)safeTimer(function(){switchStatus(2);addClass(dom.agentDots,'all-lit');addClass(dom.agentDots,'dots-float')},120)
     },idx*STAGGER_MS)})(i)}
@@ -1151,6 +1159,7 @@ function handleLogin(){
   clearError(dom.accountInput,dom.accountError);clearError(dom.passwordInput,dom.passwordError);clearError(dom.captchaInput,dom.captchaError);
   if(!acc){showError(dom.accountInput,dom.accountError,'请输入账号');err=true}
   if(!pwd){showError(dom.passwordInput,dom.passwordError,'请输入密码');err=true}
+  if(!err&&isLocalDevLogin(acc,pwd)){state.submitting=true;state.phase=PHASE.LOGIN;addClass(dom.loginBtn,'loading');addClass(dom.btnText,'hide');setTimeout(function(){finishLocalDevLogin(acc,pwd)},LOADING_MS);return}
   if(!cap){showError(dom.captchaInput,dom.captchaError,'请输入图形验证码');err=true}
   if(err)return;
   if(!state.captchaId){loadCaptcha();showToast('验证码已刷新，请重新输入','\u21bb');return}
@@ -1184,6 +1193,7 @@ function realLogin(acc,pwd,cap){
 function autoEnter(){
   var c=savedCred();
   if(!c){enterLogin();return}
+  if(isLocalDevLogin(c.u,c.p)){dom.statusSpan.textContent='检测到本地开发账号，正在进入…';finishLocalDevLogin(c.u,c.p);return}
   /* 平台登录强制图形验证码：带出已保存账号口令，用户只需补输验证码 */
   try{dom.accountInput.value=c.u;dom.passwordInput.value=c.p;syncEye()}catch(e){}
   enterLogin();
@@ -1263,7 +1273,7 @@ function replay(){
   removeClass(dom.logoSvg,'done');
   dom.strokePaths.forEach(function(p){p.style.strokeDashoffset='1';p.style.fillOpacity='0';p.style.strokeOpacity='1'});
   for(var i=0;i<dom.agentDots.children.length;i++){var d=dom.agentDots.children[i];removeClass(d,'lit');removeClass(d,'violet')}
-  removeClass(dom.agentDots,'all-lit');removeClass(dom.agentDots,'dots-float');dom.agentLabel.textContent='数字员工唤醒中';dom.agentLabel.style.color='';
+  removeClass(dom.agentDots,'all-lit');removeClass(dom.agentDots,'dots-float');
   dom.statusSpan.textContent=STATUS_STEPS[0];
   safeTimer(runSequence,80)
 }

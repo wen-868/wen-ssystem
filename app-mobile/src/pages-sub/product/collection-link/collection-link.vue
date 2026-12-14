@@ -146,21 +146,13 @@ function shareLink(link: any) {
 }
 
 async function revokeLink(link: any) {
-  uni.showModal({
-    title: '撤销确认',
-    content: '确定要撤销此收款链接吗？',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await storeApi.revokeCollectionLink(link.linkNo)
-          uni.showToast({ title: '已撤销', icon: 'success' })
-          loadLinkList()
-        } catch (err: any) {
-          uni.showToast({ title: err?.message || '撤销失败', icon: 'none' })
-        }
-      }
-    }
-  })
+  try {
+    await storeApi.revokeCollectionLink(link.linkNo)
+    uni.showToast({ title: '已撤销', icon: 'success' })
+    loadLinkList()
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '撤销失败', icon: 'none' })
+  }
 }
 
 async function loadLinkList() {
@@ -181,8 +173,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .collection-link-page {
   min-height: 100vh;
-  background: $uni-color-primary-soft;
-}
+  background: transparent;}
 
 .page-header {
   padding: 24rpx 32rpx;
@@ -191,7 +182,7 @@ onMounted(() => {
 }
 
 .header-title {
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-gray-700;
 }
@@ -209,7 +200,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-md;
@@ -220,7 +211,7 @@ onMounted(() => {
 }
 
 .form-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   margin-bottom: $uni-spacing-xs;
 }
@@ -231,7 +222,7 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: 0 $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
@@ -242,14 +233,14 @@ onMounted(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
 
 .input-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .field-error {
@@ -258,7 +249,7 @@ onMounted(() => {
 }
 
 .error-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
 }
 
@@ -267,7 +258,7 @@ onMounted(() => {
   height: 88rpx;
   background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary);
   border-radius: 44rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color-inverse;
   display: flex;
@@ -301,7 +292,7 @@ onMounted(() => {
 }
 
 .link-no {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 600;
 }
@@ -309,7 +300,7 @@ onMounted(() => {
 .link-status {
   padding: 4rpx 16rpx;
   border-radius: 20rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .link-status.active {
@@ -328,7 +319,7 @@ onMounted(() => {
 }
 
 .status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
 }
 
 .link-body {
@@ -339,13 +330,13 @@ onMounted(() => {
 }
 
 .link-amount {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   font-weight: 600;
 }
 
 .link-bill {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -358,7 +349,7 @@ onMounted(() => {
   flex: 1;
   height: 64rpx;
   border-radius: 32rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   display: flex;
   align-items: center;
   justify-content: center;

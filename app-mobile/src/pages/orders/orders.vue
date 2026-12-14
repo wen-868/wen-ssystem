@@ -2,9 +2,7 @@
     <view class="orders-page">
         <!-- 页头（原稿 pg-hd：返回 + 标题 + 右侧筛选胶囊） -->
         <view class="pg-hd">
-            <view class="hd-back" @tap="goBack">
-                <image class="hd-back-img" src="/static/icons/ic/back.svg" mode="aspectFit" />
-            </view>
+            <back-button @click="goBack" />
             <text class="hd-title">订单管理</text>
             <view class="hd-filter" :class="{ 'hd-filter--active': filterOpen || activeFilterCount }" @tap="toggleFilter">
                 <image class="hd-filter-ico" src="/static/icons/ic/funnel.svg" mode="aspectFit" />
@@ -153,7 +151,7 @@
             <view class="load-more" v-if="orderList.length > 0">
                 <view class="loading-more-spinner" v-if="loadingMore"></view>
                 <text class="load-more-text" v-if="loadingMore">加载中...</text>
-                <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+                <text class="load-more-text" v-else-if="noMore">没有更多了</text>
             </view>
         </scroll-view>
 
@@ -169,6 +167,7 @@ import { saleReturnApi, purchaseReturnApi } from '@/api/modules/returns'
 import { receiptApi } from '@/api/modules/receipts'
 import { paymentNewApi } from '@/api/modules/finance'
 import { resolveRecoveryEntry, type RecoveryEntry } from '@/utils/order-recovery-entry'
+import BackButton from '@/components/back-button.vue'
 
 /** 列表统一条目：历史单据 + 即时零售平台单 */
 interface OrderListItem extends BillHistoryItem {
@@ -692,7 +691,16 @@ function formatTime(dateStr: string): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// ===== 动作：点击卡片进详情（订单→订单详情；销售单→销售单详情；其余类型详情页陆续接入） =====
+// ===== 动作：点击卡片进详情（订单→订单详情；销售单→销售单详情；其余走统一单据详情） =====
+const DOC_DETAIL_TYPE: Record<string, string> = {
+  sale_return: 'sale_return',
+  sale_receipt: 'sale_receipt',
+  purchase_order: 'purchase_order',
+  purchase_in_stock: 'purchase_in_stock',
+  purchase_return: 'purchase_return',
+  purchase_payment: 'purchase_payment',
+}
+
 function onCardTap(item: BillHistoryItem) {
   if (item.billType === 'sale_order') {
     // 小程序订单：订单详情页（含确认收款/配送流转操作）
@@ -702,6 +710,13 @@ function onCardTap(item: BillHistoryItem) {
   if (item.billType === 'sale_bill') {
     // 门店销售单：销售单详情页（真实详情接口 salesApi.detail）
     uni.navigateTo({ url: `/pages-sub/order/sales/sale-detail?billNo=${item.billNo}` })
+    return
+  }
+  const detailType = DOC_DETAIL_TYPE[item.billType]
+  if (detailType) {
+    uni.navigateTo({
+      url: `/pages-sub/order/document-detail?type=${detailType}&billNo=${encodeURIComponent(item.billNo)}`,
+    })
     return
   }
   uni.showToast({ title: '该单据类型详情页即将开放', icon: 'none' })
@@ -773,8 +788,7 @@ onUnmounted(() => {
 <style lang="scss" scoped>
 .orders-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 
@@ -794,27 +808,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-.hd-back {
-  width: 88rpx;
-  height: 88rpx;
-  margin-left: -28rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.hd-back:active {
-  transform: scale(0.88);
-}
-
-.hd-back-img {
-  width: 44rpx;
-  height: 44rpx;
-}
-
 .hd-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
   flex: 1;
@@ -828,12 +823,11 @@ onUnmounted(() => {
   gap: 10rpx;
   padding: 14rpx 26rpx;
   border-radius: 999rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-600;
   background: $uni-gray-50;
   border: 1rpx solid $uni-gray-100;
-  transition: all 0.18s;
   flex-shrink: 0;
   position: relative;
 }
@@ -863,7 +857,7 @@ onUnmounted(() => {
   border-radius: 16rpx;
   background: $uni-color-error;
   color: $ai-bg-page;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   line-height: 30rpx;
   text-align: center;
@@ -885,14 +879,13 @@ onUnmounted(() => {
   flex: 1;
   max-width: 360rpx;
   padding: 12rpx 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
   text-align: center;
   color: $uni-gray-400;
   border-radius: 24rpx;
   background: $uni-gray-50;
   border: 1rpx solid transparent;
-  transition: all 0.2s;
 }
 
 .top-tab--active {
@@ -924,7 +917,7 @@ onUnmounted(() => {
   flex: 1;
   min-width: 0;
   padding: 12rpx 16rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 400;
   color: $uni-gray-500;
   text-align: center;
@@ -932,7 +925,6 @@ onUnmounted(() => {
   border-radius: 24rpx;
   background: $uni-gray-50;
   border: 1rpx solid transparent;
-  transition: all 0.2s;
 }
 
 .sub-tab--active {
@@ -968,7 +960,7 @@ onUnmounted(() => {
 
 .search-input {
   flex: 1;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   background: transparent;
 }
@@ -979,7 +971,7 @@ onUnmounted(() => {
 
 .search-clear {
   color: $uni-gray-400;
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   line-height: 1;
   padding: 0 8rpx;
 }
@@ -1013,13 +1005,13 @@ onUnmounted(() => {
 }
 
 .fp-title {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-text-color;
 }
 
 .fp-reset {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   font-weight: 600;
   padding: 8rpx 4rpx;
@@ -1039,7 +1031,7 @@ onUnmounted(() => {
 
 .fp-label {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   font-weight: 600;
   letter-spacing: 1rpx;
@@ -1055,14 +1047,13 @@ onUnmounted(() => {
 .tag-chip {
   padding: 16rpx 30rpx;
   border-radius: 999rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
   color: $uni-gray-500;
   background: $uni-gray-50;
   border: 1rpx solid $uni-gray-100;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.15s;
 }
 
 /* 状态五格一行均分（不换行，等宽缩排） */
@@ -1075,7 +1066,7 @@ onUnmounted(() => {
   min-width: 0;
   padding: 16rpx 0;
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
 }
 
 .tag-chip--active {
@@ -1115,7 +1106,6 @@ onUnmounted(() => {
   padding: 28rpx;
   margin-bottom: 20rpx;
   box-shadow: 0 2rpx 8rpx $zx-black-60, 0 2rpx 6rpx $zx-black-40;
-  transition: transform 0.12s;
 }
 
 .order-card:active {
@@ -1136,8 +1126,8 @@ onUnmounted(() => {
 }
 
 .oc-no {
-  font-size: 26rpx;
-  font-weight: 700;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
   overflow: hidden;
@@ -1146,9 +1136,9 @@ onUnmounted(() => {
 }
 
 .oc-type {
-  font-size: 22rpx;
+  font-size: $zx-info-label-font;
   color: $uni-gray-400;
-  font-weight: 500;
+  font-weight: $zx-info-weight;
   margin-left: 12rpx;
   flex-shrink: 0;
 }
@@ -1156,8 +1146,8 @@ onUnmounted(() => {
 .oc-status {
   padding: 6rpx 18rpx;
   border-radius: 999rpx;
-  font-size: 22rpx;
-  font-weight: 600;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   flex-shrink: 0;
 }
 
@@ -1198,9 +1188,9 @@ onUnmounted(() => {
 }
 
 .oc-partner {
-  font-size: 26rpx;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
-  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1208,7 +1198,7 @@ onUnmounted(() => {
 
 /* 日期分节标题（原稿 list-section） */
 .list-section {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   font-weight: 600;
   margin: 28rpx 8rpx 16rpx;
@@ -1220,7 +1210,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 10rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-secondary;
   background: $uni-gray-50;
   padding: 6rpx 16rpx;
@@ -1236,7 +1226,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   color: $ai-bg-page;
-  font-size: 18rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   line-height: 1;
 }
@@ -1264,20 +1254,21 @@ onUnmounted(() => {
 }
 
 .oc-meta {
-  font-size: 24rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-400;
 }
 
 .oc-amount {
-  font-size: 34rpx;
-  font-weight: 800;
+  font-size: $zx-card-value-font;
+  font-weight: $zx-info-weight;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
 }
 
 .oc-amount .cur {
-  font-size: 24rpx;
-  font-weight: 600;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   margin-right: 2rpx;
 }
 
@@ -1305,7 +1296,8 @@ onUnmounted(() => {
 }
 
 .oc-action-text {
-  font-size: 24rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-600;
 }
 
@@ -1316,7 +1308,7 @@ onUnmounted(() => {
 
 .oc-action--primary .oc-action-text {
   color: $ai-bg-page;
-  font-weight: 600;
+  font-weight: $zx-info-weight;
 }
 
 /* 空态 / 加载 */
@@ -1332,7 +1324,7 @@ onUnmounted(() => {
 }
 
 .empty-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 
@@ -1348,18 +1340,12 @@ onUnmounted(() => {
   border: 3rpx solid $uni-gray-100;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
 }
 
 .load-more-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .safe-bottom {
@@ -1367,7 +1353,7 @@ onUnmounted(() => {
 }
 
 .oc-recovery-hint {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-warning;
   margin-top: 4rpx;
 }

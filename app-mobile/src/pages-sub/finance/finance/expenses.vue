@@ -1,149 +1,227 @@
 <template>
-    <view class="expenses-page">
-        <page-header title="费用管理" @back="goBack" />
-        <!-- 搜索栏 -->
-        <view class="search-bar">
-            <view class="search-input-wrap">
-                <image class="search-icon ic" src="/static/icons/ic/chevron-left.svg" mode="aspectFit" />
-                <input class="search-input" placeholder="搜索费用单号/备注" v-model="keyword" @confirm="onSearch" />
-            </view>
-            <view class="search-btn" @tap="onSearch">搜索</view>
+  <view class="ex-page">
+    <page-header title="费用管理" @back="goBack" />
+
+    <!-- 费用概览 -->
+    <view class="ex-summary">
+      <view class="ex-summary-head">
+        <view class="ex-summary-copy">
+          <text class="ex-summary-title">费用概览</text>
+          <text class="ex-summary-sub">按真实费用单统计</text>
         </view>
-
-        <!-- 筛选栏 -->
-        <view class="filter-bar">
-            <view class="filter-item" :class="{ active: statusFilter === '' }" @tap="statusFilter = ''">
-                <text class="filter-text">全部</text>
-            </view>
-            <view class="filter-item" :class="{ active: statusFilter === 'PENDING' }" @tap="statusFilter = 'PENDING'">
-                <text class="filter-text">待审核</text>
-            </view>
-            <view class="filter-item" :class="{ active: statusFilter === 'APPROVED' }" @tap="statusFilter = 'APPROVED'">
-                <text class="filter-text">已通过</text>
-            </view>
-            <view class="filter-item" :class="{ active: statusFilter === 'REJECTED' }" @tap="statusFilter = 'REJECTED'">
-                <text class="filter-text">已驳回</text>
-            </view>
+        <view class="ex-summary-icon">
+          <image src="/static/icons/fn-expense.svg" mode="aspectFit" />
         </view>
-
-        <!-- 费用列表 -->
-        <scroll-view class="expense-list" scroll-y>
-            <view class="expense-card" v-for="item in expenseList" :key="item.id" @tap="goDetail(item.id)">
-                <view class="card-header">
-                    <text class="expense-no">{{ item.expenseNo }}</text>
-                    <view class="status-tag" :class="`status-tag--${item.status.toLowerCase()}`">
-                        <text class="status-text">{{ item.statusName }}</text>
-                    </view>
-                </view>
-
-                <view class="card-body">
-                    <view class="expense-info">
-                        <text class="expense-type">{{ item.typeName }}</text>
-                        <text class="expense-date">{{ formatDate(item.date) }}</text>
-                    </view>
-                    <text class="expense-amount">¥{{ formatAmount(item.amount) }}</text>
-                </view>
-
-                <view class="card-footer">
-                    <text class="submitter">{{ item.submitterName }}</text>
-                    <text class="remark" v-if="item.remark">{{ item.remark }}</text>
-                </view>
-
-                <view class="card-actions" v-if="item.status === 'PENDING'">
-                    <view class="action-btn action-btn--reject" :class="{ 'action-btn--disabled': !gateExpenseReject.enabled }" @tap.stop="gateExpenseReject.enabled && rejectExpense(item)">
-                        <text class="action-text">驳回</text>
-                    </view>
-                    <view class="action-btn action-btn--approve" :class="{ 'action-btn--disabled': !gateExpenseApprove.enabled }" @tap.stop="gateExpenseApprove.enabled && approveExpense(item)">
-                        <text class="action-text">通过</text>
-                    </view>
-                    <text class="gate-hint-text" v-if="gateExpenseApprove.showHint || gateExpenseReject.showHint">{{ gateExpenseApprove.showHint ? gateExpenseApprove.hint : gateExpenseReject.hint }}</text>
-                </view>
-            </view>
-
-            <view class="empty-state" v-if="expenseList.length === 0">
-                <text class="empty-text">暂无费用记录</text>
-            </view>
-
-            <!-- 分页加载 -->
-            <view class="load-more" v-if="total > expenseList.length">
-                <text class="load-more-text" v-if="loading">加载中...</text>
-                <text class="load-more-text" v-else @tap="loadMore">点击加载更多</text>
-            </view>
-        </scroll-view>
-
-        <!-- 新增按钮 -->
-        <view class="fab-btn" @tap="goCreate">
-            <image class="fab-icon ic" src="/static/icons/ic/plus.svg" mode="aspectFit" />
+      </view>
+      <view class="ex-summary-grid">
+        <view class="ex-metric ex-metric--amount">
+          <text class="ex-metric-value">¥{{ formatMoney(summary.totalAmount) }}</text>
+          <text class="ex-metric-label">费用总额</text>
         </view>
-
-        <!-- 驳回弹窗 -->
-        <view class="modal-overlay" v-if="showRejectModal" @tap="showRejectModal = false">
-            <view class="modal-content" @tap.stop>
-                <text class="modal-title">驳回原因</text>
-                <textarea class="modal-textarea" placeholder="请输入驳回原因" v-model="rejectReason"></textarea>
-                <view class="modal-actions">
-                    <view class="modal-btn modal-btn--cancel" @tap="showRejectModal = false">取消</view>
-                    <view class="modal-btn modal-btn--confirm" @tap="confirmReject">确定</view>
-                </view>
-            </view>
+        <view class="ex-metric ex-metric--count">
+          <text class="ex-metric-value">{{ total }}</text>
+          <text class="ex-metric-label">费用单数</text>
         </view>
+        <view class="ex-metric ex-metric--pending">
+          <text class="ex-metric-value">{{ pendingCount }}</text>
+          <text class="ex-metric-label">待审核</text>
+        </view>
+      </view>
     </view>
+
+    <!-- 类别分布 -->
+    <view class="ex-category-card" v-if="summary.byCategory.length > 0">
+      <view class="ex-category-head">
+        <text class="ex-category-title">费用类别</text>
+        <text class="ex-category-sub">按金额排序</text>
+      </view>
+      <view class="ex-category-list">
+        <view class="ex-category-item" v-for="(item, index) in summary.byCategory" :key="item.expenseType">
+          <text class="ex-category-rank">{{ String(index + 1).padStart(2, '0') }}</text>
+          <text class="ex-category-name">{{ expenseTypeName(item.expenseType) }}</text>
+          <view class="ex-category-bar">
+            <view class="ex-category-bar-fill" :style="{ width: categoryPercent(item.totalAmount) + '%' }"></view>
+          </view>
+          <text class="ex-category-amount">¥{{ formatMoney(item.totalAmount) }}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 搜索 -->
+    <view class="ex-search">
+      <image class="ex-search-icon" src="/static/icons/ic/search.svg" mode="aspectFit" />
+      <input
+        class="ex-search-input"
+        v-model="keyword"
+        type="text"
+        placeholder="搜索单号 / 备注"
+        placeholder-class="ex-placeholder"
+        confirm-type="search"
+        @confirm="onSearch"
+      />
+      <image class="ex-search-clear" v-if="keyword" @tap="clearSearch" src="/static/icons/ic/clear.svg" mode="aspectFit" />
+      <view class="ex-search-btn" @tap="onSearch">搜索</view>
+    </view>
+
+    <!-- 状态筛选 -->
+    <view class="ex-filters">
+      <view
+        v-for="f in statusFilters"
+        :key="f.value"
+        class="ex-filter"
+        :class="{ 'ex-filter--active': statusFilter === f.value }"
+        @tap="switchStatus(f.value)"
+      >{{ f.label }}</view>
+    </view>
+
+    <view class="ex-list-head">
+      <text class="ex-list-title">费用记录</text>
+      <text class="ex-list-count">{{ expenseList.length }} / {{ total }}</text>
+    </view>
+
+    <view class="ex-loading" v-if="loading && expenseList.length === 0">加载中...</view>
+
+    <view class="ex-list" v-else-if="expenseList.length > 0">
+      <view class="ex-card" v-for="item in expenseList" :key="item.expenseNo" @tap="goDetail(item.expenseNo)">
+        <view class="ex-card-top">
+          <view class="ex-no-wrap">
+            <text class="ex-no">{{ item.expenseNo }}</text>
+            <text class="ex-date">{{ formatDate(item.date) }}</text>
+          </view>
+          <text class="ex-status" :class="'ex-status--' + item.status.toLowerCase()">{{ item.statusName }}</text>
+        </view>
+
+        <view class="ex-card-main">
+          <view class="ex-type-icon">
+            <image src="/static/icons/fn-expense.svg" mode="aspectFit" />
+          </view>
+          <view class="ex-type-wrap">
+            <text class="ex-type">{{ item.typeName }}</text>
+            <text class="ex-meta">{{ [item.payee, item.paymentMethod, item.invoiceNo].filter(Boolean).join(' · ') || '未填写付款信息' }}</text>
+          </view>
+          <text class="ex-amount">¥{{ formatMoney(item.amount) }}</text>
+        </view>
+
+        <view class="ex-remark" v-if="item.remark">{{ item.remark }}</view>
+
+        <view class="ex-card-foot">
+          <text class="ex-submitter">{{ item.submitterName ? '提交人 ' + item.submitterName : '—' }}</text>
+          <view class="ex-actions" v-if="item.status === 'PENDING'" @tap.stop>
+            <view class="ex-action ex-action--reject" :disabled="!gateExpenseReject.enabled" @tap.stop="gateExpenseReject.enabled ? onReject(item) : showGateDenied(gateExpenseReject)">作废</view>
+            <view class="ex-action ex-action--approve" :disabled="!gateExpenseApprove.enabled" @tap.stop="gateExpenseApprove.enabled ? onApprove(item) : showGateDenied(gateExpenseApprove)">通过</view>
+          </view>
+          <text class="ex-detail" v-else>查看详情 ›</text>
+        </view>
+      </view>
+
+      <view class="ex-load-more" v-if="total > expenseList.length">
+        <text v-if="loading">加载中...</text>
+        <text v-else @tap="loadMore">点击加载更多</text>
+      </view>
+    </view>
+
+    <view class="ex-empty" v-else-if="!loading">
+      <image class="ex-empty-icon" src="/static/icons/ic/empty.svg" mode="aspectFit" />
+      <text class="ex-empty-title">{{ keyword || statusFilter ? '没有匹配的费用单' : '暂无费用记录' }}</text>
+      <text class="ex-empty-sub">点击底部按钮新增费用单</text>
+    </view>
+
+    <!-- 作废原因弹窗 -->
+    <view class="ex-modal-mask" v-if="showRejectModal" @tap="showRejectModal = false">
+      <view class="ex-modal" @tap.stop>
+        <text class="ex-modal-title">作废费用单</text>
+        <text class="ex-modal-desc">作废后不可恢复，请填写原因</text>
+        <textarea class="ex-modal-textarea" v-model="rejectReason" placeholder="请输入作废原因" placeholder-class="ex-placeholder" />
+        <view class="ex-modal-actions">
+          <view class="ex-modal-btn" @tap="showRejectModal = false">取消</view>
+          <view class="ex-modal-btn ex-modal-btn--danger" @tap="gateExpenseReject.enabled && confirmReject()">确定作废</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部新增 -->
+    <view class="ex-fixed-add" @tap="goCreate">
+      <text class="ex-fixed-add-icon">+</text>
+      <text class="ex-fixed-add-label">新增费用</text>
+    </view>
+
+    <view class="ex-bottom-space"></view>
+  </view>
 </template>
 
 <script setup lang="ts">
-import pageHeader from '@/components/page-header/page-header.vue'
-
-function goBack() {
-  uni.navigateBack()
-}
-import { ref, onMounted } from 'vue'
-import { expenseApi, type Expense } from '@/api/modules/expenses'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { expenseApi, expenseTypeName, type Expense, type ExpenseSummary } from '@/api/modules/expenses'
 import { usePermissionGate } from '@/composables/usePermissionGate'
+
 const { buttonGate } = usePermissionGate()
 const gateExpenseApprove = buttonGate(['finance:create'])
 const gateExpenseReject = buttonGate(['finance:create'])
+
+function showGateDenied(gate: { hint: string }) {
+  uni.showToast({ title: gate.hint || '当前账号没有该操作权限', icon: 'none' })
+}
+
+function goBack() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/functions/functions' })
+}
+
+const statusFilters = [
+  { value: '', label: '全部' },
+  { value: 'PENDING', label: '待审核' },
+  { value: 'APPROVED', label: '已通过' },
+  { value: 'VOIDED', label: '已作废' },
+] as const
 
 const expenseList = ref<Expense[]>([])
 const keyword = ref('')
 const statusFilter = ref('')
 const page = ref(1)
-const pageSize = ref(10)
+const pageSize = 10
 const total = ref(0)
 const loading = ref(false)
+const summary = reactive<ExpenseSummary>({ totalAmount: 0, byCategory: [] })
+
+const pendingCount = computed(() => expenseList.value.filter(item => item.status === 'PENDING').length)
+const maxCategoryAmount = computed(() => Math.max(1, ...summary.byCategory.map(item => item.totalAmount)))
 
 const showRejectModal = ref(false)
 const rejectReason = ref('')
-// 后端以 expense_no 作为路径参数（routes/expense.routes.ts 的 /:expenseNo），故用字符串标识
-const currentRejectId = ref<string | null>(null)
+const currentExpenseNo = ref('')
 
-function formatAmount(amount: number | string): string {
-  // R102-03：amount 来自后端 DECIMAL，可能是字符串（"123.45"），必须 Number() 归一，
-  // 否则 App 端模板渲染抛 TypeError → 整页白屏
-  return Number(amount || 0).toFixed(2)
+function formatMoney(value: number | string): string {
+  return Number(value || 0).toFixed(2)
 }
 
-function formatDate(date: string): string {
-  return date.split('T')[0]
+function formatDate(value?: string): string {
+  if (!value) return '暂无'
+  return String(value).replace('T', ' ').slice(0, 16)
 }
 
-async function loadExpenses() {
+function categoryPercent(value: number): number {
+  return Math.max(4, Math.min(100, Math.round((value / maxCategoryAmount.value) * 100)))
+}
+
+async function loadExpenses(reset = false) {
+  if (loading.value) return
+  if (reset) {
+    page.value = 1
+    expenseList.value = []
+  }
   loading.value = true
   try {
     const res = await expenseApi.list({
       page: page.value,
-      pageSize: pageSize.value,
+      pageSize,
       status: statusFilter.value || undefined,
-      keyword: keyword.value || undefined
     })
-    if (page.value === 1) {
-      expenseList.value = res.list
-      total.value = res.total
-    } else {
-      expenseList.value = [...expenseList.value, ...res.list]
-    }
+    expenseList.value = reset ? res.list : [...expenseList.value, ...res.list]
+    total.value = res.total
   } catch (err) {
     console.error('加载费用列表失败:', err)
-    if (page.value === 1) {
+    if (reset) {
       expenseList.value = []
       total.value = 0
     }
@@ -152,20 +230,57 @@ async function loadExpenses() {
   }
 }
 
-function onSearch() {
+async function loadSummary() {
+  try {
+    const res = await expenseApi.summary()
+    summary.totalAmount = res.totalAmount
+    summary.byCategory = res.byCategory
+  } catch (err) {
+    console.error('加载费用汇总失败:', err)
+  }
+}
+
+async function onSearch() {
+  const k = keyword.value.trim().toLowerCase()
+  if (!k) {
+    loadExpenses(true)
+    return
+  }
+  // 后端列表不支持 keyword/remark 查询，按已加载记录做真实本地筛选，不伪造数据。
   page.value = 1
-  loadExpenses()
+  loading.value = true
+  try {
+    const res = await expenseApi.list({ page: 1, pageSize: 100, status: statusFilter.value || undefined })
+    const rows = res.list.filter(item =>
+      [item.expenseNo, item.remark, item.typeName, item.payee]
+        .some(value => String(value || '').toLowerCase().includes(k))
+    )
+    expenseList.value = rows
+    total.value = rows.length
+  } catch (err) {
+    console.error('搜索费用失败:', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+function clearSearch() {
+  keyword.value = ''
+  loadExpenses(true)
+}
+
+function switchStatus(value: string) {
+  statusFilter.value = value
+  loadExpenses(true)
 }
 
 function loadMore() {
-  if (loading.value) return
+  if (loading.value || expenseList.value.length >= total.value) return
   page.value++
-  loadExpenses()
+  loadExpenses(false)
 }
 
 function goDetail(expenseNo: string) {
-  // R102-03：原先传 item.id，但后端列表不返回自增 id（item.id 恒 undefined），
-  // 详情页收到 Number(undefined)=NaN 必然"费用不存在"，改为传 expenseNo
   uni.navigateTo({ url: `/pages-sub/finance/finance/expense-detail?id=${expenseNo}` })
 }
 
@@ -173,363 +288,621 @@ function goCreate() {
   uni.navigateTo({ url: '/pages-sub/finance/finance/expense-create' })
 }
 
-function approveExpense(item: Expense) {
-  uni.showModal({
-    title: '确认通过',
-    content: `确定要通过费用单 ${item.expenseNo} 吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await expenseApi.approve(item.id)
-          uni.showToast({ title: '审核通过', icon: 'success' })
-          loadExpenses()
-        } catch (err) {
-          uni.showToast({ title: '操作失败', icon: 'error' })
-        }
-      }
-    }
-  })
+async function onApprove(item: Expense) {
+  try {
+    await expenseApi.approve(item.expenseNo)
+    uni.showToast({ title: '审核通过', icon: 'success' })
+    await Promise.all([loadExpenses(true), loadSummary()])
+  } catch (err) {
+    console.error('审核费用失败:', err)
+    uni.showToast({ title: '操作失败', icon: 'none' })
+  }
 }
 
-function rejectExpense(item: Expense) {
-  currentRejectId.value = item.id
+function onReject(item: Expense) {
+  currentExpenseNo.value = item.expenseNo
   rejectReason.value = ''
   showRejectModal.value = true
 }
 
 async function confirmReject() {
   if (!rejectReason.value.trim()) {
-    uni.showToast({ title: '请输入驳回原因', icon: 'none' })
+    uni.showToast({ title: '请输入作废原因', icon: 'none' })
     return
   }
-  if (!currentRejectId.value) return
-
+  if (!currentExpenseNo.value) return
   try {
-    await expenseApi.reject(currentRejectId.value, rejectReason.value)
-    uni.showToast({ title: '已驳回', icon: 'success' })
+    await expenseApi.reject(currentExpenseNo.value, rejectReason.value.trim())
     showRejectModal.value = false
-    loadExpenses()
+    uni.showToast({ title: '已作废', icon: 'success' })
+    await Promise.all([loadExpenses(true), loadSummary()])
   } catch (err) {
-    uni.showToast({ title: '操作失败', icon: 'error' })
+    console.error('作废费用失败:', err)
+    uni.showToast({ title: '操作失败', icon: 'none' })
   }
 }
 
 onMounted(() => {
-  loadExpenses()
+  loadExpenses(true)
+  loadSummary()
 })
 </script>
 
 <style lang="scss" scoped>
-.expenses-page {
+.ex-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  padding-bottom: env(safe-area-inset-bottom);
+  background: transparent;padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
 }
 
-/* --- 搜索栏 --- */
-.search-bar {
-  display: flex;
-  padding: 16rpx 24rpx;
+.ex-summary,
+.ex-category-card {
+  margin: $uni-spacing-base $uni-spacing-base 0;
+  padding: 24rpx;
   background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card-sm;
 }
 
-.search-input-wrap {
-  flex: 1;
+.ex-summary-head {
   display: flex;
   align-items: center;
-  background: $uni-bg-color-grey;
-  border-radius: 32rpx;
-  padding: 0 24rpx;
-}
-
-.search-icon {
-  font-size: 28rpx;
-  color: $uni-gray-400;
-  margin-right: 12rpx;
-}
-
-.search-input {
-  flex: 1;
-  height: 64rpx;
-  font-size: 28rpx;
-}
-
-.search-btn {
-  margin-left: 16rpx;
-  padding: 0 32rpx;
-  height: 64rpx;
-  background: $uni-color-primary;
-  border-radius: 32rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.search-btn text {
-  font-size: 28rpx;
-  color: $uni-text-color-inverse;
-}
-
-/* --- 筛选栏 --- */
-.filter-bar {
-  display: flex;
-  padding: 16rpx 24rpx;
-  background: $uni-bg-color;
-  border-top: 1rpx solid $uni-gray-100;
-}
-
-.filter-item {
-  flex: 1;
-  text-align: center;
-  padding: $uni-spacing-sm 0;
-  border-radius: 8rpx;
-}
-
-.filter-item.active {
-  background: $uni-color-primary-soft;
-}
-
-.filter-text {
-  font-size: 26rpx;
-}
-
-.filter-item .filter-text { color: $uni-gray-500; }
-.filter-item.active .filter-text { color: $uni-color-primary; }
-
-/* --- 费用列表 --- */
-.expense-list {
-  height: calc(100vh - 240rpx - env(safe-area-inset-bottom));
-}
-
-.expense-card {
-  margin: $uni-spacing-md $uni-spacing-base;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-base;
-  box-shadow: 0 4rpx 20rpx $zx-black-40;
-}
-
-.card-header {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16rpx;
+  gap: 20rpx;
 }
 
-.expense-no {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
-}
-
-.status-tag {
-  padding: 6rpx 16rpx;
-  border-radius: 12rpx;
-}
-
-.status-tag--pending { background: $uni-color-warning-soft; }
-.status-tag--approved { background: $uni-color-success-soft; }
-.status-tag--rejected { background: $uni-color-error-soft; }
-
-.status-tag--pending .status-text { color: $uni-color-warning; }
-.status-tag--approved .status-text { color: $uni-color-success; }
-.status-tag--rejected .status-text { color: $uni-color-error; }
-
-.status-text {
-  font-size: 22rpx;
-}
-
-.card-body {
+.ex-summary-copy {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: $uni-spacing-sm;
+  flex-direction: column;
+  gap: 6rpx;
 }
 
-.expense-info {
-  display: flex;
-  align-items: center;
-}
-
-.expense-type {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
-}
-
-.expense-date {
-  font-size: 24rpx;
-  color: $uni-gray-400;
-  margin-left: $uni-spacing-sm;
-}
-
-.expense-amount {
-  font-size: 36rpx;
+.ex-summary-title {
+  font-size: $zx-font-subtitle;
   font-weight: 700;
-  color: $uni-color-error;
+  color: $uni-text-color;
 }
 
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: $uni-spacing-sm;
-  border-top: 1rpx solid $uni-bg-color-grey;
-}
-
-.submitter {
-  font-size: 24rpx;
+.ex-summary-sub {
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
-.remark {
-  font-size: 24rpx;
-  color: $uni-gray-500;
-}
-
-.card-actions {
-  display: flex;
-  margin-top: $uni-spacing-md;
-  padding-top: $uni-spacing-md;
-  border-top: 1rpx solid $uni-bg-color-grey;
-}
-
-.action-btn {
-  flex: 1;
-  height: 72rpx;
-  border-radius: 36rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.action-btn--reject {
-  background: $uni-color-error-soft;
-  margin-right: $uni-spacing-sm;
-}
-
-.action-btn--reject .action-text { color: $uni-color-error; }
-
-.action-btn--approve {
-  background: $uni-color-success-soft;
-}
-
-.action-btn--approve .action-text { color: $uni-color-success; }
-
-.action-text {
-  font-size: 28rpx;
-  font-weight: 600;
-}
-
-/* MOBILE-32F3：按钮级权限预判的禁用观感与说明行（文案来自 BUTTON_HINTS，不含内部权限码） */
-.action-btn--disabled { opacity: .45; }
-.gate-hint-text { font-size: 24rpx; color: $uni-gray-400; line-height: 1.4; display: block; margin-top: 8rpx; }
-
-.empty-state {
-  padding: 100rpx 0;
-  text-align: center;
-}
-
-.empty-text {
-  font-size: 28rpx;
-  color: $uni-gray-300;
-}
-
-.load-more {
-  padding: $uni-spacing-lg 0;
-  text-align: center;
-}
-
-.load-more-text {
-  font-size: 26rpx;
-  color: $uni-gray-400;
-}
-
-/* --- 新增按钮 --- */
-.fab-btn {
-  position: fixed;
-  right: 40rpx;
-  bottom: calc(40rpx + env(safe-area-inset-bottom));
-  width: 100rpx;
-  height: 100rpx;
-  background: $uni-color-primary;
+.ex-summary-icon {
+  width: 64rpx;
+  height: 64rpx;
+  flex-shrink: 0;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 30rpx $zx-antblue2-400;
+  background: $uni-color-error-soft;
 }
 
-.fab-icon {
-  font-size: 48rpx;
+.ex-summary-icon image {
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.ex-summary-grid {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 18rpx;
+}
+
+.ex-metric {
+  flex: 1;
+  min-width: 0;
+  padding: 16rpx 8rpx;
+  border-radius: $uni-border-radius-base;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5rpx;
+}
+
+.ex-metric--amount { background: $uni-color-error-soft; }
+.ex-metric--count { background: $uni-color-primary-soft; }
+.ex-metric--pending { background: $uni-color-warning-soft; }
+
+.ex-metric-value {
+  font-size: $zx-font-subtitle;
+  font-weight: 800;
+  line-height: 1.1;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.ex-metric--amount .ex-metric-value { color: $uni-color-error; }
+.ex-metric--count .ex-metric-value { color: $uni-color-primary; }
+.ex-metric--pending .ex-metric-value { color: $uni-color-warning; }
+
+.ex-metric-label {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.ex-category-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.ex-category-title {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.ex-category-sub {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.ex-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.ex-category-item {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.ex-category-rank {
+  width: 28rpx;
+  flex-shrink: 0;
+  font-size: $zx-font-micro;
+  color: $uni-gray-300;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.ex-category-name {
+  width: 120rpx;
+  flex-shrink: 0;
+  font-size: $zx-font-caption;
+  color: $uni-text-color;
+}
+
+.ex-category-bar {
+  flex: 1;
+  height: 8rpx;
+  border-radius: 4rpx;
+  background: $uni-gray-100;
+  overflow: hidden;
+}
+
+.ex-category-bar-fill {
+  height: 100%;
+  border-radius: 4rpx;
+  background: $uni-color-primary;
+}
+
+.ex-category-amount {
+  width: 130rpx;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+  color: $uni-text-color;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.ex-search {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  height: 72rpx;
+  margin: 20rpx $uni-spacing-base 0;
+  padding: 0 8rpx 0 22rpx;
+  background: $uni-bg-color;
+  border-radius: 36rpx;
+  border: 1rpx solid $zx-black-30;
+}
+
+.ex-search-icon {
+  width: 28rpx;
+  height: 28rpx;
+  flex-shrink: 0;
+}
+
+.ex-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+}
+
+.ex-placeholder { color: $uni-gray-300; }
+
+.ex-search-clear {
+  width: 26rpx;
+  height: 26rpx;
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
+.ex-search-btn {
+  height: 54rpx;
+  padding: 0 22rpx;
+  flex-shrink: 0;
+  border-radius: 27rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+}
+
+.ex-filters {
+  display: flex;
+  gap: 10rpx;
+  padding: 18rpx $uni-spacing-base 0;
+}
+
+.ex-filter {
+  flex: 1;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $zx-black-30;
+  background: $uni-bg-color;
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+}
+
+.ex-filter--active {
+  background: $uni-text-color;
+  border-color: $uni-text-color;
+  color: $uni-text-color-inverse;
+  font-weight: 600;
+}
+
+.ex-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 22rpx $uni-spacing-base 12rpx;
+}
+
+.ex-list-title {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.ex-list-count {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.ex-loading {
+  padding: 80rpx 0;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.ex-list {
+  padding: 0 $uni-spacing-base;
+}
+
+.ex-card {
+  margin-bottom: 16rpx;
+  padding: 22rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card-sm;
+}
+
+.ex-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding-bottom: 14rpx;
+  border-bottom: 1rpx dashed $uni-gray-200;
+}
+
+.ex-no-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5rpx;
+}
+
+.ex-no {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  word-break: break-all;
+}
+
+.ex-date {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+}
+
+.ex-status {
+  flex-shrink: 0;
+  padding: 5rpx 14rpx;
+  border-radius: $uni-border-radius-pill;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+}
+
+.ex-status--pending { background: $uni-color-warning-soft; color: $uni-color-warning; }
+.ex-status--approved { background: $uni-color-success-soft; color: $uni-color-success; }
+.ex-status--voided,
+.ex-status--rejected { background: $uni-color-error-soft; color: $uni-color-error; }
+
+.ex-card-main {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 18rpx;
+}
+
+.ex-type-icon {
+  width: 56rpx;
+  height: 56rpx;
+  flex-shrink: 0;
+  border-radius: 18rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $uni-color-error-soft;
+}
+
+.ex-type-icon image {
+  width: 32rpx;
+  height: 32rpx;
+}
+
+.ex-type-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5rpx;
+}
+
+.ex-type {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+  word-break: break-all;
+}
+
+.ex-meta {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+  word-break: break-all;
+}
+
+.ex-amount {
+  flex-shrink: 0;
+  font-size: $zx-font-subtitle;
+  font-weight: 800;
+  color: $uni-color-error;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.ex-remark {
+  margin-top: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: $uni-border-radius-base;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-micro;
+  line-height: 1.5;
+  color: $uni-gray-500;
+}
+
+.ex-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 18rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid $uni-gray-50;
+}
+
+.ex-submitter {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ex-actions {
+  display: flex;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
+
+.ex-action {
+  height: 54rpx;
+  padding: 0 22rpx;
+  border-radius: $uni-border-radius-pill;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+}
+
+.ex-action--reject {
+  background: $uni-color-error-soft;
+  color: $uni-color-error;
+}
+
+.ex-action--approve {
+  background: $uni-color-primary;
   color: $uni-text-color-inverse;
 }
 
-/* --- 驳回弹窗 --- */
-.modal-overlay {
+.ex-detail {
+  flex-shrink: 0;
+  font-size: $zx-font-micro;
+  color: $uni-color-primary;
+  font-weight: 600;
+}
+
+.ex-load-more {
+  padding: 18rpx 0;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.ex-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 24rpx $uni-spacing-base 0;
+  padding: 60rpx 30rpx;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-lg;
+  border: 1rpx solid $zx-black-30;
+  text-align: center;
+}
+
+.ex-empty-icon {
+  width: 84rpx;
+  height: 84rpx;
+  opacity: 0.55;
+}
+
+.ex-empty-title {
+  margin-top: 16rpx;
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+}
+
+.ex-empty-sub {
+  margin-top: 8rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.ex-modal-mask {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
+  z-index: 100;
   background: $zx-black-500;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.modal-content {
+.ex-modal {
   width: 600rpx;
+  padding: 36rpx;
   background: $uni-bg-color;
-  border-radius: $uni-border-radius-xs;
-  padding: 40rpx;
+  border-radius: $uni-border-radius-lg;
 }
 
-.modal-title {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: $uni-gray-700;
+.ex-modal-title {
+  display: block;
+  font-size: $zx-font-subtitle;
+  font-weight: 700;
+  color: $uni-text-color;
   text-align: center;
-  margin-bottom: $uni-spacing-lg;
 }
 
-.modal-textarea {
+.ex-modal-desc {
+  display: block;
+  margin-top: 10rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  text-align: center;
+}
+
+.ex-modal-textarea {
   width: 100%;
-  height: 200rpx;
-  background: $uni-bg-color-grey;
-  border-radius: $uni-border-radius-xs;
-  padding: $uni-spacing-md;
-  font-size: 28rpx;
+  height: 180rpx;
+  margin-top: 24rpx;
+  padding: 18rpx;
+  box-sizing: border-box;
+  border-radius: $uni-border-radius-base;
+  background: $uni-bg-color-page;
+  border: 1rpx solid $zx-black-30;
+  font-size: $zx-font-caption;
+  color: $uni-text-color;
 }
 
-.modal-actions {
+.ex-modal-actions {
   display: flex;
-  margin-top: 40rpx;
+  gap: 12rpx;
+  margin-top: 24rpx;
 }
 
-.modal-btn {
+.ex-modal-btn {
   flex: 1;
-  height: 80rpx;
-  border-radius: 40rpx;
+  height: 76rpx;
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-bg-color-page;
+  color: $uni-gray-500;
+  font-size: $zx-font-caption;
+  font-weight: 600;
 }
 
-.modal-btn--cancel {
-  background: $uni-bg-color-grey;
-  margin-right: $uni-spacing-md;
-}
-
-.modal-btn--cancel text { color: $uni-gray-500; }
-
-.modal-btn--confirm {
+.ex-modal-btn--danger {
   background: $uni-color-error;
+  color: $uni-text-color-inverse;
 }
 
-.modal-btn--confirm text { color: $uni-text-color-inverse; }
+.ex-fixed-add {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(20rpx + env(safe-area-inset-bottom));
+  height: 88rpx;
+  z-index: 20;
+  border-radius: $uni-border-radius-pill;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  box-shadow: 0 10rpx 28rpx $zx-primary-250;
+}
 
-.modal-btn text {
-  font-size: 30rpx;
+.ex-fixed-add:active { transform: scale(0.98); }
+
+.ex-fixed-add-icon {
+  font-size: $zx-font-headline;
+  line-height: 1;
+  font-weight: 300;
+  margin-top: -4rpx;
+}
+
+.ex-fixed-add-label {
+  font-size: $zx-font-body;
+  font-weight: 600;
+}
+
+.ex-bottom-space {
+  height: calc(30rpx + env(safe-area-inset-bottom));
 }
 </style>

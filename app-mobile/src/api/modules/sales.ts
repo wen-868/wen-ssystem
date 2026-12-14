@@ -9,6 +9,10 @@ export interface SaleItem {
   /** 后端明细快照：规格（如 "500ml 瓶装"） */
   skuSpec?: string
   price?: number
+  /** 进货价/成本价快照，用于售价低于进货价提示 */
+  costPrice?: number | null
+  /** 下单时商品可用库存快照，用于负库存销售限制 */
+  stock?: number | null
   quantity?: number
   total?: number
   boxQty: number
@@ -20,6 +24,9 @@ export interface SaleItem {
   unitPrice: number
   subtotalAmount: number
   unit?: string
+  /** 主单位（价格单位）与换算链：factor 表示 1 主单位 = factor 该单位 */
+  baseUnit?: string
+  units?: Array<{ name: string; factor: number }>
   specs?: string
   /** 后端明细快照：行备注 */
   remark?: string
@@ -28,6 +35,12 @@ export interface SaleItem {
   barcode?: string
   /** 追溯码（可多个；后端 store-sale-bill item schema 支持 traceCodes: string[]） */
   traceCodes?: string[]
+  /** 商品追溯码开关（false 时不显示追溯码录入/扫码） */
+  traceEnabled?: boolean
+  /** 商品保质期开关（true 时开单需录入生产日期与保质期） */
+  shelfLifeOn?: boolean
+  /** 商品批次开关（true 时开单需选择商品批次） */
+  batchOn?: boolean
   /** 追溯码录入草稿（输入框中间态，提交时按 traceCodes 数组） */
   draftTrace?: string
 }
@@ -38,6 +51,7 @@ export interface SaleItem {
  */
 export interface SaleBillInfo {
   billNo: string
+  customerId?: number
   customerName: string
   customerMobile?: string
   /** RETAIL/WHOLESALE 等 */
@@ -142,6 +156,7 @@ const salesApi = {
     return {
       list: rows.map((r: any) => ({
         billNo: r.billNo ?? r.bill_no ?? '',
+        customerId: r.customerId != null ? Number(r.customerId) : r.customer_id != null ? Number(r.customer_id) : undefined,
         customerName: r.customerName ?? r.customer_name ?? '',
         customerMobile: r.customerMobile ?? r.customer_mobile,
         itemCount: Number(r.itemCount ?? r.item_count ?? 0),

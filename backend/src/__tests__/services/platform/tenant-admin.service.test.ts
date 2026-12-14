@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   makeBizNo: vi.fn(),
   provisionTenantRbac: vi.fn(),
   bindTenantAdminToOwnSuperAdmin: vi.fn(),
+  syncApprovedLibraryProductsToTenant: vi.fn(),
 }));
 
 vi.mock("../../../shared/db", () => ({
@@ -36,6 +37,10 @@ vi.mock("../../../services/platform/tenant-rbac-provision.service", () => ({
   bindTenantAdminToOwnSuperAdmin: mocks.bindTenantAdminToOwnSuperAdmin,
 }));
 
+vi.mock("../../../services/admin/library-copy.service", () => ({
+  syncApprovedLibraryProductsToTenant: mocks.syncApprovedLibraryProductsToTenant,
+}));
+
 import { createPlatformTenant } from "../../../services/platform/tenant-admin.service";
 
 beforeEach(() => {
@@ -45,6 +50,11 @@ beforeEach(() => {
   mocks.bindTenantAdminToOwnSuperAdmin.mockResolvedValue(undefined);
   mocks.makeBizNo.mockReturnValue("SUB1");
   mocks.hashPassword.mockResolvedValue("hashed");
+  mocks.syncApprovedLibraryProductsToTenant.mockResolvedValue({
+    total: 0,
+    created: 0,
+    skipped: 0,
+  });
 });
 
 describe("tenant-admin.service - createPlatformTenant（MS-SECURITY-BASELINE-01）", () => {
@@ -70,6 +80,10 @@ describe("tenant-admin.service - createPlatformTenant（MS-SECURITY-BASELINE-01�
 
     // 一次性初始口令仅在创建响应中返回一次
     expect(res.adminInitialPassword).toBe(calledPassword);
+    expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tenantId: res.tenantId })
+    );
   });
 
   it("两次创建租户得到不同的初始口令（随机性）", async () => {

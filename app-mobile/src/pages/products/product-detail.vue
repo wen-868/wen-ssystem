@@ -2,9 +2,7 @@
     <view class="pd-page">
         <!-- 页头（原稿 pg-hd：返回 + 商品信息 + 三态徽标） -->
         <view class="pg-hd">
-            <view class="hd-back" @tap="goBack">
-                <image class="hd-back-img" src="/static/icons/ic/back.svg" mode="aspectFit" />
-            </view>
+            <back-button @click="goBack" />
             <text class="hd-title">商品信息</text>
             <view class="hd-status" :class="dirty ? 'hd-status--draft' : editable ? 'hd-status--editing' : 'hd-status--saved'">
                 <text class="hd-status-text">{{ editable ? (dirty ? '未保存' : '编辑中') : '已保存' }}</text>
@@ -46,7 +44,7 @@
                                 <view class="f-drop-list">
                                     <view class="f-drop-item" :class="{ 'f-drop-item--sel': form.brandName === b.name }" v-for="b in brandOptions" :key="b.id" @tap="pickBrand(b.name)">
                                         <text>{{ b.name }}</text>
-                                        <text v-if="form.brandName === b.name" class="f-drop-ck">✓</text>
+                                        <check-icon v-if="form.brandName === b.name" class="f-drop-ck" />
                                     </view>
                                     <view v-if="!brandOptions.length" class="f-drop-empty">暂无品牌库数据，可直接输入自定义品牌</view>
                                 </view>
@@ -62,6 +60,23 @@
                             </view>
                         </view>
                     </view>
+                    <view class="pd-image-actions" v-if="editable && imagePanelOpen">
+                        <view class="pd-image-action" @tap="pickImage('camera')">拍照</view>
+                        <view class="pd-image-action" @tap="pickImage('album')">从相册选择</view>
+                        <view class="pd-image-action" @tap="inputImageLink">输入图片链接</view>
+                        <view class="pd-image-action pd-image-action--danger" v-if="form.mainImage" @tap="clearImage">删除主图</view>
+                    </view>
+                    <view class="pd-image-link" v-if="editable && imageLinkOpen">
+                        <input
+                            class="f-input pd-image-link-input"
+                            v-model="imageLinkInput"
+                            placeholder="请输入图片链接"
+                            placeholder-class="f-ph"
+                            @confirm="applyImageLink"
+                        />
+                        <view class="pd-image-link-btn" @tap="applyImageLink">确定</view>
+                        <view class="pd-image-link-btn pd-image-link-btn--ghost" @tap="imageLinkOpen = false">取消</view>
+                    </view>
                     <view class="f-row static" :class="{ 'f-row--active': dropOpen === 'spec' }" @tap="toggleDrop('spec')">
                         <text class="f-label">规格/净含量</text>
                         <text class="f-value" :class="{ 'f-value--ph': !form.specs }">{{ form.specs || '请选择' }}</text>
@@ -71,7 +86,7 @@
                         <view class="f-drop-list">
                             <view class="f-drop-item" :class="{ 'f-drop-item--sel': form.specs === s }" v-for="s in specOptions" :key="s" @tap="pickSpec(s)">
                                 <text>{{ s }}</text>
-                                <text v-if="form.specs === s" class="f-drop-ck">✓</text>
+                                <check-icon v-if="form.specs === s" class="f-drop-ck" />
                             </view>
                             <view v-if="!specOptions.length" class="f-drop-empty">暂无规格库数据，可直接输入自定义规格</view>
                         </view>
@@ -95,7 +110,7 @@
                                 @tap="!usedUnitNames.includes(u.name) && pickUnit(u.name)"
                             >
                                 <text>{{ u.name }}</text>
-                                <text v-if="form.unit === u.name" class="f-drop-ck">✓</text>
+                                <check-icon v-if="form.unit === u.name" class="f-drop-ck" />
                                 <text v-else-if="usedUnitNames.includes(u.name)" class="f-drop-used-tag">已用作辅单位</text>
                             </view>
                             <view v-if="!unitOptions.length" class="f-drop-empty">暂无单位库数据，可直接输入自定义单位</view>
@@ -127,7 +142,7 @@
                         <view class="f-drop-list">
                             <view class="f-drop-item" :class="{ 'f-drop-item--sel': form.origin === s }" v-for="s in originOptions" :key="s" @tap="pickOrigin(s)">
                                 <text>{{ s }}</text>
-                                <text v-if="form.origin === s" class="f-drop-ck">✓</text>
+                                <check-icon v-if="form.origin === s" class="f-drop-ck" />
                             </view>
                             <view v-if="!originOptions.length" class="f-drop-empty">暂无产地库数据，可直接输入自定义产地</view>
                         </view>
@@ -140,16 +155,6 @@
                         <text class="f-label">酒精度</text>
                         <input class="f-input f-input--mono" v-model="form.alcoholContent" placeholder="%vol，非酒类可不填" placeholder-class="f-ph" @input="markField('alcohol')" />
                         <text class="f-unit">%vol</text>
-                    </view>
-                    <view class="chips-row">
-                        <text class="chips-label">销售渠道</text>
-                        <view
-                            class="chip"
-                            v-for="c in channelOptions"
-                            :key="c.value"
-                            :class="{ 'chip--on': form.saleChannels.includes(c.value) }"
-                            @tap="toggleChannel(c.value)"
-                        >{{ c.label }}</view>
                     </view>
                     <view class="chips-row chips-row--last">
                         <text class="chips-label">状态</text>
@@ -200,7 +205,7 @@
                         <view class="ptable">
                             <view class="pt-tr pt-head">
                                 <view class="pt-th pt-rh"></view>
-                                <view class="pt-th" v-for="(u, i) in units" :key="i">
+                                <view class="pt-th" v-for="(u, i) in priceUnits" :key="i">
                                     <text class="pt-utag" :class="{ 'pt-utag--base': u.isBase }">{{ u.isBase ? '基础单位' : '辅单位' }}</text>
                                     <text class="pt-ubadge">{{ u.unitName }}</text>
                                 </view>
@@ -213,9 +218,11 @@
                                         class="pt-input"
                                         :value="priceForm[row.key]"
                                         type="digit"
+                                        placeholder="0.00"
+                                        placeholder-class="f-ph"
                                         @input="onPriceInput(row.key, $event)"
                                     />
-                                    <text v-else>{{ priceForm[row.key] }}</text>
+                                    <text v-else>{{ priceForm[row.key] || '—' }}</text>
                                 </view>
                                 <!-- 辅单位列：只遍历辅单位。四档价存 unitPriceForm（保存走 updateSkuUnit）；
                      进货价后端无单位级字段，显示为「基础进货价 ÷ 换算率」派生值，改它即反推基础进货价（保存走 updateSkuPrice） -->
@@ -267,6 +274,20 @@
                     <view class="f-derived">
                         <text class="fd-label">按成本价计算的库存金额</text>
                         <text class="fd-value" :class="{ 'fd-value--muted': stockAmount === '¥—' }">{{ stockAmount }}</text>
+                    </view>
+                </view>
+
+                <!-- 销售渠道 -->
+                <view class="pd-group">
+                    <view class="pd-gtitle"><text class="gt-bar"></text><text>销售渠道</text></view>
+                    <view class="chips-row chips-row--last">
+                        <view
+                            class="chip"
+                            v-for="c in channelOptions"
+                            :key="c.value"
+                            :class="{ 'chip--on': form.saleChannels.includes(c.value) }"
+                            @tap="toggleChannel(c.value)"
+                        >{{ c.label }}</view>
                     </view>
                 </view>
 
@@ -413,7 +434,7 @@
                 <view class="qa-list">
                     <view class="qa-opt" :class="{ 'qa-opt--sel': form.categoryId === c.id }" v-for="c in categoryOptions" :key="c.id" @tap="pickCategory(c)">
                         <text>{{ c.name }}</text>
-                        <text v-if="form.categoryId === c.id" class="qa-opt-ck">✓</text>
+                        <check-icon v-if="form.categoryId === c.id" class="qa-opt-ck" />
                     </view>
                     <view v-if="!categoryOptions.length" class="qa-empty">暂无分类数据，请先在分类管理中创建</view>
                 </view>
@@ -434,6 +455,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad, onHide } from '@dcloudio/uni-app'
 // S3-230 入口权限门：底栏「修改/保存」按码显隐（注册表 goods-detail-edit）
 import { usePermissionGate } from '@/composables/usePermissionGate'
+import BackButton from '@/components/back-button.vue'
 
 const { canEntry, buttonGate } = usePermissionGate()
 // MOBILE-32F2：逐按钮/逐分支门控，码一律取后端路由实证（backend/src/routes/admin-product.routes.ts）
@@ -476,6 +498,7 @@ import {
 } from '@/api/modules/products'
 import { categoriesApi, type CategoryInfo } from '@/api/modules/categories'
 import { PRODUCT_DETAIL_THUMB_COLORS } from '@/constants/colors'
+import { SYSTEM_PRICE_TYPES, type SystemPriceKey } from '@/constants/price-types'
 
 const spuId = ref(0)
 const editable = ref(false)
@@ -623,6 +646,9 @@ function pickUnit(name: string) {
   }
   if (form.unit === v) { dropOpen.value = ''; return }
   form.unit = v
+  if (units.value.length === 1 && Number(units.value[0].isBase) === 1 && !units.value[0].id) {
+    units.value[0].unitName = v
+  }
   unitCustom.value = ''
   dropOpen.value = ''
   markField('unit')
@@ -663,13 +689,13 @@ function pickCategory(cat: CategoryInfo) {
   markField('category')
 }
 
-// 五档价格（SKU 级，编辑态可改，保存走 PUT /admin/products/:skuId/price）
-const priceForm = reactive({
-  costPrice: '0.00',
-  wholesalePrice: '0.00',
-  retailPrice: '0.00',
-  miniappPrice: '0.00',
-  storePrice: '0.00',
+// 系统五档价格（SKU 级，编辑态可改，保存走 PUT /admin/products/:skuId/price）
+const priceForm = reactive<Record<SystemPriceKey, string>>({
+  costPrice: '',
+  retailPrice: '',
+  wholesalePrice: '',
+  storePrice: '',
+  miniappPrice: '',
 })
 
 function onPriceInput(key: string, e: any) {
@@ -703,19 +729,20 @@ function syncUnitPricesFrom(key: string, v: string) {
   }
 }
 
-// 价格表格行（基础单位列 = 可编辑 priceForm；辅单位列由模板读 units 冗余展示）
-// R96-04: key 显式为五档价的字面量联合 —— 否则模板 priceForm[row.key] 因 string 索引报 TS7053
-type PriceKey = 'costPrice' | 'wholesalePrice' | 'retailPrice' | 'miniappPrice' | 'storePrice'
-const priceRows = computed<Array<{ key: PriceKey; label: string }>>(() => [
-  { key: 'costPrice', label: '进货价' },
-  { key: 'wholesalePrice', label: '批发价' },
-  { key: 'retailPrice', label: '零售价' },
-  { key: 'miniappPrice', label: '小程序价' },
-  { key: 'storePrice', label: '门店价' },
-])
+// 价格表格行直接引用系统价格类型定义，页面不再自建一套价格名称
+const priceRows = computed<Array<{ key: SystemPriceKey; label: string }>>(() =>
+  SYSTEM_PRICE_TYPES.map(({ key, label }) => ({ key, label })),
+)
 
 // 辅单位列表（价格表辅列遍历用；units[0] 为基础单位，不生成辅列）
 const subUnits = computed(() => units.value.slice(1))
+// 表头单位列：已有单位数组直接用；新商品/后端未返回单位行时至少展示基础单位（默认瓶）
+const baseUnitName = computed(() => form.unit || sku.value?.baseUnit || '瓶')
+const priceUnits = computed(() => (
+  units.value.length > 0
+    ? units.value
+    : [{ unitName: baseUnitName.value, isBase: 1 }]
+))
 
 const stockBadgeCls = computed(() => {
   if (stock.value <= 0) return 'pd-badge--out'
@@ -731,9 +758,10 @@ const stockBadgeTxt = computed(() => {
 
 // 零售毛利 / 毛利率：原稿带 ¥ 前缀 + 百分比
 const marginText = computed(() => {
+  if (priceForm.costPrice === '' || priceForm.retailPrice === '') return '—'
   const cost = Number(priceForm.costPrice)
   const retail = Number(priceForm.retailPrice)
-  if (!(retail > 0)) return '—'
+  if (!isFinite(cost) || !(retail > 0)) return '—'
   return `¥${(retail - cost).toFixed(2)} · ${((retail - cost) / retail * 100).toFixed(1)}%`
 })
 
@@ -808,18 +836,9 @@ function toggleTrace() {
 function toggleEnabled() {
   if (!editable.value) { needEdit(); return }
   if (form.enabled) {
-    uni.showModal({
-      title: '停用该商品？',
-      content: '停用后开单、采购将无法选择该商品，列表中置灰显示、不再计入库存金额统计。已保存的单据与历史数据不受影响，可随时重新启用。',
-      confirmText: '停用商品',
-      cancelText: '再想想',
-      success: (r) => {
-        if (!r.confirm) return
-        form.enabled = false
-        markField('enabled')
-        uni.showToast({ title: '商品已停用，保存后生效', icon: 'none' })
-      },
-    })
+    form.enabled = false
+    markField('enabled')
+    uni.showToast({ title: '商品已停用，保存后生效', icon: 'none' })
   } else {
     form.enabled = true
     markField('enabled')
@@ -870,7 +889,7 @@ function needEdit() {
   return false
 }
 
-async function loadDetail(id: number) {
+async function loadDetail(id: number, silent = false) {
   if (loading.value) return
   loading.value = true
   try {
@@ -881,7 +900,7 @@ async function loadDetail(id: number) {
     editable.value = false
   } catch (err: any) {
     console.error('加载商品详情失败:', err)
-    uni.showToast({ title: err?.message || '加载失败', icon: 'none' })
+    if (!silent) uni.showToast({ title: err?.message || '加载失败', icon: 'none' })
   } finally {
     loading.value = false
   }
@@ -889,6 +908,13 @@ async function loadDetail(id: number) {
 
 function resetDirty() {
   Object.keys(dirtyKeys).forEach(k => { dirtyKeys[k] = false })
+}
+
+/** 只展示后端真实返回的价格；缺失/无权限不回退成 0.00 */
+function toPriceFormValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return ''
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toFixed(2) : ''
 }
 
 function applyDetail(d: ProductDetail) {
@@ -912,7 +938,7 @@ function applyDetail(d: ProductDetail) {
   tags.value = Array.isArray(d.marketingTags) ? d.marketingTags : []
   // 深拷贝单位行：行内编辑直接改 units 元素，必须与 original 隔离，取消编辑才能回滚
   // 派生 a/b 时把 ratio 还原成用户输入习惯的形式：1/r 为整数则 a=1/r, b=1（如 ratio=1/6 → 6 瓶 = 1 包）
-  units.value = (skuItem?.units || []).map(u => {
+  const rawUnits: any[] = (skuItem?.units || []).map(u => {
     const r = Number(u.ratio) || 1
     const inv = 1 / r
     const useInverse = Math.abs(inv - Math.round(inv)) < 1e-9 && Math.round(inv) !== 1
@@ -920,13 +946,34 @@ function applyDetail(d: ProductDetail) {
     const b = useInverse ? 1 : Math.round(r * 10000) / 10000
     return { ...u, a, b }
   })
+  const baseIdx = rawUnits.findIndex((u) => Number(u.isBase) === 1)
+  if (baseIdx < 0) {
+    // 历史/新建商品可能没有基础单位行：始终补齐基础单位列，保证单位表结构与保存下标稳定
+    rawUnits.unshift({
+      id: 0,
+      unitName: skuItem?.baseUnit || d.unit || form.unit || '瓶',
+      ratio: '1',
+      barcode: skuItem?.barcode || '',
+      retailPrice: skuItem?.retailPrice ?? '',
+      wholesalePrice: skuItem?.wholesalePrice ?? '',
+      storePrice: skuItem?.storePrice ?? '',
+      miniappPrice: skuItem?.miniappPrice ?? '',
+      isBase: 1,
+      a: 1,
+      b: 1,
+    })
+  } else if (baseIdx > 0) {
+    const [baseUnit] = rawUnits.splice(baseIdx, 1)
+    rawUnits.unshift(baseUnit)
+  }
+  units.value = rawUnits as ProductDetail['skus'][0]['units']
   sku.value = skuItem || null
   if (skuItem) {
-    priceForm.costPrice = Number(skuItem.costPrice).toFixed(2)
-    priceForm.wholesalePrice = Number(skuItem.wholesalePrice).toFixed(2)
-    priceForm.retailPrice = Number(skuItem.retailPrice).toFixed(2)
-    priceForm.miniappPrice = skuItem.miniappPrice != null ? Number(skuItem.miniappPrice).toFixed(2) : ''
-    priceForm.storePrice = skuItem.storePrice != null ? Number(skuItem.storePrice).toFixed(2) : ''
+    priceForm.costPrice = toPriceFormValue(skuItem.costPrice)
+    priceForm.retailPrice = toPriceFormValue(skuItem.retailPrice)
+    priceForm.wholesalePrice = toPriceFormValue(skuItem.wholesalePrice)
+    priceForm.storePrice = toPriceFormValue(skuItem.storePrice)
+    priceForm.miniappPrice = toPriceFormValue(skuItem.miniappPrice)
   }
   // 辅单位价格格 + 行内编辑暂存复位
   const upf: Record<number, Record<string, string>> = {}
@@ -966,17 +1013,7 @@ function doCancelEdit() {
 
 function cancelEdit() {
   if (!editable.value) return
-  if (dirty.value) {
-    uni.showModal({
-      title: '放弃未保存的改动？',
-      content: `该商品有 ${dirtyCount.value} 项修改尚未保存，退出编辑后改动将丢失。`,
-      confirmText: '放弃改动',
-      cancelText: '继续编辑',
-      success: (r) => { if (r.confirm) doCancelEdit() },
-    })
-  } else {
-    doCancelEdit()
-  }
+  doCancelEdit()
 }
 
 async function onMainAction() {
@@ -1029,17 +1066,25 @@ async function save() {
           warningThreshold: Number(warningThreshold.value) || 0,
           costPrice: Number(priceForm.costPrice) || 0,
           retailPrice: Number(priceForm.retailPrice) || 0,
-          wholesalePrice: Number(priceForm.wholesalePrice) || 0,
+          wholesalePrice: priceForm.wholesalePrice === '' ? null : Number(priceForm.wholesalePrice),
+          miniappPrice: priceForm.miniappPrice === '' ? null : Number(priceForm.miniappPrice),
+          storePrice: priceForm.storePrice === '' ? null : Number(priceForm.storePrice),
         }],
       })
       uni.hideLoading()
       const newId = Number(created?.id ?? created?.spuId ?? 0)
       if (newId > 0) {
         spuId.value = newId
+        // 创建接口已成功即视为保存成功；详情刷新失败不能回滚成“未保存”或重复创建
+        resetDirty()
+        editable.value = false
         uni.showToast({ title: '已创建', icon: 'success' })
-        await loadDetail(newId)
+        await loadDetail(newId, true)
       } else {
+        resetDirty()
+        editable.value = false
         uni.showToast({ title: '已提交，请返回列表刷新查看', icon: 'none' })
+        setTimeout(() => uni.navigateBack(), 800)
       }
       return
     }
@@ -1072,10 +1117,10 @@ async function save() {
       const skuMetaDirty = !!(dirtyKeys['traceEnabled'] || dirtyKeys['warningThreshold'])
       const baseUnitRename = !!(dirtyKeys['unit'] && (() => {
         const b = units.value.find((u) => Number(u.isBase) === 1)
-        return b && form.unit.trim() && b.unitName !== form.unit.trim()
+        return b && Number(b.id) > 0 && form.unit.trim() && b.unitName !== form.unit.trim()
       })())
       const unitRowEdits = new Set<number>([...Object.keys(unitEdits), ...Object.keys(unitPriceEdits)].map(Number))
-      const newUnitRows = units.value.slice(1).filter((u: any) => !u.id).length
+      const newUnitRows = units.value.filter((u: any) => !u.id && Number(u.isBase) !== 1).length
       const hasDelete = removedUnitIds.value.length > 0
 
       if (priceDirty && !gateOrHint(gateGoodsPrice)) return
@@ -1128,9 +1173,10 @@ async function save() {
         }
       }
       // 新增：本地追加的行（id=0）：POST /admin/products/skus/:skuId/units（goods:create，:70）
-      for (let i = 1; i < units.value.length; i++) {
+      // 注意遍历全部单位，不能从索引 1 开始：历史商品可能没有基础单位行，新增单位会落在索引 0
+      for (let i = 0; i < units.value.length; i++) {
         const u = units.value[i] as any
-        if (u.id) continue
+        if (!u || u.id || Number(u.isBase) === 1) continue
         const pf = unitPriceForm.value[i] || {}
         await addSkuUnit(skuItem.id, {
           unitName: (u.unitName || '').trim(),
@@ -1158,20 +1204,8 @@ async function save() {
 
 function goBack() {
   if (dirty.value) {
-    uni.showModal({
-      title: '放弃未保存的改动？',
-      content: `该商品有 ${dirtyCount.value} 项修改尚未保存，返回后改动将丢失。`,
-      confirmText: '放弃改动',
-      cancelText: '继续编辑',
-      success: (r) => {
-        if (r.confirm) {
-          resetDirty()
-          uni.navigateBack()
-          uni.showToast({ title: '已放弃改动', icon: 'none' })
-        }
-      },
-    })
-    return
+    resetDirty()
+    uni.showToast({ title: '已放弃改动', icon: 'none' })
   }
   uni.navigateBack()
 }
@@ -1215,7 +1249,7 @@ function openScanner(type: 'base' | 'unit', index = -1) {
   if (scanned) return
   const supported = !!(navigator.mediaDevices && (navigator.mediaDevices as any).getUserMedia && 'BarcodeDetector' in window)
   if (!supported) {
-    uni.showToast({ title: '当前环境不支持扫码，请手动输入', icon: 'none' })
+    uni.showToast({ title: '当前设备暂不支持扫码，请手动输入', icon: 'none' })
     return
   }
   // 以下为 H5 扫码面板逻辑：仅在 H5 编译，App/小程序走上方原生 uni.scanCode 后已置 scanned 并跳过。
@@ -1305,20 +1339,14 @@ function applyScanned(type: 'base' | 'unit', index: number, code: string) {
   }
 }
 
-// ---- 主图操作面板（原稿 sheetOpt：拍照/相册/链接/删除主图） ----
+// ---- 主图操作面板（页面内联：拍照/相册/链接/删除主图） ----
+const imagePanelOpen = ref(false)
+const imageLinkOpen = ref(false)
+const imageLinkInput = ref('')
+
 function onThumbTap() {
   if (!editable.value) { needEdit(); return }
-  const items: string[] = ['拍照', '从相册选择', '输入图片链接']
-  if (form.mainImage) items.push('删除主图')
-  uni.showActionSheet({
-    itemList: items,
-    success: (r) => {
-      const action = items[r.tapIndex]
-      if (action === '拍照' || action === '从相册选择') pickImage(action === '拍照' ? 'camera' : 'album')
-      else if (action === '输入图片链接') inputImageLink()
-      else if (action === '删除主图') clearImage()
-    },
-  })
+  imagePanelOpen.value = !imagePanelOpen.value
 }
 
 function pickImage(source: 'camera' | 'album') {
@@ -1347,17 +1375,20 @@ function pickImage(source: 'camera' | 'album') {
 }
 
 function inputImageLink() {
-  uni.showModal({
-    title: '输入图片链接',
-    editable: true,
-    placeholderText: 'https://...',
-    success: (r) => {
-      if (r.confirm && r.content) {
-        form.mainImage = r.content.trim()
-        markField('mainImage')
-      }
-    },
-  })
+  imageLinkInput.value = form.mainImage || ''
+  imageLinkOpen.value = true
+}
+
+function applyImageLink() {
+  const url = imageLinkInput.value.trim()
+  if (!url) {
+    uni.showToast({ title: '请输入图片链接', icon: 'none' })
+    return
+  }
+  form.mainImage = url
+  markField('mainImage')
+  imageLinkOpen.value = false
+  imagePanelOpen.value = false
 }
 
 function clearImage() {
@@ -1545,6 +1576,9 @@ const unitLibFiltered = computed(() => {
 function openUnitAddPicker() {
   if (!editable.value) { needEdit(); return }
   ensureUnits()
+  if (units.value.length === 0) {
+    units.value.push({ id: 0, unitName: baseUnitName.value, ratio: 1, barcode: '', isBase: 1, a: 1, b: 1 } as any)
+  }
   unitKw.value = ''
   unitCustomName.value = ''
   unitPicker.value = true
@@ -1636,7 +1670,7 @@ onLoad((options: any) => {
   // R96-06 诊断：明确带了 id 却解析不出有效数字时（如 id=undefined/NaN），
   // 不再静默进入空白新增态（易被误判为"白屏"），显式提示后返回上一页
   if (raw && !(id > 0)) {
-    uni.showToast({ title: `商品 ID 无效：${raw}`, icon: 'none', duration: 3000 })
+    uni.showToast({ title: '商品信息无效，请返回重试', icon: 'none', duration: 3000 })
     setTimeout(() => uni.navigateBack(), 1500)
     return
   }
@@ -1655,8 +1689,7 @@ onHide(() => closeScanner())
 <style lang="scss" scoped>
 .pd-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 
@@ -1676,27 +1709,8 @@ onHide(() => closeScanner())
   flex-shrink: 0;
 }
 
-.hd-back {
-  width: 88rpx;
-  height: 88rpx;
-  margin-left: -28rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.hd-back:active {
-  transform: scale(0.88);
-}
-
-.hd-back-img {
-  width: 44rpx;
-  height: 44rpx;
-}
-
 .hd-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
   flex: 1;
@@ -1722,7 +1736,7 @@ onHide(() => closeScanner())
 }
 
 .hd-status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
 }
 
@@ -1754,7 +1768,7 @@ onHide(() => closeScanner())
 .skl {
   background: linear-gradient(90deg, $uni-gray-100 25%, $uni-gray-50 50%, $uni-gray-100 75%);
   background-size: 400% 100%;
-  animation: sklShimmer 1.4s infinite;
+  animation: zxShimmerBg 1.4s infinite;
   border-radius: 16rpx;
 }
 
@@ -1773,11 +1787,6 @@ onHide(() => closeScanner())
   border-radius: 32rpx;
 }
 
-@keyframes sklShimmer {
-  from { background-position: 100% 0; }
-  to { background-position: 0 0; }
-}
-
 /* 内容区 */
 .content-area {
   flex: 1;
@@ -1786,18 +1795,7 @@ onHide(() => closeScanner())
 
 .content-inner {
   padding: 28rpx 28rpx 200rpx;
-  animation: pdFadeUp 320ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-@keyframes pdFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(28rpx);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  animation: zxFadeUp 320ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 /* 只读锁定态（原稿 locked：隐藏操作元素 + 输入只读） */
@@ -1837,7 +1835,7 @@ onHide(() => closeScanner())
   align-items: center;
   gap: 14rpx;
   padding: 24rpx 32rpx 16rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-gray-500;
 }
@@ -1851,12 +1849,58 @@ onHide(() => closeScanner())
 
 .pd-note {
   margin-left: auto;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 400;
   color: $uni-gray-400;
 }
 
 /* 基本信息：左缩略图 + 右字段（原稿 pd-basic） */
+.pd-image-actions {
+  display: flex;
+  gap: 12rpx;
+  padding: 0 32rpx 20rpx;
+  flex-wrap: wrap;
+}
+.pd-image-action {
+  height: 60rpx;
+  padding: 0 24rpx;
+  border-radius: 30rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-caption;
+  background: $uni-bg-color-page;
+  color: $uni-gray-600;
+}
+.pd-image-action--danger {
+  background: $uni-color-error-soft;
+  color: $uni-color-error;
+}
+.pd-image-link {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 0 32rpx 20rpx;
+}
+.pd-image-link-input {
+  flex: 1;
+  height: 68rpx;
+}
+.pd-image-link-btn {
+  height: 68rpx;
+  padding: 0 24rpx;
+  border-radius: 34rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-caption;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+}
+.pd-image-link-btn--ghost {
+  background: $uni-bg-color-page;
+  color: $uni-gray-500;
+}
 .pd-basic {
   display: flex;
   gap: 28rpx;
@@ -1879,7 +1923,7 @@ onHide(() => closeScanner())
 }
 
 .pd-thumb .ph {
-  font-size: 56rpx;
+  font-size: $zx-font-display;
   font-weight: 800;
   letter-spacing: -2rpx;
 }
@@ -1900,7 +1944,7 @@ onHide(() => closeScanner())
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  font-size: 34rpx;
+  font-size: $zx-font-title;
   font-weight: 300;
   line-height: 1;
   color: $uni-gray-300;
@@ -1917,6 +1961,16 @@ onHide(() => closeScanner())
 .pd-basic-fields .f-row {
   padding: 12rpx 0;
   border-bottom: none;
+  gap: 12rpx;
+}
+/* 基本信息区：标签按内容收窄，输入框左移贴近标签并左对齐，争取最大展示宽度 */
+.pd-basic-fields .f-label {
+  width: auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+.pd-basic-fields .f-input {
+  text-align: right;
 }
 
 /* 字段行（原稿 f-row：label 定宽 + 右对齐输入） */
@@ -1933,8 +1987,9 @@ onHide(() => closeScanner())
 }
 
 .f-label {
-  width: 152rpx;
-  font-size: 26rpx;
+  width: 164rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-500;
   flex-shrink: 0;
 }
@@ -1942,7 +1997,7 @@ onHide(() => closeScanner())
 .f-input {
   flex: 1;
   min-width: 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
 }
@@ -1959,7 +2014,7 @@ onHide(() => closeScanner())
 .f-value {
   flex: 1;
   min-width: 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   text-align: right;
   font-weight: 500;
@@ -1976,7 +2031,7 @@ onHide(() => closeScanner())
 }
 
 .f-unit {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
@@ -2028,7 +2083,7 @@ onHide(() => closeScanner())
   justify-content: space-between;
   height: 80rpx;
   padding: 0 36rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   border-bottom: 1rpx solid $uni-gray-50;
 }
@@ -2048,21 +2103,21 @@ onHide(() => closeScanner())
 }
 
 .f-drop-ck {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-color-primary;
   flex-shrink: 0;
 }
 
 .f-drop-used-tag {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
 
 .f-drop-empty {
   padding: 28rpx 36rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -2085,7 +2140,7 @@ onHide(() => closeScanner())
 .f-drop-custom-btn {
   flex-shrink: 0;
   padding: 14rpx 30rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $ai-bg-page;
   background: $uni-color-primary;
@@ -2183,7 +2238,7 @@ onHide(() => closeScanner())
 .f-hint {
   flex: 1;
   min-width: 0;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   text-align: right;
 }
@@ -2203,7 +2258,7 @@ onHide(() => closeScanner())
 }
 
 .chips-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-right: 8rpx;
 }
@@ -2211,7 +2266,7 @@ onHide(() => closeScanner())
 .chip {
   padding: 12rpx 26rpx;
   border-radius: 999rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 500;
   color: $uni-gray-500;
   background: $uni-gray-50;
@@ -2233,7 +2288,7 @@ onHide(() => closeScanner())
 /* 单位换算（原稿 rt-*） */
 .rt-sub {
   padding: 16rpx 32rpx 10rpx;
-  font-size: 14px;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-400;
   background: $uni-gray-50;
@@ -2253,7 +2308,7 @@ onHide(() => closeScanner())
 }
 
 .rt-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-text-color;
   flex-shrink: 0;
@@ -2269,14 +2324,14 @@ onHide(() => closeScanner())
 }
 
 .rt-eqsign {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-gray-500;
   flex-shrink: 0;
 }
 
 .rt-bu {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   flex-shrink: 0;
   max-width: 64rpx;
@@ -2293,7 +2348,7 @@ onHide(() => closeScanner())
   border-radius: 16rpx;
   background: $uni-gray-50;
   padding: 0 12rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
@@ -2344,14 +2399,14 @@ onHide(() => closeScanner())
   border-radius: 16rpx;
   background: $uni-gray-50;
   padding: 0 18rpx 0 56rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
 }
 
 .rt-empty {
   padding: 36rpx 32rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   line-height: 1.7;
   color: $uni-gray-400;
   background: $uni-gray-50;
@@ -2363,7 +2418,7 @@ onHide(() => closeScanner())
   border-radius: 50%;
   background: $uni-gray-100;
   color: $uni-gray-500;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   line-height: 40rpx;
   text-align: center;
   flex-shrink: 0;
@@ -2385,7 +2440,7 @@ onHide(() => closeScanner())
   border: 3rpx dashed $uni-border-color;
   border-radius: 24rpx;
   background: $uni-bg-color;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color-secondary;
 }
@@ -2395,13 +2450,13 @@ onHide(() => closeScanner())
 }
 
 .add-unit-icon {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   line-height: 1;
 }
 
 .rt-chain {
   padding: 18rpx 32rpx;
-  font-size: 14px;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   line-height: 1.6;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -2409,28 +2464,32 @@ onHide(() => closeScanner())
   border-top: 1rpx solid $uni-gray-100;
 }
 
-/* 价格表格（原稿 ptable：列=单位，行=价格类型） */
+/* 价格表格（嵌在价格信息卡片内：不再套第二层圆角卡片，表格宽度跟随卡片自适应） */
 .pt-wrap {
-  padding: 0 32rpx 24rpx;
+  padding: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
 
-/* 价格表下方说明（原稿 pt-note：一段小灰字；左缘与表格行标题"进货价/门店价"对齐） */
+/* 价格表下方说明（左缘与表格行标题对齐） */
 .pt-note {
-  padding: 4rpx 0 16rpx 56rpx;
-  font-size: 14px;
+  padding: 18rpx 32rpx 16rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   line-height: 1.6;
 }
 
 .ptable {
-  border: 1rpx solid $uni-gray-100;
-  border-radius: 24rpx;
+  width: 100%;
+  min-width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   overflow: hidden;
-  /* 多单位时列数不定：按内容自然撑开，超出容器横向滚动（原稿 pt-wrap overflow-x 语义） */
-  min-width: max-content;
-  background: $uni-bg-color;
+}
+
+.pt-head {
+  border-top: 1rpx solid $uni-gray-100;
 }
 
 .pt-tr {
@@ -2441,13 +2500,17 @@ onHide(() => closeScanner())
   border-top: 1rpx solid $uni-gray-100;
 }
 
+.pt-tr:last-child {
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
 .pt-th,
 .pt-td {
   flex: 1;
   min-width: 150rpx;
   padding: 18rpx 12rpx;
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   border-left: 1rpx solid $uni-gray-100;
   box-sizing: border-box;
 }
@@ -2457,7 +2520,7 @@ onHide(() => closeScanner())
   border-left: none;
   flex: 1.2;
   text-align: left;
-  padding-left: 24rpx;
+  padding-left: 32rpx;
   font-weight: 500;
   color: $uni-gray-500;
   background: $uni-gray-50;
@@ -2471,7 +2534,7 @@ onHide(() => closeScanner())
 
 .pt-utag {
   display: block;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   color: $uni-gray-500;
 }
@@ -2482,7 +2545,7 @@ onHide(() => closeScanner())
 
 .pt-ubadge {
   display: block;
-  font-size: 18rpx;
+  font-size: $zx-font-micro;
   font-weight: 600;
   margin-top: 2rpx;
   color: $uni-gray-400;
@@ -2494,17 +2557,17 @@ onHide(() => closeScanner())
   color: $uni-text-color;
 }
 
-/* 编辑态价格输入（pt-in） */
+/* 编辑态价格输入（pt-in）：沿用全局输入框中性底色，不使用蓝色输入框 */
 .pt-input {
   width: 100%;
   min-width: 0;
   height: 56rpx;
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-family: 'SF Mono', 'Fira Code', monospace;
   font-weight: 700;
-  color: $uni-color-primary;
-  background: $uni-color-primary-soft;
+  color: $uni-text-color;
+  background: $uni-bg-color-page;
   border-radius: 12rpx;
   box-sizing: border-box;
 }
@@ -2517,7 +2580,7 @@ onHide(() => closeScanner())
 /* 库存徽标（原稿 pd-badge） */
 .pd-badge {
   margin-left: auto;
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 700;
   padding: 4rpx 16rpx;
   border-radius: 999rpx;
@@ -2553,12 +2616,12 @@ onHide(() => closeScanner())
 }
 
 .fd-label {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .fd-value {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
@@ -2627,14 +2690,14 @@ onHide(() => closeScanner())
   gap: 8rpx;
   padding: 10rpx 20rpx;
   border-radius: 999rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-color-primary;
   background: $uni-color-primary-soft;
 }
 
 .tag-item .rm {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   line-height: 1;
   color: $zx-primary-600;
 }
@@ -2645,7 +2708,7 @@ onHide(() => closeScanner())
   min-width: 0;
   height: 68rpx;
   padding: 0 24rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   background: $uni-gray-50;
   border-radius: 999rpx;
@@ -2690,13 +2753,13 @@ onHide(() => closeScanner())
 }
 
 .qa-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color;
 }
 
 .qa-close {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-400;
   line-height: 1;
 }
@@ -2719,7 +2782,7 @@ onHide(() => closeScanner())
 
 .qa-label {
   width: 140rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   flex-shrink: 0;
 }
@@ -2727,7 +2790,7 @@ onHide(() => closeScanner())
 .qa-input {
   flex: 1;
   min-width: 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   background: transparent;
   text-align: right;
@@ -2747,7 +2810,7 @@ onHide(() => closeScanner())
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   background: $uni-color-primary;
   color: $ai-bg-page;
@@ -2778,7 +2841,7 @@ onHide(() => closeScanner())
   align-items: center;
   justify-content: space-between;
   padding: 28rpx 40rpx;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-text-color;
   border-bottom: 1rpx solid $uni-gray-100;
 }
@@ -2794,20 +2857,20 @@ onHide(() => closeScanner())
 
 .qa-opt-ck {
   color: $uni-color-primary;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 800;
 }
 
 .qa-empty {
   padding: 48rpx 40rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   text-align: center;
 }
 
 /* 添加辅单位弹层（原稿 openUnitPicker：搜索 + 单位库 chips + 自定义） */
 .qa-tip {
-  font-size: 14px;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   padding: 20rpx 40rpx 0;
   line-height: 1.5;
@@ -2824,7 +2887,7 @@ onHide(() => closeScanner())
   background: $uni-gray-50;
   border: 1rpx solid $uni-border-color;
   padding: 0 24rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color;
   box-sizing: border-box;
 }
@@ -2845,7 +2908,7 @@ onHide(() => closeScanner())
 .ul-chip {
   padding: 12rpx 26rpx;
   border-radius: 999rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 500;
   color: $uni-text-color-secondary;
   background: $uni-gray-50;
@@ -2866,7 +2929,7 @@ onHide(() => closeScanner())
 .ul-empty {
   padding: 32rpx 20rpx;
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   line-height: 1.7;
   width: 100%;
@@ -2881,7 +2944,7 @@ onHide(() => closeScanner())
 }
 
 .md-subt {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-secondary;
   font-weight: 600;
   padding: 20rpx 40rpx 16rpx;
@@ -2901,7 +2964,7 @@ onHide(() => closeScanner())
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $ai-bg-page;
   background: $uni-color-primary;
@@ -2944,6 +3007,7 @@ onHide(() => closeScanner())
   width: 32rpx;
   height: 32rpx;
   border: 4rpx solid $uni-color-primary;
+  animation: zxCornerBreath 1.5s var(--zx-ease-inout, ease-in-out) infinite;
 }
 
 .sc-c--tl {
@@ -2986,19 +3050,14 @@ onHide(() => closeScanner())
   border-radius: 4rpx;
   background: $uni-color-primary;
   box-shadow: 0 0 16rpx $uni-color-primary;
-  animation: scLine 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes scLine {
-  0% { top: 12rpx; opacity: 0; }
-  12% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { top: 212rpx; opacity: 0; }
+  --zx-scan-from: 12rpx;
+  --zx-scan-to: 212rpx;
+  animation: zxScanLine 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .sc-tip {
   text-align: center;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   padding: 26rpx 32rpx 6rpx;
   line-height: 1.6;
@@ -3041,7 +3100,7 @@ onHide(() => closeScanner())
 }
 
 .pp-sum-l {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-weight: 500;
   overflow: hidden;
@@ -3050,7 +3109,7 @@ onHide(() => closeScanner())
 }
 
 .pp-sum-amt {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 800;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-color-primary;
@@ -3076,7 +3135,7 @@ onHide(() => closeScanner())
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   letter-spacing: 0.6rpx;
   background: $uni-color-primary;

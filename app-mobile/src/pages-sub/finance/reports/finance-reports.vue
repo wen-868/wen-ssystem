@@ -4,14 +4,18 @@
 
     <form ref="formRef" :model="filterForm" class="filter-form">
       <view class="filter-row">
-        <view class="filter-item" @tap="chooseStartDate">
-          <text class="filter-label">开始日期</text>
-          <text class="filter-value">{{ filterForm.startDate || '请选择' }}</text>
-        </view>
-        <view class="filter-item" @tap="chooseEndDate">
-          <text class="filter-label">结束日期</text>
-          <text class="filter-value">{{ filterForm.endDate || '请选择' }}</text>
-        </view>
+        <picker mode="date" :value="filterForm.startDate" @change="onStartDateChange">
+          <view class="filter-item">
+            <text class="filter-label">开始日期</text>
+            <text class="filter-value">{{ filterForm.startDate || '请选择' }}</text>
+          </view>
+        </picker>
+        <picker mode="date" :value="filterForm.endDate" @change="onEndDateChange">
+          <view class="filter-item">
+            <text class="filter-label">结束日期</text>
+            <text class="filter-value">{{ filterForm.endDate || '请选择' }}</text>
+          </view>
+        </picker>
       </view>
       <button class="query-btn" @tap="onQuery">查询</button>
     </form>
@@ -69,6 +73,7 @@
             <text class="category-percent">{{ item.percent }}%</text>
           </view>
         </view>
+        <view class="empty-row" v-if="incomeCategory.length === 0">暂无收入分类数据</view>
       </view>
     </view>
 
@@ -87,6 +92,7 @@
             <text class="category-percent">{{ item.percent }}%</text>
           </view>
         </view>
+        <view class="empty-row" v-if="expenseCategory.length === 0">暂无支出分类数据</view>
       </view>
     </view>
 
@@ -110,10 +116,45 @@
             <text class="cash-flow-date">{{ item.date }}</text>
           </view>
         </view>
+        <view class="empty-row" v-if="cashFlowList.length === 0">暂无资金流水数据</view>
       </view>
     </view>
 
     <view class="safe-bottom"></view>
+
+    <view class="detail-mask" v-if="cashFlowDetailVisible" @tap="closeCashFlowDetail">
+      <view class="detail-sheet" @tap.stop>
+        <view class="detail-head">
+          <view class="detail-head-copy">
+            <text class="detail-title">资金流水明细</text>
+            <text class="detail-sub" v-if="filterForm.startDate || filterForm.endDate">
+              {{ filterForm.startDate || '不限' }} 至 {{ filterForm.endDate || '不限' }}
+            </text>
+          </view>
+          <text class="detail-close" @tap="closeCashFlowDetail">×</text>
+        </view>
+        <scroll-view class="detail-body" scroll-y>
+          <view class="empty-row" v-if="cashFlowDetailLoading">正在加载流水...</view>
+          <view class="empty-row" v-else-if="cashFlowDetailList.length === 0">暂无资金流水明细</view>
+          <view class="flow-detail-item" v-for="item in cashFlowDetailList" :key="item.id">
+            <view class="flow-detail-top">
+              <text class="flow-detail-type" :class="isIncomeType(item.transactionType) ? 'type-income' : 'type-expense'">
+                {{ transactionTypeLabel(item.transactionType) }}
+              </text>
+              <text class="flow-detail-date">{{ item.transactionDate || item.createdAt || '暂无' }}</text>
+            </view>
+            <view class="flow-detail-main">
+              <text class="flow-detail-desc">{{ item.remark || item.relatedNo || '资金流水' }}</text>
+              <text class="flow-detail-amount">¥{{ formatMoney(item.amount) }}</text>
+            </view>
+            <text class="flow-detail-meta" v-if="item.relatedNo">关联单号：{{ item.relatedNo }}</text>
+            <text class="flow-detail-meta" v-if="item.balanceBefore || item.balanceAfter">
+              变动前 ¥{{ formatMoney(item.balanceBefore) }} · 变动后 ¥{{ formatMoney(item.balanceAfter) }}
+            </text>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -122,7 +163,7 @@ function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
 import { useFormValidation, type Rules } from '@/composables/useFormValidation'
-import { reportsApi, type FinanceSummary, type IncomeCategory, type ExpenseCategory, type CashFlowItem } from '@/api/modules/reports'
+import { reportsApi, type FinanceSummary, type IncomeCategory, type ExpenseCategory, type CashFlowItem, type CashFlowDetailItem } from '@/api/modules/reports'
 
 const formRef = ref<any>(null)
 const filterForm = reactive({
@@ -146,18 +187,21 @@ const summary = ref<FinanceSummary>({
 const incomeCategory = ref<IncomeCategory[]>([])
 const expenseCategory = ref<ExpenseCategory[]>([])
 const cashFlowList = ref<CashFlowItem[]>([])
+const cashFlowDetailList = ref<CashFlowDetailItem[]>([])
+const cashFlowDetailVisible = ref(false)
+const cashFlowDetailLoading = ref(false)
 
-function formatMoney(value: number): string {
-  if (!value && value !== 0) return '0.00'
-  return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatMoney(value: number | string): string {
+  const num = Number(value ?? 0)
+  return (Number.isFinite(num) ? num : 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-function chooseStartDate() {
-  uni.showToast({ title: '日期选择', icon: 'none' })
+function onStartDateChange(e: any) {
+  filterForm.startDate = e?.detail?.value || ''
 }
 
-function chooseEndDate() {
-  uni.showToast({ title: '日期选择', icon: 'none' })
+function onEndDateChange(e: any) {
+  filterForm.endDate = e?.detail?.value || ''
 }
 
 async function onQuery() {
@@ -165,8 +209,41 @@ async function onQuery() {
   loadReportData()
 }
 
-function goDetail() {
-  uni.showToast({ title: '查看全部资金流水', icon: 'none' })
+function isIncomeType(type: string): boolean {
+  const value = String(type || '').toUpperCase()
+  return value.includes('INCOME') || value.includes('RECEIPT')
+}
+
+function transactionTypeLabel(type: string): string {
+  const value = String(type || '').toUpperCase()
+  if (value.includes('PAYMENT')) return '付款'
+  if (value.includes('EXPENSE')) return '支出'
+  if (value.includes('INCOME') || value.includes('RECEIPT')) return '收入'
+  return type || '流水'
+}
+
+async function goDetail() {
+  cashFlowDetailVisible.value = true
+  cashFlowDetailLoading.value = true
+  try {
+    const res = await reportsApi.getCashFlowDetail({
+      startDate: filterForm.startDate || undefined,
+      endDate: filterForm.endDate || undefined,
+      page: 1,
+      pageSize: 100,
+    })
+    cashFlowDetailList.value = res.list
+  } catch (err) {
+    console.error('加载资金流水明细失败:', err)
+    cashFlowDetailList.value = []
+    uni.showToast({ title: '加载资金流水失败', icon: 'none' })
+  } finally {
+    cashFlowDetailLoading.value = false
+  }
+}
+
+function closeCashFlowDetail() {
+  cashFlowDetailVisible.value = false
 }
 
 async function loadReportData() {
@@ -180,27 +257,19 @@ async function loadReportData() {
       reportsApi.getFinanceSummary(params),
       reportsApi.getIncomeCategory(params),
       reportsApi.getExpenseCategory(params),
-      reportsApi.getCashFlow({ ...params, page: 1, pageSize: 10 }),
+      reportsApi.getCashFlowDetail({ ...params, page: 1, pageSize: 10 }),
     ])
 
     summary.value = summaryRes
-    incomeCategory.value = incomeCat.length > 0 ? incomeCat : [
-      { name: '销售收入', amount: 2580000, percent: 72 },
-      { name: '其他收入', amount: 680000, percent: 19 },
-      { name: '利息收入', amount: 320000, percent: 9 },
-    ]
-    expenseCategory.value = expenseCat.length > 0 ? expenseCat : [
-      { name: '采购成本', amount: 1650000, percent: 55 },
-      { name: '运营费用', amount: 580000, percent: 19 },
-      { name: '人员工资', amount: 420000, percent: 14 },
-      { name: '其他支出', amount: 350000, percent: 12 },
-    ]
-    cashFlowList.value = cashFlowRes.length > 0 ? cashFlowRes : [
-      { id: 1, date: '2026-07-13', type: 'income', amount: 125000, description: '销售订单收款' },
-      { id: 2, date: '2026-07-13', type: 'expense', amount: 85000, description: '采购付款' },
-      { id: 3, date: '2026-07-12', type: 'income', amount: 98000, description: '销售订单收款' },
-      { id: 4, date: '2026-07-12', type: 'expense', amount: 45000, description: '人员工资' },
-    ]
+    incomeCategory.value = incomeCat
+    expenseCategory.value = expenseCat
+    cashFlowList.value = cashFlowRes.list.map((item) => ({
+      id: item.id,
+      date: item.transactionDate || item.createdAt || '',
+      type: isIncomeType(item.transactionType) ? 'income' : 'expense',
+      amount: Math.abs(Number(item.amount ?? 0)),
+      description: item.remark || item.relatedNo || transactionTypeLabel(item.transactionType),
+    }))
   } catch (err) {
     console.error('加载财务报表失败:', err)
   }
@@ -210,13 +279,13 @@ onMounted(() => { loadReportData() })
 </script>
 
 <style lang="scss" scoped>
-.finance-reports-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.finance-reports-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .filter-form {
   margin: $uni-spacing-sm $uni-spacing-base;
   background: $uni-bg-color;
@@ -235,14 +304,14 @@ onMounted(() => { loadReportData() })
   display: flex; flex-direction: column;
   gap: $uni-spacing-xs;
 }
-.filter-label { font-size: 22rpx; color: $uni-gray-400; }
-.filter-value { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.filter-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.filter-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .query-btn {
   width: 100%;
   height: 72rpx;
   background: linear-gradient(135deg, $uni-color-purple, $uni-color-purple-light);
   border-radius: 36rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color-inverse;
   margin-top: 16rpx;
@@ -275,9 +344,9 @@ onMounted(() => { loadReportData() })
 .summary-item--income .summary-value { color: $uni-color-success; }
 .summary-item--expense .summary-value { color: $uni-color-error; }
 .summary-item--profit .summary-value { color: $uni-color-primary; }
-.summary-value { font-size: 32rpx; font-weight: 700; color: $uni-gray-700; }
-.summary-label { font-size: 22rpx; color: $uni-gray-400; }
-.summary-trend { font-size: 20rpx; margin-top: 4rpx; }
+.summary-value { font-size: $zx-font-subtitle; font-weight: 700; color: $uni-gray-700; }
+.summary-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.summary-trend { font-size: $zx-font-micro; margin-top: 4rpx; }
 .trend-up { color: $uni-color-success; }
 .trend-down { color: $uni-color-error; }
 .summary-divider {
@@ -286,7 +355,7 @@ onMounted(() => { loadReportData() })
 }
 .section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -294,7 +363,7 @@ onMounted(() => { loadReportData() })
   justify-content: space-between;
   align-items: center;
 }
-.title-more { font-size: 24rpx; color: $uni-color-purple; font-weight: 400; }
+.title-more { font-size: $zx-font-caption; color: $uni-color-purple; font-weight: 400; }
 .chart-placeholder {
   background: $uni-bg-color;
   border-radius: 16rpx;
@@ -306,8 +375,8 @@ onMounted(() => { loadReportData() })
   gap: 16rpx;
   box-shadow: 0 2rpx 12rpx $zx-black-40;
 }
-.chart-icon { font-size: 64rpx; color: $uni-gray-300; }
-.chart-text { font-size: 26rpx; color: $uni-gray-300; }
+.chart-icon { font-size: $zx-icon-lg; color: $uni-gray-300; }
+.chart-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .category-list {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -328,7 +397,7 @@ onMounted(() => { loadReportData() })
   gap: 10rpx;
   margin-right: $uni-spacing-base;
 }
-.category-name { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.category-name { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .category-bar-wrap {
   height: 12rpx;
   border-radius: 6rpx;
@@ -349,10 +418,10 @@ onMounted(() => { loadReportData() })
   gap: 4rpx;
   flex-shrink: 0;
 }
-.category-amount { font-size: 26rpx; font-weight: 600; }
+.category-amount { font-size: $zx-font-body; font-weight: 600; }
 .category-amount--income { color: $uni-color-success; }
 .category-amount--expense { color: $uni-color-error; }
-.category-percent { font-size: 22rpx; color: $uni-gray-400; }
+.category-percent { font-size: $zx-font-caption; color: $uni-gray-400; }
 .cash-flow-list {
   background: $uni-bg-color;
   border-radius: $uni-border-radius-xs;
@@ -374,7 +443,7 @@ onMounted(() => { loadReportData() })
   min-width: 0;
 }
 .cash-flow-type {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   padding: 4rpx $uni-spacing-sm;
   border-radius: $uni-border-radius-xs;
   align-self: flex-start;
@@ -382,7 +451,7 @@ onMounted(() => { loadReportData() })
 .type-income { background: $uni-color-success-soft; color: $uni-color-success; }
 .type-expense { background: $uni-color-error-soft; color: $uni-color-error; }
 .cash-flow-desc {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -395,12 +464,74 @@ onMounted(() => { loadReportData() })
   flex-shrink: 0;
 }
 .cash-flow-amount {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 .amount-income { color: $uni-color-success; }
 .amount-expense { color: $uni-color-error; }
-.cash-flow-date { font-size: 22rpx; color: $uni-gray-400; }
+.cash-flow-date { font-size: $zx-font-caption; color: $uni-gray-400; }
+.empty-row {
+  padding: 40rpx 0;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+.detail-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 999;
+  display: flex;
+  align-items: flex-end;
+  background: $zx-black-500;
+}
+.detail-sheet {
+  width: 100%;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-sm $uni-border-radius-sm 0 0;
+}
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding: 24rpx 32rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+.detail-head-copy { display: flex; flex-direction: column; gap: 6rpx; }
+.detail-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
+.detail-sub { font-size: $zx-font-caption; color: $uni-gray-400; }
+.detail-close { padding: 4rpx 12rpx; font-size: $zx-font-subtitle; color: $uni-gray-400; }
+.detail-body { flex: 1; max-height: 60vh; padding: 8rpx 32rpx 30rpx; }
+.flow-detail-item {
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid $uni-bg-color-grey;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+.flow-detail-item:last-child { border-bottom: none; }
+.flow-detail-top,
+.flow-detail-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.flow-detail-type {
+  padding: 4rpx $uni-spacing-sm;
+  border-radius: $uni-border-radius-xs;
+  font-size: $zx-font-micro;
+}
+.flow-detail-date,
+.flow-detail-meta { font-size: $zx-font-caption; color: $uni-gray-400; }
+.flow-detail-desc { flex: 1; font-size: $zx-font-body; color: $uni-gray-700; }
+.flow-detail-amount { font-size: $zx-font-body; font-weight: 700; color: $uni-color-primary; }
 .safe-bottom { height: 40rpx; }
 </style>
 

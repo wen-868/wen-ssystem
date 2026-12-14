@@ -12,7 +12,7 @@
       </template>
     </page-header>
 
-    <!-- 角色 Tab -->
+    <!-- 岗位 Tab -->
     <scroll-view class="role-tabs" scroll-x>
       <view class="tab-list">
         <view
@@ -105,7 +105,7 @@
         </view>
 
         <view class="batch-section">
-          <text class="section-label">选择角色</text>
+          <text class="section-label">选择岗位</text>
           <view class="checkbox-list">
             <view
               class="checkbox-item" v-for="role in roles" :key="role.id" @tap="toggleBatchRole(role.id)">
@@ -258,7 +258,7 @@ function toggleBatchReport(reportId: string) {
 
 function onBatchApply() {
   if (batchRoleIds.value.length === 0) {
-    uni.showToast({ title: '请选择角色', icon: 'none' })
+    uni.showToast({ title: '请选择岗位', icon: 'none' })
     return
   }
   if (batchReportIds.value.length === 0) {
@@ -332,8 +332,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .matrix-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 
@@ -354,12 +353,12 @@ onMounted(() => {
 }
 
 .back-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-700;
 }
 
 .bar-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -376,7 +375,7 @@ onMounted(() => {
 }
 
 .batch-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -387,7 +386,7 @@ onMounted(() => {
 }
 
 .save-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
 }
 
@@ -420,7 +419,7 @@ onMounted(() => {
 }
 
 .tab-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
@@ -452,7 +451,7 @@ onMounted(() => {
 }
 
 .category-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
@@ -479,7 +478,7 @@ onMounted(() => {
 }
 
 .header-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-500;
 }
@@ -509,13 +508,13 @@ onMounted(() => {
 }
 
 .report-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .report-category {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -538,7 +537,7 @@ onMounted(() => {
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -573,13 +572,13 @@ onMounted(() => {
 }
 
 .batch-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .batch-close {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-400;
 }
 
@@ -589,7 +588,7 @@ onMounted(() => {
 }
 
 .section-label {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -627,12 +626,12 @@ onMounted(() => {
 }
 
 .check-icon {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
 .checkbox-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -648,7 +647,7 @@ onMounted(() => {
 }
 
 .perm-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
 }
 
@@ -678,7 +677,7 @@ onMounted(() => {
 }
 
 .btn-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 

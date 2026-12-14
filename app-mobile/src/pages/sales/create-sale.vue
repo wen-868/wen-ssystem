@@ -2,12 +2,10 @@
     <view class="create-sale-page">
         <!-- 顶部栏（原稿 pg-hd：返回 + 动态单据标题 + 草稿/已保存徽标 + 三点） -->
         <view class="page-hd">
-            <view class="hd-back" @tap="goBack">
-                <image class="hd-back-img" src="/static/icons/ic/back.svg" mode="aspectFit" />
-            </view>
+            <back-button @click="goBack" />
             <text class="hd-title">{{ docTitle }}</text>
             <view class="hd-status" :class="isSaved ? 'hd-status--saved' : 'hd-status--draft'">
-                <text class="hd-status-text">{{ isSaved ? '已保存' : '编辑中' }}</text>
+                <text class="hd-status-text">{{ headerStatusText }}</text>
             </view>
             <view class="qo-menu-trigger" @tap="onMoreMenu">
                 <view class="qo-menu-dot"></view>
@@ -17,7 +15,54 @@
         </view>
 
         <!-- 单据类型分段导航（主段 销售/采购 + 子段 订单/销售单/退货/收款单） -->
-        <view class="doc-nav">
+        <view class="doc-nav doc-nav--group" v-if="!detailMode && groupDocs && groupDocs.length">
+            <view v-if="groupFlow" class="doc-flow">
+                <template v-for="(step, index) in groupFlow.steps" :key="step.label">
+                    <view
+                        class="doc-flow-card"
+                        :class="{
+                            'doc-flow-card--done': index < groupFlow.stage,
+                            'doc-flow-card--current': index === groupFlow.stage
+                        }"
+                        @tap="onFlowStepTap(index)"
+                    >
+                        <view class="doc-flow-card-body">
+                            <view class="doc-flow-card-top">
+                                <view
+                                    class="doc-flow-index"
+                                    :class="{
+                                        'doc-flow-index--done': index < groupFlow.stage,
+                                        'doc-flow-index--current': index === groupFlow.stage
+                                    }"
+                                >
+                                    <check-icon v-if="index < groupFlow.stage" class="doc-flow-check" />
+                                    <text v-else class="doc-flow-index-text">{{ index + 1 }}</text>
+                                </view>
+                                <text class="doc-flow-state" :class="{ 'doc-flow-state--done': index < groupFlow.stage }">{{ step.role }}</text>
+                            </view>
+                            <text class="doc-flow-card-label">{{ step.label }}</text>
+                        </view>
+                    </view>
+                    <view
+                        v-if="index < groupFlow.steps.length - 1"
+                        class="doc-flow-arrow"
+                        :class="{ 'doc-flow-arrow--done': index < groupFlow.stage }"
+                    ></view>
+                </template>
+            </view>
+            <view v-else class="doc-nav-sub doc-nav-sub--group">
+                <view
+                    class="doc-seg doc-seg--sub"
+                    v-for="tab in groupTabs"
+                    :key="tab.key"
+                    :class="{ 'doc-seg--sub-active': docKey === tab.key }"
+                    @tap="selectGroupDoc(tab.key)"
+                >
+                    {{ tab.label }}
+                </view>
+            </view>
+        </view>
+        <view class="doc-nav" v-else-if="!standalone && !detailMode">
             <view class="doc-nav-main">
                 <view class="doc-seg" :class="{ 'doc-seg--active': docMain === 'sale' }" @tap="switchDocMain('sale')">销售</view>
                 <!--
@@ -29,7 +74,9 @@
                     class="doc-seg"
                     :class="{ 'doc-seg--active': docMain === 'purchase' }"
                     @tap="switchDocMain('purchase')"
-                >采购</view>
+                >
+                    采购
+                </view>
             </view>
             <view class="doc-nav-sub">
                 <view
@@ -38,7 +85,9 @@
                     :key="s"
                     :class="{ 'doc-seg--sub-active': docSub === s }"
                     @tap="selectDocSub(s)"
-                >{{ s }}</view>
+                >
+                    {{ s }}
+                </view>
             </view>
         </view>
 
@@ -150,7 +199,9 @@
                             class="chip"
                             :class="{ 'chip--active': paymentMethod === m.value }"
                             @tap="selectPayment(m.value)"
-                        >{{ m.label }}</view>
+                        >
+                            {{ m.label }}
+                        </view>
                     </view>
                 </view>
                 <!-- 客户 / 配送方式 / 日期（原稿 form-row 图标行列表） -->
@@ -165,7 +216,7 @@
                         </view>
                         <text class="fr-arrow">›</text>
                     </view>
-                    <view class="form-row" v-if="docConfig.showDelivery">
+                    <view class="form-row form-row--dropdown" v-if="docConfig.showDelivery" @tap="toggleDeliveryDropdown">
                         <view class="fr-ico">
                             <image class="fr-ico-img" src="/static/icons/ic/truck-blue.svg" mode="aspectFit" />
                         </view>
@@ -173,10 +224,19 @@
                             <text class="fr-label">配送方式</text>
                             <text class="fr-value">{{ deliveryMethod }}</text>
                         </view>
-                        <text class="fr-arrow">›</text>
-                        <picker class="form-row-picker" mode="selector" :range="deliveryOptions" @change="onDeliveryChange">
-                            <view class="form-row-cover"></view>
-                        </picker>
+                        <text class="fr-arrow dropdown-arrow" :class="{ 'dropdown-arrow--open': deliveryDropdownOpen }">›</text>
+                        <view class="inline-select-menu" v-if="deliveryDropdownOpen" @tap.stop>
+                            <view
+                                class="inline-select-option"
+                                v-for="option in deliveryOptions"
+                                :key="option"
+                                :class="{ 'inline-select-option--active': deliveryMethod === option }"
+                                @tap="selectDeliveryMethod(option)"
+                            >
+                                <text>{{ option }}</text>
+                                <check-icon class="inline-select-check" v-if="deliveryMethod === option" />
+                            </view>
+                        </view>
                     </view>
                     <view class="form-row" v-if="docConfig.showOrderDate">
                         <view class="fr-ico">
@@ -207,46 +267,13 @@
                     </view>
                 </view>
 
-                <!-- 订单状态（原稿 status-pill 卡：新建单据真实初始态为待确认） -->
-                <view class="form-section status-card" v-if="docConfig.showOrderStatus">
-                    <text class="status-label">订单状态</text>
-                    <text class="status-pill" :class="orderStatus === 'confirmed' ? 'status-pill--paid' : 'status-pill--confirmed'">{{ orderStatusLabel }}</text>
-                </view>
-                <!-- 退款状态（退货单） -->
-                <view class="form-section status-card" v-if="isReturnDoc">
-                    <text class="status-label">退款状态</text>
-                    <text class="status-pill status-pill--pending">{{ refundStatusLabel }}</text>
-                </view>
-
-                <!-- 采购税额（采购订单/入库：含税 toggle + 税率选择） -->
-                <view class="form-section" v-if="docConfig.showTax">
-                    <view class="special-field">
-                        <text class="sf-label">含税单价</text>
-                        <view class="tax-toggle">
-                            <text class="tax-toggle-text" :class="{ 'tax-toggle-text--on': taxIncluded }">{{ taxIncluded ? '含税' : '不含税' }}</text>
-                            <view class="toggle-switch" :class="{ 'toggle-switch--on': taxIncluded }" @tap="toggleTaxIncluded">
-                                <view class="toggle-knob"></view>
-                            </view>
-                        </view>
-                    </view>
-                    <view class="special-field">
-                        <text class="sf-label">税率</text>
-                        <view class="tax-rate-wrap">
-                            <text class="sf-value sf-value--blue">{{ taxRate }}%</text>
-                            <picker class="form-row-picker" mode="selector" :range="taxRateLabels" @change="onTaxRateChange">
-                                <view class="form-row-cover"></view>
-                            </picker>
-                        </view>
-                    </view>
-                </view>
-
                 <!-- 入库批次（采购入库：批次号 / 有效期 / 到票状态，均为真实录入） -->
                 <view class="form-section" v-if="docConfig.showBatch">
-                    <view class="special-field">
+                    <view class="special-field" v-if="showBatchNoField">
                         <text class="sf-label">批次号</text>
                         <input class="sf-input sf-input--mono" :value="batchNo" type="text" placeholder="录入批次号" placeholder-class="sf-placeholder" @input="onBatchChange" />
                     </view>
-                    <view class="special-field">
+                    <view class="special-field" v-if="showExpiryField">
                         <text class="sf-label">有效期至</text>
                         <text class="sf-value" :class="{ 'sf-value--placeholder': !expiryDate }">{{ expiryDate || '请选择' }}</text>
                         <picker class="form-row-picker" mode="date" :value="expiryDate" @change="onExpiryChange">
@@ -283,7 +310,7 @@
                         @touchend="onSwipeEnd(index)"
                     >
                         <view class="swipe-hint" @tap="removeItem(index)">删除</view>
-                        <view class="prod-item-content">
+                        <view class="prod-item-content" data-zx-own-motion>
                             <view class="prod-main">
                                 <view class="prod-thumb-col">
                                     <view class="prod-thumb" :style="{ background: itemTint(item.productName) }">
@@ -296,7 +323,7 @@
                                             <text class="prod-name">{{ item.productName }}</text>
                                             <text class="prod-spec" v-if="item.specs">{{ item.specs }}</text>
                                         </view>
-                                        <text class="prod-sum" :class="{ 'prod-sum--red': docMain === 'purchase' }">{{ fmt((item.price ?? 0) * (item.quantity ?? 0)) }}</text>
+                                        <text class="prod-sum" :class="{ 'prod-sum--red': docMain === 'purchase' }">{{ fmt(item.total ?? ((item.price ?? 0) * (item.quantity ?? 0))) }}</text>
                                     </view>
                                     <view class="prod-bottom">
                                         <view class="prod-unit">
@@ -308,28 +335,54 @@
                                                 @input="onPriceChange(index, $event)"
                                                 @blur="onPriceConfirm(index)"
                                             />
+                                            <text class="pu-unit">/{{ item.baseUnit || item.unit || '瓶' }}</text>
                                         </view>
-                                        <view class="qty-ctrl">
-                                            <view class="qty-btn" :class="{ 'qty-btn--disabled': (item.quantity ?? 0) <= 1 }" @tap.stop="decreaseQty(index)">−</view>
-                                            <input
-                                                class="qty-input"
-                                                :value="item.quantity"
-                                                type="number"
-                                                @input="onQtyChange(index, $event)"
-                                            />
-                                            <view class="qty-btn" @tap.stop="increaseQty(index)">+</view>
+                                        <view class="prod-qty-group">
+                                            <view class="qty-ctrl" v-if="!isSaved">
+                                                <view class="qty-btn" :class="{ 'qty-btn--disabled': (item.quantity ?? 0) <= 1 }" @tap.stop="decreaseQty(index)">−</view>
+                                                <input
+                                                    class="qty-input"
+                                                    :value="item.quantity"
+                                                    type="digit"
+                                                    @input="onQtyChange(index, $event)"
+                                                />
+                                                <view class="qty-btn" @tap.stop="increaseQty(index)">+</view>
+                                            </view>
+                                            <text class="qty-read" v-else>{{ formatQuantity(item.quantity) }}</text>
+                                            <view
+                                                class="unit-capsule"
+                                                v-if="hasUnitToggle(item)"
+                                                :class="{
+                                                    'unit-capsule--box': isBoxUnitActive(item),
+                                                    'unit-capsule--disabled': isSaved
+                                                }"
+                                                @tap.stop="toggleItemUnit(index)"
+                                            >
+                                                <view class="unit-orbit unit-orbit--a"></view>
+                                                <view class="unit-orbit unit-orbit--b"></view>
+                                                <text class="unit-capsule-text" :key="item.unit">{{ item.unit || '瓶' }}</text>
+                                            </view>
                                         </view>
                                     </view>
                                 </view>
                             </view>
-                            <!-- 追溯码（原稿 prod-trace：灰底行 + Qr 框图标 + 蓝色追溯码胶囊（可多码）+ 扫码） -->
-                            <view class="prod-trace">
+                            <!-- 追溯码（原稿 prod-trace：仅商品启用追溯码时显示；开单阶段不录入，拣货阶段录入） -->
+                            <view class="prod-trace" v-if="item.traceEnabled && showTraceEntry" @tap="onTraceRowTap(item, index)">
                                 <image class="pt-ico" src="/static/icons/trace-gray.svg" mode="aspectFit" />
                                 <text class="pt-label">追溯码</text>
-                                <view class="trace-codes" v-if="(item.traceCodes || []).length">
-                                    <view class="trace-chip" v-for="(tc, tcIdx) in item.traceCodes" :key="tc">
-                                        <text class="trace-chip-text">{{ tc }}</text>
-                                        <text class="trace-x" @tap.stop="removeTrace(index, tcIdx)">×</text>
+                                <view class="trace-codes-wrap" v-if="(item.traceCodes || []).length">
+                                    <view class="trace-codes zx-collapse" :class="{ 'trace-codes--collapsed': !isTraceExpanded(item, index), 'is-collapsed': !isTraceExpanded(item, index) }">
+                                        <view class="trace-chip" v-for="(tc, tcIdx) in item.traceCodes" :key="tc">
+                                            <text class="trace-chip-text">{{ tc }}</text>
+                                            <text class="trace-x" @tap.stop="removeTrace(index, tcIdx)">×</text>
+                                        </view>
+                                    </view>
+                                    <view
+                                        v-if="(item.traceCodes || []).length > 1"
+                                        class="trace-toggle"
+                                        @tap.stop="toggleTraceCodes(item, index)"
+                                    >
+                                        <text class="trace-toggle-arrow" :class="{ 'trace-toggle-arrow--open': isTraceExpanded(item, index) }">⌄</text>
                                     </view>
                                 </view>
                                 <input
@@ -374,7 +427,7 @@
                     </view>
                     <view class="verify-item" v-for="(d, i) in verifiedDocs" :key="d.no">
                         <view class="verify-check" :class="{ 'verify-check--checked': d.checked }" @tap="toggleVerify(i)">
-                            <text v-if="d.checked" class="verify-check-mark">✓</text>
+                            <check-icon v-if="d.checked" class="verify-check-mark" />
                         </view>
                         <view class="verify-info">
                             <text class="verify-no">{{ docKey === 'sale_receipt' ? '销售单' : '采购订单' }} {{ d.no }}</text>
@@ -421,6 +474,32 @@
                     />
                 </view>
 
+                <!-- 含税卡（销售/采购：是否含税 toggle + 税率输入） -->
+                <view class="form-section" v-if="docConfig.showTax">
+                    <view class="special-field">
+                        <text class="sf-label">是否含税</text>
+                        <view class="tax-toggle" @tap="toggleTaxIncluded">
+                            <text class="tax-toggle-text" :class="{ 'tax-toggle-text--on': taxIncluded }">{{ taxIncluded ? '含税' : '不含税' }}</text>
+                            <view class="toggle-switch" :class="{ 'toggle-switch--on': taxIncluded }">
+                                <view class="toggle-knob"></view>
+                            </view>
+                        </view>
+                    </view>
+                    <view class="special-field" v-if="taxIncluded">
+                        <text class="sf-label">税率</text>
+                        <view class="tax-rate-wrap">
+                            <input
+                                class="tax-rate-input"
+                                :value="taxRate"
+                                type="number"
+                                maxlength="3"
+                                @input="onTaxRateInput"
+                            />
+                            <text class="tax-rate-unit">%</text>
+                        </view>
+                    </view>
+                </view>
+
                 <!-- 金额汇总（原稿 summary-card：按单据类型分列） -->
                 <view class="form-section" v-if="!docConfig.placeholder">
                     <view class="card-title">金额汇总</view>
@@ -446,21 +525,25 @@
                         </view>
                     </template>
 
-                    <!-- 销售订单 / 采购订单 -->
-                    <template v-else-if="isOrderDoc">
+                    <!-- 销售订单 -->
+                    <template v-else-if="docKey === 'sale_order'">
                         <view class="amount-row">
                             <text class="amount-label">商品总额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(totalAmount) }}</text>
                         </view>
-                        <view class="amount-row" v-if="taxAmount > 0">
+                        <view class="amount-row" v-if="taxIncluded">
                             <text class="amount-label">税额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
                         </view>
-                        <view class="amount-row">
-                            <text class="amount-label amount-label--green">定金收取</text>
-                            <text class="amount-value amount-value--green">-{{ fmt(deposit) }}</text>
-                        </view>
                         <view class="sum-divider"></view>
+                        <view class="amount-row">
+                            <text class="amount-label">定金金额</text>
+                            <input class="sf-input sf-input--money" :value="deposit" type="digit" @input="onDepositChange" />
+                        </view>
+                        <view class="amount-row" v-if="isLogistics">
+                            <text class="amount-label amount-label--orange">配送费</text>
+                            <input class="sf-input sf-input--money sf-input--inline" :value="shipping" type="digit" @input="onShippingChange" />
+                        </view>
                         <view class="amount-row" v-if="isLogistics">
                             <text class="amount-label">物流单号</text>
                             <view class="logi-wrap">
@@ -475,9 +558,36 @@
                             <text class="amount-label amount-label--strong">剩余尾款</text>
                             <text class="amount-value amount-value--total">{{ fmt(Math.max(0, docTotal - deposit)) }}</text>
                         </view>
-                        <view class="deposit-input-row">
+                    </template>
+
+                    <!-- 采购订单 -->
+                    <template v-else-if="docKey === 'pur_order'">
+                        <view class="amount-row">
+                            <text class="amount-label">商品总额</text>
+                            <text class="amount-value amount-value--mono">{{ fmt(totalAmount) }}</text>
+                        </view>
+                        <view class="amount-row" v-if="taxIncluded">
+                            <text class="amount-label">税额</text>
+                            <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
+                        </view>
+                        <view class="sum-divider"></view>
+                        <view class="amount-row">
                             <text class="amount-label">定金金额</text>
                             <input class="sf-input sf-input--money" :value="deposit" type="digit" @input="onDepositChange" />
+                        </view>
+                        <view class="amount-row" v-if="isLogistics">
+                            <text class="amount-label">物流单号</text>
+                            <view class="logi-wrap">
+                                <input class="logi-input" :value="logisticsNo" type="text" placeholder="录入/扫描物流单号" placeholder-class="sf-placeholder" @input="onLogisticsChange" />
+                                <view class="logi-scan" @tap="scanLogistics">
+                                    <image class="logi-scan-img" src="/static/icons/ic/scan.svg" mode="aspectFit" />
+                                    <text>扫码</text>
+                                </view>
+                            </view>
+                        </view>
+                        <view class="amount-row amount-row--total">
+                            <text class="amount-label amount-label--strong">剩余尾款</text>
+                            <text class="amount-value amount-value--total">{{ fmt(Math.max(0, docTotal - deposit)) }}</text>
                         </view>
                     </template>
 
@@ -487,7 +597,11 @@
                             <text class="amount-label">商品总额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(totalAmount) }}</text>
                         </view>
-                        <view class="amount-row">
+                        <view class="amount-row" v-if="taxIncluded">
+                            <text class="amount-label">税额</text>
+                            <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
+                        </view>
+                        <view class="amount-row" v-if="!isSaved">
                             <text class="amount-label amount-label--red">抹零</text>
                             <view class="round-wrap">
                                 <text class="amount-value amount-value--red amount-value--mono">-{{ fmt(roundOffAmount) }}</text>
@@ -498,11 +612,13 @@
                                         class="chip chip--sm"
                                         :class="{ 'chip--active': roundMode === m[0] }"
                                         @tap="selectRoundMode(m[0] as any)"
-                                    >{{ m[1] }}</view>
+                                    >
+                                        {{ m[1] }}
+                                    </view>
                                 </view>
                             </view>
                         </view>
-                        <view class="amount-row">
+                        <view class="amount-row" v-if="isLogistics">
                             <text class="amount-label amount-label--orange">配送费</text>
                             <input class="sf-input sf-input--money sf-input--inline" :value="shipping" type="digit" @input="onShippingChange" />
                         </view>
@@ -529,8 +645,8 @@
                             <text class="amount-label">商品总额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(totalAmount) }}</text>
                         </view>
-                        <view class="amount-row" v-if="taxAmount > 0">
-                            <text class="amount-label">{{ taxIncluded ? '其中税额' : `税额(${taxRate}%)` }}</text>
+                        <view class="amount-row" v-if="taxIncluded">
+                            <text class="amount-label">税额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
                         </view>
                         <view class="amount-row">
@@ -569,7 +685,7 @@
         </view>
 
         <!-- 底部提交（原稿 action-bar 悬浮按钮组：保存 secondary / 转单 primary 带箭头 / 分享 tertiary；输入聚焦时隐藏） -->
-        <view class="bottom-bar" :class="{ 'bottom-bar--hidden': keyboardHideBar }">
+        <view class="bottom-bar" :class="{ 'bottom-bar--hidden': keyboardHideBar, 'bottom-bar--detail': detailMode }">
             <button
                 v-for="act in visibleActions"
                 :key="act.label"
@@ -620,12 +736,12 @@
                             <text class="customer-item-phone" v-if="customer.phone">{{ customer.phone }}</text>
                         </view>
                         <view class="customer-item-type" v-if="customer.typeLabel">{{ customer.typeLabel }}</view>
-                        <view class="picker-check" v-if="selectedCustomer?.id === customer.id">✓</view>
+                        <view class="picker-check" v-if="selectedCustomer?.id === customer.id"><check-icon /></view>
                     </view>
                     <view class="load-more" v-if="customerList.length > 0">
                         <view class="loading-more-spinner" v-if="customerLoadingMore"></view>
                         <text class="load-more-text" v-if="customerLoadingMore">加载中...</text>
-                        <text class="load-more-text" v-else-if="customerNoMore">-- 没有更多了 --</text>
+                        <text class="load-more-text" v-else-if="customerNoMore">没有更多了</text>
                     </view>
                     <view class="empty-state" v-if="!customerLoading && customerList.length === 0">
                         <text class="empty-text">暂无客户</text>
@@ -634,154 +750,126 @@
             </view>
         </view>
 
-        <!-- 商品选择子页面（原稿 subpage：全屏侧滑，搜索 + 分类 + 无库存开关 + 快速新增 + 底部已选汇总） -->
-        <view class="subpage" :class="{ 'subpage--show': showProductPicker }">
-            <view class="page-hd">
-                <view class="hd-back" @tap="cancelPick">
-                    <image class="hd-back-img" src="/static/icons/ic/back.svg" mode="aspectFit" />
+        <!-- 分享单据（按原型：链接 → 二维码 → 有效期/提取码/在线确认 → 微信卡片 → 系统分享 → 取消/预览） -->
+        <view class="picker-mask" v-if="shareSheetVisible" @tap="closeShareSheet">
+            <view class="picker-popup share-sheet" @tap.stop>
+                <view class="picker-header share-header">
+                    <text class="picker-title">分享单据</text>
+                    <text class="share-header-sub">{{ docTitle }} · {{ shareDocNoLabel }}</text>
                 </view>
-                <text class="hd-title">选择商品</text>
-                <view class="pp-hd-acts">
-                    <view class="pp-hd-btn" :class="{ 'pp-hd-btn--on': hideNoStock }" @tap="toggleHideStock">
-                        <image class="pp-hd-ico" :src="hideNoStock ? '/static/icons/ic/eyeoff-gray.svg' : '/static/icons/ic/eye-gray.svg'" mode="aspectFit" />
-                        <text>{{ hideNoStock ? '无库存' : '全部' }}</text>
-                    </view>
-                    <view class="pp-hd-btn pp-hd-btn--plus" @tap="openQuickAdd">
-                        <image class="pp-hd-ico" src="/static/icons/ic/plus.svg" mode="aspectFit" />
-                    </view>
-                </view>
-            </view>
 
-            <view class="pp-search">
-                <view class="pp-search-inner">
-                    <image class="pp-search-ico" src="/static/icons/ic/search.svg" mode="aspectFit" />
-                    <input
-                        class="pp-search-input"
-                        :value="productSearchKeyword"
-                        type="text"
-                        placeholder="搜索商品名称 / 条码"
-                        placeholder-class="pp-search-ph"
-                        @input="onPPSearch($event)"
-                    />
-                    <text class="pp-search-clear" v-if="productSearchKeyword" @tap="clearPPSearch">×</text>
-                </view>
-            </view>
-
-            <scroll-view class="pp-cats" scroll-x :show-scrollbar="false">
-                <view
-                    class="pp-cat"
-                    :class="{ 'pp-cat--active': selectedCategoryId === 0 }"
-                    @tap="selectCategory(0)"
-                >
-                    <text>全部</text>
-                </view>
-                <view
-                    class="pp-cat"
-                    v-for="cat in categoryList"
-                    :key="cat.id"
-                    :class="{ 'pp-cat--active': selectedCategoryId === cat.id }"
-                    @tap="selectCategory(cat.id)"
-                >
-                    <text>{{ cat.name }}</text>
-                </view>
-            </scroll-view>
-
-            <scroll-view class="pp-list" scroll-y @scrolltolower="loadMoreProducts">
-                <view class="product-loading" v-if="productLoading && productList.length === 0">
-                    <view class="loading-spinner"></view>
-                    <text class="loading-text">加载中...</text>
-                </view>
-                <view class="pp-empty" v-if="!productLoading && productList.length === 0">
-                    <text>没有找到相关商品</text>
-                </view>
-                <view
-                    class="pp-item"
-                    :class="{ 'pp-item--sel': (pendingPicks[product.id] || 0) > 0, 'pp-item--nostock': product.stock <= 0 }"
-                    v-for="product in visibleProducts"
-                    :key="product.id"
-                >
-                    <view class="pp-thumb" :style="{ background: itemTint(product.name) }">
-                        <text class="pp-thumb-letter" :style="{ color: itemColor(product.name) }">{{ firstChar(product.name) }}</text>
+                <scroll-view class="share-body" scroll-y>
+                    <view class="share-link-row" @tap="copyShareLink">
+                        <image class="share-link-icon" src="/static/icons/ic/link.svg" mode="aspectFit" />
+                        <text class="share-link-text">{{ sharePreviewLink || '添加商品后生成分享链接' }}</text>
+                        <text class="share-copy">复制</text>
                     </view>
-                    <view class="pp-body">
-                        <view class="pp-name">
-                            <text>{{ product.name }}</text>
-                            <text class="pp-nostock-tag" v-if="product.stock <= 0">无库存</text>
+
+                    <view class="share-qr-card">
+                        <image v-if="shareQrDataUrl" class="share-qr-img" :src="shareQrDataUrl" mode="aspectFit" />
+                        <view v-else class="share-qr-img share-qr-img--empty">
+                            <text>链接较长</text>
+                            <text>请复制链接分享</text>
                         </view>
-                        <text class="pp-desc">{{ product.specs || product.unit }} · 库存{{ product.stock }}{{ product.unit }}</text>
-                        <view class="pp-price-row">
-                            <text class="pp-price">{{ fmt(product.wholesalePrice ?? product.price) }}</text>
-                            <text class="pp-retail" v-if="product.retailPrice">零售{{ fmt(product.retailPrice) }}</text>
+                        <view class="share-qr-info">
+                            <text class="share-qr-title">单据二维码</text>
+                            <text class="share-qr-desc">客户扫码或打开链接即可查看单据，也可发送到微信。</text>
                         </view>
                     </view>
-                    <view class="pp-act">
-                        <view class="pp-qty" v-if="(pendingPicks[product.id] || 0) > 0">
-                            <view class="pp-qty-btn" :data-pid="product.id" data-delta="-1" @tap.stop="onPickTap">−</view>
-                            <text class="pp-qty-num">{{ pendingPicks[product.id] }}</text>
-                            <view class="pp-qty-btn" :data-pid="product.id" data-delta="1" @tap.stop="onPickTap">+</view>
-                        </view>
-                        <view class="pp-add" v-else :data-pid="product.id" data-delta="1" @tap.stop="onPickTap">
-                            <image class="pp-add-ico" src="/static/icons/ic/plus.svg" mode="aspectFit" />
-                        </view>
-                    </view>
-                </view>
-                <view class="load-more" v-if="productList.length > 0">
-                    <view class="loading-more-spinner" v-if="productLoadingMore"></view>
-                    <text class="load-more-text" v-if="productLoadingMore">加载中...</text>
-                    <text class="load-more-text" v-else-if="productNoMore">-- 没有更多了 --</text>
-                </view>
-            </scroll-view>
 
-            <view class="pp-bar">
-                <view class="pp-bar-inner">
-                    <view class="pp-sum">
-                        <text class="pp-sum-l">{{ ppSumLeft }}</text>
-                        <text class="pp-sum-amt" :class="{ 'pp-sum-amt--zero': ppKinds === 0 }">{{ fmt(ppTotal) }}</text>
+                    <view class="share-option">
+                        <view class="share-option-info">
+                            <text class="share-option-label">链接有效期</text>
+                            <text class="share-option-desc">到期后客户打开将提示已失效</text>
+                        </view>
+                        <view class="share-chips">
+                            <text
+                                v-for="opt in shareDayOptions"
+                                :key="opt.value"
+                                class="share-chip"
+                                :class="{ 'share-chip--active': shareDays === opt.value }"
+                                @tap="selectShareDays(opt.value)"
+                            >
+                                {{ opt.label }}
+                            </text>
+                        </view>
                     </view>
-                    <view class="pp-btn" :class="{ 'pp-btn--dis': ppKinds === 0 }" @tap="confirmPick">选好了</view>
+
+                    <view class="share-option">
+                        <view class="share-option-info">
+                            <text class="share-option-label">需要提取码</text>
+                            <text class="share-option-desc">客户需输入 4 位提取码后查看</text>
+                        </view>
+                        <view class="share-switch" :class="{ 'share-switch--on': shareNeedCode }" @tap="toggleShareNeedCode">
+                            <view class="share-switch-knob"></view>
+                        </view>
+                    </view>
+
+                    <view class="share-option">
+                        <view class="share-option-info">
+                            <text class="share-option-label">允许客户在线确认</text>
+                            <text class="share-option-desc">客户确认后单据更新为「客户已确认」</text>
+                        </view>
+                        <view class="share-switch" :class="{ 'share-switch--on': shareAllowConfirm }" @tap="toggleShareAllowConfirm">
+                            <view class="share-switch-knob"></view>
+                        </view>
+                    </view>
+
+                    <view class="share-wechat-entry" @tap="openShareCard">
+                        <view class="share-wechat-icon">智</view>
+                        <view class="share-wechat-body">
+                            <text class="share-wechat-title">微信分享卡片</text>
+                            <text class="share-wechat-desc">设置客户在微信里看到的卡片标题、描述与图标</text>
+                        </view>
+                        <text class="share-wechat-arrow">›</text>
+                    </view>
+
+                    <view class="share-system-row" @tap="systemShareDoc">
+                        <view class="share-system-icon">
+                            <image class="share-system-img" src="/static/icons/ic/upload.svg" mode="aspectFit" />
+                        </view>
+                        <view class="share-system-body">
+                            <text class="share-system-title">分享到微信 / 系统</text>
+                            <text class="share-system-desc">调起微信或系统分享面板，发送客户可直接打开的在线单据</text>
+                        </view>
+                        <text class="share-system-arrow">›</text>
+                    </view>
+                </scroll-view>
+
+                <view class="share-actions">
+                    <view class="share-btn share-btn--ghost" @tap="closeShareSheet">取消</view>
+                    <view class="share-btn share-btn--primary" @tap="openSharePreview">预览客户页面 ›</view>
                 </view>
             </view>
         </view>
 
-        <!-- 快速新增商品（原稿 openQuickAdd：保存后自动选中 1 件） -->
-        <view class="picker-mask" v-if="quickAddShow" @tap="closeQuickAdd">
-            <view class="picker-popup" @tap.stop>
-                <view class="picker-header">
-                    <text class="picker-title">快速新增商品</text>
-                    <text class="picker-close" @tap="closeQuickAdd">×</text>
+        <!-- 快速打印（从右上角三点向下展开的下拉菜单） -->
+        <view v-if="quickPrintVisible" class="quick-print-mask" @tap="closeQuickPrint">
+            <view class="quick-print-menu" @tap.stop>
+                <view class="quick-print-item" data-zx-own-motion v-for="item in quickPrintItems" :key="item.key" @tap="onQuickPrintItem(item.key)">
+                    <text class="quick-print-label">{{ item.label }}</text>
                 </view>
-                <scroll-view class="qa-scroll" scroll-y>
-                    <text class="qa-tip">商品库里没有的商品，可在这里快速新增，保存后会自动加入本次选择。</text>
-                    <view class="qa-body">
-                        <view class="qa-field"><text class="qa-label">名称</text><input class="qa-input" v-model="quickAddForm.name" placeholder="请输入商品名称" placeholder-class="qa-ph" /></view>
-                        <view class="qa-field"><text class="qa-label">规格</text><input class="qa-input" v-model="quickAddForm.spec" placeholder="如 500ml*12/箱" placeholder-class="qa-ph" /></view>
-                        <view class="qa-field"><text class="qa-label">单位</text><input class="qa-input" v-model="quickAddForm.unit" placeholder="箱 / 瓶 / 袋" placeholder-class="qa-ph" /></view>
-                        <view class="qa-field"><text class="qa-label">批发价</text><input class="qa-input" v-model="quickAddForm.wholesalePrice" type="digit" placeholder="0.00" placeholder-class="qa-ph" /></view>
-                        <view class="qa-field"><text class="qa-label">零售价</text><input class="qa-input" v-model="quickAddForm.retailPrice" type="digit" placeholder="0.00" placeholder-class="qa-ph" /></view>
-                        <view class="qa-field"><text class="qa-label">库存</text><input class="qa-input" v-model="quickAddForm.stock" type="number" placeholder="0" placeholder-class="qa-ph" /></view>
-                    </view>
-                    <view class="qa-actions">
-                        <view class="qa-btn qa-btn--ghost" @tap="closeQuickAdd">取消</view>
-                        <view class="qa-btn qa-btn--primary" @tap="saveQuickAdd">保存并选中</view>
-                    </view>
-                </scroll-view>
             </view>
         </view>
     </view>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, reactive, onMounted, onUnmounted, watch, type ComputedRef } from 'vue'
+import { printSaleBill } from '@/native/print'
+import { scanCode } from '@/native/scan'
+import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick, type ComputedRef } from 'vue'
 // R96-02: 小程序端转发钩子。小程序没有 plus.share，转发只能走右上角菜单，
 // 必须注册 onShareAppMessage 后右上角「··· → 转发」才可用（此前全项目未注册，导致小程序端分享完全不可用）。
-import { onShow, onShareAppMessage } from '@dcloudio/uni-app'
+import { onShareAppMessage } from '@dcloudio/uni-app'
 import { salesApi, type SaleItem } from '@/api/modules/sales'
+import { ordersApi } from '@/api/modules/orders'
 import { customersApi, type CustomerInfo } from '@/api/modules/customers'
-import { productsApi, type ProductInfo, type CategoryInfo } from '@/api/modules/products'
+import { productsApi, type ProductInfo } from '@/api/modules/products'
 import { storeApi } from '@/api/modules/store'
 import { purchaseApi } from '@/api/modules/purchase'
 import { receiptApi } from '@/api/modules/receipts'
 import { paymentNewApi } from '@/api/modules/finance'
+import BackButton from '@/components/back-button.vue'
 import { supplierApi, type Supplier } from '@/api/modules/suppliers'
 import { storesApi } from '@/api/modules/stores'
 import { saleReturnApi, purchaseReturnApi } from '@/api/modules/returns'
@@ -789,7 +877,18 @@ import { PRODUCT_THUMB_COLORS } from '@/constants/colors'
 // S3-230 入口权限门：单据类型分段导航 / 底部动作按"该端点将使用的码"显隐
 // （注册表见 config/permission-gates.ts；写调用面见各 gate 的 endpoints）
 import { usePermissionGate } from '@/composables/usePermissionGate'
+import { buildSharePreviewLink, saveSharePreview, type SharePreviewItem } from '@/utils/share-preview'
+import { buildQrSvg } from '@/utils/qr-code'
+import { shareText } from '@/utils/share-action'
 import type { ButtonGateResult } from '@/config/button-gates'
+import { salesDocPath, type SalesDocKey } from '@/utils/sales-doc-pages'
+import {
+  BUSINESS_SETTING_KEYS,
+  decimalPlacesSetting,
+  formatByDecimalPlaces,
+  isSettingOn,
+  loadBusinessSettings,
+} from '@/utils/business-settings'
 
 const { can, canEntry, canAnyEntry, buttonGate } = usePermissionGate()
 // MOBILE-32F2：逐按钮码 = **后端路由实证**（逐条行号见下），不取注册表标题、不猜、不自造：
@@ -804,19 +903,20 @@ const { can, canEntry, canAnyEntry, buttonGate } = usePermissionGate()
 //       （S3-223 明确「本行不接」：该路由属 rbac G0/G1/G2 锁定的 C 类待裁 ⇒ 不自绑 finance:payment，
 //        那会把现网可成功的付款动作误禁用；注册表 purchase-sub-payment 的 finance:payment 属
 //        /admin/purchase-payments 这条**不同**端点，不得移用）
-//   POST /admin/products           admin-product.routes.ts:54      goods:create
 // ⚠️ POST /store/sale-returns（销售退货提交）后端**无 requirePermission**（sale-return.routes.ts:12），
 //    同文件 :23-26 记录「POST / 本批不接」理由 = 接了会把 STORE_OPERATOR 打成 403。前端自绑 sale:return
 //    同样会禁用现网可用流程 ⇒ 与 payments-new 一并登记为 NO_BACKEND_CODE，不自绑、不伪造。
 const gateSaleHold = buttonGate(['sale:create'])
 const gateSaleCreate = buttonGate(['sale:create'])
 const gateReceiptCreate = buttonGate(['sale:create'])
+const gateOfflinePayment = buttonGate(['sale:create'])
 const gatePaymentCreate = null
 const gateSaleReturn = null
 const gatePurchaseReturn = buttonGate(['sale:return'])
 const gatePurchaseIn = buttonGate(['inventory:inbound'])
 const gatePurchaseOrder = buttonGate(['purchase:create'])
-const gateGoodsCreate = buttonGate(['goods:create'])
+const gatePurchaseOrderUpdate = buttonGate(['purchase:create'])
+const gatePurchaseOrderInStock = buttonGate(['purchase:create'])
 
 // ===================================================================
 // 单据框架：四种单据各自独立字段 / 底部动作 / 提交接口
@@ -832,8 +932,44 @@ const todayStr = (): string => {
   return `${d.getFullYear()}-${m}-${day}`
 }
 
-// ---------- 单据类型分段导航（原稿：销售/采购 + 子段） ----------
-const docMain = ref<'sale' | 'purchase'>('sale')
+// ---------- 单据类型分段导航（独立页 standalone 时隐藏，固定单一单据） ----------
+const props = defineProps<{
+  /** 独立单据页：隐藏销售/采购分段导航 */
+  standalone?: boolean
+  /** 独立页固定单据类型 */
+  doc?: SalesDocKey
+  /** 分组页：只展示组内两种单据标签 */
+  groupDocs?: SalesDocKey[]
+  /** 跨组转单后带入的关联原单号 */
+  sourceBill?: string
+  /** 销售单详情页复用：已有单据号 */
+  billNo?: string
+  /** 详情复用模式：隐藏单据切换，底部改为 修改/保存 + 确认收款 */
+  detailMode?: boolean
+}>()
+const DOC_TITLES: Record<SalesDocKey, string> = {
+  sale_order: '销售开单',
+  sale_ticket: '销售单',
+  sale_return: '销售退货',
+  sale_receipt: '收款单',
+  pur_order: '采购开单',
+  pur_inbound: '采购入库',
+  pur_return: '采购退货',
+  pur_payment: '付款单',
+}
+const DOC_MAP: Record<SalesDocKey, ['sale' | 'purchase', string]> = {
+  sale_order: ['sale', '订单'],
+  sale_ticket: ['sale', '销售单'],
+  sale_return: ['sale', '退货'],
+  sale_receipt: ['sale', '收款单'],
+  pur_order: ['purchase', '采购订单'],
+  pur_inbound: ['purchase', '采购入库'],
+  pur_return: ['purchase', '采购退货'],
+  pur_payment: ['purchase', '付款单'],
+}
+const startDoc = props.doc || props.groupDocs?.[0]
+const initialDoc: ['sale' | 'purchase', string] = startDoc ? DOC_MAP[startDoc] : ['sale', '订单']
+const docMain = ref<'sale' | 'purchase'>(initialDoc[0])
 /**
  * 子段 → 入口权限门 id（S3-230，注册表 config/permission-gates.ts）
  * 未登记的子段（如「销售单」）今天没有 B 类写调用面，不门。
@@ -854,7 +990,7 @@ const docSubs = computed(() =>
     return !gate || canEntry(gate)
   })
 )
-const docSub = ref('订单')
+const docSub = ref(initialDoc[1])
 function switchDocMain(v: 'sale' | 'purchase') {
   docMain.value = v
   docSub.value = v === 'sale' ? '订单' : '采购订单'
@@ -891,21 +1027,204 @@ const docKey = computed<'sale_order' | 'sale_ticket' | 'sale_return' | 'sale_rec
   }
 })
 
+const DOC_ENTRY_GATE: Partial<Record<SalesDocKey, string>> = {
+  sale_receipt: 'sale-receipt-sub',
+  pur_order: 'purchase-sub-order',
+  pur_inbound: 'purchase-sub-inbound',
+  pur_return: 'purchase-sub-return',
+  pur_payment: 'purchase-sub-payment',
+}
+const groupTabs = computed(() =>
+  (props.groupDocs || [])
+    .map((key) => ({ key, label: DOC_TITLES[key] }))
+    .filter((tab) => {
+      const gate = DOC_ENTRY_GATE[tab.key]
+      return !gate || canEntry(gate)
+    })
+)
+function selectGroupDoc(key: SalesDocKey) {
+  if (docKey.value === key) return
+  const target = DOC_MAP[key]
+  docMain.value = target[0]
+  docSub.value = target[1]
+  flowStageManual.value = null
+  resetDoc()
+}
+watch(groupTabs, (tabs) => {
+  if (tabs.length === 0) return
+  if (!tabs.some((tab) => tab.key === docKey.value)) selectGroupDoc(tabs[0].key)
+})
+
+/** 四步流转步骤（岗位标签与流程进度） */
+interface FlowStep { label: string; role: string }
+const SALES_FLOW_STEPS: FlowStep[] = [
+  { label: '开单', role: '业务员' },
+  { label: '拣货录入', role: '仓管员' },
+  { label: '配送', role: '配送员' },
+  { label: '收款', role: '财务' },
+]
+const PURCHASE_FLOW_STEPS: FlowStep[] = [
+  { label: '采购单', role: '采购员' },
+  { label: '验收', role: '仓管员' },
+  { label: '入库', role: '仓管员' },
+  { label: '付款', role: '财务' },
+]
+/** 四步动态流转标签：销售 / 采购分组页用流转进度替代单据切换标签 */
+const flowStageManual = ref<number | null>(null)
+const groupFlow = computed<{ kind: 'sale' | 'purchase'; steps: FlowStep[]; stage: number } | null>(() => {
+  const docs = props.groupDocs || []
+  if (docs.includes('sale_order') || docs.includes('sale_ticket')) {
+    let stage = 0
+    if (docKey.value === 'sale_ticket') stage = 1
+    else if (docKey.value === 'sale_receipt') stage = 3
+    return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: flowStageManual.value ?? stage }
+  }
+  if (docs.includes('pur_order') || docs.includes('pur_inbound')) {
+    let stage = 0
+    if (docKey.value === 'pur_inbound') stage = 2
+    else if (docKey.value === 'pur_payment') stage = 3
+    return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: flowStageManual.value ?? stage }
+  }
+  // 收付款页由销售单/入库单转入时，继续展示四步流转的「收款/付款」步骤
+  if (props.sourceBill && (docs.includes('sale_receipt') || docs.includes('pur_payment'))) {
+    if (docKey.value === 'sale_receipt') {
+      return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: 3 }
+    }
+    if (docKey.value === 'pur_payment') {
+      return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: 3 }
+    }
+  }
+  return null
+})
+function onFlowStepTap(index: number) {
+  const flow = groupFlow.value
+  const docs = props.groupDocs || []
+  if (!flow) return
+  // 流转卡片切换阶段时保留已录入的商品/客户数据，不走 resetDoc
+  if (flow.kind === 'sale') {
+    if (!(docs.includes('sale_order') || docs.includes('sale_ticket'))) return
+    if (index === 0) {
+      docMain.value = 'sale'
+      docSub.value = '订单'
+      isSaved.value = false
+      flowStageManual.value = 0
+      return
+    }
+    if (index <= 2) {
+      docMain.value = 'sale'
+      docSub.value = '销售单'
+      isSaved.value = false
+      flowStageManual.value = index
+      return
+    }
+    uni.showToast({
+      title: flow.stage >= 2 ? '请点击底部「安排配送」进入收款' : '请先完成拣货录入和配送',
+      icon: 'none'
+    })
+    return
+  }
+  if (flow.kind === 'purchase') {
+    if (!(docs.includes('pur_order') || docs.includes('pur_inbound'))) return
+    if (index <= 1) {
+      docMain.value = 'purchase'
+      docSub.value = '采购订单'
+      isSaved.value = false
+      flowStageManual.value = index
+      return
+    }
+    if (index === 2) {
+      docMain.value = 'purchase'
+      docSub.value = '采购入库'
+      isSaved.value = false
+      flowStageManual.value = 2
+      return
+    }
+    uni.showToast({ title: '请先完成入库并转付款单', icon: 'none' })
+  }
+}
+
 // 顶栏标题（原稿 pageTitle：随单据类型切换）
-const docTitle = computed(() => ({
-  sale_order: '销售订单',
+const docTitle = computed(() => {
+  if (props.detailMode) return `${DOC_TITLES[docKey.value]}详情`
+  return ({
+  sale_order: '销售开单',
   sale_ticket: '销售单',
   sale_return: '销售退货',
   sale_receipt: '收款单',
-  pur_order: '采购订单',
+  pur_order: '采购开单',
   pur_inbound: '采购入库',
   pur_return: '采购退货',
   pur_payment: '付款单',
-}[docKey.value] || '销售订单'))
+}[docKey.value] || '销售开单')
+})
 
-// 右侧三点：打印设置（真实入口：单据打印记录页）
+// ---------- 快速打印（右上角三点下拉） + 打印设置整页入口 ----------
+const quickPrintVisible = ref(false)
+type QuickPrintKey = 'bluetooth' | 'computer' | 'cloud' | 'cloudBox' | 'preview'
+const quickPrintItems: Array<{ key: QuickPrintKey; label: string }> = [
+  { key: 'bluetooth', label: '蓝牙打印' },
+  { key: 'computer', label: '电脑打印' },
+  { key: 'cloud', label: '云打印' },
+  { key: 'cloudBox', label: '云盒打印' },
+  { key: 'preview', label: '打印预览' },
+]
+
+function closeQuickPrint() {
+  quickPrintVisible.value = false
+}
+
+function buildPrintData(): any {
+  return {
+    storeName: selectedStoreId.value ? (storeOptions.value.find(s => s.id === selectedStoreId.value)?.name || '智享全链') : '智享全链',
+    billNo: String(Date.now()).slice(-8),
+    createdAt: new Date().toISOString(),
+    cashierName: '当前操作员',
+    items: saleItems.map((it: any) => ({
+      name: it.productName || it.skuName || '商品',
+      quantity: Number(it.quantity || 0),
+      unitPrice: Number(it.price || 0),
+      subtotal: Number(it.total || (it.price || 0) * (it.quantity || 0)),
+    })),
+    totalAmount: Number(totalAmount.value || 0),
+    discount: Number(discount.value || 0),
+    payableAmount: Number(docTotal.value || totalAmount.value || 0),
+    paymentMethod: '未指定',
+    paidAmount: Number(docTotal.value || totalAmount.value || 0),
+  }
+}
+
+async function onQuickPrintItem(key: QuickPrintKey) {
+  quickPrintVisible.value = false
+  if (!saleItems.length) {
+    uni.showToast({ title: '请先添加商品', icon: 'none' })
+    return
+  }
+  if (key === 'bluetooth') {
+    // #ifdef APP-PLUS
+    try {
+      const result = await printSaleBill(buildPrintData())
+      uni.showToast({ title: result?.success ? '打印成功' : '打印失败', icon: result?.success ? 'success' : 'none' })
+    } catch (err: any) {
+      uni.showToast({ title: err?.message || '蓝牙打印失败', icon: 'none' })
+    }
+    // #endif
+    // #ifndef APP-PLUS
+    uni.showToast({ title: '蓝牙打印需在 App 端使用', icon: 'none' })
+    // #endif
+    return
+  }
+  const labels: Record<'computer' | 'cloud' | 'cloudBox' | 'preview', string> = {
+    computer: '电脑打印',
+    cloud: '云打印',
+    cloudBox: '云盒打印',
+    preview: '打印预览',
+  }
+  uni.showToast({ title: `${labels[key]}功能暂未开放，敬请期待`, icon: 'none' })
+}
+
+// 右侧三点：打开快速打印下拉菜单
 function onMoreMenu() {
-  uni.navigateTo({ url: '/pages-sub/admin/print/print-records' })
+  quickPrintVisible.value = true
 }
 
 // ---------- 每种单据配置：字段显隐 + 底部动作 ----------
@@ -952,7 +1271,7 @@ const docConfig = computed<{
         showCustomer: true, showSupplier: false, showProducts: true,
         showDelivery: true, showOrderDate: true, showStore: true, showSourceBill: false,
         showReceiptCustomer: false, showAmount: false, showPayment: false, showRemark: true,
-        showDeposit: false, showRound: true, showLogistics: true, showTax: false,
+        showDeposit: false, showRound: true, showLogistics: true, showTax: true,
         showBatch: false, showReason: false, showVerify: false, showOrderStatus: false,
         showShipSummary: false,
         actions: [
@@ -991,7 +1310,7 @@ const docConfig = computed<{
       }
     case 'pur_order':
       return {
-        showCustomer: true, showSupplier: true, showProducts: true,
+        showCustomer: false, showSupplier: true, showProducts: true,
         showDelivery: false, showOrderDate: true, showStore: true, showSourceBill: false,
         showReceiptCustomer: false, showAmount: false, showPayment: false, showRemark: true,
         showDeposit: true, showRound: false, showLogistics: false, showTax: true,
@@ -1053,7 +1372,7 @@ const docConfig = computed<{
         showCustomer: true, showSupplier: false, showProducts: true,
         showDelivery: true, showOrderDate: true, showStore: true, showSourceBill: false,
         showReceiptCustomer: false, showAmount: false, showPayment: false, showRemark: true,
-        showDeposit: true, showRound: false, showLogistics: false, showTax: false,
+        showDeposit: true, showRound: false, showLogistics: false, showTax: true,
         showBatch: false, showReason: false, showVerify: false, showOrderStatus: true,
         showShipSummary: false,
         actions: [
@@ -1071,20 +1390,205 @@ const docConfig = computed<{
  * 动作自身带 `gate`（注册表入口 id）时，码不满足 ⇒ 按钮不渲染 —— 保证"看得到的按钮，
  * 打出去的写端点必然是这个账号有权过的码"（授权模型不变量 I1）。
  */
-const visibleActions = computed(() =>
-  docConfig.value.actions.filter((act) => !act.gate || canEntry(act.gate))
-)
+const detailFlowLabel = computed(() => {
+  switch (docKey.value) {
+    case 'sale_order': return '转销售单'
+    case 'sale_ticket': return '转收款单'
+    case 'sale_receipt': return '收款'
+    case 'pur_order': return '转入库单'
+    case 'pur_inbound': return '转付款单'
+    case 'pur_payment': return '付款'
+    case 'sale_return':
+    case 'pur_return': return '退款'
+    default: return '下一步'
+  }
+})
+
+const detailFlowWriteGate = computed(() => {
+  if (docKey.value === 'sale_order') return gateSaleCreate
+  if (docKey.value === 'pur_order') return gatePurchaseOrderInStock
+  return null
+})
+
+function handleDetailPrimary() {
+  if (!isSaved.value) {
+    if (docKey.value === 'pur_order') {
+      void savePurchaseOrderDetail()
+    }
+    return
+  }
+  if (docKey.value === 'pur_order') {
+    startEdit()
+    return
+  }
+  uni.showToast({ title: '该单据暂不支持修改', icon: 'none' })
+}
+
+async function handlePurchaseOrderInStock() {
+  if (!props.billNo) return
+  if (!gatePurchaseOrderInStock.value.enabled) {
+    uni.showToast({ title: gatePurchaseOrderInStock.value.hint || '当前账号没有采购入库权限', icon: 'none' })
+    return
+  }
+  if (saleItems.length === 0) {
+    uni.showToast({ title: '单据无明细，无法入库', icon: 'none' })
+    return
+  }
+  try {
+    await purchaseApi.inStockOrder(props.billNo, {
+      remark: remark.value || undefined,
+      items: saleItems.map(item => ({
+        skuId: Number(item.skuId ?? item.productId),
+        boxQty: Number(item.boxQty || 0),
+        bottleQty: Number(item.bottleQty || item.quantity || 0),
+      })),
+    })
+    uni.showToast({ title: '已转入库单', icon: 'success' })
+    await loadDocumentDetail(props.billNo)
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '转入库失败', icon: 'none' })
+  }
+}
+
+function handleDetailFlow() {
+  if (!props.billNo) return
+  switch (docKey.value) {
+    case 'sale_order':
+      void submitOrder()
+      return
+    case 'sale_ticket':
+      uni.navigateTo({
+        url: `/pages/sales/settlement?doc=sale_receipt&source=${encodeURIComponent(props.billNo)}`,
+      })
+      return
+    case 'sale_receipt':
+      uni.showToast({ title: '该收款单已完成收款', icon: 'none' })
+      return
+    case 'pur_order':
+      void handlePurchaseOrderInStock()
+      return
+    case 'pur_inbound':
+      uni.navigateTo({
+        url: `/pages/sales/settlement?doc=pur_payment&source=${encodeURIComponent(props.billNo)}`,
+      })
+      return
+    case 'pur_payment':
+      uni.showToast({ title: '该付款单已完成付款', icon: 'none' })
+      return
+    case 'sale_return':
+      uni.showToast({ title: '销售退货退款功能暂未开放', icon: 'none' })
+      return
+    case 'pur_return':
+      uni.showToast({ title: '采购退货退款功能暂未开放', icon: 'none' })
+      return
+  }
+}
+
+const detailActions = computed<DocAction[]>(() => {
+  if (!props.detailMode) return []
+  return [
+    {
+      label: isSaved.value ? '修改' : '保存',
+      variant: 'ghost',
+      handler: handleDetailPrimary,
+      writeGate: docKey.value === 'pur_order' ? gatePurchaseOrderUpdate : null,
+    },
+    {
+      label: detailFlowLabel.value,
+      variant: 'primary',
+      handler: handleDetailFlow,
+      writeGate: detailFlowWriteGate.value,
+    },
+    { label: '分享', variant: 'ghost', handler: handleShare },
+  ]
+})
+const visibleActions = computed(() => {
+  if (props.detailMode) return detailActions.value
+  const actions = docConfig.value.actions.filter((act) => !act.gate || canEntry(act.gate))
+  const flow = groupFlow.value
+  if (flow?.kind === 'sale') {
+    if (docKey.value === 'sale_order' && flow.stage === 0) {
+      // 开单阶段：开单完成只转交仓库，不进入收款
+      return actions.map((act) => act.label === '转销售单'
+        ? { ...act, label: '转给仓库', handler: handoffToWarehouse, needsSaved: false }
+        : act)
+    }
+    if (docKey.value === 'sale_ticket' && flow.stage === 1) {
+      // 拣货录入阶段：仓库录入追溯码后推进到配送
+      return actions.map((act) => act.label === '转收款单'
+        ? { ...act, label: '拣货完成', handler: finishPicking, needsSaved: false }
+        : act)
+    }
+    if (docKey.value === 'sale_ticket' && flow.stage === 2) {
+      // 配送阶段：安排配送并转入收款
+      return actions.map((act) => act.label === '转收款单'
+        ? { ...act, label: '安排配送', handler: arrangeDelivery, loadingText: '安排配送中...', needsSaved: true }
+        : act)
+    }
+  }
+  return actions
+})
 
 // ---------- 公共：商品明细状态（订单 / 进货 共用） ----------
 const saleItems = reactive<SaleItem[]>([])
+// 入库批次/有效期字段按所选商品的「批次 / 保质期」开关显示
+const showBatchNoField = computed(() => saleItems.some((item) => !!item.batchOn))
+const showExpiryField = computed(() => saleItems.some((item) => !!item.shelfLifeOn))
+// 开单阶段不录追溯码：仅在拣货录入/后续阶段展示追溯码入口
+const showTraceEntry = computed(() => docKey.value !== 'sale_order' && docKey.value !== 'pur_order')
+const businessSettings = ref<Record<string, string>>({})
+const allowNegativeStock = computed(() => isSettingOn(businessSettings.value, BUSINESS_SETTING_KEYS.allowNegativeStockSale, false))
+const priceBelowCostWarning = computed(() => isSettingOn(businessSettings.value, BUSINESS_SETTING_KEYS.priceBelowCostWarning, true))
+const quantityDecimalPlaces = computed(() => decimalPlacesSetting(businessSettings.value, BUSINESS_SETTING_KEYS.quantityDecimalPlaces, 0))
+const priceDecimalPlaces = computed(() => decimalPlacesSetting(businessSettings.value, BUSINESS_SETTING_KEYS.priceDecimalPlaces, 2))
+
+function formatQuantity(value: number | string | null | undefined): string {
+  return formatByDecimalPlaces(value, quantityDecimalPlaces.value)
+}
+
+function formatStock(value: number | string | null | undefined): string {
+  return formatByDecimalPlaces(value, quantityDecimalPlaces.value)
+}
+
+function belowCostMessage(item: SaleItem): string {
+  if (docMain.value !== 'sale' || !priceBelowCostWarning.value) return ''
+  const cost = Number(item.costPrice ?? 0)
+  if (cost > 0 && Number(item.price ?? 0) < cost) return `售价低于进货价 ¥${cost.toFixed(2)}`
+  return ''
+}
+const expandedTraceRows = reactive<Record<string, boolean>>({})
+function traceRowKey(item: SaleItem, index: number): string {
+  return `${item.productId || item.skuId || 'row'}-${index}`
+}
+function isTraceExpanded(item: SaleItem, index: number): boolean {
+  return !!expandedTraceRows[traceRowKey(item, index)]
+}
+function toggleTraceCodes(item: SaleItem, index: number) {
+  const key = traceRowKey(item, index)
+  expandedTraceRows[key] = !expandedTraceRows[key]
+}
+function onTraceRowTap(item: SaleItem, index: number) {
+  // 保存态整行可点：移动端不需要精确点箭头
+  if (isSaved.value && (item.traceCodes || []).length > 1) toggleTraceCodes(item, index)
+}
 const remark = ref('')
 const selectedCustomer = ref<CustomerInfo | null>(null)
 
 // 配送方式 / 日期（订单）
-const deliveryOptions = ['送货上门', '到店自提', '物流发货']
+const deliveryOptions = ['送货上门', '到店自提', '物流配送']
 const deliveryMethod = ref('送货上门')
-function onDeliveryChange(e: any) {
-  deliveryMethod.value = deliveryOptions[Number(e.detail.value)] ?? deliveryMethod.value
+const deliveryDropdownOpen = ref(false)
+function toggleDeliveryDropdown() {
+  if (isSaved.value) return
+  deliveryDropdownOpen.value = !deliveryDropdownOpen.value
+}
+function selectDeliveryMethod(value: string) {
+  deliveryMethod.value = value
+  deliveryDropdownOpen.value = false
+  if (value !== '物流配送') {
+    logisticsNo.value = ''
+    shipping.value = 0
+  }
 }
 const orderDate = ref(todayStr())
 function onDateChange(e: any) {
@@ -1100,10 +1604,16 @@ const roundMode = ref<'none' | 'fen' | 'jiao' | 'both'>('none')
 function selectRoundMode(m: 'none' | 'fen' | 'jiao' | 'both') { roundMode.value = m }
 
 const taxRate = ref(0) // 百分比数值（如 13 表示 13%）
-const taxRateOptions = [0, 3, 6, 9, 13, 16]
-function onTaxRateChange(e: any) { taxRate.value = taxRateOptions[Number(e.detail.value)] ?? 0 }
+function onTaxRateInput(e: any) {
+  const digits = String(e?.detail?.value ?? '').replace(/\D/g, '')
+  const value = Number.parseInt(digits, 10)
+  taxRate.value = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0
+}
 const taxIncluded = ref(false)
-function toggleTaxIncluded() { taxIncluded.value = !taxIncluded.value }
+function toggleTaxIncluded() {
+  taxIncluded.value = !taxIncluded.value
+  if (!taxIncluded.value) taxRate.value = 0
+}
 
 const batchNo = ref('')
 function onBatchChange(e: any) { batchNo.value = e.detail.value || '' }
@@ -1168,12 +1678,11 @@ function onVerifyAmountChange(i: number, e: any) {
 const prepaymentDeduct = ref(0)
 function onPrepayChange(e: any) { prepaymentDeduct.value = Math.max(0, Number(e.detail.value) || 0) }
 
-// 物流单号（销售单：配送方式=物流发货 时录入/扫码）
+// 物流单号（销售单：配送方式=物流配送 时录入/扫码）
 const logisticsNo = ref('')
 function onLogisticsChange(e: any) { logisticsNo.value = e.detail.value || '' }
 async function scanLogistics() {
   try {
-    const { scanCode } = await import('@/native/scan')
     const result = await scanCode()
     const code = result?.code
     if (code) { logisticsNo.value = code; uni.showToast({ title: '已扫描物流单号', icon: 'none' }) }
@@ -1270,21 +1779,22 @@ function onStoreCardChange(e: any) {
 }
 
 // ---------- 关联销售单（收款单：仅前端反查客户与金额，按 Receipt 契约提交，不臆造源单字段） ----------
-const sourceBills = ref<{ label: string; billNo: string; customerName: string; totalAmount: number }[]>([])
+const sourceBills = ref<{ label: string; billNo: string; customerName: string; totalAmount: number; partyId?: number }[]>([])
 const selectedSourceBill = ref('')
 const receiptCustomerId = ref<number | null>(null)
 const receiptCustomerName = ref('')
 const sourceBillLabel = computed(() => selectedSourceBill.value || '请选择销售单')
 async function loadSourceBills() {
   try {
-    if (docKey.value === 'pur_return') {
-      // 采购退货：关联原单为真实采购订单
+    if (docKey.value === 'pur_return' || docKey.value === 'pur_payment') {
+      // 采购退货/付款：关联原单为真实采购订单
       const res = await purchaseApi.getOrderList({ page: 1, pageSize: 20 })
       sourceBills.value = (res.list || []).map((o) => ({
         label: `${o.orderNo} ¥${Number(o.totalAmount ?? 0).toFixed(2)}`,
         billNo: o.orderNo,
         customerName: o.supplierName || '',
         totalAmount: Number(o.totalAmount ?? 0),
+        partyId: o.supplierId,
       }))
     } else {
       // 销售退货 / 收款单：关联原单为真实销售单
@@ -1295,16 +1805,35 @@ async function loadSourceBills() {
         billNo: b.billNo,
         customerName: b.customerName || '',
         totalAmount: Number(b.totalAmount ?? 0),
+        partyId: b.customerId,
       }))
     }
   } catch { sourceBills.value = [] }
 }
 function onSourceBillChange(e: any) {
   const bill = sourceBills.value[Number(e.detail.value)]
-  if (bill) {
-    selectedSourceBill.value = bill.billNo
-    receiptCustomerName.value = bill.customerName
-    if (!receiptAmount.value) receiptAmount.value = bill.totalAmount
+  if (bill) void hydrateSourceBill(bill.billNo)
+}
+async function hydrateSourceBill(billNo: string) {
+  const hit = sourceBills.value.find((b) => b.billNo === billNo)
+  if (!hit) return
+  selectedSourceBill.value = hit.billNo
+  receiptCustomerName.value = hit.customerName
+  if (!receiptAmount.value) receiptAmount.value = hit.totalAmount
+  if (docKey.value === 'pur_payment') {
+    if (hit.partyId) selectedSupplierId.value = hit.partyId
+    return
+  }
+  if (docKey.value === 'sale_receipt') {
+    if (hit.partyId) {
+      receiptCustomerId.value = hit.partyId
+      return
+    }
+    try {
+      const detail: any = await salesApi.detail(hit.billNo)
+      const customerId = Number(detail?.customerId ?? detail?.customer_id ?? 0)
+      if (Number.isFinite(customerId) && customerId > 0) receiptCustomerId.value = customerId
+    } catch { /* 源单详情不可得时保留手动选客入口 */ }
   }
 }
 
@@ -1324,6 +1853,7 @@ function selectPayment(m: string) { paymentMethod.value = m }
 
 // ---------- 切换单据时重置状态 ----------
 function resetDoc() {
+  flowStageManual.value = null
   saleItems.splice(0, saleItems.length)
   remark.value = ''
   selectedCustomer.value = null
@@ -1335,6 +1865,7 @@ function resetDoc() {
   receiptCustomerId.value = null
   paymentMethod.value = 'CASH'
   deliveryMethod.value = '送货上门'
+  deliveryDropdownOpen.value = false
   orderDate.value = todayStr()
   discount.value = 0
   isSaved.value = false
@@ -1361,19 +1892,19 @@ function resetDoc() {
   applyDocDefaults(k)
   // 门店卡全局可用：统一加载真实门店
   loadStores()
-  if (k === 'pur_inbound' || k === 'pur_return') loadSuppliers()
-  if (k === 'sale_return' || k === 'sale_receipt' || k === 'pur_return') loadSourceBills()
+  if (k === 'pur_inbound' || k === 'pur_return' || k === 'pur_payment') loadSuppliers()
+  if (k === 'sale_return' || k === 'sale_receipt' || k === 'pur_return' || k === 'pur_payment') loadSourceBills()
   if (k === 'sale_receipt' || k === 'pur_payment') loadVerifiedDocs()
 }
 
 // ---------- 进入页面时懒加载公共数据 ----------
 function ensurePurchaseData() {
   const k = docKey.value
-  if (k === 'pur_inbound' || k === 'pur_return') {
+  if (k === 'pur_order' || k === 'pur_inbound' || k === 'pur_return' || k === 'pur_payment') {
     if (supplierOptions.value.length === 0) loadSuppliers()
   }
   if (storeOptions.value.length === 0) loadStores()
-  if (k === 'sale_return' || k === 'sale_receipt' || k === 'pur_return') loadSourceBills()
+  if (k === 'sale_return' || k === 'sale_receipt' || k === 'pur_return' || k === 'pur_payment') loadSourceBills()
   if (k === 'sale_receipt' || k === 'pur_payment') loadVerifiedDocs()
 }
 
@@ -1382,14 +1913,14 @@ function onPriceChange(index: number, e: any) {
   const item = saleItems[index]
   if (!item) return
   item.price = Number(e.detail.value) || 0
-  item.unitPrice = item.price
+  syncItemUnit(item)
 }
 function onPriceConfirm(index: number) {
   const item = saleItems[index]
   if (!item) return
-  item.total = (item.price ?? 0) * (item.quantity ?? 0)
-  item.subtotalAmount = item.total
-  item.unitPrice = item.price ?? 0
+  syncItemUnit(item)
+  const warning = belowCostMessage(item)
+  if (warning) uni.showToast({ title: warning, icon: 'none' })
 }
 
 // 左滑显示删除
@@ -1454,16 +1985,20 @@ function onDiscountChange(e: any) {
 }
 const receivable = computed(() => Math.max(0, totalAmount.value - discount.value))
 
-// 金额展示（原稿 fmt：¥ 前缀 + 千分位 + 固定两位小数）
+// 金额展示（小数点位数由系统设置上限控制，自动去掉末尾 0）
 function fmt(n: number | string | null | undefined): string {
-  return '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const places = priceDecimalPlaces.value
+  return '¥' + Number(n || 0).toLocaleString('zh-CN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: places,
+  })
 }
 
 // ========== 金额汇总计算（对齐原稿 calcTotals，按单据类型分列） ==========
 const isMoneyDoc = computed(() => docKey.value === 'sale_receipt' || docKey.value === 'pur_payment')
 const isReturnDoc = computed(() => docKey.value.includes('return'))
 const isOrderDoc = computed(() => docKey.value === 'sale_order' || docKey.value === 'pur_order')
-// 税额：含税单价 = 总额价内分离；不含税 = 总额外加
+// 税额：是否含税开启时按价内分离计算
 const taxAmount = computed(() => {
   const r = taxRate.value / 100
   if (r <= 0) return 0
@@ -1485,16 +2020,24 @@ const docTotal = computed(() => {
   if (isMoneyDoc.value) return Math.max(0, verifiedTotal.value - prepaymentDeduct.value)
   if (k === 'sale_ticket') return Math.max(0, totalAmount.value - roundOffAmount.value + shipping.value)
   if (k === 'pur_inbound') return totalAmount.value + (taxIncluded.value ? 0 : taxAmount.value) + shipping.value
-  if (isOrderDoc.value) return totalAmount.value + (taxIncluded.value ? 0 : taxAmount.value)
+  if (isOrderDoc.value) return totalAmount.value + (taxIncluded.value ? 0 : taxAmount.value) + shipping.value
   return totalAmount.value // 退货：按商品原额
 })
 // 状态文案（新建单据真实初始态）
 const orderStatusLabel = computed(() => orderStatus.value === 'confirmed' ? '已确认' : '待确认')
 const refundStatusLabel = computed(() => ({ pending: '待退款', partial: '部分退款', refunded: '已退款' }[refundStatus.value || 'pending'] || '待退款'))
+/** 顶部栏唯一状态胶囊：单据状态与编辑/保存态合并为一个标签 */
+const headerStatusText = computed(() => {
+  const editLabel = isSaved.value ? '已保存' : '编辑中'
+  let docLabel = ''
+  if (docConfig.value.showOrderStatus) docLabel = orderStatusLabel.value
+  else if (isReturnDoc.value) docLabel = refundStatusLabel.value
+  return docLabel ? `${docLabel} · ${editLabel}` : editLabel
+})
 const invoiceStatusLabel = computed(() => invoiceStatus.value === 'received' ? '已到票' : '待到票')
-// 物流单号行：销售类单据 + 物流发货
+// 物流单号行：销售类单据 + 物流配送
 const isLogistics = computed(() =>
-  (docKey.value === 'sale_order' || docKey.value === 'sale_ticket') && deliveryMethod.value === '物流发货')
+  (docKey.value === 'sale_order' || docKey.value === 'sale_ticket') && deliveryMethod.value === '物流配送')
 
 // 核销勾选数（待核销卡徽标）
 const verifiedCheckedCount = computed(() => verifiedDocs.filter(d => d.checked).length)
@@ -1503,9 +2046,6 @@ const verifiedCheckedCount = computed(() => verifiedDocs.filter(d => d.checked).
 function onReturnReasonChange(e: any) {
   returnReason.value = returnReasonOptions[Number(e.detail.value)] ?? ''
 }
-
-// 税率 picker 选项展示
-const taxRateLabels = computed(() => taxRateOptions.map(r => `${r}%`))
 
 // ========== 客户选择弹窗 ==========
 const showCustomerPicker = ref(false)
@@ -1578,327 +2118,243 @@ function selectCustomer(customer: CustomerInfo) {
   showCustomerPicker.value = false
 }
 
-// ========== 商品选择子页面（原稿 subpage：全屏侧滑，临时数量确认后写回单据） ==========
-const showProductPicker = ref(false)
-const productSearchKeyword = ref('')
-const productList = ref<ProductInfo[]>([])
-// 本次选择页的临时数量：{productId: qty}，点「选好了」才写回单据
-const pendingPicks = reactive<Record<number, number>>({})
-const hideNoStock = ref(true)
-const categoryList = ref<CategoryInfo[]>([])
-const selectedCategoryId = ref<number>(0)
-const productLoading = ref(false)
-const productLoadingMore = ref(false)
-const productPage = ref(1)
-const productPageSize = 20
-const productNoMore = ref(false)
-let ppSearchTimer: ReturnType<typeof setTimeout> | null = null
-
-// 无库存开关（默认隐藏）：仅前端过滤真实库存字段
-const visibleProducts = computed(() =>
-  hideNoStock.value ? productList.value.filter(p => p.stock > 0) : productList.value
-)
-
-// 底部已选汇总（原稿 renderPPSum）
-const ppKinds = computed(() => Object.keys(pendingPicks).length)
-const ppPieces = computed(() => Object.keys(pendingPicks).reduce((a, id) => a + (pendingPicks[Number(id)] || 0), 0))
-const ppTotal = computed(() => Object.keys(pendingPicks).reduce((s, id) => {
-  const p = productList.value.find(x => x.id === Number(id))
-  return s + (p ? (p.wholesalePrice ?? p.price) * (pendingPicks[Number(id)] || 0) : 0)
-}, 0))
-const ppSumLeft = computed(() =>
-  ppKinds.value === 0 ? '还没有选择商品' : `已选 ${ppKinds.value} 种 · ${ppPieces.value} 件`
-)
+// ========== 商品选择：复用商品页（选择模式） ==========
+let productPickHandler: ((items: Array<{ product: ProductInfo; qty: number }>) => void) | null = null
 
 function openProductPicker() {
-  // 以单据已有商品数量作为初始值，可在原基础上继续增减
-  Object.keys(pendingPicks).forEach(k => delete pendingPicks[Number(k)])
-  saleItems.forEach(item => { pendingPicks[item.productId] = item.quantity ?? 0 })
-  selectedCategoryId.value = 0
-  productSearchKeyword.value = ''
-  productPage.value = 1
-  productNoMore.value = false
-  productList.value = []
-  if (categoryList.value.length === 0) {
-    productsApi.categories()
-      .then(cats => { categoryList.value = cats })
-      .catch(err => console.error('加载分类失败:', err))
+  if (productPickHandler) {
+    uni.$off('zx-products-picked', productPickHandler)
+    productPickHandler = null
   }
-  loadProducts()
-  showProductPicker.value = true
-}
-
-function cancelPick() {
-  Object.keys(pendingPicks).forEach(k => delete pendingPicks[Number(k)])
-  showProductPicker.value = false
-  uni.showToast({ title: '已取消选择', icon: 'none' })
-}
-
-// 待选数量增减（减到 0 移除，未选显示 + 号）
-function pickChg(product: ProductInfo, delta: number) {
-  const cur = pendingPicks[product.id] || 0
-  const nv = cur + delta
-  if (nv <= 0) delete pendingPicks[product.id]
-  else pendingPicks[product.id] = nv
-}
-
-// 事件委托入口：从 DOM dataset 取商品 id（v-for 闭包变量在 uni-view 事件转发下可能丢失）
-function onPickTap(e: any) {
-  const pid = Number(e?.currentTarget?.dataset?.pid)
-  const delta = Number(e?.currentTarget?.dataset?.delta) || 0
-  if (!pid || !delta) return
-  const cur = pendingPicks[pid] || 0
-  const nv = cur + delta
-  if (nv <= 0) delete pendingPicks[pid]
-  else pendingPicks[pid] = nv
-}
-
-// 搜索（300ms 防抖，服务端按名称/条码检索）
-function onPPSearch(e: any) {
-  productSearchKeyword.value = e.detail.value || ''
-  if (ppSearchTimer) clearTimeout(ppSearchTimer)
-  ppSearchTimer = setTimeout(() => {
-    productPage.value = 1
-    productNoMore.value = false
-    productList.value = []
-    loadProducts()
-  }, 300)
-}
-
-function clearPPSearch() {
-  productSearchKeyword.value = ''
-  productPage.value = 1
-  productNoMore.value = false
-  productList.value = []
-  loadProducts()
-}
-
-// 无库存开关（原稿 toggleHideStock）
-function toggleHideStock() {
-  hideNoStock.value = !hideNoStock.value
-  const hiddenCount = productList.value.filter(p => p.stock <= 0).length
-  uni.showToast({
-    title: hideNoStock.value ? `已隐藏 ${hiddenCount} 个无库存商品` : `已显示全部商品（含 ${hiddenCount} 个无库存）`,
-    icon: 'none',
-  })
-}
-
-function selectCategory(categoryId: number) {
-  selectedCategoryId.value = categoryId
-  productPage.value = 1
-  productNoMore.value = false
-  productList.value = []
-  loadProducts()
-}
-
-async function loadProducts() {
-  if (productLoading.value) return
-  productLoading.value = true
-  try {
-    const result = await productsApi.list({
-      keyword: productSearchKeyword.value || undefined,
-      categoryId: selectedCategoryId.value > 0 ? selectedCategoryId.value : undefined,
-      page: productPage.value,
-      pageSize: productPageSize,
-    })
-    const list = result.list || []
-    if (productPage.value === 1) {
-      productList.value = list
-    } else {
-      productList.value = [...productList.value, ...list]
+  productPickHandler = async (items) => {
+    if (productPickHandler) uni.$off('zx-products-picked', productPickHandler)
+    productPickHandler = null
+    for (const { product, qty } of items) {
+      const chain = await resolveProductUnitChain(product)
+      addProduct(product, qty, '', chain)
     }
-    productNoMore.value = list.length < productPageSize
-  } catch (err) {
-    console.error('加载商品列表失败:', err)
-    uni.showToast({ title: '加载失败', icon: 'none' })
-  } finally {
-    productLoading.value = false
-    productLoadingMore.value = false
   }
-}
-
-async function loadMoreProducts() {
-  if (productLoadingMore.value || productNoMore.value) return
-  productLoadingMore.value = true
-  productPage.value++
-  await loadProducts()
-}
-
-// 确认选择：更新已有商品数量 / 移除减到 0 的 / 追加新选（原稿 confirmPick）
-function confirmPick() {
-  if (ppKinds.value === 0) return
-  const priceOf = (p: ProductInfo) => Number(p.wholesalePrice ?? p.price ?? 0)
-  // 已有商品：更新数量
-  saleItems.forEach(item => {
-    const qty = pendingPicks[item.productId]
-    if (qty != null) {
-      item.quantity = qty
-      item.bottleQty = qty
-      item.total = (item.price ?? 0) * qty
-      item.subtotalAmount = item.total
-    }
-  })
-  // 移除减到 0 的
-  for (let i = saleItems.length - 1; i >= 0; i--) {
-    if (!pendingPicks[saleItems[i]!.productId]) saleItems.splice(i, 1)
-  }
-  // 追加本次新选的商品
-  Object.keys(pendingPicks).forEach(idStr => {
-    const id = Number(idStr)
-    const qty = pendingPicks[id]
-    if (qty > 0 && !saleItems.find(it => it.productId === id)) {
-      const product = productList.value.find(x => x.id === id)
-      if (product) {
-        const price = priceOf(product)
-        saleItems.push({
-          productId: product.id,
-          skuId: product.skuId ? Number(product.skuId) : undefined,
-          productName: product.name,
-          price,
-          quantity: qty,
-          total: price * qty,
-          boxQty: 0,
-          bottleQty: qty,
-          unitPrice: price,
-          subtotalAmount: price * qty,
-          unit: product.unit,
-          specs: product.specs,
-          traceCodes: [],
-        })
-      }
-    }
-  })
-  const kinds = saleItems.length
-  const pieces = totalQty.value
-  Object.keys(pendingPicks).forEach(k => delete pendingPicks[Number(k)])
-  showProductPicker.value = false
-  uni.showToast({ title: `已添加 ${kinds} 种 / ${pieces} 件商品`, icon: 'none' })
-}
-
-// ---------- 快速新增商品（原稿 openQuickAdd：真实创建商品接口，保存后自动选中 1 件） ----------
-const quickAddShow = ref(false)
-const quickAddForm = reactive({ name: '', spec: '', unit: '件', wholesalePrice: '', retailPrice: '', stock: '' })
-const quickAddSaving = ref(false)
-
-// R96-06：+ 号改为进入空白商品详情页新增（无 id = 新增态，与商品列表标题栏 + 号一致）。
-// 原先只是打开本页内简易弹层，字段不全（无分类/图片/多单位/渠道），且新增后无法在待选列表立即看到。
-const pendingRefreshPicker = ref(false)
-
-function openQuickAdd() {
-  pendingRefreshPicker.value = true
+  uni.$on('zx-products-picked', productPickHandler)
   uni.navigateTo({
-    url: '/pages/products/product-detail',
+    url: '/pages/products/product-select',
     fail: (e: any) => {
-      pendingRefreshPicker.value = false
-      uni.showToast({
-        title: `打开新增商品失败：${e?.errMsg || e?.message || '页面不存在'}`,
-        icon: 'none',
-        duration: 3000,
-      })
+      uni.$off('zx-products-picked', productPickHandler!)
+      productPickHandler = null
+      uni.showToast({ title: '无法打开商品选择，请重试', icon: 'none' })
     },
   })
 }
 
-// 从商品详情页返回后刷新待选列表，使刚新建的商品立即可选
-onShow(() => {
-  if (!pendingRefreshPicker.value) return
-  pendingRefreshPicker.value = false
-  if (!showProductPicker.value) return
-  productPage.value = 1
-  productNoMore.value = false
-  productList.value = []
-  loadProducts()
+onUnmounted(() => {
+  if (productPickHandler) uni.$off('zx-products-picked', productPickHandler)
+  productPickHandler = null
 })
 
-function closeQuickAdd() {
-  quickAddShow.value = false
+/** 当前商品可用库存快照 */
+function stockAvailable(fallback?: number | null): number | null {
+  return fallback == null ? null : Number(fallback)
 }
 
-async function saveQuickAdd() {
-  // MOBILE-32F2：快捷新增商品实际写 POST /admin/products（码 goods:create）⇒ 点击前门控
-  if (!gateGoodsCreate.value.enabled) { uni.showToast({ title: gateGoodsCreate.value.hint, icon: 'none' }); return }
-  const name = quickAddForm.name.trim()
-  if (!name) { uni.showToast({ title: '请填写商品名称', icon: 'none' }); return }
-  if (quickAddSaving.value) return
-  quickAddSaving.value = true
+/** 负库存开关关闭时，阻止销售数量超过可用库存（factor = 1 主单位等于多少当前单位） */
+function canSellQty(nextQty: number, unit?: string, fallbackStock?: number | null, factor = 1): boolean {
+  if (docMain.value !== 'sale' || allowNegativeStock.value) return true
+  const limit = stockAvailable(fallbackStock)
+  const f = factor > 0 ? factor : 1
+  if (limit == null || nextQty / f <= limit + 1e-9) return true
+  const maxQty = Math.floor(limit * f + 1e-9)
+  uni.showToast({ title: `库存不足，最多可售 ${formatStock(maxQty)}${unit || ''}`, icon: 'none' })
+  return false
+}
+
+interface ProductUnitOption { name: string; factor: number }
+interface ProductUnitChain { mainUnit: string; units: ProductUnitOption[] }
+
+/** 读取商品真实单位换算链：主单位排第一，factor = 1 主单位等于多少个当前单位 */
+async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUnitChain> {
+  const fallbackMain = product.baseUnit || product.unit || '瓶'
+  let units: ProductUnitOption[] = []
   try {
-    // 真实创建商品（后端商品库），字段按常用契约提交
-    const created: any = await productsApi.createProduct({
-      name,
-      specs: quickAddForm.spec.trim() || '—',
-      unit: quickAddForm.unit.trim() || '件',
-      wholesalePrice: Number(quickAddForm.wholesalePrice) || 0,
-      retailPrice: Number(quickAddForm.retailPrice) || 0,
-      price: Number(quickAddForm.wholesalePrice) || 0,
-      stock: parseInt(quickAddForm.stock) || 0,
-      status: 'ON',
-    })
-    // 后端 createProduct 返回 { id: spuId, spuId, skuId: firstSkuId, spuCode }
-    // （backend/src/services/admin/product.service.ts:513）⇒ 待选数量按 **SKU 主键** 定位，
-    // 不能取 created.id（那是 SPU）；原实现还兜底 `p.name === name`（拿名称当身份）——QODER-26 红线禁止。
-    const newSkuId = Number(created?.skuId ?? created?.data?.skuId ?? 0)
-    // 刷新列表并重置筛选，保证新商品一定可见
-    selectedCategoryId.value = 0
-    productSearchKeyword.value = ''
-    productPage.value = 1
-    productNoMore.value = false
-    hideNoStock.value = false
-    productList.value = []
-    await loadProducts()
-    // 自动选中 1 件：只按 skuId 在本次刷新出的列表里定位那一行
-    const target = newSkuId > 0 ? productList.value.find((x) => Number(x.skuId) === newSkuId) : undefined
-    if (target) pendingPicks[target.id] = 1
-    quickAddShow.value = false
-    uni.showToast({ title: target ? '已新增并选中：' + name : '商品已创建，请在列表中手动选择该规格', icon: 'none' })
-  } catch (err: any) {
-    uni.showToast({ title: err?.message || '新增商品失败', icon: 'none' })
-  } finally {
-    quickAddSaving.value = false
+    const detail: any = await productsApi.detail(product.spuId)
+    const skuList: any[] = Array.isArray(detail?.skus) ? detail.skus : []
+    const sku = skuList.find((s: any) => Number(s.id ?? s.skuId) === Number(product.skuId)) || skuList[0]
+    const rawUnits: any[] = Array.isArray(sku?.units) ? sku.units : []
+    if (rawUnits.length > 0) {
+      const sorted = [...rawUnits].sort((a, b) =>
+        (Number(b.isBase || 0) - Number(a.isBase || 0)) ||
+        (Number(a.sortNo || 0) - Number(b.sortNo || 0))
+      )
+      let factor = 1
+      const seen = new Set<string>()
+      sorted.forEach((u, idx) => {
+        const name = String(u.unitName || '').trim()
+        if (!name || seen.has(name)) return
+        if (idx > 0) {
+          const ratio = Number(u.ratio)
+          if (ratio > 0) factor *= ratio
+        }
+        seen.add(name)
+        units.push({ name, factor: idx === 0 ? 1 : factor })
+      })
+    }
+  } catch {
+    // 商品详情不可用时按列表字段兜底
+  }
+  // 详情只返回基础单位时，用列表里的箱单位/箱规补齐二级换算
+  if (units.length === 1 && product.boxUnit && product.boxUnit !== units[0].name) {
+    const boxRatio = Number(product.boxRatio || 1)
+    units.push({ name: product.boxUnit, factor: boxRatio > 0 ? 1 / boxRatio : 1 })
+  }
+  if (units.length === 0) {
+    units = [{ name: fallbackMain, factor: 1 }]
+    if (product.boxUnit && product.boxUnit !== fallbackMain) {
+      const boxRatio = Number(product.boxRatio || 1)
+      units.push({ name: product.boxUnit, factor: boxRatio > 0 ? 1 / boxRatio : 1 })
+    }
+  }
+  return { mainUnit: units[0]?.name || fallbackMain, units }
+}
+function itemUnitOptions(item: SaleItem): ProductUnitOption[] {
+  if (item.units && item.units.length) return item.units
+  return [{ name: item.baseUnit || item.unit || '瓶', factor: 1 }]
+}
+function itemMainUnit(item: SaleItem): string {
+  return item.baseUnit || itemUnitOptions(item)[0]?.name || item.unit || '瓶'
+}
+function itemCurrentUnitFactor(item: SaleItem): number {
+  const hit = itemUnitOptions(item).find((u) => u.name === item.unit)
+  const factor = Number(hit?.factor ?? 1)
+  return factor > 0 ? factor : 1
+}
+function hasUnitToggle(item: SaleItem): boolean {
+  return itemUnitOptions(item).length > 1
+}
+function isBoxUnitActive(item: SaleItem): boolean {
+  return hasUnitToggle(item) && item.unit !== itemMainUnit(item)
+}
+/** 按当前单位同步数量语义与行金额：单价固定为主单位价格，总价按换算链折算 */
+function syncItemUnit(item: SaleItem) {
+  const qty = Number(item.quantity || 0)
+  const factor = itemCurrentUnitFactor(item)
+  const mainQty = factor > 0 ? qty / factor : qty
+  item.totalBottleQty = +mainQty.toFixed(6)
+  item.boxQty = 0
+  item.bottleQty = +mainQty.toFixed(6)
+  item.total = +(Number(item.price || 0) * mainQty).toFixed(2)
+  item.subtotalAmount = item.total
+  item.unitPrice = Number(item.price || 0)
+}
+/** 点击切换单位：沿换算链循环（主单位→辅单位1→辅单位2→主单位…） */
+function toggleItemUnit(index: number) {
+  const item = saleItems[index]
+  if (!item || isSaved.value || !hasUnitToggle(item)) return
+  const opts = itemUnitOptions(item)
+  const cur = opts.findIndex((u) => u.name === item.unit)
+  item.unit = opts[(cur + 1) % opts.length].name
+  syncItemUnit(item)
+  const warning = belowCostMessage(item)
+  if (warning) uni.showToast({ title: warning, icon: 'none' })
+}
+/** 提交销售单时的行载荷：折算为主单位数量，单价始终是主单位价格 */
+function saleSubmitItem(item: SaleItem): SaleItem {
+  const qty = Number(item.quantity || 0)
+  const factor = itemCurrentUnitFactor(item)
+  const mainQty = factor > 0 ? qty / factor : qty
+  return {
+    ...item,
+    boxQty: 0,
+    bottleQty: +mainQty.toFixed(6),
+    totalBottleQty: +mainQty.toFixed(6),
+    unitPrice: Number(item.price || 0),
+    subtotalAmount: Number(item.total ?? (Number(item.price || 0) * mainQty)),
   }
 }
 
-function addProduct(product: ProductInfo, qty = 1, traceCode = '') {
+/** 开单可选商品校验：停用或下架商品不可进入单据 */
+function canUseProductInOrder(product: ProductInfo): boolean {
+  if (Number(product.enabled ?? 1) === 0) {
+    uni.showToast({ title: '该商品已停用，无法开单', icon: 'none' })
+    return false
+  }
+  if (product.status === 'OFF') {
+    uni.showToast({ title: '该商品已下架，无法开单', icon: 'none' })
+    return false
+  }
+  return true
+}
+
+function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: ProductUnitChain): boolean {
+  if (!canUseProductInOrder(product)) return false
+  const traceEnabled = Number(product.traceEnabled ?? 0) === 1
   const safeQty = Math.max(1, Number(qty) || 1)
+  const fallbackMain = product.baseUnit || product.unit || '瓶'
+  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, factor: 1 }]
+  if (product.boxUnit && product.boxUnit !== fallbackMain) {
+    const boxRatio = Number(product.boxRatio || 1)
+    fallbackUnits.push({ name: product.boxUnit, factor: boxRatio > 0 ? 1 / boxRatio : 1 })
+  }
+  const unitChain = chain || { mainUnit: fallbackMain, units: fallbackUnits }
+  const mainUnit = unitChain.mainUnit || fallbackMain
+  const unitOptions = unitChain.units.length ? unitChain.units : fallbackUnits
   // 检查是否已添加
   const existingIndex = saleItems.findIndex(item => item.productId === product.id)
   if (existingIndex >= 0) {
     // 已存在，数量累加
     const item = saleItems[existingIndex]!
-    item.quantity = (item.quantity ?? 0) + safeQty
-    item.total = (item.price ?? 0) * (item.quantity ?? 0)
-    item.subtotalAmount = item.total
-    item.bottleQty = item.quantity
-    if (traceCode) {
+    const nextQty = (item.quantity ?? 0) + safeQty
+    const factor = itemCurrentUnitFactor(item)
+    if (!canSellQty(nextQty, item.unit, item.stock ?? product.stock, factor)) return false
+    item.quantity = nextQty
+    item.stock = product.stock
+    item.traceEnabled = traceEnabled
+    item.shelfLifeOn = Number(product.shelfLifeOn ?? 1) === 1
+    item.batchOn = Number(product.batchOn ?? 0) === 1
+    if (unitOptions.length > itemUnitOptions(item).length) {
+      item.baseUnit = mainUnit
+      item.units = unitOptions
+    }
+    syncItemUnit(item)
+    if (traceEnabled && traceCode) {
       if (!Array.isArray(item.traceCodes)) item.traceCodes = []
       if (!item.traceCodes.includes(traceCode)) item.traceCodes.push(traceCode)
     }
-    uni.showToast({ title: '已添加', icon: 'none' })
-    return
+    const warning = belowCostMessage(item)
+    uni.showToast({ title: warning || '已添加', icon: 'none' })
+    return true
   }
-  // 新增
+  if (!canSellQty(safeQty, mainUnit, product.stock, 1)) return false
+  // 新增：默认单位为主单位（价格单位）
   const newItem: SaleItem = {
     productId: product.id,
     skuId: product.skuId ? Number(product.skuId) : undefined,
     productName: product.name,
     price: product.price,
+    costPrice: product.costPrice ?? null,
+    stock: product.stock,
     quantity: safeQty,
     total: product.price * safeQty,
     boxQty: 0,
     bottleQty: safeQty,
     unitPrice: product.price,
     subtotalAmount: product.price * safeQty,
-    unit: product.unit,
+    unit: mainUnit,
+    baseUnit: mainUnit,
+    units: unitOptions,
     specs: product.specs,
-    traceCodes: traceCode ? [traceCode] : [],
+    traceEnabled,
+    shelfLifeOn: Number(product.shelfLifeOn ?? 1) === 1,
+    batchOn: Number(product.batchOn ?? 0) === 1,
+    traceCodes: traceEnabled && traceCode ? [traceCode] : [],
   }
+  syncItemUnit(newItem)
   saleItems.push(newItem)
-  uni.showToast({ title: '已添加', icon: 'none' })
+  const warning = belowCostMessage(newItem)
+  uni.showToast({ title: warning || '已添加', icon: 'none' })
+  return true
 }
 
 /** 扫码添加商品（设计稿 UI v1.2：扫码添加/扫描商品条码） */
 async function handleScanAdd() {
   try {
-    const { scanCode } = await import('@/native/scan')
     const result = await scanCode()
     const code = result?.code
     if (!code) return
@@ -1908,9 +2364,10 @@ async function handleScanAdd() {
     const rows = res?.list ?? []
     const matched = rows.find((p) => String(p.skuId) === code || (p.name || '').includes(code)) ?? rows[0]
     if (matched) {
-      // 条码已关联：数量恒 1，扫码所得条码写入该商品追溯码（原稿 prod-trace 多码）
-      addProduct(matched, 1, code)
-      uni.showToast({ title: '条码已关联', icon: 'none' })
+      // 条码已关联：数量恒 1；仅拣货阶段把扫码结果写入追溯码
+      const chain = await resolveProductUnitChain(matched)
+      const added = addProduct(matched, 1, showTraceEntry.value ? code : '', chain)
+      if (added) uni.showToast({ title: '条码已关联', icon: 'none' })
     } else {
       uni.showToast({ title: '未找到该条码商品', icon: 'none' })
     }
@@ -1925,39 +2382,36 @@ function decreaseQty(index: number) {
   const item = saleItems[index]!
   if ((item.quantity ?? 0) > 1) {
     item.quantity = (item.quantity ?? 0) - 1
-    item.total = (item.price ?? 0) * (item.quantity ?? 0)
-    item.subtotalAmount = item.total
-    item.bottleQty = item.quantity
+    syncItemUnit(item)
   }
 }
 
 function increaseQty(index: number) {
   const item = saleItems[index]!
-  item.quantity = (item.quantity ?? 0) + 1
-  item.total = (item.price ?? 0) * (item.quantity ?? 0)
-  item.subtotalAmount = item.total
-  item.bottleQty = item.quantity
+  const nextQty = (item.quantity ?? 0) + 1
+  if (!canSellQty(nextQty, item.unit, item.stock, itemCurrentUnitFactor(item))) return
+  item.quantity = nextQty
+  syncItemUnit(item)
 }
 
 function onQtyChange(index: number, e: any) {
   const item = saleItems[index]!
-  const qty = Math.max(1, Number(e.detail.value) || 1)
+  let qty = Math.max(1, Number(e.detail.value) || 1)
+  const factor = itemCurrentUnitFactor(item)
+  if (docMain.value === 'sale' && !allowNegativeStock.value) {
+    const limit = stockAvailable(item.stock)
+    if (limit != null && qty / factor > limit + 1e-9) {
+      qty = Math.max(1, Math.floor(limit * factor + 1e-9))
+      uni.showToast({ title: `库存不足，最多可售 ${formatStock(qty)}${item.unit || ''}`, icon: 'none' })
+    }
+  }
   item.quantity = qty
-  item.total = (item.price ?? 0) * qty
-  item.subtotalAmount = item.total
-  item.bottleQty = qty
+  syncItemUnit(item)
 }
 
 function removeItem(index: number) {
-  uni.showModal({
-    title: '确认删除',
-    content: '确定要删除该商品吗？',
-    success: (res) => {
-      if (res.confirm) {
-        saleItems.splice(index, 1)
-      }
-    }
-  })
+  saleItems.splice(index, 1)
+  uni.showToast({ title: '已删除', icon: 'none' })
 }
 
 // 追溯码录入草稿（输入框中间态，回车/失焦提交为胶囊）
@@ -1979,7 +2433,6 @@ function commitTrace(index: number) {
 // 扫码关联追溯码（原稿：条码已关联，追加多码）
 async function handleScanTrace(index: number) {
   try {
-    const { scanCode } = await import('@/native/scan')
     const result = await scanCode()
     const code = result?.code
     if (!code) return
@@ -2002,6 +2455,149 @@ function goBack() {
   }
 }
 
+// ---------- 分享面板（原型：分享单据；分享/验真服务未接入时明确标注） ----------
+const shareSheetVisible = ref(false)
+const shareDays = ref(182)
+const shareNeedCode = ref(false)
+const shareAllowConfirm = ref(true)
+const shareDayOptions = [
+  { value: 182, label: '半年' },
+  { value: 365, label: '1年' },
+  { value: 0, label: '永久' },
+]
+
+const sharePieces = computed(() => saleItems.reduce((sum, it) => sum + Number(it.quantity || 0), 0))
+const sharePartnerLabel = computed(() => {
+  const isPurchase = docKey.value.startsWith('pur_')
+  if (isPurchase) {
+    return supplierOptions.value.find(s => s.id === selectedSupplierId.value)?.name || '未选择供应商'
+  }
+  return selectedCustomer.value?.name || '未选择客户'
+})
+const shareIsPurchase = computed(() => docKey.value.startsWith('pur_'))
+const shareSupplier = computed(() => supplierOptions.value.find(s => s.id === selectedSupplierId.value) || null)
+const sharePartnerPhone = computed(() =>
+  shareIsPurchase.value ? (shareSupplier.value?.contactMobile || '') : (selectedCustomer.value?.phone || '')
+)
+const sharePartnerAddr = computed(() => {
+  if (shareIsPurchase.value) {
+    const s = shareSupplier.value
+    return [s?.province, s?.city, s?.district].filter(Boolean).join('')
+  }
+  return selectedCustomer.value?.address || ''
+})
+const shareContact = computed(() =>
+  shareIsPurchase.value ? (shareSupplier.value?.contactPerson || '') : (selectedCustomer.value?.contact || '')
+)
+const shareStore = computed(() => storeOptions.value.find(s => s.id === selectedStoreId.value) || null)
+const shareStoreName = computed(() => shareStore.value?.name || '默认门店')
+const shareDocNoLabel = computed(() => selectedSourceBill.value || '保存后生成')
+const shareDateLabel = computed(() => orderDate.value || todayStr())
+/** 真实客户分享链接：单据快照随链接携带，客户无需登录即可打开预览 */
+const sharePreviewLink = computed(() => {
+  const payload = buildSharePreviewPayload()
+  return payload.items.length ? buildSharePreviewLink(payload) : ''
+})
+const shareQrDataUrl = computed(() => {
+  const link = sharePreviewLink.value
+  if (!link) return ''
+  try {
+    const svg = buildQrSvg(link, 192)
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  } catch {
+    return ''
+  }
+})
+
+function copyShareLink() {
+  if (!sharePreviewLink.value) {
+    uni.showToast({ title: '请先添加商品再生成分享链接', icon: 'none' })
+    return
+  }
+  uni.setClipboardData({
+    data: sharePreviewLink.value,
+    success: () => uni.showToast({ title: '分享链接已复制，可粘贴到微信发送', icon: 'none' }),
+    fail: () => uni.showToast({ title: '复制失败，请手动选择链接', icon: 'none' }),
+  })
+}
+
+function handleShare() {
+  shareSheetVisible.value = true
+}
+
+function closeShareSheet() {
+  shareSheetVisible.value = false
+}
+
+function selectShareDays(value: number) {
+  shareDays.value = value
+}
+
+function toggleShareNeedCode() {
+  shareNeedCode.value = !shareNeedCode.value
+}
+
+function toggleShareAllowConfirm() {
+  shareAllowConfirm.value = !shareAllowConfirm.value
+}
+
+function buildSharePreviewPayload() {
+  const items: SharePreviewItem[] = saleItems.map((it) => {
+    const price = Number(it.price || 0)
+    const quantity = Number(it.quantity || 0)
+    return {
+      name: it.productName || it.skuName || '商品',
+      spec: it.skuSpec || '',
+      quantity,
+      unit: it.unit || '件',
+      price,
+      amount: Number(it.total ?? price * quantity),
+      traceCodes: Array.isArray(it.traceCodes) ? it.traceCodes.filter(Boolean) : [],
+    }
+  })
+  return {
+    title: docTitle.value,
+    docNo: selectedSourceBill.value || '',
+    partner: sharePartnerLabel.value,
+    partnerPhone: sharePartnerPhone.value,
+    partnerAddr: sharePartnerAddr.value,
+    contact: shareContact.value,
+    storeName: shareStoreName.value,
+    date: shareDateLabel.value,
+    total: Number(totalAmount.value || 0),
+    discount: Number(discount.value || 0),
+    payable: Number(docTotal.value || 0),
+    taxAmount: taxIncluded.value ? Number(taxAmount.value || 0) : 0,
+    shipping: Number(shipping.value || 0),
+    shippingLabel: docKey.value === 'pur_inbound' ? '运费分摊' : (docKey.value === 'sale_order' || docKey.value === 'sale_ticket' ? '配送费' : '运费 / 配送费'),
+    logisticsNo: logisticsNo.value || '',
+    isLogistics: isLogistics.value,
+    shareDays: shareDays.value,
+    pieces: sharePieces.value,
+    items,
+    isPurchase: docKey.value.startsWith('pur_'),
+    createdAt: Date.now(),
+  }
+}
+
+function openSharePreview() {
+  const payload = buildSharePreviewPayload()
+  if (!payload.items.length) {
+    uni.showToast({ title: '请先添加商品', icon: 'none' })
+    return
+  }
+  saveSharePreview(payload)
+  shareSheetVisible.value = false
+  uni.navigateTo({ url: '/pages/sales/share-preview' })
+}
+
+function openShareCard() {
+  const payload = buildSharePreviewPayload()
+  saveSharePreview(payload)
+  shareSheetVisible.value = false
+  uni.navigateTo({ url: '/pages/sales/share-card' })
+}
+
 /** 分享文案：单据标题 + 商品明细 + 合计 */
 function buildShareText(): string {
   const lines = [`【智享全链】${docTitle.value}`]
@@ -2015,86 +2611,67 @@ function buildShareText(): string {
   return lines.join('\n')
 }
 
-/** 分享（原稿 shareDoc：系统分享 / 复制链接） */
-function handleShare() {
-  // 三端分享分支互斥标志：条件编译后每端只保留自己那段；源码形态下用标志跳过，
-  // 不再用函数体内的无条件 return 遮蔽后一端的分支（no-unreachable）。
-  let handled = false
-  const text = buildShareText()
-  const shareTitle = '智享全链 · ' + docTitle.value
-
-  /** 兜底：复制到剪贴板（三端通用，保证任何情况下用户都能拿到内容） */
-  const fallbackCopy = (tip: string) => {
-    uni.setClipboardData({
-      data: text,
-      success: () => uni.showToast({ title: tip, icon: 'none' }),
-      fail: () => uni.showToast({ title: '分享失败，请重试', icon: 'none' }),
-    })
-  }
-
-  // #ifdef H5
-  // Web Share API：仅 HTTPS + 用户手势下可用（http 环境 navigator.share 不存在）
-  const nav = navigator as any
-  if (typeof nav.share === 'function') {
-    nav.share({ title: shareTitle, text }).catch((err: any) => {
-      // 用户在系统面板主动取消会抛 AbortError，此时不该降级复制（否则取消后还弹提示，体验很差）
-      if (err?.name === 'AbortError') return
-      fallbackCopy('系统分享不可用，已复制内容')
-    })
+/** 系统分享（统一走 share-action，H5/小程序/App 各自分支；链接为可被客户直接打开的真实链接） */
+function systemShareDoc() {
+  if (!sharePreviewLink.value) {
+    uni.showToast({ title: '请先添加商品再分享', icon: 'none' })
     return
   }
-  // 旧实现此处只 toast「当前环境不支持」就结束了，用户什么都拿不到；改为复制兜底
-  fallbackCopy('当前浏览器不支持，已复制内容')
-  handled = true
-  // #endif
-
-  // #ifdef MP-WEIXIN
-  if (handled) return
-  // 小程序端没有 plus.share，转发只能走右上角菜单（本页已在下方注册 onShareAppMessage）。
-  // 旧实现用 #ifndef H5 把小程序也归到 plus 分支，plus 恒为 undefined → 永远只复制文本。
-  fallbackCopy('已复制内容，点右上角「···」可转发')
-  handled = true
-  // #endif
-
-  // #ifdef APP-PLUS
-  if (handled) return
-  // 系统分享面板。依赖 manifest.json → app-plus.modules 声明 Share 模块；
-  // 未声明时 plus.share 为 undefined，这正是此前「点了分享却只复制文本、拉不起面板」的根因。
-  const invokeShare = () => {
-    const plus = (globalThis as any).plus
-    if (!plus?.share?.sendWithSystem) {
-      // 模块未打包进引擎：明确告警 + 复制兜底，避免静默失败让人以为功能坏了
-      console.warn('[share] plus.share 不可用，请确认 manifest.json 的 app-plus.modules 已声明 Share 模块')
-      fallbackCopy('未集成分享模块，已复制内容')
-      return
-    }
-    plus.share.sendWithSystem(
-      // type='text' 时 content 为分享正文，title 部分 ROM 会用作标题
-      { type: 'text', title: shareTitle, content: text },
-      () => {},
-      (err: any) => {
-        console.warn('[share] sendWithSystem 失败', err?.code, err?.message)
-        fallbackCopy('调起分享失败，已复制内容')
-      }
-    )
-  }
-  // 冷启动后极早期点击时 plus 可能尚未注入，按 HTML5+ 标准写法等 plusready
-  if ((globalThis as any).plus) {
-    invokeShare()
-  } else {
-    document.addEventListener('plusready', invokeShare, { once: true })
-  }
-  return
-  // #endif
+  shareText({ title: `智享全链 · ${docTitle.value}`, text: buildShareText(), url: sharePreviewLink.value })
 }
 
 // #ifdef MP-WEIXIN
 // 注册转发：不注册则小程序右上角「···」里没有「转发」项，分享功能完全不可用。
 onShareAppMessage(() => ({
   title: `智享全链 · ${docTitle.value}`,
-  path: `/pages/sales/create-sale?docKey=${docKey.value}`,
+  path: salesDocPath(docKey.value),
 }))
 // #endif
+
+/** 开单完成：保留商品/客户信息，转交仓库进入拣货录入 */
+function handoffToWarehouse() {
+  if (saleItems.length === 0) {
+    uni.showToast({ title: '请先添加商品', icon: 'none' })
+    return
+  }
+  docMain.value = 'sale'
+  docSub.value = '销售单'
+  isSaved.value = false
+  swipeOpenIndex.value = -1
+  flowStageManual.value = 1
+  uni.showToast({ title: '已转给仓库，等待拣货录入', icon: 'none' })
+}
+
+/** 拣货录入完成：校验需录码商品，推进到「配送」步骤 */
+function finishPicking() {
+  if (saleItems.length === 0) {
+    uni.showToast({ title: '请先添加商品', icon: 'none' })
+    return
+  }
+  const missing = saleItems.filter((item) => item.traceEnabled && !(item.traceCodes && item.traceCodes.length))
+  if (missing.length > 0) {
+    uni.showToast({ title: `还有 ${missing.length} 种商品未录入追溯码`, icon: 'none' })
+    return
+  }
+  isSaved.value = false
+  swipeOpenIndex.value = -1
+  flowStageManual.value = 2
+  uni.showToast({ title: '拣货完成，已转配送', icon: 'none' })
+}
+
+/** 安排配送：校验拣货录码与物流单号后创建销售单并转入收款 */
+async function arrangeDelivery() {
+  const missing = saleItems.filter((item) => item.traceEnabled && !(item.traceCodes && item.traceCodes.length))
+  if (missing.length > 0) {
+    uni.showToast({ title: `还有 ${missing.length} 种商品未录入追溯码`, icon: 'none' })
+    return
+  }
+  if (deliveryMethod.value === '物流配送' && !logisticsNo.value.trim()) {
+    uni.showToast({ title: '请录入物流单号', icon: 'none' })
+    return
+  }
+  await convertDoc('sale_receipt')
+}
 
 /** 保存（暂存草稿）：订单/进货走真实暂存接口，收款单仅前端标记 */
 async function handleDraft() {
@@ -2170,15 +2747,7 @@ async function submitOrder() {
       customerId: customer?.id,
       customerName: customer?.name || '散客',
       customerMobile: customer?.phone || '',
-      items: saleItems.map(item => ({
-        productId: item.productId,
-        productName: item.productName,
-        boxQty: item.boxQty,
-        bottleQty: item.bottleQty,
-        unitPrice: item.unitPrice,
-        subtotalAmount: item.subtotalAmount,
-        traceCodes: item.traceCodes?.length ? item.traceCodes : undefined,
-      })),
+      items: saleItems.map(saleSubmitItem),
       remark: remark.value || undefined,
     })
     uni.showToast({ title: '已转销售单', icon: 'success' })
@@ -2230,28 +2799,27 @@ async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment'
         customerId: customer?.id,
         customerName: customer?.name || '散客',
         customerMobile: customer?.phone || '',
-        items: saleItems.map(item => ({
-          productId: item.productId,
-          productName: item.productName,
-          boxQty: item.boxQty,
-          bottleQty: item.bottleQty,
-          unitPrice: item.unitPrice,
-          subtotalAmount: item.subtotalAmount,
-        })),
+        items: saleItems.map(saleSubmitItem),
         remark: remark.value || undefined,
       })
-      switchToDoc('sale', '收款单')
       const billNo = bill?.billNo ?? bill?.result?.billNo ?? ''
-      if (billNo) {
-        await loadSourceBills()
-        const hit = sourceBills.value.find(b => b.billNo === billNo)
-        if (hit) {
-          selectedSourceBill.value = hit.billNo
-          receiptCustomerName.value = hit.customerName
-          if (!receiptAmount.value) receiptAmount.value = hit.totalAmount
+      const staysInGroup = !props.groupDocs || props.groupDocs.includes('sale_receipt')
+      if (staysInGroup) {
+        switchToDoc('sale', '收款单')
+        if (billNo) {
+          await loadSourceBills()
+          const hit = sourceBills.value.find(b => b.billNo === billNo)
+          if (hit) {
+            selectedSourceBill.value = hit.billNo
+            receiptCustomerName.value = hit.customerName
+            if (!receiptAmount.value) receiptAmount.value = hit.totalAmount
+          }
         }
+        uni.showToast({ title: '销售单已创建，已转收款单', icon: 'none' })
+      } else {
+        const source = billNo ? `&source=${encodeURIComponent(billNo)}` : ''
+        uni.redirectTo({ url: `${salesDocPath('sale_receipt')}${source}` })
       }
-      uni.showToast({ title: '销售单已创建，已转收款单', icon: 'none' })
     } else if (from === 'pur_order' && target === 'pur_inbound') {
       // 采购订单 → 入库单：真实创建采购订单，成功后切到采购入库
       const supplier = supplierOptions.value.find(s => s.id === selectedSupplierId.value)
@@ -2274,10 +2842,14 @@ async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment'
       switchToDoc('purchase', '采购入库')
       uni.showToast({ title: '采购订单已创建，已转入库单', icon: 'none' })
     } else if (from === 'pur_inbound' && target === 'pur_payment') {
-      // 入库单 → 付款单：真实提交入库，成功后切到付款单
+      // 入库单 → 付款单：真实提交入库；跨分组时跳到收付款独立页
       await submitPurchaseIn()
-      switchToDoc('purchase', '付款单')
-      uni.showToast({ title: '已确认入库，已转付款单', icon: 'none' })
+      if (props.groupDocs && !props.groupDocs.includes('pur_payment')) {
+        uni.redirectTo({ url: salesDocPath('pur_payment') })
+      } else {
+        switchToDoc('purchase', '付款单')
+        uni.showToast({ title: '已确认入库，已转付款单', icon: 'none' })
+      }
     }
   } catch (err: any) {
     if (err?.message !== 'empty') uni.showToast({ title: err?.message || '转单失败', icon: 'none' })
@@ -2403,6 +2975,7 @@ function onActionTap(act: DocAction) {
   // 双状态机：已保存→「修改」入口 / 草稿→「保存」（原稿 editBtn：saved?startEdit():saveDoc）
   if (act.variant === 'ghost' && act.label === '保存') {
     if (isSaved.value) { startEdit(); return }
+    flowStageManual.value = null
     act.handler()
     return
   }
@@ -2432,33 +3005,285 @@ watch(
   { deep: true },
 )
 
-onMounted(() => {
-  // URL 直达单据类型（?doc=pur_inbound 等）：采购入库等入口统一复用本页完整开单流程
-  try {
-    const pages = getCurrentPages()
-    const cur: any = pages[pages.length - 1]
-    const opts = cur?.options || cur?.$page?.options || {}
-    const docMap: Record<string, ['sale' | 'purchase', string]> = {
-      sale_order: ['sale', '订单'],
-      sale_ticket: ['sale', '销售单'],
-      sale_return: ['sale', '退货'],
-      sale_receipt: ['sale', '收款单'],
-      pur_order: ['purchase', '采购订单'],
-      pur_inbound: ['purchase', '采购入库'],
-      pur_return: ['purchase', '采购退货'],
-      pur_payment: ['purchase', '付款单'],
+function parseTraceCodes(raw: any): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean)
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : []
+    } catch {
+      return raw.split(',').map((v) => v.trim()).filter(Boolean)
     }
-    const target = docMap[String(opts.doc || '')]
-    if (target) {
-      docMain.value = target[0]
-      docSub.value = target[1]
-    }
-  } catch {
-    // ?doc= 直达参数解析失败原先完全静默，页面会停在默认单据而用户不知情；
-    // 这里保留「回落默认单据」的行为，但把后果告诉用户。
-    uni.showToast({ title: '单据类型参数解析失败，已按默认单据打开', icon: 'none' })
   }
-  loadSourceBills()
+  return []
+}
+
+async function loadSaleBillDetail(no: string) {
+  try {
+    const data: any = await salesApi.detail(no)
+    selectedCustomer.value = data.customerName
+      ? ({
+          id: Number(data.customerId || 0),
+          name: data.customerName,
+          phone: data.customerMobile || '',
+          type: data.customerType || data.saleType || 'RETAIL',
+          typeLabel: '',
+          debtAmount: 0,
+          totalOrders: 0,
+          totalAmount: 0,
+        } as any)
+      : null
+    remark.value = data.remark || ''
+    discount.value = Number(data.discountAmount || 0)
+    shipping.value = 0
+    saleItems.splice(0)
+    for (const item of data.items || []) {
+      const qty = Number(item.quantity ?? item.totalBottleQty ?? item.bottleQty ?? 0)
+      saleItems.push({
+        productId: Number(item.skuId || 0),
+        skuId: Number(item.skuId || 0),
+        productName: item.skuName || item.productName || '商品',
+        price: Number(item.unitPrice || 0),
+        quantity: qty,
+        total: Number(item.subtotalAmount || 0),
+        boxQty: Number(item.boxQty || 0),
+        bottleQty: Number(item.bottleQty || 0),
+        unitPrice: Number(item.unitPrice || 0),
+        subtotalAmount: Number(item.subtotalAmount || 0),
+        unit: item.unit || '瓶',
+        specs: item.skuSpec || '',
+        traceCodes: parseTraceCodes(item.traceCodes ?? item.trace_codes),
+      })
+    }
+    // 后端暂未提供销售单修改接口：详情只读，不再读取/写入本机编辑快照
+    await nextTick()
+    isSaved.value = true
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '加载销售单失败', icon: 'none' })
+  }
+}
+
+function detailNumber(...values: any[]): number {
+  for (const value of values) {
+    if (value !== null && value !== undefined && value !== '') return Number(value) || 0
+  }
+  return 0
+}
+
+function detailDate(...values: any[]): string {
+  const raw = values.find((value) => value !== null && value !== undefined && value !== '')
+  return raw ? String(raw).replace('T', ' ').slice(0, 10) : ''
+}
+
+function normalizeDetailItem(item: any): SaleItem {
+  const quantity = detailNumber(
+    item.quantity,
+    item.totalBottleQty,
+    item.total_bottle_qty,
+    item.bottleQty,
+    item.bottle_qty,
+  )
+  const unitPrice = detailNumber(item.unitPrice, item.unit_price, item.price)
+  const subtotal = detailNumber(
+    item.subtotalAmount,
+    item.subtotal_amount,
+    item.subtotal,
+    item.totalAmount,
+    item.total_amount,
+    unitPrice * quantity,
+  )
+  const traceCodes = parseTraceCodes(item.traceCodes ?? item.trace_codes)
+  return {
+    productId: detailNumber(item.skuId, item.sku_id, item.productId, item.product_id),
+    skuId: detailNumber(item.skuId, item.sku_id, item.productId, item.product_id),
+    productName: String(item.skuName ?? item.sku_name ?? item.productName ?? item.product_name ?? '商品'),
+    price: unitPrice,
+    quantity,
+    total: subtotal,
+    boxQty: detailNumber(item.boxQty, item.box_qty),
+    bottleQty: detailNumber(item.bottleQty, item.bottle_qty, quantity),
+    unitPrice,
+    subtotalAmount: subtotal,
+    unit: String(item.unit || '瓶'),
+    specs: String(item.skuSpec ?? item.sku_spec ?? ''),
+    traceEnabled: item.traceEnabled !== undefined ? Number(item.traceEnabled) === 1 : traceCodes.length > 0,
+    shelfLifeOn: item.shelfLifeOn !== undefined ? Number(item.shelfLifeOn) === 1 : false,
+    batchOn: item.batchOn !== undefined ? Number(item.batchOn) === 1 : false,
+    traceCodes,
+  }
+}
+
+function applyDocumentDetail(data: any) {
+  const customerName = String(data.customerName ?? data.customer_name ?? '')
+  selectedCustomer.value = customerName
+    ? ({
+        id: detailNumber(data.customerId, data.customer_id),
+        name: customerName,
+        phone: String(data.customerMobile ?? data.customer_mobile ?? ''),
+        type: String(data.customerType ?? data.customer_type ?? 'RETAIL'),
+        typeLabel: '',
+        debtAmount: 0,
+        totalOrders: 0,
+        totalAmount: 0,
+      } as any)
+    : null
+  receiptCustomerName.value = customerName
+  selectedSupplierId.value = detailNumber(data.supplierId, data.supplier_id) || null
+  selectedStoreId.value = detailNumber(data.storeId, data.store_id) || null
+  selectedSourceBill.value = String(
+    data.sourceBillNo ?? data.source_bill_no ?? data.orderNo ?? data.order_no ??
+    data.relatedOrderNo ?? data.related_order_no ??
+    (Array.isArray(data.writeoffs) ? data.writeoffs[0]?.sourceNo : '') ?? ''
+  )
+  orderDate.value = detailDate(
+    data.receivedDate, data.received_date,
+    data.paidDate, data.paid_date,
+    data.orderDate, data.order_date,
+    data.createdDate, data.created_date,
+    data.createTime, data.create_time,
+    data.createdAt, data.created_at,
+  ) || todayStr()
+  deliveryDate.value = detailDate(data.expectedDate, data.expected_date)
+  discount.value = detailNumber(data.discountAmount, data.discount_amount)
+  deposit.value = detailNumber(data.depositAmount, data.deposit_amount)
+  shipping.value = 0
+  remark.value = String(data.remark ?? data.reason ?? data.return_reason ?? '')
+  returnReason.value = String(data.reason ?? data.return_reason ?? '')
+  const firstItem = Array.isArray(data.items) ? data.items[0] : null
+  batchNo.value = String(firstItem?.batchNo ?? firstItem?.batch_no ?? data.batchNo ?? data.batch_no ?? '')
+  expiryDate.value = detailDate(firstItem?.expiryDate, firstItem?.expiry_date, data.expiryDate, data.expiry_date)
+  const rawStatus = String(data.status ?? data.orderStatus ?? data.order_status ?? '').toUpperCase()
+  if (docKey.value === 'pur_order' || docKey.value === 'sale_order') {
+    orderStatus.value = rawStatus === 'APPROVED' || rawStatus === 'COMPLETED' || rawStatus === 'CONFIRMED'
+      ? 'confirmed'
+      : 'pending'
+  }
+  taxIncluded.value = detailNumber(data.taxAmount, data.tax_amount) > 0
+  receiptAmount.value = detailNumber(
+    data.amount,
+    data.receiptAmount,
+    data.receipt_amount,
+    data.refundAmount,
+    data.refund_amount,
+    data.payableAmount,
+    data.payable_amount,
+    data.totalAmount,
+    data.total_amount,
+  )
+  paymentMethod.value = String(data.paymentMethod ?? data.payment_method ?? 'CASH')
+  saleItems.splice(0)
+  for (const item of data.items || []) saleItems.push(normalizeDetailItem(item))
+  void nextTick(() => { isSaved.value = true })
+}
+
+async function loadDocumentDetail(no: string) {
+  const type = docKey.value
+  try {
+    let data: any
+    if (type === 'sale_ticket') {
+      await loadSaleBillDetail(no)
+      return
+    }
+    if (type === 'sale_order') data = await ordersApi.detail(no)
+    else if (type === 'sale_return') data = await saleReturnApi.detail(no)
+    else if (type === 'sale_receipt') data = await receiptApi.getByNo(no)
+    else if (type === 'pur_order') data = await purchaseApi.getOrderByNo(no)
+    else if (type === 'pur_inbound') data = await purchaseApi.getInStockByNo(no)
+    else if (type === 'pur_return') data = await purchaseReturnApi.detail(no)
+    else if (type === 'pur_payment') data = await paymentNewApi.getDetail(no)
+    if (!data) throw new Error('单据不存在')
+    applyDocumentDetail(data)
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '加载单据详情失败', icon: 'none' })
+  }
+}
+
+async function savePurchaseOrderDetail() {
+  if (!props.billNo) return
+  if (!gatePurchaseOrderUpdate.value.enabled) {
+    uni.showToast({ title: gatePurchaseOrderUpdate.value.hint || '当前账号没有修改采购订单权限', icon: 'none' })
+    return
+  }
+  if (selectedSupplierId.value == null) {
+    uni.showToast({ title: '请选择供应商', icon: 'none' })
+    return
+  }
+  if (saleItems.length === 0) {
+    uni.showToast({ title: '请至少保留一个商品', icon: 'none' })
+    return
+  }
+  try {
+    await purchaseApi.updateOrder(props.billNo, {
+      supplierId: selectedSupplierId.value,
+      supplierName: supplierLabel.value,
+      expectedDate: deliveryDate.value || undefined,
+      discountAmount: Number(discount.value || 0),
+      remark: remark.value || undefined,
+      items: saleItems.map(item => ({
+        skuId: Number(item.skuId ?? item.productId),
+        skuName: item.productName,
+        boxQty: Number(item.boxQty || 0),
+        bottleQty: Number(item.bottleQty || item.quantity || 0),
+        unitPrice: Number(item.unitPrice ?? item.price ?? 0),
+        taxRate: taxIncluded.value ? Number(taxRate.value || 0) / 100 : 0,
+      })),
+    })
+    isSaved.value = true
+    uni.showToast({ title: '已保存', icon: 'success' })
+    await loadDocumentDetail(props.billNo)
+  } catch (err: any) {
+    uni.showToast({ title: err?.message || '保存失败', icon: 'none' })
+  }
+}
+
+function confirmSaleOrder() {
+  if (!gateOfflinePayment.value.enabled) {
+    uni.showToast({ title: gateOfflinePayment.value.hint || '当前账号没有收款权限', icon: 'none' })
+    return
+  }
+  if (!props.billNo) return
+  const amount = Number(docTotal.value || 0)
+  if (amount <= 0) {
+    uni.showToast({ title: '无需收款', icon: 'none' })
+    return
+  }
+  void (async () => {
+    try {
+      await salesApi.offlinePayment(props.billNo!, amount, 'CASH')
+      uni.showToast({ title: '收款成功', icon: 'success' })
+      setTimeout(() => uni.navigateBack(), 700)
+    } catch (err: any) {
+      uni.showToast({ title: err?.message || '收款失败', icon: 'none' })
+    }
+  })()
+}
+
+onMounted(() => {
+  loadBusinessSettings().then((settings) => {
+    businessSettings.value = settings
+  })
+  // 独立单据页由 doc 属性固定类型，不再读取 URL 参数或允许切换
+  if (!props.standalone) {
+    // URL 直达单据类型（?doc=pur_inbound 等）：兼容旧入口
+    try {
+      const pages = getCurrentPages()
+      const cur: any = pages[pages.length - 1]
+      const opts = cur?.options || cur?.$page?.options || {}
+      const target = DOC_MAP[String(opts.doc || '') as SalesDocKey]
+      if (target) {
+        docMain.value = target[0]
+        docSub.value = target[1]
+      }
+    } catch {
+      // ?doc= 直达参数解析失败原先完全静默，页面会停在默认单据而用户不知情；
+      // 这里保留「回落默认单据」的行为，但把后果告诉用户。
+      uni.showToast({ title: '未识别到单据类型，已为你打开默认单据', icon: 'none' })
+    }
+  }
+  loadSourceBills().then(() => {
+    if (!props.sourceBill) return
+    return hydrateSourceBill(props.sourceBill)
+  })
   loadStores()
   ensurePurchaseData()
   // #ifdef H5
@@ -2466,6 +3291,7 @@ onMounted(() => {
   document.addEventListener('focusin', onDocFocus)
   document.addEventListener('focusout', onDocFocus)
   // #endif
+  if (props.detailMode && props.billNo) loadDocumentDetail(props.billNo)
 })
 
 // #ifdef H5
@@ -2480,6 +3306,10 @@ onUnmounted(() => {
 // 输入框聚焦态（H5 键盘遮挡处理）
 const keyboardHideBar = ref(false)
 function onDocFocus(e: FocusEvent) {
+  if (e.type === 'focusout') {
+    keyboardHideBar.value = false
+    return
+  }
   const t = e.target as HTMLElement | null
   keyboardHideBar.value = !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'))
 }
@@ -2498,41 +3328,15 @@ function onDocFocus(e: FocusEvent) {
   --dur-4: 380ms;
 
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 
-/* 无障碍：系统开启「减少动态效果」时降级为瞬时切换（原稿 prefers-reduced-motion）
-   ★ MOBILE-28F1：prelude 含 `*` 通配（`.create-sale-page *`），微信 WXSS 不支持 ⇒
-     用样式级条件编译只在非微信小程序端编译；H5/App 的降级行为保持不变（不得删规则）。 */
-/* #ifndef MP-WEIXIN */
-@media (prefers-reduced-motion: reduce) {
-  .create-sale-page *,
-  .create-sale-page *::before,
-  .create-sale-page *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-/* #endif */
-
 /* 单据切换入场（原稿 switch-anim / fadeUp） */
 .sale-form {
-  animation: csFadeUp var(--dur-3) var(--ease-out) both;
+  animation: zxFadeUp var(--dur-3) var(--ease-out) both;
 }
 
-@keyframes csFadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(20rpx);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
 /* 顶部栏（原稿 pg-hd：与全局 page-header 组件同高——bar 88rpx、左右 32rpx、白底带阴影）
    sticky：H5 页面为整文档滚动，sticky 保证标题栏不随表单内容滚出视口（与 page-header 组件一致） */
@@ -2550,27 +3354,8 @@ function onDocFocus(e: FocusEvent) {
   flex-shrink: 0;
 }
 
-.hd-back {
-  width: 88rpx;
-  height: 88rpx;
-  margin-left: -28rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.hd-back:active {
-  transform: scale(0.88);
-}
-
-.hd-back-img {
-  width: 44rpx;
-  height: 44rpx;
-}
-
 .hd-title {
-  font-size: 36rpx;
+  font-size: $zx-font-title;
   font-weight: 700;
   color: $uni-text-color;
   flex: 1;
@@ -2596,7 +3381,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .hd-status-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
 }
 
@@ -2659,13 +3444,170 @@ function onDocFocus(e: FocusEvent) {
   border-bottom: 1rpx solid $zx-black-50;
 }
 
+/* 四步合成一张卡片：当前步骤放大，步骤之间用箭头串联 */
+.doc-flow {
+  display: flex;
+  align-items: center;
+  margin: 16rpx 28rpx 0;
+  padding: 10rpx;
+  background: $uni-bg-color;
+  border: 1rpx solid $zx-black-40;
+  border-radius: 26rpx;
+  box-shadow: 0 4rpx 16rpx $zx-black-70, 0 2rpx 8rpx $zx-black-50;
+}
+.doc-flow-card {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 74rpx;
+  padding: 0 4rpx;
+  border-radius: 20rpx;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  transition: flex 280ms cubic-bezier(.22, 1, .36, 1), height 280ms cubic-bezier(.22, 1, .36, 1), background 240ms ease, box-shadow 240ms ease, transform 240ms ease;
+}
+.doc-flow-card:active {
+  transform: scale(0.97);
+}
+.doc-flow-card--done {
+  background: $zx-badge-success-bg;
+}
+.doc-flow-card--current {
+  flex: 1.65;
+  height: 96rpx;
+  background: $uni-gradient-blue;
+  box-shadow: 0 10rpx 24rpx $zx-primary-250;
+  z-index: 1;
+}
+.doc-flow-card--current:active {
+  transform: scale(0.98);
+}
+.doc-flow-card-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+}
+.doc-flow-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  line-height: 1;
+}
+.doc-flow-index {
+  width: 24rpx;
+  height: 24rpx;
+  border-radius: 50%;
+  border: 2rpx solid $uni-gray-300;
+  color: $uni-gray-500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+.doc-flow-index--done {
+  border-color: $zx-badge-success-strong;
+  background: $zx-badge-success-strong;
+  color: #fff;
+}
+.doc-flow-index--current {
+  width: 28rpx;
+  height: 28rpx;
+  border-color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.doc-flow-index-text {
+  font-size: 20rpx;
+  line-height: 1;
+  font-weight: 600;
+}
+.doc-flow-state {
+  font-size: 20rpx;
+  line-height: 1;
+  font-weight: 500;
+  color: $uni-gray-400;
+}
+.doc-flow-card--current .doc-flow-state {
+  color: rgba(255, 255, 255, 0.88);
+  font-weight: 600;
+}
+.doc-flow-state--done {
+  color: $zx-badge-success-strong;
+}
+.doc-flow-card-label {
+  max-width: 100%;
+  font-size: 22rpx;
+  line-height: 1.2;
+  color: $uni-gray-500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-flow-card--done .doc-flow-card-label {
+  color: $zx-badge-success-strong;
+}
+.doc-flow-card--current .doc-flow-card-label {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #fff;
+}
+.doc-flow-check {
+  --zx-check-x: 0em;
+  --zx-check-y: -0.177em;
+  font-size: $zx-font-micro;
+  line-height: 1;
+  color: #fff;
+  font-weight: $zx-info-weight;
+}
+.doc-flow-arrow {
+  width: 28rpx;
+  height: 24rpx;
+  flex-shrink: 0;
+  position: relative;
+  color: $uni-gray-300;
+}
+.doc-flow-arrow::before {
+  content: '';
+  position: absolute;
+  left: 2rpx;
+  top: 50%;
+  width: 15rpx;
+  height: 3rpx;
+  border-radius: 2rpx;
+  background: currentColor;
+  transform: translateY(-50%);
+}
+.doc-flow-arrow::after {
+  content: '';
+  position: absolute;
+  right: 4rpx;
+  top: 50%;
+  width: 9rpx;
+  height: 9rpx;
+  border-top: 3rpx solid currentColor;
+  border-right: 3rpx solid currentColor;
+  border-radius: 1rpx;
+  transform: translateY(-50%) rotate(45deg);
+}
+.doc-flow-arrow--done {
+  color: $zx-badge-success-strong;
+}
+
 /* 主段 tab（原稿 top-tab：12rpx 上下内距，矮款，居中限宽） */
 .doc-seg {
   flex: 1;
   max-width: 360rpx;
   text-align: center;
   padding: 12rpx 0;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
   color: $uni-gray-400;
   background: $uni-gray-50;
@@ -2689,7 +3631,7 @@ function onDocFocus(e: FocusEvent) {
 
 .doc-seg--sub {
   padding: 12rpx 8rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 400;
   color: $uni-gray-500;
 }
@@ -2714,12 +3656,47 @@ function onDocFocus(e: FocusEvent) {
 /* 已保存只读锁定态（原稿 doc-panel.locked：内容不可改，opacity 降级） */
 .sale-form--locked {
   pointer-events: none;
-  opacity: 0.85;
+  opacity: 1;
+}
+
+/* 保存态隐藏一切输入态控件，只保留业务数据 */
+.sale-form--locked .qty-btn,
+.sale-form--locked .trace-input,
+.sale-form--locked .trace-scan,
+.sale-form--locked .trace-x,
+.sale-form--locked .add-prod-row,
+.sale-form--locked .round-chips,
+.sale-form--locked .logi-scan,
+.sale-form--locked .fr-arrow,
+.sale-form--locked .qc-chev {
+  display: none;
+}
+
+.sale-form--locked .toggle-switch {
+  display: none;
+}
+
+.sale-form--locked .tax-toggle {
+  background: transparent;
+  padding: 0;
+}
+/* 保存态不显示输入外框；修改态恢复 */
+.sale-form--locked .sf-input,
+.sale-form--locked .price-input,
+.sale-form--locked .qty-ctrl,
+.sale-form--locked .qty-input,
+.sale-form--locked .remark-input,
+.sale-form--locked .verify-input,
+.sale-form--locked .tax-rate-input,
+.sale-form--locked .discount-input {
+  border: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 金额符号（收款金额行 ¥） */
 .price-unit {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   font-weight: 700;
 }
@@ -2736,7 +3713,7 @@ function onDocFocus(e: FocusEvent) {
 
 /* 卡片标题（原稿 card-title：28rpx 600 + 右侧徽标） */
 .card-title {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color;
   margin-bottom: 24rpx;
@@ -2747,7 +3724,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .ct-badge {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
   background: $uni-color-primary-soft;
   padding: 4rpx 16rpx;
@@ -2756,7 +3733,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -2797,9 +3774,9 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .sc-ico {
-  width: 80rpx;
-  height: 80rpx;
-  border-radius: 24rpx;
+  width: $zx-icon-box;
+  height: $zx-icon-box;
+  border-radius: $zx-icon-radius;
   background: $zx-white-200;
   display: flex;
   align-items: center;
@@ -2808,8 +3785,8 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .sc-ico-img {
-  width: 40rpx;
-  height: 40rpx;
+  width: $zx-icon-inner;
+  height: $zx-icon-inner;
 }
 
 .sc-body {
@@ -2820,19 +3797,20 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .sc-label {
-  font-size: 22rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   opacity: 0.8;
   color: $uni-gray-0;
 }
 
 .sc-name {
-  font-size: 32rpx;
-  font-weight: 700;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-0;
 }
 
 .sc-arrow {
-  font-size: 40rpx;
+  font-size: $zx-font-subtitle;
   color: $zx-white-700;
   line-height: 1;
 }
@@ -2864,9 +3842,9 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .fr-ico {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 16rpx;
+  width: $zx-icon-box;
+  height: $zx-icon-box;
+  border-radius: $zx-icon-radius;
   background: $uni-color-primary-soft;
   display: flex;
   align-items: center;
@@ -2875,8 +3853,8 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .fr-ico-img {
-  width: 32rpx;
-  height: 32rpx;
+  width: $zx-icon-inner;
+  height: $zx-icon-inner;
 }
 
 .fr-body {
@@ -2888,30 +3866,69 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .fr-label {
-  font-size: 24rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-400;
 }
 
 .fr-value {
-  font-size: 28rpx;
-  font-weight: 500;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
 }
 
 .fr-value--placeholder {
   color: $uni-gray-300;
-  font-weight: 400;
+  font-weight: $zx-info-weight;
 }
 
 .fr-value--date {
-  font-weight: 500;
+  font-weight: $zx-info-weight;
 }
 
 .fr-arrow {
   color: $uni-gray-300;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   line-height: 1;
   flex-shrink: 0;
+}
+.dropdown-arrow {
+  transition: transform 0.2s;
+}
+.dropdown-arrow--open {
+  transform: rotate(90deg);
+}
+.inline-select-menu {
+  position: absolute;
+  top: calc(100% - 1rpx);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  overflow: hidden;
+  background: $uni-bg-color;
+  border: 1rpx solid $uni-border-color;
+  border-radius: 16rpx;
+  box-shadow: 0 12rpx 32rpx $zx-black-150;
+}
+.inline-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 24rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+  color: $uni-gray-700;
+  font-size: $zx-font-body;
+}
+.inline-select-option:last-child {
+  border-bottom: none;
+}
+.inline-select-option--active {
+  background: $uni-color-primary-soft;
+  color: $uni-color-primary;
+  font-weight: 600;
+}
+.inline-select-check {
+  color: $uni-color-primary;
 }
 
 /* 收款单等表单 picker 行（保留灰底格子样式） */
@@ -2922,6 +3939,21 @@ function onDocFocus(e: FocusEvent) {
   background: $uni-bg-color-page;
   border-radius: 16rpx;
   padding: 16rpx 24rpx;
+}
+
+.qc-val {
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
+  color: $uni-text-color;
+}
+
+.qc-chev {
+  display: inline-block;
+  margin-left: 8rpx;
+  font-size: $zx-info-label-font;
+  line-height: 1;
+  vertical-align: middle;
+  color: $uni-gray-400;
 }
 
 /* ---------- 商品明细（原稿 prod-item：彩色首字 + 单价行 + 胶囊数量） ---------- */
@@ -2941,7 +3973,7 @@ function onDocFocus(e: FocusEvent) {
 
 .swipe-hint {
   position: absolute;
-  right: 0;
+  right: -4rpx;
   top: 0;
   bottom: 0;
   width: 140rpx;
@@ -2950,21 +3982,28 @@ function onDocFocus(e: FocusEvent) {
   align-items: center;
   justify-content: center;
   color: $uni-gray-0;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
-  transform: translateX(100%);
-  transition: transform 0.25s ease;
+  transform: translateX(calc(100% + 4rpx));
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 0.25s ease, opacity 0.2s ease, visibility 0.2s ease;
   z-index: 0;
 }
 
 .prod-item--swiped .swipe-hint {
   transform: translateX(0);
+  opacity: 1;
+  visibility: visible;
 }
 
 .prod-item-content {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
   position: relative;
   z-index: 1;
   background: $uni-bg-color;
@@ -3001,8 +4040,8 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .pt-letter {
-  font-size: 30rpx;
-  font-weight: 800;
+  font-size: $zx-font-subtitle;
+  font-weight: $zx-info-weight;
 }
 
 .prod-body {
@@ -3030,8 +4069,8 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .prod-name {
-  font-size: 26rpx;
-  font-weight: 600;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
   white-space: nowrap;
   overflow: hidden;
@@ -3039,14 +4078,15 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .prod-spec {
-  font-size: 22rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-400;
 }
 
-/* 行小计（原稿 prod-sum：16px 800 mono 蓝，采购红） */
+/* 行小计只强调金额，不把商品信息整块加粗 */
 .prod-sum {
-  font-size: 32rpx;
-  font-weight: 800;
+  font-size: $zx-card-value-font;
+  font-weight: $zx-info-weight;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-color-primary;
   letter-spacing: -0.6rpx;
@@ -3063,36 +4103,173 @@ function onDocFocus(e: FocusEvent) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16rpx;
+  gap: 8rpx;
   width: 100%;
 }
 
+/* 数量胶囊 + 单位胶囊成组靠右，间距收紧 */
+.prod-qty-group {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.qty-read {
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
+  color: $uni-text-color;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+
+.sale-form--locked .prod-bottom {
+  border: none;
+}
+.sale-form--locked .prod-bottom .price-input,
+.sale-form--locked .prod-bottom .qty-btn,
+.sale-form--locked .prod-bottom .qty-input {
+  pointer-events: none;
+}
 .prod-unit {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 6rpx;
   flex-shrink: 0;
 }
 
 .pu-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
 }
 
+.pu-unit {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* 单价输入（原稿 price-input：70px 右对齐 mono） */
 .price-input {
-  width: 140rpx;
+  width: 112rpx;
   height: 60rpx;
   border: 1rpx solid $uni-border-color;
   border-radius: 16rpx;
   text-align: right;
-  padding: 0 16rpx;
-  font-size: 26rpx;
+  padding: 0 10rpx;
+  font-size: $zx-font-body;
   font-family: 'SF Mono', 'Fira Code', monospace;
   font-weight: 600;
   color: $uni-text-color;
   box-sizing: border-box;
+}
+
+/* 单位胶囊（只展示当前单位，点击在瓶/箱间切换并带胶囊弹跳过渡） */
+.unit-capsule {
+  --unit-accent: #6366f1;
+  position: relative;
+  width: 54rpx;
+  height: 54rpx;
+  padding: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+  border: 1rpx solid rgba(79, 70, 229, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: visible;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.8), 0 2rpx 6rpx rgba(79, 70, 229, 0.1);
+  transition: background 0.24s ease, border-color 0.24s ease, transform 0.16s ease, box-shadow 0.24s ease;
+}
+.unit-capsule--box {
+  --unit-accent: #2563eb;
+  background: linear-gradient(135deg, #e0f2fe 0%, #ede9fe 100%);
+  border-color: rgba(37, 99, 235, 0.28);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.8), 0 3rpx 8rpx rgba(37, 99, 235, 0.14);
+}
+/* 淡淡一圈 + 两个带尾巴的小箭头沿圆周互相追逐旋转 */
+.unit-orbit {
+  position: absolute;
+  inset: -6rpx;
+  border-radius: 50%;
+  border: 1rpx solid rgba(99, 102, 241, 0.16);
+  pointer-events: none;
+  opacity: 0.7;
+  animation: unitOrbitSpin 3s linear infinite;
+}
+.unit-capsule--box .unit-orbit {
+  border-color: rgba(37, 99, 235, 0.18);
+}
+.unit-orbit--b {
+  animation-delay: -1.5s;
+}
+/* 箭头尾巴 */
+.unit-orbit::before {
+  content: '';
+  position: absolute;
+  top: -1rpx;
+  right: 50%;
+  width: 7rpx;
+  height: 1.5rpx;
+  border-radius: 2rpx;
+  background: var(--unit-accent);
+  opacity: 0.65;
+}
+/* 小箭头（实心三角，带尾巴） */
+.unit-orbit::after {
+  content: '';
+  position: absolute;
+  top: -2rpx;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-top: 2rpx solid transparent;
+  border-bottom: 2rpx solid transparent;
+  border-left: 4rpx solid var(--unit-accent);
+  opacity: 0.75;
+}
+@keyframes unitOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.unit-capsule:active {
+  transform: scale(0.9);
+  box-shadow: none;
+}
+.unit-capsule--disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.unit-capsule-text {
+  position: relative;
+  z-index: 1;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: $uni-color-primary;
+  line-height: 1;
+  animation: unitCapsulePop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes unitCapsulePop {
+  0% {
+    opacity: 0;
+    transform: translateY(70%) scale(0.7);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* 数量胶囊（原稿 qty-ctrl：一体边框圆角 −/数量/+） */
@@ -3111,7 +4288,7 @@ function onDocFocus(e: FocusEvent) {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-600;
   line-height: 1;
 }
@@ -3128,7 +4305,7 @@ function onDocFocus(e: FocusEvent) {
   width: 64rpx;
   height: 52rpx;
   text-align: center;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;
@@ -3140,16 +4317,32 @@ function onDocFocus(e: FocusEvent) {
 
 /* ---------- 追溯码（原稿 prod-trace：灰底行 + 蓝色胶囊 chips + 扫码） ---------- */
 .prod-trace {
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 16rpx;
   margin-top: 18rpx;
   padding: 14rpx 20rpx;
   background: $uni-gray-50;
-  border: 1rpx solid $uni-gray-100;
-  border-radius: 16rpx;
+  border-top: 1rpx solid $uni-gray-100;
+  border-bottom: 1rpx solid $uni-gray-100;
+  border-left: 1rpx solid $uni-gray-100;
+  border-right: 0;
+  border-radius: 16rpx 0 0 16rpx;
 }
 
+
+.sale-form--locked .prod-trace {
+  background: transparent;
+  border: none;
+  pointer-events: auto;
+}
+.sale-form--locked .prod-trace .trace-input,
+.sale-form--locked .prod-trace .trace-scan {
+  pointer-events: none;
+}
 .pt-ico {
   width: 30rpx;
   height: 30rpx;
@@ -3157,9 +4350,18 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .pt-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   flex-shrink: 0;
+}
+
+.trace-codes-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .trace-codes {
@@ -3167,7 +4369,32 @@ function onDocFocus(e: FocusEvent) {
   flex-wrap: wrap;
   gap: 10rpx;
   align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.trace-codes--collapsed {
+  flex-wrap: nowrap;
+}
+
+.trace-toggle {
   flex-shrink: 0;
+  width: 52rpx;
+  height: 52rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.trace-toggle-arrow {
+  font-size: $zx-font-headline;
+  line-height: 1;
+  color: $uni-gray-500;
+  transition: transform 0.2s ease;
+}
+
+.trace-toggle-arrow--open {
+  transform: rotate(180deg);
 }
 
 .trace-chip {
@@ -3182,7 +4409,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .trace-chip-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   font-family: 'SF Mono', 'Fira Code', monospace;
   white-space: nowrap;
@@ -3191,15 +4418,15 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .trace-x {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   line-height: 1;
   opacity: 0.65;
 }
 
 .trace-input {
   flex: 1;
-  min-width: 0;
-  font-size: 24rpx;
+  min-width: 180rpx;
+  font-size: $zx-font-caption;
   font-family: 'SF Mono', 'Fira Code', monospace;
   background: transparent;
   color: $uni-gray-700;
@@ -3212,7 +4439,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .trace-scan {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
   font-weight: 600;
   flex-shrink: 0;
@@ -3245,7 +4472,7 @@ function onDocFocus(e: FocusEvent) {
   gap: 12rpx;
   padding: 22rpx 0;
   border-radius: 24rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
 }
 
@@ -3286,13 +4513,13 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .ep-title {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-500;
 }
 
 .ep-sub {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin-top: 10rpx;
   text-align: center;
@@ -3312,18 +4539,18 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .amount-label {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
 .amount-value {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .amount-value--total {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   font-weight: 800;
   color: $uni-color-primary;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -3337,7 +4564,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .discount-prefix {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
   margin-right: 4rpx;
@@ -3346,7 +4573,7 @@ function onDocFocus(e: FocusEvent) {
 .discount-input {
   width: 160rpx;
   text-align: right;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
@@ -3358,17 +4585,28 @@ function onDocFocus(e: FocusEvent) {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-xs;
   padding: $uni-spacing-md $uni-spacing-base;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   box-sizing: border-box;
 }
 
 .remark-placeholder {
   color: $uni-gray-300;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 /* 底部提交栏（原稿 action-bar：悬浮透明圆角按钮组，距底 24rpx） */
+.bottom-bar--detail {
+  gap: 16rpx;
+}
+
+.bottom-bar--detail .submit-btn {
+  flex: 1;
+  height: 76rpx;
+  border-radius: 30rpx;
+  font-size: $zx-font-body;
+}
+
 .bottom-bar {
   position: fixed;
   bottom: calc(24rpx + env(safe-area-inset-bottom));
@@ -3385,12 +4623,9 @@ function onDocFocus(e: FocusEvent) {
 .share-btn {
   flex: 1;
   height: 84rpx;
-  background: $uni-color-primary-soft;
-  border: 1rpx solid $uni-color-info-soft;
   border-radius: 32rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
-  color: $uni-color-primary;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3413,7 +4648,7 @@ function onDocFocus(e: FocusEvent) {
   background: $uni-bg-color;
   border: 1rpx solid $uni-border-color;
   border-radius: 32rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color;
   display: flex;
@@ -3437,7 +4672,7 @@ function onDocFocus(e: FocusEvent) {
   height: 84rpx;
   background: $uni-color-primary;
   border-radius: 32rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color-inverse;
   display: flex;
@@ -3457,9 +4692,8 @@ function onDocFocus(e: FocusEvent) {
   border: none;
 }
 
-/* 次要按钮（ghost：保存/分享）：覆盖主按钮蓝底，与主操作分层 */
-.submit-btn.draft-btn,
-.submit-btn.share-btn {
+/* 次要按钮：保存白底、分享浅蓝实色，均不透明 */
+.submit-btn.draft-btn {
   background: $uni-bg-color;
   border: 1rpx solid $uni-border-color;
   color: $uni-text-color;
@@ -3468,9 +4702,11 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .submit-btn.share-btn {
-  background: $uni-color-primary-soft;
-  border-color: $uni-color-info-soft;
+  background: mix($uni-color-primary, $uni-bg-color, 12%);
+  border: 1rpx solid mix($uni-color-primary, $uni-bg-color, 24%);
   color: $uni-color-primary;
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .submit-btn--disabled {
@@ -3487,7 +4723,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .error-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-error;
 }
 
@@ -3501,11 +4737,11 @@ function onDocFocus(e: FocusEvent) {
   padding: 80rpx $uni-spacing-lg;
 }
 .placeholder-icon {
-  font-size: 80rpx;
+  font-size: $zx-icon-lg;
   line-height: 1;
 }
 .placeholder-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   text-align: center;
 }
@@ -3518,7 +4754,7 @@ function onDocFocus(e: FocusEvent) {
 }
 .amount-input-row .discount-input {
   flex: 1;
-  font-size: 40rpx;
+  font-size: $zx-font-headline;
   font-weight: 700;
   color: $uni-text-color;
 }
@@ -3550,6 +4786,364 @@ function onDocFocus(e: FocusEvent) {
   max-height: 85vh;
 }
 
+/* 打印设置已改为独立整页 pages-sub/admin/print/print-settings。 */
+
+/* 分享单据弹层（原型：分享面板） */
+.share-sheet {
+  max-height: 88vh;
+}
+
+.share-header {
+  justify-content: space-between;
+}
+
+.share-header-sub {
+  font-size: $zx-font-caption;
+  font-weight: 400;
+  color: $uni-gray-400;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20rpx 32rpx 8rpx;
+}
+
+.share-link-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 16rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 16rpx;
+  background: $uni-bg-color-page;
+}
+
+.share-link-icon {
+  width: 30rpx;
+  height: 30rpx;
+  flex-shrink: 0;
+}
+
+.share-link-text {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-copy {
+  flex-shrink: 0;
+  font-size: $zx-font-caption;
+  font-weight: 700;
+  color: $uni-color-primary;
+}
+
+.share-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  margin-top: 20rpx;
+  padding: 24rpx;
+  border-radius: 16rpx;
+  background: $uni-bg-color-page;
+}
+
+.share-qr-img {
+  width: 192rpx;
+  height: 192rpx;
+  border-radius: 12rpx;
+  background: $uni-bg-color;
+  flex-shrink: 0;
+}
+
+.share-qr-img--empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6rpx; font-size: 18rpx; color: $uni-gray-400; text-align: center; padding: 10rpx; box-sizing: border-box; }
+
+.share-qr-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-qr-title {
+  display: block;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-gray-700;
+}
+
+.share-qr-desc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $zx-font-caption;
+  line-height: 1.5;
+  color: $uni-gray-400;
+}
+
+.share-wechat-entry {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 20rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: $uni-color-primary-soft;
+  border: 1rpx solid $zx-primary-200;
+}
+
+.share-wechat-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 16rpx;
+  background: linear-gradient(135deg, $uni-color-primary, $uni-color-primary-active);
+  color: $uni-text-color-inverse;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-body;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.share-wechat-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-wechat-title {
+  display: block;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-gray-900;
+}
+
+.share-wechat-desc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.share-wechat-arrow {
+  font-size: $zx-font-subtitle;
+  color: $uni-color-primary;
+  flex-shrink: 0;
+}
+
+.share-system-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: $uni-color-primary-soft;
+  border: 1rpx solid $zx-primary-200;
+}
+
+.share-system-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 16rpx;
+  background: $uni-color-primary;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.share-system-img {
+  width: 34rpx;
+  height: 34rpx;
+}
+
+.share-system-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-system-title {
+  display: block;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-gray-900;
+}
+
+.share-system-desc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.share-system-arrow {
+  font-size: $zx-font-subtitle;
+  color: $uni-color-primary;
+  flex-shrink: 0;
+}
+
+.share-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid $uni-gray-50;
+}
+
+.share-option-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-option-label {
+  display: block;
+  font-size: $zx-font-body;
+  color: $uni-gray-700;
+}
+
+.share-option-desc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.share-chips {
+  display: flex;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
+
+.share-chip {
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid $zx-black-60;
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+}
+
+.share-chip--active {
+  border-color: $zx-primary-200;
+  background: $uni-color-primary-soft;
+  color: $uni-color-primary;
+  font-weight: 600;
+}
+
+.share-switch {
+  position: relative;
+  width: 88rpx;
+  height: 48rpx;
+  border-radius: 999rpx;
+  background: $uni-gray-200;
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+
+.share-switch--on {
+  background: $uni-color-primary;
+}
+
+.share-switch-knob {
+  position: absolute;
+  top: 4rpx;
+  left: 4rpx;
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  background: $uni-bg-color;
+  box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.15);
+  transition: transform 0.2s;
+}
+
+.share-switch--on .share-switch-knob {
+  transform: translateX(40rpx);
+}
+
+.share-actions {
+  display: flex;
+  gap: 16rpx;
+  padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid $uni-bg-color-grey;
+}
+
+.share-btn {
+  flex: 1;
+  height: 84rpx;
+  border-radius: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-body;
+  font-weight: 600;
+}
+
+.share-btn--ghost {
+  background: $uni-bg-color-page;
+  color: $uni-gray-700;
+}
+
+.share-btn--primary {
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+}
+
+/* 快速打印：从右上角三点向下展开（不占用底部弹层） */
+.quick-print-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+.quick-print-menu {
+  position: absolute;
+  top: calc(88rpx + var(--safe-top) + 4rpx);
+  right: 20rpx;
+  min-width: 300rpx;
+  padding: 8rpx 0;
+  border-radius: 20rpx;
+  background: $uni-bg-color;
+  box-shadow: 0 12rpx 40rpx $zx-black-140;
+  border: 1rpx solid $zx-black-60;
+  overflow: hidden;
+  transform-origin: top right;
+  animation: zxQuickPrintDrop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.quick-print-item {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 22rpx 28rpx;
+  animation: zxQuickPrintItemIn 0.18s ease both;
+}
+
+.quick-print-item + .quick-print-item {
+  border-top: 1rpx solid $uni-gray-50;
+}
+
+.quick-print-item:active {
+  background: $uni-color-primary-soft;
+}
+
+.quick-print-item:nth-child(1) { animation-delay: 0.02s; }
+.quick-print-item:nth-child(2) { animation-delay: 0.05s; }
+.quick-print-item:nth-child(3) { animation-delay: 0.08s; }
+.quick-print-item:nth-child(4) { animation-delay: 0.11s; }
+.quick-print-item:nth-child(5) { animation-delay: 0.14s; }
+
+.quick-print-label {
+  font-size: $zx-font-body;
+  color: $uni-gray-700;
+}
+
 .picker-popup--product {
   max-height: 90vh;
   border-radius: $uni-border-radius-sm $uni-border-radius-sm 0 0;
@@ -3565,13 +5159,13 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .picker-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .picker-close {
-  font-size: 48rpx;
+  font-size: $zx-font-display;
   color: $uni-gray-400;
   line-height: 1;
 }
@@ -3614,18 +5208,18 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .customer-item-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .customer-item-phone {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .customer-item-type {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-color-primary;
   background: $uni-color-primary-soft;
   padding: 4rpx $uni-spacing-sm;
@@ -3639,7 +5233,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .picker-check {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-color-primary;
   font-weight: 600;
 }
@@ -3660,16 +5254,12 @@ function onDocFocus(e: FocusEvent) {
   border: 3rpx solid $uni-gray-200;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
 }
 
 .load-more-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
 }
 
 /* 加载中 */
@@ -3688,11 +5278,11 @@ function onDocFocus(e: FocusEvent) {
   border: 4rpx solid $uni-gray-200;
   border-top-color: $uni-color-primary;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: zxSpin 0.8s linear infinite;
 }
 
 .loading-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   margin-top: $uni-spacing-md;
 }
@@ -3706,7 +5296,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .empty-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -3724,569 +5314,17 @@ function onDocFocus(e: FocusEvent) {
 }
 .ship-lab {
   color: $uni-gray-600;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 .ship-val {
   color: $uni-text-color;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
 }
 .ship-tip {
   margin-top: $uni-spacing-sm;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
-}
-
-/* ========== 对齐 HTML 打磨版新增的视觉元素 ========== */
-/* 收款方式胶囊（HTML .chip / .chip-row：active 蓝字浅蓝底） */
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16rpx;
-}
-.chip {
-  padding: 14rpx 28rpx;
-  background: $uni-gray-50;
-  border: 1rpx solid $uni-border-color;
-  border-radius: 999rpx;
-  font-size: 24rpx;
-  color: $uni-gray-600;
-  transition: all 0.15s ease;
-}
-.chip:active {
-  transform: scale(0.95);
-}
-.chip--active {
-  background: $uni-color-primary-soft;
-  border-color: $zx-primary-200;
-  color: $uni-color-primary;
-  font-weight: 600;
-}
-
-/* 键盘聚焦隐藏底部操作栏（原稿 .action-bar.hidden） */
-.bottom-bar--hidden {
-  display: none;
-}
-
-/* ========== 商品选择子页面（原稿 subpage：全屏侧滑转场） ========== */
-.subpage {
-  position: fixed;
-  inset: 0;
-  background: $uni-bg-color-grey;
-  z-index: 360;
-  display: flex;
-  flex-direction: column;
-  transform: translateX(100%);
-  visibility: hidden;
-  opacity: 0;
-  box-shadow: -20rpx 0 60rpx $zx-black-160;
-  will-change: transform, opacity;
-  /* 退出：先滑出并淡出，结束后再置为 hidden */
-  transition:
-    transform var(--dur-3) var(--ease-page),
-    opacity var(--dur-3) var(--ease-in),
-    visibility 0s linear var(--dur-3);
-}
-
-.subpage--show {
-  transform: translateX(0);
-  visibility: visible;
-  opacity: 1;
-  /* 进入：立即可见，减速滑入 + 淡入 */
-  transition:
-    transform var(--dur-3) var(--ease-page),
-    opacity var(--dur-2) var(--ease-out),
-    visibility 0s;
-}
-
-/* 子页面内容轻微上浮入场（仅打开时播放一次） */
-@keyframes ppListIn {
-  from {
-    opacity: 0;
-    transform: translateY(24rpx);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.subpage--show .pp-list {
-  animation: ppListIn var(--dur-4) var(--ease-out) both;
-}
-
-/* 顶栏右侧操作（无库存开关 + 新增商品） */
-.pp-hd-acts {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  flex-shrink: 0;
-}
-
-.pp-hd-btn {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  height: 60rpx;
-  padding: 0 22rpx;
-  border-radius: 999rpx;
-  font-size: 24rpx;
-  font-weight: 600;
-  color: $uni-gray-500;
-  background: $uni-gray-50;
-  border: 1rpx solid $uni-gray-100;
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-
-.pp-hd-btn:active {
-  transform: scale(0.94);
-}
-
-.pp-hd-btn--on {
-  color: $uni-color-primary;
-  background: $uni-color-primary-soft;
-  border-color: $zx-primary-250;
-}
-
-.pp-hd-btn--plus {
-  width: 60rpx;
-  padding: 0;
-  justify-content: center;
-  color: $uni-color-primary;
-  background: $uni-color-primary-soft;
-  border-color: $zx-primary-250;
-}
-
-.pp-hd-ico {
-  width: 28rpx;
-  height: 28rpx;
-}
-
-/* 搜索 */
-.pp-search {
-  padding: 20rpx 32rpx;
-  background: $uni-bg-color;
-  flex-shrink: 0;
-  border-bottom: 1rpx solid $zx-black-40;
-}
-
-.pp-search-inner {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  height: 76rpx;
-  background: $uni-gray-50;
-  border-radius: 999rpx;
-  padding: 0 28rpx;
-}
-
-.pp-search-ico {
-  width: 34rpx;
-  height: 34rpx;
-  flex-shrink: 0;
-  opacity: 0.5;
-}
-
-.pp-search-input {
-  flex: 1;
-  font-size: 26rpx;
-  color: $uni-text-color;
-  background: transparent;
-}
-
-.pp-search-ph {
-  color: $uni-gray-400;
-}
-
-.pp-search-clear {
-  color: $uni-gray-400;
-  font-size: 38rpx;
-  line-height: 1;
-  padding: 0 8rpx;
-}
-
-/* 分类胶囊 */
-.pp-cats {
-  display: flex;
-  gap: 16rpx;
-  padding: 20rpx 32rpx;
-  background: $uni-bg-color;
-  white-space: nowrap;
-  flex-shrink: 0;
-  border-bottom: 1rpx solid $zx-black-40;
-}
-
-.pp-cat {
-  display: inline-block;
-  padding: 14rpx 30rpx;
-  border-radius: 999rpx;
-  font-size: 26rpx;
-  font-weight: 500;
-  color: $uni-gray-500;
-  background: $uni-gray-50;
-  border: 1rpx solid $uni-gray-100;
-  flex-shrink: 0;
-  transition: all 0.15s;
-}
-
-.pp-cat--active {
-  background: $uni-color-primary-soft;
-  color: $uni-color-primary;
-  font-weight: 700;
-  border-color: $zx-primary-220;
-}
-
-/* 商品列表：overflow-y auto 保证商品多时列表内部滚动，头部/底部已选栏不随列表滚走 */
-.pp-list {
-  flex: 1;
-  min-height: 0;
-  padding: 20rpx 32rpx 32rpx;
-  box-sizing: border-box;
-  overflow-y: auto;
-}
-
-.pp-empty {
-  text-align: center;
-  padding: 140rpx 40rpx;
-  color: $uni-gray-400;
-  font-size: 26rpx;
-}
-
-.pp-item {
-  display: flex;
-  align-items: center;
-  gap: 24rpx;
-  background: $uni-bg-color;
-  border-radius: 32rpx;
-  padding: 24rpx;
-  margin-bottom: 20rpx;
-  box-shadow: 0 2rpx 8rpx $zx-black-60, 0 2rpx 6rpx $zx-black-40;
-  border: 1rpx solid transparent;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.pp-item--sel {
-  border-color: $zx-primary-280;
-  box-shadow: 0 6rpx 20rpx $zx-primary-100;
-}
-
-.pp-item--nostock {
-  opacity: 0.62;
-}
-
-.pp-thumb {
-  width: 92rpx;
-  height: 92rpx;
-  border-radius: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.pp-thumb-letter {
-  font-size: 36rpx;
-  font-weight: 800;
-}
-
-.pp-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.pp-name {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: $uni-text-color;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-}
-
-.pp-name > text:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pp-nostock-tag {
-  margin-left: 12rpx;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: $uni-color-error;
-  background: $zx-badge-danger-bg;
-  padding: 2rpx 12rpx;
-  border-radius: 999rpx;
-  flex-shrink: 0;
-}
-
-.pp-desc {
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  margin-top: 6rpx;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pp-price-row {
-  display: flex;
-  align-items: baseline;
-  gap: 12rpx;
-  margin-top: 10rpx;
-}
-
-.pp-price {
-  font-size: 28rpx;
-  font-weight: 700;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  color: $uni-color-primary;
-}
-
-.pp-retail {
-  font-size: 20rpx;
-  color: $uni-gray-400;
-  font-weight: 500;
-}
-
-/* 数量区：未选显示 +，已选显示步进器 */
-.pp-act {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-}
-
-.pp-add {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  border: 3rpx solid $uni-color-primary;
-  color: $uni-color-primary;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s;
-}
-
-.pp-add:active {
-  transform: scale(0.9);
-  background: $uni-color-primary-soft;
-}
-
-.pp-add-ico {
-  width: 30rpx;
-  height: 30rpx;
-}
-
-.pp-qty {
-  display: flex;
-  align-items: center;
-  border: 1rpx solid $uni-border-color;
-  border-radius: 999rpx;
-  overflow: hidden;
-}
-
-.pp-qty-btn {
-  width: 60rpx;
-  height: 60rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32rpx;
-  color: $uni-text-color;
-  line-height: 1;
-}
-
-.pp-qty-btn:active {
-  background: $zx-black-50;
-}
-
-.pp-qty-num {
-  font-size: 28rpx;
-  font-weight: 700;
-  min-width: 72rpx;
-  text-align: center;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  color: $uni-text-color;
-  border-left: 1rpx solid $uni-border-color;
-  border-right: 1rpx solid $uni-border-color;
-  line-height: 60rpx;
-}
-
-/* 底部已选汇总栏（原稿 pp-bar：左数量金额 + 右「选好了」） */
-.pp-bar {
-  flex-shrink: 0;
-  margin: 0 24rpx calc(24rpx + env(safe-area-inset-bottom));
-  background: transparent;
-  box-shadow: none;
-}
-
-.pp-bar-inner {
-  display: flex;
-  align-items: center;
-  gap: 32rpx;
-  background: $uni-bg-color;
-  border-radius: 32rpx;
-  padding: 24rpx 28rpx;
-  box-shadow: 0 8rpx 32rpx $zx-black-90;
-}
-
-.pp-sum {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-  padding-left: 4rpx;
-}
-
-.pp-sum-l {
-  font-size: 24rpx;
-  color: $uni-gray-500;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pp-sum-amt {
-  font-size: 36rpx;
-  font-weight: 800;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  color: $uni-color-primary;
-  letter-spacing: -0.6rpx;
-  line-height: 1.2;
-}
-
-.pp-sum-amt--zero {
-  color: $uni-gray-300;
-}
-
-.pp-btn {
-  flex: 1;
-  height: 84rpx;
-  border-radius: 32rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28rpx;
-  font-weight: 600;
-  letter-spacing: 0.6rpx;
-  background: $uni-color-primary;
-  color: $uni-gray-0;
-  box-shadow: 0 8rpx 24rpx $zx-primary-250;
-}
-
-.pp-btn:active {
-  transform: scale(0.96);
-  opacity: 0.85;
-}
-
-.pp-btn--dis {
-  background: $uni-gray-300;
-  box-shadow: none;
-  pointer-events: none;
-}
-
-/* ========== 快速新增商品（原稿 qa-*） ========== */
-.qa-scroll {
-  max-height: 70vh;
-}
-
-.qa-tip {
-  font-size: 22rpx;
-  color: $uni-gray-400;
-  padding: 20rpx 40rpx 0;
-  line-height: 1.5;
-}
-
-.qa-body {
-  padding: 4rpx 0 12rpx;
-}
-
-.qa-field {
-  display: flex;
-  align-items: center;
-  gap: 24rpx;
-  padding: 22rpx 40rpx;
-  border-bottom: 1rpx solid $uni-gray-100;
-}
-
-.qa-field:last-child {
-  border-bottom: none;
-}
-
-.qa-label {
-  width: 104rpx;
-  font-size: 26rpx;
-  color: $uni-gray-500;
-  flex-shrink: 0;
-}
-
-.qa-input {
-  flex: 1;
-  min-width: 0;
-  font-size: 28rpx;
-  color: $uni-text-color;
-  background: transparent;
-}
-
-.qa-ph {
-  color: $uni-gray-300;
-}
-
-.qa-actions {
-  display: flex;
-  gap: 20rpx;
-  padding: 28rpx 40rpx calc(28rpx + env(safe-area-inset-bottom));
-  border-top: 1rpx solid $uni-gray-100;
-}
-
-.qa-btn {
-  flex: 1;
-  height: 88rpx;
-  border-radius: 32rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 30rpx;
-  font-weight: 600;
-  transition: all 0.15s;
-}
-
-.qa-btn:active {
-  transform: scale(0.97);
-  opacity: 0.85;
-}
-
-.qa-btn--ghost {
-  background: $uni-gray-50;
-  color: $uni-gray-500;
-  border: 1rpx solid $uni-border-color;
-  font-weight: 500;
-}
-
-.qa-btn--primary {
-  flex: 1.4;
-  background: $uni-color-primary;
-  color: $uni-gray-0;
-  box-shadow: 0 8rpx 24rpx $zx-primary-280;
-}
-
-/* 收款单等 picker 行的值文字（原稿 fr-value 同级样式） */
-.qc-val {
-  font-size: 28rpx;
-  color: $uni-text-color;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.qc-chev {
-  font-size: 22rpx;
-  color: $uni-gray-300;
-  margin-left: 8rpx;
 }
 
 /* ---------- 退货关联原单（原稿 link-box） ---------- */
@@ -4317,47 +5355,7 @@ function onDocFocus(e: FocusEvent) {
   line-height: 1;
 }
 
-/* ---------- 状态卡（原稿 status-pill） ---------- */
-.status-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.status-label {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: $uni-text-color;
-}
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 6rpx 20rpx;
-  border-radius: 999rpx;
-  font-size: 22rpx;
-  font-weight: 600;
-}
-.status-pill::before {
-  content: '';
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: 50%;
-  background: currentColor;
-}
-.status-pill--pending {
-  background: $zx-badge-warning-bg;
-  color: $zx-badge-warning-strong;
-}
-.status-pill--confirmed {
-  background: $uni-color-primary-soft;
-  color: $uni-color-primary;
-}
-.status-pill--paid {
-  background: $zx-badge-success-bg;
-  color: $zx-badge-success-strong;
-}
-
-/* ---------- 待核销单据（原稿 verify-item） ---------- */
+/* 待核销单据（原稿 verify-item） */
 .verify-item {
   display: flex;
   align-items: center;
@@ -4532,7 +5530,27 @@ function onDocFocus(e: FocusEvent) {
   transform: translateX(36rpx);
 }
 .tax-rate-wrap {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+.tax-rate-input {
+  width: 120rpx;
+  height: 56rpx;
+  border: 1rpx solid $uni-border-color;
+  border-radius: 14rpx;
+  padding: 0 12rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 600;
+  color: $uni-text-color;
+  background: $uni-bg-color-page;
+  box-sizing: border-box;
+}
+.tax-rate-unit {
+  font-size: 26rpx;
+  color: $uni-gray-500;
 }
 
 /* ---------- 金额汇总补充（原稿 summary-card） ---------- */
@@ -4631,4 +5649,36 @@ function onDocFocus(e: FocusEvent) {
   width: 92rpx;
   height: 92rpx;
 }
+
+/* ========== 对齐 HTML 打磨版新增的视觉元素 ========== */
+/* 收款方式胶囊（HTML .chip / .chip-row：active 蓝字浅蓝底） */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+.chip {
+  padding: 14rpx 28rpx;
+  background: $uni-gray-50;
+  border: 1rpx solid $uni-border-color;
+  border-radius: 999rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-600;
+  transition: all 0.15s ease;
+}
+.chip:active {
+  transform: scale(0.95);
+}
+.chip--active {
+  background: $uni-color-primary-soft;
+  border-color: $zx-primary-200;
+  color: $uni-color-primary;
+  font-weight: 600;
+}
+
+/* 键盘聚焦隐藏底部操作栏（原稿 .action-bar.hidden） */
+.bottom-bar--hidden {
+  display: none;
+}
+
 </style>

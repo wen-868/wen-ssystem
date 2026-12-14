@@ -169,6 +169,12 @@ export interface CopyLibrarySpusResult {
   summary: { created: number; skipped: number; rejected: number };
 }
 
+export interface InitialProductSyncResult {
+  total: number;
+  created: number;
+  skipped: number;
+}
+
 /** 单个 SPU 的事务内结论（warnings 在事务内收集，始终存在） */
 interface CopyOutcome {
   result: (typeof LIBRARY_COPY_RESULTS)[keyof typeof LIBRARY_COPY_RESULTS];
@@ -176,6 +182,18 @@ interface CopyOutcome {
   skuCount?: number;
   reason?: string;
   warnings: string[];
+}
+
+interface CopyOneOptions {
+  conn: PoolConnection;
+  source: CopySourceSpuRow;
+  brandMap: Map<number, string>;
+  tenantId: string;
+  operatorId: number | null;
+  operatorName: string | null;
+  callType?: string | null;
+  skuSelection?: number[];
+  enforceQuota?: boolean;
 }
 
 // ─── 辅助 ──────────────────────────────────────────────────────
@@ -276,6 +294,122 @@ async function insertCopiedSku(
      VALUES (?, 0.00, ?, ?)`,
     [skuId, retailPrice ?? 0, tenantId]
   );
+}
+
+async function copyOneLibrarySpu(options: CopyOneOptions): Promise<CopyOutcome> {
+  const {
+    conn,
+    source,
+    brandMap,
+    tenantId,
+    operatorId,
+    operatorName,
+    callType,
+    skuSelection,
+    enforceQuota = true,
+  } = options;
+  const librarySpuId = Number(source.id);
+
+  const existing = await connQueryOne<CopyMappingRow>(
+    conn,
+    `SELECT id, spu_id FROM t_tenant_library_copy WHERE tenant_id = ? AND library_spu_id = ?`,
+    [tenantId, librarySpuId]
+  );
+  if (existing) {
+    return {
+      result: LIBRARY_COPY_RESULTS.SKIPPED,
+      spuId: Number(existing.spu_id),
+      reason: "已同步或调取过",
+      warnings: [],
+    };
+  }
+
+  if (enforceQuota) {
+    const quota = await getProductQuota(tenantId, conn);
+    if (quota.limit !== null && quota.used >= quota.limit) {
+      return {
+        result: LIBRARY_COPY_RESULTS.REJECTED,
+        reason: `商品配额不足（已用 ${quota.used} 个 / 上限 ${quota.limit} 个）`,
+        warnings: [],
+      };
+    }
+  }
+
+  const chosen = await loadChosenSkus(conn, librarySpuId, skuSelection);
+  if (chosen.length === 0) {
+    return {
+      result: LIBRARY_COPY_RESULTS.REJECTED,
+      reason: "该商品没有可同步的SKU（未指定或全部未审核通过）",
+      warnings: [],
+    };
+  }
+
+  const brandName = source.brandId == null ? null : brandMap.get(Number(source.brandId)) ?? null;
+  const [spuResult] = await connExecute<ResultSetHeader>(
+    conn,
+    `INSERT INTO t_product_spu (spu_code, name, category_id, brand_id, brand, unit, specs,
+     main_image, image_urls, description, detail, status, tenant_id)
+     VALUES (?, ?, 0, NULL, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?)`,
+    [
+      makeBizNo("SPU"),
+      source.name,
+      brandName,
+      source.unit ?? null,
+      source.specs ?? null,
+      source.mainImage ?? null,
+      imageUrlsParam(source.imageUrls),
+      source.description ?? null,
+      source.detail ?? null,
+      COPIED_SPU_STATUS,
+      tenantId,
+    ]
+  );
+  const newSpuId = Number(spuResult.insertId);
+
+  const warnings: string[] = [];
+  for (const sku of chosen) {
+    await insertCopiedSku(conn, {
+      newSpuId,
+      sku,
+      retailPrice: source.suggestedRetailPrice,
+      tenantId,
+      warnings,
+    });
+  }
+
+  await connExecute<ResultSetHeader>(
+    conn,
+    `INSERT INTO t_tenant_library_copy (tenant_id, library_spu_id, spu_id) VALUES (?, ?, ?)`,
+    [tenantId, librarySpuId, newSpuId]
+  );
+
+  // 自动初始化不是客户“调取”动作，callType=null 时不污染平台调取统计。
+  if (callType) {
+    await connExecute<ResultSetHeader>(
+      conn,
+      `INSERT INTO t_library_call_log (tenant_id, library_spu_id, library_spu_code, library_spu_name,
+       spu_id, sku_count, call_type, operator_id, operator_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        tenantId,
+        librarySpuId,
+        source.spuCode,
+        source.name,
+        newSpuId,
+        chosen.length,
+        callType,
+        operatorId,
+        operatorName,
+      ]
+    );
+  }
+
+  return {
+    result: LIBRARY_COPY_RESULTS.CREATED,
+    spuId: newSpuId,
+    skuCount: chosen.length,
+    warnings,
+  };
 }
 
 // ─── T1：调取前检索（只读，不落库） ─────────────────────────────
@@ -465,107 +599,19 @@ export async function copyLibrarySpus(input: {
 
   for (const librarySpuId of uniqueIds) {
     const source = sourceMap.get(librarySpuId)!;
-    const outcome = await transaction<CopyOutcome>(async (conn) => {
-      // 幂等判据（方案 B 唯一键）：命中即 SKIPPED，不占配额、不写流水、不新建档案
-      const existing = await connQueryOne<CopyMappingRow>(
+    const outcome = await transaction<CopyOutcome>((conn) =>
+      copyOneLibrarySpu({
         conn,
-        `SELECT id, spu_id FROM t_tenant_library_copy WHERE tenant_id = ? AND library_spu_id = ?`,
-        [tenantId, librarySpuId]
-      );
-      if (existing) {
-        return {
-          result: LIBRARY_COPY_RESULTS.SKIPPED,
-          spuId: Number(existing.spu_id),
-          reason: "已调取过",
-          warnings: [],
-        };
-      }
-
-      // 配额校验：与后续写入同一事务内先计数（Q3 裁定 ⇒ 不足时 400 + 业务码 1001）
-      const quota = await getProductQuota(tenantId, conn);
-      if (quota.limit !== null && quota.used >= quota.limit) {
-        return {
-          result: LIBRARY_COPY_RESULTS.REJECTED,
-          reason: `商品配额不足（已用 ${quota.used} 个 / 上限 ${quota.limit} 个）`,
-          warnings: [],
-        };
-      }
-
-      // 该 SPU 下可调取的 SKU（未指定 skuSelection ⇒ 全部 APPROVED）
-      const chosen = await loadChosenSkus(conn, librarySpuId, skuSelection?.[String(librarySpuId)]);
-      if (chosen.length === 0) {
-        return {
-          result: LIBRARY_COPY_RESULTS.REJECTED,
-          reason: "该商品没有可调取的SKU（未指定或全部未审核通过）",
-          warnings: [],
-        };
-      }
-
-      // 租户私有 SPU（复用既有商品中心表，改价/上下架/库存/开单/报表零额外开发）
-      const brandName = source.brandId == null ? null : brandMap.get(Number(source.brandId)) ?? null;
-      const [spuResult] = await connExecute<ResultSetHeader>(
-        conn,
-        `INSERT INTO t_product_spu (spu_code, name, category_id, brand_id, brand, unit, specs,
-         main_image, image_urls, description, detail, status, tenant_id)
-         VALUES (?, ?, 0, NULL, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?)`,
-        [
-          makeBizNo("SPU"),
-          source.name,
-          brandName,
-          source.unit ?? null,
-          source.specs ?? null,
-          source.mainImage ?? null,
-          imageUrlsParam(source.imageUrls),
-          source.description ?? null,
-          source.detail ?? null,
-          COPIED_SPU_STATUS,
-          tenantId,
-        ]
-      );
-      const newSpuId = Number(spuResult.insertId);
-
-      const warnings: string[] = [];
-      for (const sku of chosen) {
-        await insertCopiedSku(conn, {
-          newSpuId,
-          sku,
-          retailPrice: source.suggestedRetailPrice,
-          tenantId,
-          warnings,
-        });
-      }
-
-      // 幂等映射（方案 B）+ 成功流水（Q6 ①：只写成功）
-      await connExecute<ResultSetHeader>(
-        conn,
-        `INSERT INTO t_tenant_library_copy (tenant_id, library_spu_id, spu_id) VALUES (?, ?, ?)`,
-        [tenantId, librarySpuId, newSpuId]
-      );
-      await connExecute<ResultSetHeader>(
-        conn,
-        `INSERT INTO t_library_call_log (tenant_id, library_spu_id, library_spu_code, library_spu_name,
-         spu_id, sku_count, call_type, operator_id, operator_name)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          tenantId,
-          librarySpuId,
-          source.spuCode,
-          source.name,
-          newSpuId,
-          chosen.length,
-          callType,
-          operatorId,
-          operatorName,
-        ]
-      );
-
-      return {
-        result: LIBRARY_COPY_RESULTS.CREATED,
-        spuId: newSpuId,
-        skuCount: chosen.length,
-        warnings,
-      };
-    });
+        source,
+        brandMap,
+        tenantId,
+        operatorId,
+        operatorName,
+        callType,
+        skuSelection: skuSelection?.[String(librarySpuId)],
+        enforceQuota: true,
+      })
+    );
 
     const item: CopyItemResult = { librarySpuId, result: outcome.result };
     if (outcome.spuId !== undefined) item.spuId = outcome.spuId;
@@ -583,6 +629,58 @@ export async function copyLibrarySpus(input: {
       rejected: items.filter((item) => item.result === LIBRARY_COPY_RESULTS.REJECTED).length,
     },
   };
+}
+
+export async function syncApprovedLibraryProductsToTenant(
+  conn: PoolConnection,
+  input: { tenantId: string; operatorId?: number | null; operatorName?: string | null }
+): Promise<InitialProductSyncResult> {
+  const { tenantId, operatorId = null, operatorName = "系统初始化" } = input;
+  const sources = await connQuery<CopySourceSpuRow[]>(
+    conn,
+    `SELECT id, spu_code AS spuCode, name, brand_id AS brandId, specs, unit,
+            main_image AS mainImage, image_urls AS imageUrls, description, detail,
+            suggested_retail_price AS suggestedRetailPrice
+     FROM t_library_spu
+     WHERE status = 'APPROVED'
+     ORDER BY id ASC`
+  );
+  if (sources.length === 0) return { total: 0, created: 0, skipped: 0 };
+
+  const brandIds = [
+    ...new Set(
+      sources
+        .map((row) => Number(row.brandId))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    ),
+  ];
+  const brandMap = new Map<number, string>();
+  if (brandIds.length > 0) {
+    const brands = await connQuery<BrandNameRow[]>(
+      conn,
+      `SELECT id, name FROM t_library_brand WHERE id IN (?)`,
+      [brandIds]
+    );
+    for (const brand of brands) brandMap.set(Number(brand.id), brand.name);
+  }
+
+  let created = 0;
+  let skipped = 0;
+  for (const source of sources) {
+    const outcome = await copyOneLibrarySpu({
+      conn,
+      source,
+      brandMap,
+      tenantId,
+      operatorId,
+      operatorName,
+      callType: null,
+      enforceQuota: false,
+    });
+    if (outcome.result === LIBRARY_COPY_RESULTS.CREATED) created++;
+    else skipped++;
+  }
+  return { total: sources.length, created, skipped };
 }
 
 // ─── T4：我的调取记录（可见范围 = 当前令牌租户） ────────────────

@@ -1,17 +1,21 @@
 <template>
-  <scroll-view class="home-page" scroll-y :refresher-enabled="true" :refresher-triggered="refresherTriggered" @refresherrefresh="onRefresh">
+  <scroll-view
+    class="home-page"
+    :scroll-y="!isSorting"
+    :refresher-enabled="!isSorting"
+    :refresher-triggered="refresherTriggered"
+    @refresherrefresh="onRefresh"
+    @touchmove="onPageTouchMove"
+  >
     <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
     <page-header title="首页" :show-back="false" />
-    <!-- 搜索栏（UI1.2：扫码/订单/消息三入口，40px 热区） -->
+    <!-- 搜索栏（扫码/消息两入口，40px 热区） -->
     <view class="search-bar" @tap="navigateTo('/pages/products/products')">
       <image class="search-bar-icon" src="/static/icons/sc-search.svg" mode="aspectFit" />
       <text class="search-bar-placeholder">搜索商品/订单/客户</text>
       <view class="search-actions">
         <view class="icon-btn" @tap.stop="onScan">
           <image class="icon-btn-img" src="/static/icons/hd-scan.svg" mode="aspectFit" />
-        </view>
-        <view class="icon-btn" @tap.stop="navigateTo('/pages/orders/orders')">
-          <image class="icon-btn-img" src="/static/icons/hd-order.svg" mode="aspectFit" />
         </view>
         <view class="icon-btn" @tap.stop="navigateTo('/pages/notifications/notifications')">
           <image class="icon-btn-img" src="/static/icons/hd-bell.svg" mode="aspectFit" />
@@ -20,12 +24,23 @@
       </view>
     </view>
 
+    <view class="home-sections">
     <!-- 数据卡（今日营业额 / 今日订单 + 环比） -->
-    <view class="home-data">
+    <view
+      class="home-data"
+      :class="{ 'home-card--dragging': isDragging('data') }"
+      :style="{ order: cardOrder('data') }"
+      data-card-key="data"
+      @touchstart="onCardTouchStart('data', $event)"
+      @mousedown="onCardMouseDown('data', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
       <view class="home-data-top">
         <view class="home-data-item home-data-item--main">
           <text class="home-data-label">今日营业额</text>
-          <text class="home-data-val">¥{{ formatFull(stats.todaySales) }}</text>
+          <animated-number class="home-data-val" :value="stats.todaySales" prefix="¥" />
           <view class="home-data-trend up">
             <text class="trend-arrow">▲</text>
             <text class="trend-text">{{ stats.todaySales > 0 ? '实时' : '—' }}</text>
@@ -33,7 +48,7 @@
         </view>
         <view class="home-data-item home-data-item--sub">
           <text class="home-data-label">今日订单</text>
-          <text class="home-data-val">{{ stats.todayOrders }}</text>
+          <animated-number class="home-data-val" :value="stats.todayOrders" />
           <view class="home-data-trend up">
             <text class="trend-arrow">▲</text>
             <text class="trend-text">{{ stats.todayOrders }}单</text>
@@ -44,64 +59,37 @@
       <view class="home-data-bot">
         <view class="db-item">
           <text class="db-label">本月营业额</text>
-          <text class="db-val">¥{{ formatCn(stats.monthSales) }}</text>
+          <animated-number class="db-val" :value="stats.monthSales" prefix="¥" compact />
         </view>
         <view class="db-item">
           <text class="db-label">本月订单</text>
-          <text class="db-val">{{ stats.monthOrders }}</text>
+          <animated-number class="db-val" :value="stats.monthOrders" />
         </view>
         <view class="db-item">
           <text class="db-label">本月毛利</text>
-          <text class="db-val">¥{{ formatCn(stats.monthProfit) }}</text>
-        </view>
-      </view>
-    </view>
-
-    <!-- 快捷入口（原稿 hq-row：快速开单/单据管理/扫码入库/会员管理） -->
-    <view class="home-quick">
-      <view class="section-head">
-        <view class="section-title-wrap">
-          <view class="title-bar-line"></view>
-          <text class="section-title">快捷入口</text>
-        </view>
-      </view>
-      <view class="hq-row">
-        <!-- S3-230 入口权限门：写调用面 POST /api/store/hold-orders 等，码 sale:create -->
-        <view class="hq-item" v-if="canEntry('sale-create-hold')" @tap="navigateTo('/pages/sales/create-sale')">
-          <view class="hq-ico">
-            <image class="hq-ico-img" src="/static/icons/fn-open.svg" mode="aspectFit" />
-          </view>
-          <text class="hq-label">快速开单</text>
-        </view>
-        <view class="hq-item" @tap="navigateTo('/pages/orders/orders')">
-          <view class="hq-ico">
-            <image class="hq-ico-img" src="/static/icons/fn-order.svg" mode="aspectFit" />
-          </view>
-          <text class="hq-label">单据管理</text>
-        </view>
-        <!-- S3-230 入口权限门：进货入库写调用面 POST /api/admin/purchase-in-stocks，码 inventory:inbound -->
-        <view class="hq-item" v-if="canEntry('home-in-stock')" @tap="navigateTo('/pages-sub/finance/purchase/in-stock')">
-          <view class="hq-ico">
-            <image class="hq-ico-img" src="/static/icons/ic/scan.svg" mode="aspectFit" />
-          </view>
-          <text class="hq-label">扫码入库</text>
-        </view>
-        <view class="hq-item" @tap="navigateTo('/pages-sub/marketing/member/member-list')">
-          <view class="hq-ico">
-            <image class="hq-ico-img" src="/static/icons/fn-member.svg" mode="aspectFit" />
-          </view>
-          <text class="hq-label">会员管理</text>
+          <animated-number class="db-val" :value="stats.monthProfit" prefix="¥" compact />
         </view>
       </view>
     </view>
 
     <!-- 订单进度四宫格（原稿：四色 tint 卡片，无查看全部） -->
-    <view class="home-progress">
+    <view
+      class="home-progress"
+      :class="{ 'home-card--dragging': isDragging('progress') }"
+      :style="{ order: cardOrder('progress') }"
+      data-card-key="progress"
+      @touchstart="onCardTouchStart('progress', $event)"
+      @mousedown="onCardMouseDown('progress', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
       <view class="section-head">
         <view class="section-title-wrap">
           <view class="title-bar-line"></view>
           <text class="section-title">订单进度</text>
         </view>
+        <text class="hp-unfinished-more" @tap="navigateTo('/pages/orders/orders')">查看全部 ›</text>
       </view>
       <view class="hp-row">
         <view class="hp-item hp-item--warning" @tap="navigateTo('/pages/orders/orders')">
@@ -121,54 +109,104 @@
           <text class="hp-label">已完成</text>
         </view>
       </view>
+      <view class="hp-unfinished">
+        <view class="ho-empty" v-if="recentOrders.length === 0">
+          <text class="ho-empty-text">暂无未完成订单</text>
+          <text class="ho-empty-link" @tap="navigateTo('/pages/orders/orders')">去单据管理 ›</text>
+        </view>
+        <view class="ho-list">
+          <view class="ho-card" v-for="order in recentOrders" :key="order.orderNo" @tap="navigateTo(order.actionPath)">
+            <view class="ho-card-head">
+              <view class="ho-info">
+                <view class="ho-name">
+                  {{ order.customerName }}
+                  <text class="ho-channel">{{ order.channel }}</text>
+                </view>
+                <view class="ho-meta">{{ order.orderNo }} · {{ order.time }}</view>
+              </view>
+              <view class="ho-summary">
+                <text class="ho-summary-amount">¥{{ formatFull(order.amount) }}</text>
+                <text class="ho-summary-goods">货 {{ order.goodsText }}</text>
+              </view>
+            </view>
+            <view class="ho-progress-row">
+              <view class="ho-steps">
+                <view
+                  class="ho-step"
+                  v-for="(step, idx) in order.steps"
+                  :key="step"
+                  :class="{ 'ho-step--done': idx < order.stage, 'ho-step--current': idx === order.stage }"
+                >
+                  <view
+                    class="ho-step-dot"
+                    :class="{ 'ho-step-dot--done': idx < order.stage, 'ho-step-dot--current': idx === order.stage }"
+                  >
+                    <check-icon v-if="idx < order.stage" class="ho-step-check" />
+                  </view>
+                  <text class="ho-step-label">{{ step }}</text>
+                </view>
+              </view>
+              <view class="ho-process-btn" @tap.stop="navigateTo(order.actionPath)">去处理 ›</view>
+            </view>
+          </view>
+        </view>
+      </view>
     </view>
 
     <!-- 今日待办（原稿：色点 + 计数行，真实数据：订单状态 + 库存预警） -->
-    <view class="home-todos" v-if="todoRows.length > 0">
-      <view class="todo-head">
-        <view class="todo-head-title">
-          <image class="todo-check-ic" src="/static/icons/ic/check.svg" mode="aspectFit" />
-          <text class="todo-title-main">今日待办</text>
-        </view>
-        <text class="todo-count">{{ todoTotal }}项需处理</text>
-      </view>
-      <view class="todo-rows">
-        <view class="todo-row" v-for="row in todoRows" :key="row.label">
-          <view class="todo-row-dot" :style="{ background: row.color }"></view>
-          <text class="todo-row-text">
-            <text class="todo-row-num" :style="{ color: row.color }">{{ row.count }}</text>
-            {{ row.label }}
-          </text>
-        </view>
-      </view>
-    </view>
-
-    <!-- 最新订单 -->
-    <view class="home-orders" v-if="recentOrders.length > 0">
+    <view
+      class="home-todos"
+      :class="{ 'home-card--dragging': isDragging('todos') }"
+      :style="{ order: cardOrder('todos') }"
+      data-card-key="todos"
+      @touchstart="onCardTouchStart('todos', $event)"
+      @mousedown="onCardMouseDown('todos', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
       <view class="section-head">
         <view class="section-title-wrap">
           <view class="title-bar-line"></view>
-          <text class="section-title">最新订单</text>
+          <text class="section-title">今日待办</text>
         </view>
-        <text class="section-more" @tap="navigateTo('/pages/orders/orders')">查看全部 ›</text>
+        <text class="todo-count">{{ todoTotal }}项需处理</text>
       </view>
-      <view class="ho-item" v-for="order in recentOrders" :key="order.orderNo" @tap="navigateTo('/pages/orders/orders')">
-        <view class="ho-info">
-          <view class="ho-name">
-            {{ order.customerName }}
-            <text class="ho-channel">{{ order.channel }}</text>
+      <view class="todo-list" v-if="todoCards.length > 0">
+        <view
+          class="todo-row"
+          v-for="card in visibleTodoCards"
+          :key="card.key"
+          @tap="openTodo(card)"
+        >
+          <view class="todo-dot" :style="{ background: card.color }"></view>
+          <view class="todo-row-info">
+            <text class="todo-row-title">{{ card.title }}</text>
+            <text class="todo-row-desc">{{ card.desc }}</text>
           </view>
-          <view class="ho-meta">{{ order.orderNo }} · {{ order.time }}</view>
+          <text class="todo-card-badge" :style="{ color: card.color, background: card.soft }">{{ card.badge }}</text>
         </view>
-        <view class="ho-right">
-          <view class="ho-amount">¥{{ formatFull(order.amount) }}</view>
-          <text class="ho-status badge" :class="statusBadgeClass(order.status)">{{ order.statusText }}</text>
-        </view>
+      </view>
+      <view class="todo-empty" v-else>
+        <text class="todo-empty-text">今日暂无待办事项</text>
+      </view>
+      <view class="todo-more" v-if="todoCards.length > visibleTodoCards.length" @tap="openAllTodos">
+        查看剩余 {{ todoCards.length - visibleTodoCards.length }} 项待办 ›
       </view>
     </view>
 
     <!-- 7 日趋势 -->
-    <view class="home-chart">
+    <view
+      class="home-chart"
+      :class="{ 'home-card--dragging': isDragging('chart') }"
+      :style="{ order: cardOrder('chart') }"
+      data-card-key="chart"
+      @touchstart="onCardTouchStart('chart', $event)"
+      @mousedown="onCardMouseDown('chart', $event)"
+      @touchmove="onCardTouchMove($event)"
+      @touchend="onCardTouchEnd"
+      @touchcancel="onCardTouchEnd"
+    >
       <view class="section-head">
         <view class="section-title-wrap">
           <view class="title-bar-line"></view>
@@ -210,25 +248,40 @@
       </view>
     </view>
 
-    <view class="safe-bottom"></view>
+    </view>
+
+    <view class="home-bottom-space"></view>
     <app-tab-bar :current="'home'" />
   </scroll-view>
 </template>
 
 <script setup lang="ts">
+import { scanCode } from '@/native/scan'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
-import { dashboardApi, type TodoItem, type SalesTrend } from '@/api/modules/dashboard'
-import { ordersApi, type OrderInfo } from '@/api/modules/orders'
-import { notificationsApi } from '@/api/modules/notifications'
+import { dashboardApi, type SalesTrend } from '@/api/modules/dashboard'
+import { ordersApi, storeSaleBillsApi, type OrderInfo } from '@/api/modules/orders'
+import { notificationsApi, type NotificationItem } from '@/api/modules/notifications'
 import { reportsApi } from '@/api/modules/reports'
-import { inventoryApi } from '@/api/modules/inventory'
+import { inventoryApi, type InventoryAlert } from '@/api/modules/inventory'
+import { salesApi } from '@/api/modules/sales'
 import { productsApi } from '@/api/modules/products'
 import AppTabBar from '@/components/app-tab-bar.vue'
-import { COLOR_PRIMARY, COLOR_WHITE, COLOR_WARNING, COLOR_ERROR, COLOR_BLACK_03 } from '@/constants/colors'
-// S3-230 入口权限门：快捷入口按"该端点将使用的码"显隐（注册表见 config/permission-gates.ts）
-import { usePermissionGate } from '@/composables/usePermissionGate'
+import { AnimatedNumber } from '@/motion'
+import { COLOR_PRIMARY, COLOR_WHITE, COLOR_BLACK_03 } from '@/constants/colors'
+import { useLongPressSort } from '@/composables/useLongPressSort'
+import { buildTodoRows, type TodoRow } from '@/utils/todo-events'
 
-const { canEntry } = usePermissionGate()
+// 长按卡片直接拖动排序，松手自动保存；不增加独立设置入口
+const {
+  isSorting,
+  cardOrder,
+  isDragging,
+  onCardTouchStart,
+  onCardTouchMove,
+  onCardTouchEnd,
+  onCardMouseDown,
+  onPageTouchMove,
+} = useLongPressSort('home')
 
 interface DashboardData {
   todaySales: number
@@ -249,8 +302,14 @@ interface HomeOrder {
   channel: string
   time: string
   amount: number
-  status: string
-  statusText: string
+  currentStep: string
+  steps: string[]
+  stage: number
+  paymentLabel: string
+  goodsText: string
+  createdAt: string
+  actionLabel: string
+  actionPath: string
 }
 
 const stats = ref<DashboardData>({
@@ -266,24 +325,30 @@ const stats = ref<DashboardData>({
   completedToday: 0
 })
 
-const todos = ref<TodoItem[]>([])
-const alertCount = ref(0)
+const alertItems = ref<InventoryAlert[]>([])
 const recentOrders = ref<HomeOrder[]>([])
+const notificationItems = ref<NotificationItem[]>([])
 const trendList = ref<SalesTrend[]>([])
 const refresherTriggered = ref(false)
 const unreadCount = ref(0)
 
-/** 原稿今日待办行：真实数据（待配送/库存预警/待收款） */
-const todoRows = computed(() => {
-  const rows = [
-    { count: stats.value.pendingDelivery, label: '单待配送', color: COLOR_WARNING },
-    { count: alertCount.value, label: '件库存预警商品', color: COLOR_ERROR },
-    { count: stats.value.pendingPayment, label: '笔待收款', color: COLOR_PRIMARY }
-  ]
-  return rows.filter((r) => r.count > 0)
-})
 
-const todoTotal = computed(() => todoRows.value.reduce((acc, r) => acc + r.count, 0))
+const todoCards = computed<TodoRow[]>(() => buildTodoRows({
+  alerts: alertItems.value,
+  orders: recentOrders.value,
+  notifications: notificationItems.value,
+}))
+
+const todoTotal = computed(() => todoCards.value.length)
+const visibleTodoCards = computed(() => todoCards.value.slice(0, 10))
+
+function openTodo(card: TodoRow) {
+  navigateTo(card.path)
+}
+
+function openAllTodos() {
+  navigateTo('/pages/todos/todos')
+}
 
 const averageDaily = computed(() => {
   if (trendList.value.length === 0) return 0
@@ -450,14 +515,49 @@ function barHeight(amount: number): string {
 }
 void barHeight
 
-function statusBadgeClass(status: string): string {
-  const s = String(status || '').toUpperCase()
-  if (s === 'DONE' || s === 'COMPLETED' || s === '已完成' || s === '已支付') return 'badge-green'
-  if (s === 'PENDING_PAYMENT' || s === 'PENDING' || s === 'UNPAID' || s === '待付款' || s === '待处理') return 'badge-red'
-  if (s === 'ACCEPTED' || s === 'DELIVERING' || s === '待配送' || s === '配送中') return 'badge-orange'
-  if (s === 'CANCELLED' || s === 'REFUNDED' || s === '已取消') return 'badge-gray'
-  return 'badge-green'
+
+function retailCurrentStep(status: string): string {
+  const key = String(status || '').toUpperCase()
+  if (key === 'PENDING_PAYMENT' || key === 'UNPAID') return '付款'
+  if (key === 'PENDING' || key === 'ACCEPTED') return '接单'
+  if (key === 'DELIVERING') return '配送'
+  return '完成'
 }
+
+function retailStage(status: string): number {
+  const key = String(status || '').toUpperCase()
+  if (key === 'PENDING_PAYMENT' || key === 'UNPAID') return 0
+  if (key === 'PENDING' || key === 'ACCEPTED') return 1
+  if (key === 'DELIVERING') return 2
+  return 3
+}
+
+function customerTypeChannel(customerType?: string | null): string {
+  const key = String(customerType || '').toUpperCase()
+  if (key === 'WHOLESALE') return '门店批发'
+  if (key === 'RETAIL') return '门店零售'
+  return '—'
+}
+
+function retailPaymentLabel(status: string): string {
+  const key = String(status || '').toUpperCase()
+  return key === 'COMPLETED' || key === 'PAID' ? '已收款' : '待收款'
+}
+
+
+function retailGoodsText(order: any): string {
+  const qty = Array.isArray(order.items)
+    ? order.items.reduce((sum: number, item: any) => sum + Number(item.quantity ?? 0), 0)
+    : 0
+  const count = qty || Number(order.itemCount ?? 0)
+  return count > 0 ? `${count} 件` : '—'
+}
+
+function retailActionLabel(status: string): string {
+  return retailCurrentStep(status)
+}
+
+
 
 function navigateTo(url: string) {
   uni.navigateTo({ url })
@@ -466,7 +566,6 @@ function navigateTo(url: string) {
 /** 搜索栏扫码入口：扫条码 → 按条码查商品 → 进商品详情（与商品页扫码逻辑一致） */
 async function onScan() {
   try {
-    const { scanCode } = await import('@/native/scan')
     const result = await scanCode()
     const code = result?.code
     if (!code) return
@@ -480,7 +579,7 @@ async function onScan() {
       if (matched.spuId > 0) {
         uni.navigateTo({ url: `/pages/products/product-detail?id=${matched.spuId}` })
       } else {
-        uni.showToast({ title: '该商品缺少 SPU 主键，无法打开详情', icon: 'none' })
+        uni.showToast({ title: '该商品信息不完整，暂时无法打开详情', icon: 'none' })
       }
     } else {
       uni.showToast({ title: '未找到该条码商品', icon: 'none' })
@@ -510,17 +609,19 @@ function formatTrendDate(d: string): string {
 
 async function loadData() {
   try {
-    const [statsData, todosData, trendData, orderResult, unreadResult, summaryResult, alertResult] = await Promise.all([
+    const [statsData, trendData, orderResult, saleBillResult, noticeResult, summaryResult, alertResult] = await Promise.all([
       dashboardApi.getStats(),
-      dashboardApi.getTodos(),
       dashboardApi.getSalesTrend(7),
-      ordersApi.list({ page: 1, pageSize: 4 }).catch(() => null),
-      notificationsApi.getUnreadCount().catch(() => null),
+      ordersApi.list({ page: 1, pageSize: 20 }).catch(() => null),
+      storeSaleBillsApi.list({ page: 1, pageSize: 20 }).catch(() => null),
+      notificationsApi.list({ page: 1, pageSize: 50 }).catch(() => null),
       reportsApi.getSalesSummary().catch(() => null),
       inventoryApi.alerts().catch(() => [] as never[])
     ])
-    unreadCount.value = unreadResult?.total ?? 0
-    alertCount.value = Array.isArray(alertResult) ? alertResult.length : 0
+    const notices = noticeResult?.list ?? []
+    notificationItems.value = notices.filter((item) => item.type !== 'system')
+    unreadCount.value = notices.filter((item) => item.type === 'system' && !item.read).length
+    alertItems.value = Array.isArray(alertResult) ? (alertResult as InventoryAlert[]) : []
     const s = statsData as any
     stats.value = {
       todaySales: s.todaySales || 0,
@@ -534,19 +635,64 @@ async function loadData() {
       pendingPayment: s.pendingPayment || s.toCollect || 0,
       completedToday: s.completedToday || 0
     }
-    todos.value = todosData.slice(0, 4)
     // 取最近 7 天（接口按日期升序返回；补零后恒为 7 条，slice(-7) 防上游多返回丢掉今天）
     trendList.value = trendData.slice(-7).map((t) => ({ ...t, date: formatTrendDate(t.date) }))
-    const rows = orderResult?.list ?? []
-    recentOrders.value = (rows as OrderInfo[]).slice(0, 4).map((o) => ({
-      orderNo: o.orderNo || '',
-      customerName: o.customerName || '客户',
-      channel: o.channel || '门店',
-      time: formatOrderTime(o.createdAt || o.createTime),
-      amount: Number(o.totalAmount ?? o.receivableAmount ?? 0),
-      status: o.status || '',
-      statusText: o.statusLabel || o.status || ''
+    // 最新订单：即时零售未完成订单 + 门店销售单未完成订单，一并按时间倒序展示
+    const retailDone = new Set(['COMPLETED', 'CANCELLED', 'REFUNDED', 'CLOSED'])
+    const retailOrders = ((orderResult?.list ?? []) as OrderInfo[])
+      .filter((o) => !retailDone.has(String(o.status || '').toUpperCase()))
+      .map((o) => ({
+        orderNo: o.orderNo || '',
+        customerName: o.customerName || '客户',
+        channel: o.channel || '—',
+        time: formatOrderTime(o.createdAt || o.createTime),
+        amount: Number(o.totalAmount ?? o.receivableAmount ?? 0),
+        currentStep: retailCurrentStep(o.status || ''),
+        steps: ['付款', '接单', '配送', '完成'],
+        stage: retailStage(o.status || ''),
+        paymentLabel: retailPaymentLabel(o.status || ''),
+        goodsText: retailGoodsText(o),
+        createdAt: String(o.createdAt || o.createTime || ''),
+        actionLabel: retailActionLabel(o.status || ''),
+        actionPath: `/pages/orders/order-detail?orderNo=${encodeURIComponent(o.orderNo || '')}`,
+      }))
+
+    const billDone = new Set(['PAID', 'COMPLETED', 'CANCELLED', 'REFUNDED', 'VOIDED'])
+    const saleOrders = (saleBillResult?.list ?? [])
+      .filter((b) => !billDone.has(String(b.status || '').toUpperCase()))
+      .map((b) => {
+        const key = String(b.status || '').toUpperCase()
+        return {
+          orderNo: b.billNo || '',
+          customerName: b.partyName || '客户',
+          channel: customerTypeChannel(b.customerType),
+          time: formatOrderTime(b.createdAt),
+          amount: Number(b.amount ?? 0),
+          currentStep: '收款',
+          steps: ['开单', '拣货录入', '配送', '收款'],
+          stage: 3,
+          paymentLabel: '待收款',
+          goodsText: Number(b.itemCount ?? 0) > 0 ? `${b.itemCount} 种` : '—',
+          createdAt: String(b.createdAt || ''),
+          actionLabel: '收款',
+          actionPath: `/pages-sub/order/sales/sale-detail?billNo=${encodeURIComponent(b.billNo || '')}&action=collect`,
+        }
+      })
+
+    // 列表接口未带 itemCount 时，按销售单详情补算货品件数（只补首页会展示的前 8 条）
+    await Promise.all(saleOrders.filter((order) => order.goodsText === '—').slice(0, 8).map(async (order) => {
+      try {
+        const detail = await salesApi.detail(order.orderNo)
+        const items = Array.isArray(detail.items) ? detail.items : []
+        const qty = items.reduce((sum, item: any) => sum + Number(item.quantity ?? item.totalBottleQty ?? 0), 0)
+        if (qty > 0) order.goodsText = `${qty} 件`
+        else if (items.length > 0) order.goodsText = `${items.length} 种`
+      } catch { /* 详情获取失败保留 — */ }
     }))
+
+    recentOrders.value = [...saleOrders, ...retailOrders]
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 10)
   } catch (err) {
     console.error('加载首页数据失败:', err)
   }
@@ -573,12 +719,17 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+.home-bottom-space {
+  height: calc(176rpx + env(safe-area-inset-bottom));
+}
+
 .home-page {
   /* scroll-view 必须固定高度：无高度时 App 端页面级滚动与 refresher 冲突，
      表现为"滑下去就滑不上来"（下拉刷新手势锁死滚动）。
      安全区由内部 page-header 自带的 padding-top 承接，这里不能重复加 */
   height: 100vh;
-  background: $uni-bg-color-page;
+  /* 首页底布由全局 uni-page-body 统一提供，这里不再单独铺色 */
+  background: transparent;
   padding-bottom: env(safe-area-inset-bottom);
   box-sizing: border-box;
 }
@@ -615,7 +766,7 @@ uni-scroll-view ::-webkit-scrollbar {
 .search-bar-placeholder {
   flex: 1;
   min-width: 0;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   white-space: nowrap;
   overflow: hidden;
@@ -662,12 +813,28 @@ uni-scroll-view ::-webkit-scrollbar {
   border: 3rpx solid $uni-bg-color;
 }
 
+/* 卡片排序容器：顺序由全局卡片排列设置驱动 */
+.home-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 长按进入拖动时的卡片反馈 */
+.home-card--dragging {
+  position: relative;
+  z-index: 2;
+  outline: 2rpx solid $uni-color-primary;
+  outline-offset: -2rpx;
+  transform: scale(0.985);
+  opacity: 0.94;
+}
+
 /* 数据卡 */
 .home-data {
   margin: $uni-spacing-lg $uni-spacing-base 0;
   background: $zx-blue-50;
-  border-radius: $uni-border-radius-lg;
-  padding: $uni-spacing-xl 44rpx;
+  border-radius: $zx-card-radius;
+  padding: $zx-card-padding;
   position: relative;
   overflow: hidden;
   box-shadow: 0 8rpx 32rpx $zx-primary-60, 0 2rpx 6rpx $zx-black-40;
@@ -704,7 +871,7 @@ uni-scroll-view ::-webkit-scrollbar {
 }
 
 .home-data-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-weight: 500;
   letter-spacing: 1rpx;
@@ -742,9 +909,9 @@ uni-scroll-view ::-webkit-scrollbar {
 
 .home-data-val {
   display: block;
-  font-size: 64rpx;
+  font-size: $zx-font-display;
   font-weight: 800;
-  margin-top: $uni-spacing-sm;
+  margin-top: 6rpx;
   color: $uni-color-primary;
   line-height: 1.1;
   letter-spacing: -1rpx;
@@ -755,7 +922,7 @@ uni-scroll-view ::-webkit-scrollbar {
   display: flex;
   align-items: center;
   gap: $uni-spacing-xs;
-  margin-top: $uni-spacing-sm;
+  margin-top: 4rpx;
 }
 
 .home-data-trend.up {
@@ -767,18 +934,18 @@ uni-scroll-view ::-webkit-scrollbar {
 }
 
 .trend-arrow {
-  font-size: 18rpx;
+  font-size: $zx-font-micro;
 }
 
 .trend-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
 .home-data-div {
   height: 1rpx;
   background: $uni-color-primary-soft;
-  margin: 36rpx 0 $uni-spacing-base;
+  margin: 24rpx 0 16rpx;
 }
 
 /* 原稿主项错落缩进：val 缩 5px、trend 缩 33px */
@@ -812,75 +979,18 @@ uni-scroll-view ::-webkit-scrollbar {
 }
 
 .db-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
 .db-val {
   display: block;
-  font-size: 36rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 800;
-  margin-top: 10rpx;
+  margin-top: 6rpx;
   color: $uni-color-primary;
   letter-spacing: -0.6rpx;
   font-family: 'SF Mono', 'Fira Code', monospace;
-}
-
-/* 快捷入口（原稿 home-quick：白卡 + 4 宫格 + 蓝色线框图标） */
-.home-quick {
-  margin: $uni-spacing-lg $uni-spacing-base 0;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-lg;
-  padding: 36rpx $uni-spacing-lg $uni-spacing-sm;
-  box-shadow: $uni-shadow-card;
-  border: 1rpx solid $zx-black-30;
-}
-
-/* 快捷入口标题 14px、间距对齐原稿 h3 */
-.home-quick .section-title {
-  font-size: 26rpx;
-}
-
-.home-quick .section-head {
-  margin-bottom: $uni-spacing-base;
-}
-
-.hq-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: $uni-spacing-xs;
-}
-
-.hq-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: $uni-spacing-sm;
-  padding: $uni-spacing-sm $uni-spacing-xs $uni-spacing-md;
-  border-radius: $uni-border-radius-sm;
-}
-
-.hq-item:active {
-  background: $zx-black-30;
-}
-
-.hq-ico {
-  width: 76rpx;
-  height: 76rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hq-ico-img {
-  width: 44rpx;
-  height: 44rpx;
-}
-
-.hq-label {
-  font-size: 24rpx;
-  color: $uni-text-color-secondary;
-  font-weight: 500;
 }
 
 /* 通用区块 */
@@ -888,7 +998,7 @@ uni-scroll-view ::-webkit-scrollbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4rpx;
+  padding: 0;
   margin-bottom: $uni-spacing-lg;
 }
 
@@ -906,38 +1016,45 @@ uni-scroll-view ::-webkit-scrollbar {
 }
 
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-text-color;
   letter-spacing: -0.5rpx;
+  line-height: 1.3;
 }
 
 .section-more {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
 }
 
 /* 订单进度（原稿：白色卡片包裹标题 + 四色 tint 宫格） */
 .home-progress {
   margin: $uni-spacing-lg $uni-spacing-base 0;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-lg;
-  padding: 40rpx 36rpx;
-  box-shadow: $uni-shadow-card;
-  border: 1rpx solid $zx-black-30;
+  background: $zx-card-bg;
+  border-radius: $zx-card-radius;
+  padding: $zx-card-padding;
+  min-height: $zx-card-min-height;
+  box-sizing: border-box;
+  box-shadow: $zx-card-shadow;
+  border: 1rpx solid $zx-card-border;
+}
+
+.home-progress .section-head {
+  margin-bottom: $zx-card-section-gap;
 }
 
 .hp-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: $uni-spacing-sm;
+  gap: 10rpx;
 }
 
 .hp-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: $uni-spacing-base $uni-spacing-sm;
+  padding: 16rpx 8rpx;
   border-radius: $uni-border-radius-base;
   background: $zx-black-15;
   border: 1rpx solid $zx-black-30;
@@ -993,91 +1110,267 @@ uni-scroll-view ::-webkit-scrollbar {
 .hp-item--success .hp-num { color: $uni-color-success; }
 
 .hp-num {
-  font-size: 44rpx;
-  font-weight: 800;
+  font-size: $zx-font-title;
+  font-weight: $zx-info-weight;
   line-height: 1;
   font-family: 'SF Mono', 'Fira Code', monospace;
   letter-spacing: -0.6rpx;
 }
 
 .hp-label {
-  font-size: 22rpx;
+  font-size: $zx-info-label-font;
   color: $uni-gray-500;
-  margin-top: $uni-spacing-sm;
-  font-weight: 500;
+  margin-top: 6rpx;
+  font-weight: $zx-info-weight;
+}
+
+
+.hp-unfinished {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid $uni-gray-50;
+}
+
+.hp-unfinished-more {
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
 }
 
 /* 最新订单（原稿尺寸：name 13px / meta 11px mono / amount 15px mono） */
-.home-orders {
-  margin: $uni-spacing-base $uni-spacing-base 0;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-lg;
-  padding: 40rpx 36rpx $uni-spacing-base;
-  box-shadow: $uni-shadow-card;
-  border: 1rpx solid $zx-black-30;
-}
-
-.ho-item {
+.ho-empty {
   display: flex;
   align-items: center;
-  padding: $uni-spacing-base 0;
-  border-bottom: 1rpx solid $zx-black-40;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 16rpx 0;
 }
 
-.ho-item:last-child {
-  border-bottom: none;
+.ho-empty-text {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.ho-empty-link {
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
+}
+
+.ho-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.ho-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin-left: -18rpx;
+  margin-right: -18rpx;
+  padding: 16rpx 18rpx;
+  border-radius: $uni-border-radius-base;
+  background: $uni-bg-color-page;
+  border: 1rpx solid $zx-black-30;
+  box-shadow: $uni-shadow-card-sm;
+}
+
+.ho-card:active {
+  opacity: 0.8;
+}
+
+.ho-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
 }
 
 .ho-info {
   flex: 1;
   min-width: 0;
-}
-
-.ho-name {
-  font-size: 26rpx;
-  font-weight: 600;
-  color: $uni-text-color;
-  letter-spacing: -0.2rpx;
-}
-
-/* 渠道标签：浅灰底小标签（UI1.2 修复，此前无底色） */
-.ho-channel {
-  font-size: 22rpx;
-  color: $uni-gray-600;
-  background: $uni-bg-color-grey;
-  padding: 2rpx $uni-spacing-sm;
-  border-radius: 8rpx;
-  margin-left: $uni-spacing-sm;
-  font-weight: 500;
-}
-
-.ho-meta {
-  font-size: 22rpx;
-  color: $uni-gray-500;
-  margin-top: 6rpx;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  padding-left: $zx-card-padding;
 }
 
 .ho-right {
-  text-align: right;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6rpx;
+}
+
+.ho-name {
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
+  color: $uni-text-color;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.ho-channel {
+  display: inline-block;
+  font-size: $zx-list-desc-font;
+  color: $uni-gray-600;
+  background: $uni-bg-color-grey;
+  padding: 1rpx 6rpx;
+  border-radius: 6rpx;
+  margin-left: 4rpx;
+  font-weight: $zx-info-weight;
+  vertical-align: middle;
+}
+
+
+.ho-meta {
+  margin-top: 6rpx;
+  font-size: $zx-list-desc-font;
+  color: $uni-gray-400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'SF Mono', 'Fira Code', monospace;
 }
 
 .ho-amount {
-  font-size: 30rpx;
+  margin-top: 0;
+  font-size: $zx-font-body;
   font-weight: 800;
   color: $uni-text-color;
   font-family: 'SF Mono', 'Fira Code', monospace;
   letter-spacing: -0.6rpx;
-  margin-right: 0;
 }
+
+.ho-summary {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.ho-summary-amount {
+  font-size: $zx-card-label-font;
+  font-weight: $zx-info-weight;
+  color: $uni-text-color;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  letter-spacing: -0.4rpx;
+}
+
+.ho-summary-goods {
+  font-size: $zx-info-label-font;
+  color: $uni-gray-500;
+  white-space: nowrap;
+}
+
+.ho-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 10rpx;
+  padding-top: 10rpx;
+  border-top: 1rpx solid $uni-gray-50;
+}
+
+.ho-steps {
+  width: 58%;
+  display: flex;
+  align-items: flex-start;
+}
+
+.ho-step {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  position: relative;
+}
+
+.ho-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 13rpx;
+  left: calc(50% + 16rpx);
+  width: calc(100% - 32rpx);
+  height: 3rpx;
+  background: $uni-gray-200;
+}
+
+.ho-step--done:not(:last-child)::after {
+  background: $uni-color-success;
+}
+
+.ho-step-dot {
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  border: 3rpx solid $uni-gray-200;
+  background: $uni-bg-color;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ho-step-dot--done {
+  background: $uni-color-success;
+  border-color: $uni-color-success;
+}
+
+.ho-step-dot--current {
+  border-color: $uni-color-primary;
+  background: $uni-color-primary;
+  animation: zxProgressBreathe var(--zx-motion-progress-breathe, 1600ms) var(--zx-ease-inout, ease-in-out) infinite;
+  will-change: transform, opacity, box-shadow;
+}
+
+.ho-step-check {
+  --zx-check-x: 0em;
+  --zx-check-y: -0.177em;
+  font-size: $zx-font-micro;
+  line-height: 1;
+  color: #fff;
+  font-weight: $zx-info-weight;
+}
+
+.ho-process-btn {
+  flex-shrink: 0;
+  padding: 5rpx 16rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+  font-size: $zx-card-label-font;
+  font-weight: $zx-info-weight;
+}
+
+.ho-step-label {
+  max-width: none;
+  font-size: $zx-list-desc-font;
+  line-height: 1.2;
+  color: $uni-gray-500;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ho-step--done .ho-step-label {
+  color: $uni-color-success;
+}
+
+.ho-step--current .ho-step-label {
+  color: $uni-color-primary;
+  font-weight: $zx-info-weight;
+  animation: zxProgressLabelBreathe var(--zx-motion-progress-breathe, 1600ms) var(--zx-ease-inout, ease-in-out) infinite;
+}
+
 
 .badge {
   display: inline-flex;
   align-items: center;
   padding: 4rpx 16rpx;
   border-radius: $uni-border-radius-pill;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   margin-top: 8rpx;
 }
@@ -1091,15 +1384,21 @@ uni-scroll-view ::-webkit-scrollbar {
 /* 7 日趋势（原稿：SVG 平滑折线 + 底部日期行） */
 .home-chart {
   margin: $uni-spacing-lg $uni-spacing-base 0;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-lg;
-  padding: 40rpx 36rpx;
-  box-shadow: $uni-shadow-card;
-  border: 1rpx solid $zx-black-30;
+  background: $zx-card-bg;
+  border-radius: $zx-card-radius;
+  padding: $zx-card-padding;
+  min-height: $zx-card-min-height;
+  box-sizing: border-box;
+  box-shadow: $zx-card-shadow;
+  border: 1rpx solid $zx-card-border;
+}
+
+.home-chart .section-head {
+  margin-bottom: $zx-card-section-gap;
 }
 
 .chart-daily {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -1122,15 +1421,10 @@ uni-scroll-view ::-webkit-scrollbar {
 /* 末点脉冲光圈（原稿 animate r 10→16）；App 端关闭以消除持续重绘卡顿 */
 .chart-pulse {
   /* #ifndef APP-PLUS */
-  animation: chartPulse 2.5s ease-in-out infinite;
+  animation: zxChartPulse 2.5s ease-in-out infinite;
   /* #endif */
   transform-box: fill-box;
   transform-origin: center;
-}
-
-@keyframes chartPulse {
-  0%, 100% { opacity: 0.06; }
-  50% { opacity: 0.14; }
 }
 
 .chart-labels {
@@ -1141,122 +1435,229 @@ uni-scroll-view ::-webkit-scrollbar {
 }
 
 .chart-label {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-weight: 500;
 }
 
 .chart-empty {
-  height: 180rpx;
+  height: 220rpx;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .chart-empty-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 /* 待办提醒（原稿：左侧 3px 蓝色竖线卡片） */
 .home-todos {
-  margin: $uni-spacing-base $uni-spacing-base 0;
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-base;
-  padding: $uni-spacing-lg 36rpx $uni-spacing-base;
-  box-shadow: $uni-shadow-card;
-  border: 1rpx solid $zx-black-30;
-  border-left: 6rpx solid $uni-color-primary;
+  margin: $uni-spacing-lg $uni-spacing-base 0;
+  background: $zx-card-bg;
+  border-radius: $zx-card-radius;
+  padding: $zx-card-padding;
+  min-height: $zx-card-min-height;
+  box-sizing: border-box;
+  box-shadow: $zx-card-shadow;
+  border: 1rpx solid $zx-card-border;
 }
 
-.todo-item {
-  display: flex;
-  align-items: center;
-  padding: 22rpx 0;
-  gap: $uni-spacing-sm;
-}
-
-/* 原稿今日待办：标题行 + 色点计数行 */
-.todo-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: $uni-spacing-md;
-}
-
-.todo-head-title {
-  display: flex;
-  align-items: center;
-  gap: $uni-spacing-sm;
-}
-
-.todo-check-ic {
-  width: 28rpx;
-  height: 28rpx;
-}
-
-.todo-title-main {
-  font-size: 26rpx;
-  font-weight: 700;
-  color: $uni-text-color;
-  letter-spacing: -0.4rpx;
+.home-todos .section-head {
+  margin-bottom: $zx-card-section-gap;
 }
 
 .todo-count {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-500;
   font-weight: 400;
 }
 
-.todo-rows {
+.todo-list {
   display: flex;
   flex-direction: column;
-  gap: $uni-spacing-sm;
+}
+
+.todo-empty {
+  padding: 44rpx 4rpx 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.todo-empty-text {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
 }
 
 .todo-row {
   display: flex;
   align-items: center;
-  gap: $uni-spacing-sm;
+  gap: 12rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx dashed $uni-gray-100;
 }
 
-.todo-row-dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.todo-row-text {
-  font-size: 24rpx;
-  color: $uni-text-color-secondary;
-}
-
-.todo-row-num {
-  font-weight: 700;
+.todo-row:last-child {
+  border-bottom: none;
 }
 
 .todo-dot {
-  width: 16rpx;
-  height: 16rpx;
+  width: 12rpx;
+  height: 12rpx;
   border-radius: 50%;
   flex-shrink: 0;
+  box-shadow: 0 0 0 6rpx rgba(15, 23, 42, .03);
 }
 
-.todo-dot--pending { background: $uni-color-warning; }
-.todo-dot--done { background: $uni-color-success; }
-
-.todo-title {
+.todo-row-info {
   flex: 1;
-  font-size: 26rpx;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.todo-row-title {
+  font-size: $zx-list-title-font;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
   color: $uni-text-color;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.todo-date {
-  font-size: 22rpx;
+.todo-row-desc {
+  font-size: $zx-list-desc-font;
+  font-weight: $zx-info-weight;
+  line-height: 1.35;
+  color: $uni-gray-400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8rpx;
+}
+
+.todo-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.todo-card-title {
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-text-color;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-card-desc {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-card-side {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.todo-card-badge {
+  padding: 4rpx 12rpx;
+  border-radius: $uni-border-radius-pill;
+  font-size: $zx-list-badge-font;
+  font-weight: $zx-info-weight;
+  white-space: nowrap;
+}
+
+.todo-action {
+  padding: 2rpx 8rpx;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $uni-color-primary;
+  color: $uni-color-primary;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+  background: $uni-bg-color;
+}
+
+.todo-action:active {
+  background: $uni-color-primary-soft;
+}
+
+.todo-flow {
+  display: flex;
+  align-items: center;
+  gap: 2rpx;
+  margin-top: 10rpx;
+  padding-top: 8rpx;
+  border-top: 1rpx solid $uni-gray-50;
+}
+
+.todo-flow-step {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  position: relative;
+}
+
+.todo-flow-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 5rpx;
+  left: calc(50% + 8rpx);
+  width: calc(100% - 16rpx);
+  height: 1rpx;
+  background: $uni-gray-100;
+}
+
+.todo-flow-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: $uni-gray-200;
+}
+
+.todo-flow-text {
+  font-size: $zx-font-micro;
+  line-height: 1.2;
+  color: $uni-gray-300;
+  white-space: nowrap;
+}
+
+.todo-flow-step--active .todo-flow-text {
   color: $uni-gray-500;
 }
+
+.todo-more {
+  margin-top: 16rpx;
+  padding: 18rpx;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
+  background: $uni-bg-color;
+  border-radius: $uni-border-radius-base;
+  border: 1rpx solid $zx-black-30;
+}
+
 </style>

@@ -1,11 +1,30 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-const mocks = vi.hoisted(() => ({ query: vi.fn(), queryOne: vi.fn(), transaction: vi.fn(), makeBizNo: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(),
+  queryOne: vi.fn(),
+  transaction: vi.fn(),
+  makeBizNo: vi.fn(),
+  syncApprovedLibraryProductsToTenant: vi.fn(),
+}));
 vi.mock("../../../shared/db", () => ({ query: mocks.query, queryOne: mocks.queryOne, transaction: mocks.transaction }));
 vi.mock("../../../shared/id", () => ({ makeBizNo: mocks.makeBizNo }));
+vi.mock("../../../services/admin/library-copy.service", () => ({
+  syncApprovedLibraryProductsToTenant: mocks.syncApprovedLibraryProductsToTenant,
+}));
 import { listTenants, getTenantDetail, createTenant, updateTenant, auditTenant, toggleTenantStatus, getTenantStatistics } from "../../../services/saas/tenant.service";
 
 describe("saas tenant.service", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.transaction.mockImplementation(async (runner: (conn: unknown) => Promise<unknown>) =>
+      runner({ execute: mocks.query })
+    );
+    mocks.syncApprovedLibraryProductsToTenant.mockResolvedValue({
+      total: 0,
+      created: 0,
+      skipped: 0,
+    });
+  });
 
   describe("listTenants", () => {
     it("无筛选条件返回分页", async () => {
@@ -74,6 +93,10 @@ describe("saas tenant.service", () => {
       });
       expect(res.tenantCode).toBe("T20260101001");
       expect(res.status).toBe("ACTIVE");
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ tenantId: expect.any(String) })
+      );
     });
 
     it("创建租户带可选字段", async () => {

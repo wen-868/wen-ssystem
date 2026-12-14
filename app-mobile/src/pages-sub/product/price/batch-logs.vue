@@ -116,13 +116,13 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.batch-logs-page { min-height: 100vh; background: $uni-bg-color-grey; padding-bottom: 40rpx; }
+.batch-logs-page { min-height: 100vh; background: transparent;padding-bottom: 40rpx; }
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .log-list { padding: $uni-spacing-sm $uni-spacing-lg 0; }
 .log-card {
   background: $uni-bg-color;
@@ -137,13 +137,13 @@ onMounted(() => {
   align-items: center;
   margin-bottom: 12rpx;
 }
-.log-no { font-size: 26rpx; color: $uni-gray-700; font-weight: 600; }
-.log-time { font-size: 24rpx; color: $uni-gray-400; }
+.log-no { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 600; }
+.log-time { font-size: $zx-font-caption; color: $uni-gray-400; }
 .log-info-row {
   display: flex;
   align-items: center;
   margin-top: $uni-spacing-xs;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 .info-label { color: $uni-gray-400; width: 140rpx; flex-shrink: 0; }
 .info-value { color: $uni-gray-700; flex: 1; }
@@ -151,7 +151,7 @@ onMounted(() => {
 .info-value--down { color: $uni-color-success; }
 .info-value--reason { color: $uni-gray-500; }
 .load-more { padding: $uni-spacing-md 0 10rpx; text-align: center; }
-.load-more-text { font-size: 24rpx; color: $uni-gray-400; }
+.load-more-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .empty-state {
   padding: 120rpx 0;
   display: flex;
@@ -159,7 +159,7 @@ onMounted(() => {
   align-items: center;
   gap: $uni-spacing-sm;
 }
-.empty-icon { font-size: 72rpx; color: $uni-gray-300; }
-.empty-text { font-size: 26rpx; color: $uni-gray-400; }
+.empty-icon { font-size: $zx-icon-lg; color: $uni-gray-300; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 .safe-bottom { height: calc(40rpx + env(safe-area-inset-bottom)); }
 </style>

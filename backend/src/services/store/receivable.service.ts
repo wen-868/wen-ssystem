@@ -104,7 +104,8 @@ export async function getDashboard(params: {
   const whereStore = storeId ? "WHERE tenant_id = ? AND store_id = ?" : "WHERE tenant_id = ?";
   const p = storeId ? [tenantId, storeId] : [tenantId];
   // 「今日」口径必须带当天过滤，否则返回的是全量累计值，与「本月」KPI 出现 今日>本月 的矛盾
-  const todayOrders = await queryOneWithTenant<CntRow>(`SELECT COUNT(*) AS cnt FROM t_miniapp_order ${whereStore} AND created_at >= CURDATE()`, p, tenantId);
+  // 今日/本月订单口径与营业额一致：统计销售单，避免“有销售额但订单为 0”
+  const todayOrders = await queryOneWithTenant<CntRow>(`SELECT COUNT(*) AS cnt FROM t_sale_bill ${whereStore} AND created_at >= CURDATE() AND business_status NOT IN ('DRAFT', 'VOIDED')`, p, tenantId);
   const pendingOrders = await queryOneWithTenant<CntRow>(`SELECT COUNT(*) AS cnt FROM t_miniapp_order ${whereStore} AND order_status = 'PENDING_PAYMENT'`, p, tenantId);
   const todaySales = await queryOneWithTenant<TotalRow>(`SELECT COALESCE(SUM(receivable_amount), 0) AS total FROM t_sale_bill ${whereStore} AND created_at >= CURDATE()`, p, tenantId);
   const unreceived = await queryOneWithTenant<TotalRow>(`SELECT COALESCE(SUM(unreceived_amount), 0) AS total FROM t_sale_bill ${whereStore}`, p, tenantId);
@@ -112,15 +113,16 @@ export async function getDashboard(params: {
   // 月度 KPI + 订单进度（首页对齐 v1.2 原稿：本月营业额/本月订单/本月毛利 + 待配送/待取货/待收款/已完成）
   const monthWhere = `${whereStore} AND created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')`;
   const monthSales = await queryOneWithTenant<TotalRow>(`SELECT COALESCE(SUM(receivable_amount), 0) AS total FROM t_sale_bill ${monthWhere}`, p, tenantId);
-  const monthOrders = await queryOneWithTenant<CntRow>(`SELECT COUNT(*) AS cnt FROM t_miniapp_order ${monthWhere}`, p, tenantId);
+  const monthOrders = await queryOneWithTenant<CntRow>(`SELECT COUNT(*) AS cnt FROM t_sale_bill ${monthWhere} AND business_status NOT IN ('DRAFT', 'VOIDED')`, p, tenantId);
   const pendingDelivery = await queryOneWithTenant<CntRow>(
     `SELECT COUNT(*) AS cnt FROM t_miniapp_order ${monthWhere} AND order_status IN ('PENDING_SHIP', 'WAIT_DELIVERY', 'ACCEPTED', 'DELIVERING')`, p, tenantId
   );
   const pendingPickup = await queryOneWithTenant<CntRow>(
     `SELECT COUNT(*) AS cnt FROM t_miniapp_order ${monthWhere} AND order_status = 'CONFIRMED'`, p, tenantId
   );
+  // 待收款 = 所有未收清销售单，覆盖门店单与线上单
   const pendingPayment = await queryOneWithTenant<CntRow>(
-    `SELECT COUNT(*) AS cnt FROM t_miniapp_order ${monthWhere} AND order_status IN ('UNPAID', 'PENDING_PAYMENT')`, p, tenantId
+    `SELECT COUNT(*) AS cnt FROM t_sale_bill ${whereStore} AND unreceived_amount > 0 AND business_status NOT IN ('DRAFT', 'VOIDED')`, p, tenantId
   );
   const completedToday = await queryOneWithTenant<CntRow>(
     `SELECT COUNT(*) AS cnt FROM t_miniapp_order ${monthWhere} AND order_status = 'COMPLETED' AND DATE(updated_at) = CURDATE()`, p, tenantId

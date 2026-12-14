@@ -9,7 +9,7 @@ import { onLoad } from '@dcloudio/uni-app'
 
 // 旧入口（首页快捷入口/采购订单页入库/库存页）统一重定向，避免出现第二套残缺入库表单
 onLoad(() => {
-  uni.redirectTo({ url: '/pages/sales/create-sale?doc=pur_inbound' })
+  uni.redirectTo({ url: '/pages/sales/purchase-create?doc=pur_inbound' })
 })
 </script>
 

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { makeBizNo } from "../../shared/id";
 // S3-150 口径对齐：t_tenant.status 是 TINYINT（1/0），对外唯一口径为字符串 —— 读写统一走映射
 import { toTenantStatus, toTenantStatusValue } from "../platform-tenant.service";
+import { syncApprovedLibraryProductsToTenant } from "./library-copy.service";
 
 // ==================== 类型定义 ====================
 
@@ -222,6 +223,11 @@ export async function createTenant(body: {
       ["tenant", "CREATE", tenantCode, "tenant", userId, username,
         `创建租户: ${tenantCode}, 公司: ${body.companyName}`, tenantId]
     );
+    await syncApprovedLibraryProductsToTenant(conn, {
+      tenantId,
+      operatorId: userId,
+      operatorName: username,
+    });
   });
 
   return { tenant_code: tenantCode, id: tenantId };

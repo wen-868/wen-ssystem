@@ -49,7 +49,6 @@ const WIRED: Record<string, Record<string, string[]>> = {
     gatePurchaseReturn: ['sale:return'],
     gatePurchaseIn: ['inventory:inbound'],
     gatePurchaseOrder: ['purchase:create'],
-    gateGoodsCreate: ['goods:create'],
   },
   'src/pages/products/product-detail.vue': {
     gateGoodsCreate: ['goods:create'],

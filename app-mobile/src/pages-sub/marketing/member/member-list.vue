@@ -48,7 +48,7 @@
       </view>
       <view class="sum-card">
         <text class="sum-lb">储值余额合计</text>
-        <text class="sum-vl sum-vl--plain">{{ stats.balanceSum != null ? `¥${fmt(stats.balanceSum)}` : '对接中' }}</text>
+        <text class="sum-vl sum-vl--plain">{{ stats.balanceSum != null ? `¥${fmt(stats.balanceSum)}` : '暂无数据' }}</text>
       </view>
     </view>
 
@@ -89,7 +89,7 @@
           </view>
           <view class="mc-fi">
             <text class="mc-fl">储值余额</text>
-            <text class="mc-fv">{{ m.balance != null ? `¥${fmt(m.balance)}` : '对接中' }}</text>
+            <text class="mc-fv">{{ m.balance != null ? `¥${fmt(m.balance)}` : '暂无数据' }}</text>
           </view>
           <view class="mc-fi">
             <text class="mc-fl">累计消费</text>
@@ -109,7 +109,7 @@
 
       <view class="load-more" v-if="filtered.length > 0">
         <text class="load-more-text" v-if="loadingMore">加载中...</text>
-        <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+        <text class="load-more-text" v-else-if="noMore">没有更多了</text>
       </view>
       <view class="safe-bottom"></view>
     </scroll-view>
@@ -275,12 +275,11 @@ onShow(() => {
 
 .member-list-page {
   min-height: 100vh;
-  background: $uni-bg-color-page;
-  display: flex;
+  background: transparent;display: flex;
   flex-direction: column;
 }
 .hd-add { padding: 8rpx 20rpx; }
-.hd-add-text { font-size: 28rpx; color: $uni-color-primary; font-weight: 600; }
+.hd-add-text { font-size: $zx-font-body; color: $uni-color-primary; font-weight: 600; }
 
 /* 类型 Tab */
 .top-tabs {
@@ -294,7 +293,7 @@ onShow(() => {
   padding: 14rpx 0;
   text-align: center;
   border-radius: $uni-border-radius-pill;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
   background: $uni-bg-color-page;
 }
@@ -314,7 +313,7 @@ onShow(() => {
   height: 68rpx;
 }
 .search-icon { color: $uni-gray-400; margin-right: 12rpx; }
-.search-input { flex: 1; font-size: 26rpx; }
+.search-input { flex: 1; font-size: $zx-font-body; }
 .search-clear { color: $uni-gray-400; }
 
 /* 汇总卡 */
@@ -333,14 +332,14 @@ onShow(() => {
   gap: 8rpx;
   box-shadow: 0 2rpx 12rpx $zx-black-40;
 }
-.sum-lb { font-size: 22rpx; color: $uni-gray-400; }
-.sum-vl { font-size: 32rpx; font-weight: 800; color: $uni-text-color; }
+.sum-lb { font-size: $zx-font-caption; color: $uni-gray-400; }
+.sum-vl { font-size: $zx-font-subtitle; font-weight: 800; color: $uni-text-color; }
 .sum-vl--blue { color: $uni-color-primary; }
 .sum-vl--gold { color: $zx-badge-warning-strong; }
-.sum-vl--plain { font-size: 26rpx; font-weight: 600; color: $uni-gray-400; }
+.sum-vl--plain { font-size: $zx-font-body; font-weight: 600; color: $uni-gray-400; }
 
 .section-title {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-500;
   padding: $uni-spacing-base $uni-spacing-base $uni-spacing-sm;
@@ -366,7 +365,7 @@ onShow(() => {
   justify-content: center;
   flex-shrink: 0;
   color: $uni-text-color-inverse;
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 700;
 }
 .mc-ava--wholesale { background: $zx-lv-wholesale; }
@@ -376,9 +375,9 @@ onShow(() => {
 .mc-ava--lv3 { background: $zx-violet-600; }
 .mc-main { flex: 1; min-width: 0; margin-left: $uni-spacing-base; overflow: hidden; }
 .mc-t { display: flex; align-items: center; gap: 10rpx; }
-.mc-name { font-size: 28rpx; font-weight: 600; color: $uni-text-color; }
+.mc-name { font-size: $zx-font-body; font-weight: 600; color: $uni-text-color; }
 .lv-badge {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   font-weight: 600;
   color: $uni-text-color-inverse;
   border-radius: $uni-border-radius-pill;
@@ -389,12 +388,12 @@ onShow(() => {
 .lv-badge.mc-ava--lv1 { background: $zx-lv-silver; }
 .lv-badge.mc-ava--lv2 { background: $zx-badge-warning-strong; }
 .lv-badge.mc-ava--lv3 { background: $zx-violet-600; }
-.st-badge { font-size: 20rpx; padding: 2rpx 12rpx; border-radius: $uni-border-radius-pill; }
+.st-badge { font-size: $zx-font-micro; padding: 2rpx 12rpx; border-radius: $uni-border-radius-pill; }
 .st-badge--off { color: $uni-color-error; background: $zx-antred-100; }
-.mc-mobile { margin-top: 8rpx; font-size: 24rpx; color: $uni-gray-600; }
+.mc-mobile { margin-top: 8rpx; font-size: $zx-font-caption; color: $uni-gray-600; }
 .mc-addr {
   margin-top: 4rpx;
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -402,7 +401,7 @@ onShow(() => {
 }
 .mc-tags { margin-top: 10rpx; display: flex; gap: 10rpx; flex-wrap: wrap; }
 .mc-tag {
-  font-size: 20rpx;
+  font-size: $zx-font-micro;
   color: $uni-gray-500;
   background: $uni-bg-color-soft;
   border-radius: $uni-border-radius-pill;
@@ -420,18 +419,18 @@ onShow(() => {
   border-top: 1rpx solid $uni-gray-100;
 }
 .mc-fi { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4rpx; }
-.mc-fl { font-size: 20rpx; color: $uni-gray-400; }
-.mc-fv { font-size: 26rpx; font-weight: 700; color: $uni-text-color; }
+.mc-fl { font-size: $zx-font-micro; color: $uni-gray-400; }
+.mc-fv { font-size: $zx-font-body; font-weight: 700; color: $uni-text-color; }
 .mc-fv--gold { color: $zx-badge-warning-strong; }
 
 .empty-state { padding: 120rpx 0; text-align: center; }
 .list-error { padding: 80rpx 24rpx; text-align: center; display: flex; flex-direction: column; gap: 12rpx; align-items: center; }
-.list-error-text { font-size: 28rpx; color: $uni-color-error; font-weight: 600; }
-.list-error-sub { font-size: 24rpx; color: $uni-gray-500; }
+.list-error-text { font-size: $zx-font-body; color: $uni-color-error; font-weight: 600; }
+.list-error-sub { font-size: $zx-font-caption; color: $uni-gray-500; }
 .retry-btn { margin-top: 12rpx; padding: 14rpx 56rpx; border-radius: $uni-border-radius-sm; background: $uni-color-primary; }
 .retry-btn--loading { opacity: 0.45; }
-.retry-btn text { font-size: 26rpx; color: $uni-text-color-inverse; }
-.empty-text { color: $uni-gray-300; font-size: 26rpx; }
+.retry-btn text { font-size: $zx-font-body; color: $uni-text-color-inverse; }
+.empty-text { color: $uni-gray-300; font-size: $zx-font-body; }
 .load-more { text-align: center; padding: $uni-spacing-sm 0; }
-.load-more-text { color: $zx-gray-400; font-size: 22rpx; }
+.load-more-text { color: $zx-gray-400; font-size: $zx-font-caption; }
 </style>

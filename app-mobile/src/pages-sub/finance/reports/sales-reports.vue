@@ -279,31 +279,24 @@ async function onQuery() {
   loadReportData()
 }
 async function onExport() {
-  uni.showModal({
-    title: '导出报表',
-    content: '确认导出当前筛选条件的销售报表？',
-    success: async (res) => {
-      if (!res.confirm) return
-      uni.showLoading({ title: '导出中...' })
-      try {
-        const result = await reportsApi.exportSalesReport({
-          startDate: filterForm.startDate || undefined,
-          endDate: filterForm.endDate || undefined,
-          storeId: filterForm.storeId || undefined,
-        })
-        if (result.format === 'csv' && typeof result.data === 'string' && result.data) {
-          saveCsv(result.data, `销售报表_${formatDate(new Date())}.csv`)
-        } else {
-          uni.showToast({ title: '暂无可导出的数据', icon: 'none' })
-        }
-      } catch (err) {
-        console.error('导出销售报表失败:', err)
-        uni.showToast({ title: '导出失败，请稍后重试', icon: 'none' })
-      } finally {
-        uni.hideLoading()
-      }
+  uni.showLoading({ title: '导出中...' })
+  try {
+    const result = await reportsApi.exportSalesReport({
+      startDate: filterForm.startDate || undefined,
+      endDate: filterForm.endDate || undefined,
+      storeId: filterForm.storeId || undefined,
+    })
+    if (result.format === 'csv' && typeof result.data === 'string' && result.data) {
+      saveCsv(result.data, `销售报表_${formatDate(new Date())}.csv`)
+    } else {
+      uni.showToast({ title: '暂无可导出的数据', icon: 'none' })
     }
-  })
+  } catch (err) {
+    console.error('导出销售报表失败:', err)
+    uni.showToast({ title: '导出失败，请稍后重试', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+  }
 }
 
 function formatDate(date: Date): string {
@@ -348,7 +341,7 @@ function saveCsv(csv: string, fileName: string) {
       }, () => uni.showToast({ title: '导出文件保存失败', icon: 'none' }))
     }, () => uni.showToast({ title: '导出文件保存失败', icon: 'none' }))
   } else {
-    uni.showToast({ title: '当前环境暂不支持导出', icon: 'none' })
+    uni.showToast({ title: '请在手机 App 中导出', icon: 'none' })
   }
   // #endif
 }
@@ -396,13 +389,13 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.sales-reports-page { min-height: 100vh; background: $uni-bg-color-page; }
+.sales-reports-page { min-height: 100vh; background: transparent;}
 .page-header {
   padding: 24rpx 32rpx;
   padding-top: calc(24rpx + var(--safe-top));
   background: $uni-bg-color;
 }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .filter-form {
   margin: $uni-spacing-sm $uni-spacing-base;
   background: $uni-bg-color;
@@ -423,21 +416,21 @@ onMounted(() => {
   display: flex; flex-direction: column;
   gap: $uni-spacing-xs;
 }
-.filter-label { font-size: 22rpx; color: $uni-gray-400; }
-.filter-value { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.filter-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.filter-value { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .filter-picker {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.picker-text { font-size: 26rpx; color: $uni-gray-700; }
-.picker-arrow { font-size: 22rpx; color: $uni-gray-400; }
+.picker-text { font-size: $zx-font-body; color: $uni-gray-700; }
+.picker-arrow { font-size: $zx-font-caption; color: $uni-gray-400; }
 .query-btn {
   width: 100%;
   height: 72rpx;
   background: $uni-gradient-blue;
   border-radius: 36rpx;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-text-color-inverse;
   margin-top: 16rpx;
@@ -478,16 +471,16 @@ onMounted(() => {
   align-items: center;
   gap: $uni-spacing-xs;
 }
-.summary-value { font-size: 32rpx; font-weight: 700; color: $uni-gray-700; }
+.summary-value { font-size: $zx-font-subtitle; font-weight: 700; color: $uni-gray-700; }
 .summary-value--profit { color: $uni-color-success; }
-.summary-label { font-size: 22rpx; color: $uni-gray-400; }
+.summary-label { font-size: $zx-font-caption; color: $uni-gray-400; }
 .summary-divider {
   width: 1rpx; height: 48rpx;
   background: $uni-gray-100;
 }
 .chart-section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .section-title {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
@@ -503,8 +496,8 @@ onMounted(() => {
   gap: 16rpx;
   box-shadow: 0 2rpx 12rpx $zx-black-40;
 }
-.chart-icon { font-size: 64rpx; color: $uni-gray-300; }
-.chart-text { font-size: 26rpx; color: $uni-gray-300; }
+.chart-icon { font-size: $zx-icon-lg; color: $uni-gray-300; }
+.chart-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .category-section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .category-list {
   background: $uni-bg-color;
@@ -526,7 +519,7 @@ onMounted(() => {
   gap: $uni-spacing-sm;
   margin-right: $uni-spacing-base;
 }
-.category-name { font-size: 26rpx; color: $uni-gray-700; font-weight: 500; }
+.category-name { font-size: $zx-font-body; color: $uni-gray-700; font-weight: 500; }
 .category-bar-wrap {
   height: 12rpx;
   background: $uni-bg-color-grey;
@@ -545,15 +538,15 @@ onMounted(() => {
   gap: 4rpx;
   flex-shrink: 0;
 }
-.category-amount { font-size: 26rpx; color: $uni-color-error; font-weight: 600; }
-.category-percent { font-size: 22rpx; color: $uni-gray-400; }
+.category-amount { font-size: $zx-font-body; color: $uni-color-error; font-weight: 600; }
+.category-percent { font-size: $zx-font-caption; color: $uni-gray-400; }
 .export-section { padding: 0 $uni-spacing-lg; }
 .export-btn {
   width: 100%;
   height: 80rpx;
   background: $uni-bg-color;
   border-radius: 40rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
   font-weight: 600;
   display: flex;
@@ -563,7 +556,7 @@ onMounted(() => {
   border: 2rpx solid $uni-color-primary;
 }
 .export-btn::after { border: none; }
-.export-icon { font-size: 28rpx; }
+.export-icon { font-size: $zx-font-body; }
 .safe-bottom { height: 40rpx; }
 
 /* 周期快捷选择（对齐原稿 rpt-period） */
@@ -580,7 +573,7 @@ onMounted(() => {
   text-align: center;
   padding: 14rpx 0;
   border-radius: $uni-border-radius-pill;
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   font-weight: 500;
   color: $uni-gray-500;
 }
@@ -612,7 +605,7 @@ onMounted(() => {
   border-radius: 50%;
   text-align: center;
   line-height: 40rpx;
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   background: $uni-bg-color-soft;
   color: $uni-gray-500;
@@ -630,16 +623,16 @@ onMounted(() => {
   overflow: hidden;
 }
 .rank-name {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 .rank-spec {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 .rank-val {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 700;
   color: $uni-text-color;
   font-family: 'SF Mono', 'Fira Code', monospace;

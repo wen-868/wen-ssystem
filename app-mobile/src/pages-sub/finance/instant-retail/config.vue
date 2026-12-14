@@ -12,14 +12,14 @@
           </view>
           <text class="platform-name">{{ p.name }}</text>
           <view class="platform-status" :class="isConfigured(p.code) ? 'platform-status--on' : ''">
-            <text class="platform-status-text">{{ isConfigured(p.code) ? '已对接' : '未对接' }}</text>
+            <text class="platform-status-text">{{ isConfigured(p.code) ? '已配置' : '未配置' }}</text>
           </view>
         </view>
       </view>
     </view>
 
     <view class="config-list-section">
-      <text class="section-title">已对接配置</text>
+      <text class="section-title">已配置平台</text>
       <view class="config-card" v-for="cfg in configs" :key="cfg.platform">
         <view class="config-header">
           <text class="config-platform">{{ cfg.platformName || cfg.platform }}</text>
@@ -29,12 +29,12 @@
         </view>
         <view class="config-body">
           <view class="config-row">
-            <text class="config-label">AppKey</text>
-            <text class="config-value">{{ cfg.appKey || '--' }}</text>
+            <text class="config-label">应用 Key</text>
+            <text class="config-value">{{ cfg.appKey || '未填写' }}</text>
           </view>
           <view class="config-row">
-            <text class="config-label">店铺ID</text>
-            <text class="config-value">{{ cfg.shopId || '--' }}</text>
+            <text class="config-label">店铺编号</text>
+            <text class="config-value">{{ cfg.shopId || '未填写' }}</text>
           </view>
           <view class="config-row" v-if="cfg.callbackUrl">
             <text class="config-label">回调地址</text>
@@ -49,7 +49,7 @@
         </view>
       </view>
       <view class="empty-state" v-if="configs.length === 0">
-        <text class="empty-text">暂无对接配置，请点击上方平台进行配置</text>
+        <text class="empty-text">暂无平台配置，请点击上方平台进行配置</text>
       </view>
     </view>
 
@@ -61,16 +61,16 @@
         </view>
         <view class="modal-body">
           <view class="form-item">
-            <text class="form-label">AppKey</text>
-            <input class="form-input" type="text" v-model="editForm.appKey" placeholder="请输入AppKey" />
+            <text class="form-label">应用 Key</text>
+            <input class="form-input" type="text" v-model="editForm.appKey" placeholder="请输入应用 Key" />
           </view>
           <view class="form-item">
-            <text class="form-label">AppSecret</text>
-            <input class="form-input" type="text" v-model="editForm.appSecret" placeholder="请输入AppSecret" />
+            <text class="form-label">应用密钥</text>
+            <input class="form-input" type="text" v-model="editForm.appSecret" placeholder="请输入应用密钥" />
           </view>
           <view class="form-item">
-            <text class="form-label">店铺ID</text>
-            <input class="form-input" type="text" v-model="editForm.shopId" placeholder="请输入店铺ID" />
+            <text class="form-label">店铺编号</text>
+            <input class="form-input" type="text" v-model="editForm.shopId" placeholder="请输入店铺编号" />
           </view>
           <view class="form-item">
             <text class="form-label">回调地址</text>
@@ -151,7 +151,7 @@ function closeModal() {
 
 async function onSaveConfig() {
   if (!editForm.appKey || !editForm.appSecret) {
-    uni.showToast({ title: '请填写AppKey和AppSecret', icon: 'none' })
+    uni.showToast({ title: '请填写应用 Key 和应用密钥', icon: 'none' })
     return
   }
   try {
@@ -195,23 +195,15 @@ async function onSyncProducts(cfg: PlatformConfig) {
   }
 }
 
-function onDeleteConfig(cfg: PlatformConfig) {
-  uni.showModal({
-    title: '确认删除',
-    content: `确定要删除${cfg.platformName || cfg.platform}的配置吗？`,
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          await instantRetailApi.deleteConfig(cfg.platform)
-          uni.showToast({ title: '删除成功', icon: 'success' })
-          loadConfigs()
-        } catch (err) {
-          console.error('删除失败:', err)
-          uni.showToast({ title: '删除失败', icon: 'none' })
-        }
-      }
-    },
-  })
+async function onDeleteConfig(cfg: PlatformConfig) {
+  try {
+    await instantRetailApi.deleteConfig(cfg.platform)
+    uni.showToast({ title: '删除成功', icon: 'success' })
+    loadConfigs()
+  } catch (err) {
+    console.error('删除失败:', err)
+    uni.showToast({ title: '删除失败', icon: 'none' })
+  }
 }
 
 loadPlatforms()
@@ -219,54 +211,54 @@ loadConfigs()
 </script>
 
 <style lang="scss" scoped>
-.retail-config-page { min-height: 100vh; background: $uni-color-primary-soft; }
+.retail-config-page { min-height: 100vh; background: transparent;}
 .page-header { padding: 24rpx 32rpx; padding-top: calc(24rpx + var(--safe-top)); background: $uni-bg-color; }
-.header-title { font-size: 34rpx; font-weight: 700; color: $uni-gray-700; }
+.header-title { font-size: $zx-font-title; font-weight: 700; color: $uni-gray-700; }
 .platform-section { padding: $uni-spacing-base; }
-.section-title { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; display: block; margin-bottom: $uni-spacing-sm; }
+.section-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; display: block; margin-bottom: $uni-spacing-sm; }
 .platform-grid { display: flex; flex-wrap: wrap; gap: $uni-spacing-sm; }
 .platform-card { width: calc(33.33% - 12rpx); background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base $uni-spacing-sm; display: flex; flex-direction: column; align-items: center; box-shadow: $uni-shadow-card-sm; }
 .platform-icon { width: 80rpx; height: 80rpx; border-radius: 50%; background: $uni-gray-100; display: flex; align-items: center; justify-content: center; margin-bottom: $uni-spacing-sm; }
 .platform-icon--active { background: $zx-antblue-100; }
-.platform-icon-text { font-size: 32rpx; font-weight: 700; color: $uni-gray-400; }
+.platform-icon-text { font-size: $zx-font-subtitle; font-weight: 700; color: $uni-gray-400; }
 .platform-icon--active .platform-icon-text { color: $uni-color-primary; }
-.platform-name { font-size: 24rpx; color: $uni-gray-700; margin-bottom: $uni-spacing-xs; }
+.platform-name { font-size: $zx-font-caption; color: $uni-gray-700; margin-bottom: $uni-spacing-xs; }
 .platform-status { padding: 2rpx 12rpx; border-radius: 6rpx; background: $zx-black-50; }
 .platform-status--on { background: $zx-antgreen-100; }
-.platform-status-text { font-size: 20rpx; color: $uni-gray-400; }
+.platform-status-text { font-size: $zx-font-micro; color: $uni-gray-400; }
 .platform-status--on .platform-status-text { color: $uni-color-success; }
 .config-list-section { padding: 0 $uni-spacing-lg $uni-spacing-base; }
 .config-card { background: $uni-bg-color; border-radius: $uni-border-radius-xs; padding: $uni-spacing-base; margin-bottom: $uni-spacing-md; box-shadow: $uni-shadow-card-sm; }
 .config-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; padding-bottom: 12rpx; border-bottom: 1rpx solid $uni-gray-100; }
-.config-platform { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; }
+.config-platform { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
 .config-status { padding: 4rpx 16rpx; border-radius: 8rpx; }
 .config-status--on { background: $zx-antgreen-100; }
 .config-status--off { background: $zx-antred-100; }
-.config-status-text { font-size: 22rpx; }
+.config-status-text { font-size: $zx-font-caption; }
 .config-status--on .config-status-text { color: $uni-color-success; }
 .config-status--off .config-status-text { color: $uni-color-error; }
 .config-body { display: flex; flex-direction: column; gap: $uni-spacing-xs; }
 .config-row { display: flex; justify-content: space-between; }
-.config-label { font-size: 24rpx; color: $uni-gray-400; }
-.config-value { font-size: 26rpx; color: $uni-gray-700; }
+.config-label { font-size: $zx-font-caption; color: $uni-gray-400; }
+.config-value { font-size: $zx-font-body; color: $uni-gray-700; }
 .config-actions { display: flex; flex-wrap: wrap; gap: $uni-spacing-sm; margin-top: $uni-spacing-sm; padding-top: $uni-spacing-sm; border-top: 1rpx solid $uni-gray-100; }
-.btn-sm { font-size: 24rpx; padding: 8rpx 20rpx; border-radius: 8rpx; border: none; line-height: 1.8; }
+.btn-sm { font-size: $zx-font-caption; padding: 8rpx 20rpx; border-radius: 8rpx; border: none; line-height: 1.8; }
 .btn-sm--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
 .btn-sm--warning { background: $zx-orange2-100; color: $uni-color-warning; }
 .btn-sm--danger { background: $uni-text-color-inverse; color: $uni-color-error; border: 1rpx solid $uni-color-error; }
 .empty-state { display: flex; justify-content: center; padding: 80rpx 0; }
-.empty-text { font-size: 28rpx; color: $uni-gray-300; }
+.empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .config-modal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: $zx-black-500; z-index: 999; display: flex; align-items: center; justify-content: center; }
 .modal-content { width: 90%; max-width: 600rpx; background: $uni-bg-color; border-radius: $uni-border-radius-sm; display: flex; flex-direction: column; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 24rpx 32rpx; border-bottom: 1rpx solid $uni-gray-100; }
-.modal-title { font-size: 30rpx; font-weight: 600; color: $uni-gray-700; }
-.close-btn { font-size: 32rpx; color: $uni-gray-400; padding: 8rpx 16rpx; }
+.modal-title { font-size: $zx-font-subtitle; font-weight: 600; color: $uni-gray-700; }
+.close-btn { font-size: $zx-font-subtitle; color: $uni-gray-400; padding: 8rpx 16rpx; }
 .modal-body { padding: $uni-spacing-base $uni-spacing-lg; }
 .form-item { display: flex; align-items: center; padding: $uni-spacing-sm 0; border-bottom: 1rpx solid $uni-bg-color-grey; }
-.form-label { font-size: 28rpx; color: $uni-gray-700; width: 160rpx; flex-shrink: 0; }
-.form-input { flex: 1; height: 60rpx; font-size: 28rpx; color: $uni-gray-700; }
+.form-label { font-size: $zx-font-body; color: $uni-gray-700; width: 160rpx; flex-shrink: 0; }
+.form-input { flex: 1; height: 60rpx; font-size: $zx-font-body; color: $uni-gray-700; }
 .modal-footer { padding: $uni-spacing-sm $uni-spacing-lg; padding-bottom: calc($uni-spacing-sm + env(safe-area-inset-bottom)); }
-.btn { height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 28rpx; text-align: center; border: none; }
+.btn { height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: $zx-font-body; text-align: center; border: none; }
 .btn--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
 .btn--block { width: 100%; }
 </style>

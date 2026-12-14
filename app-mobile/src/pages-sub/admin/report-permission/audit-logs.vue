@@ -72,7 +72,7 @@
         <view class="log-body">
           <view class="log-type-row">
             <text class="type-tag" :class="'type-' + item.operationType">{{ item.operationTypeName }}</text>
-            <text class="target-text" v-if="item.targetRole">角色：{{ item.targetRole }}</text>
+            <text class="target-text" v-if="item.targetRole">岗位：{{ item.targetRole }}</text>
             <text class="target-text" v-if="item.targetUser">用户：{{ item.targetUser }}</text>
           </view>
           <text class="log-content">{{ item.content }}</text>
@@ -90,7 +90,7 @@
       <!-- 分页加载 -->
       <view class="load-more" v-if="logList.length > 0">
         <text class="load-more-text" v-if="loading">加载中...</text>
-        <text class="load-more-text" v-else-if="noMore">-- 没有更多了 --</text>
+        <text class="load-more-text" v-else-if="noMore">没有更多了</text>
       </view>
     </scroll-view>
 
@@ -206,8 +206,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .audit-logs-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-  padding-bottom: env(safe-area-inset-bottom);
+  background: transparent;padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* 搜索栏 */
@@ -227,7 +226,7 @@ onMounted(() => {
 }
 
 .search-icon {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
   margin-right: 12rpx;
 }
@@ -235,7 +234,7 @@ onMounted(() => {
 .search-input {
   flex: 1;
   height: 64rpx;
-  font-size: 28rpx;
+  font-size: $zx-font-body;
 }
 
 .search-btn {
@@ -250,7 +249,7 @@ onMounted(() => {
 }
 
 .search-btn text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
 }
 
@@ -272,12 +271,12 @@ onMounted(() => {
 }
 
 .filter-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-500;
 }
 
 .filter-divider {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
   margin: 0 $uni-spacing-sm;
 }
@@ -306,7 +305,7 @@ onMounted(() => {
 }
 
 .type-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
 }
 
 .type-item .type-text {
@@ -355,7 +354,7 @@ onMounted(() => {
 }
 
 .avatar-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
   font-weight: 600;
 }
@@ -367,18 +366,18 @@ onMounted(() => {
 }
 
 .operator-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;
 }
 
 .log-ip {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .log-time {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -395,7 +394,7 @@ onMounted(() => {
 }
 
 .type-tag {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   padding: 4rpx 12rpx;
   border-radius: 8rpx;
 }
@@ -431,12 +430,12 @@ onMounted(() => {
 }
 
 .target-text {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .log-content {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   line-height: 1.6;
 }
@@ -448,7 +447,7 @@ onMounted(() => {
 }
 
 .arrow-icon {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
 }
 
@@ -458,7 +457,7 @@ onMounted(() => {
 }
 
 .empty-text {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-300;
 }
 
@@ -468,7 +467,7 @@ onMounted(() => {
 }
 
 .load-more-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-400;
 }
 

@@ -11,7 +11,7 @@
 import { hasPermissionCodes } from './permission-gates'
 
 export interface FunctionItem {
-  /** 系统菜单 code（对应 t_sys_menu.menu_code，用于角色过滤扩展） */
+  /** 系统菜单 code（对应 t_sys_menu.menu_code，用于岗位过滤扩展） */
   code: string
   label: string
   path: string
@@ -25,8 +25,8 @@ export interface FunctionItem {
    * 入口权限门（S3-230）：该页**写端点**所用权限码，**全部持有**才显示。
    *
    * 为什么在"菜单 code 可见性"之外再加一道码门：菜单授予（`t_sys_role_menu`）与权限码
-   * （`t_sys_role.permissions`）是两套口径；生产实测存在"菜单授予 7 个角色、其中 6 个不持
-   * 该页写码"的页面（台账 §12.3 商品分类）⇒ 只按菜单显隐时，这些角色进得去、点下去 403
+   * （`t_sys_role.permissions`）是两套口径；生产实测存在"菜单授予 7 个岗位、其中 6 个不持
+   * 该页写码"的页面（台账 §12.3 商品分类）⇒ 只按菜单显隐时，这些岗位进得去、点下去 403
    * （违反授权模型不变量 I1）。
    *
    * 取值：`config/permission-gates.ts` 的 `ENTRY_GATES`（唯一真相源，别在这里手写新码）。
@@ -50,8 +50,8 @@ export const functionMenu: FunctionGroup[] = [
     id: 'sale',
     title: '开单收银',
     items: [
-      { code: 'sale:bill', label: '销售开单', path: '/pages/sales/create-sale', icon: '/static/icons/fn-open.svg', hot: true },
-      { code: 'sale:record', label: '销售记录', path: '/pages/orders/orders', icon: '/static/icons/fn-order.svg', hot: true },
+      { code: 'sale:bill', label: '销售开单', path: '/pages/sales/sales-create', icon: '/static/icons/fn-open.svg' },
+      { code: 'sale:record', label: '单据管理', path: '/pages/orders/orders', icon: '/static/icons/fn-order.svg', hot: true },
     ],
   },
   {
@@ -63,7 +63,7 @@ export const functionMenu: FunctionGroup[] = [
       { code: 'goods:batch', label: '批次管理', path: '/pages-sub/product/batches/batch-list', icon: '/static/icons/fn-batch.svg' },
       { code: 'goods:inventory', label: '库存管理', path: '/pages-sub/product/inventory/inventory', icon: '/static/icons/fn-stockin.svg', hot: true },
       { code: 'goods:stock-warning', label: '库存预警', path: '/pages-sub/product/stock-warning/stock-warning', icon: '/static/icons/fn-alert.svg', inProfile: true, permCodes: ['inventory:adjust'] },
-      { code: 'goods:stock-check', label: '盘点调拨', path: '/pages-sub/product/stock-check/stock-checks', icon: '/static/icons/fn-check.svg', hot: true, permCodes: ['inventory:create', 'inventory:adjust'] },
+      { code: 'goods:stock-check', label: '盘点调拨', path: '/pages-sub/product/stock-check/stock-checks', icon: '/static/icons/fn-check.svg', permCodes: ['inventory:create', 'inventory:adjust'] },
       { code: 'goods:loss-gain', label: '报损报益', path: '/pages-sub/finance/loss-gain/loss-gain-report', icon: '/static/icons/fn-loss-gain.svg', permCodes: ['inventory:adjust'] },
     ],
   },
@@ -72,8 +72,8 @@ export const functionMenu: FunctionGroup[] = [
     title: '采购供应商',
     items: [
       { code: 'purchase:order', label: '采购订单', path: '/pages-sub/finance/purchase/orders', icon: '/static/icons/fn-purchase-order.svg', permCodes: ['purchase:create'] },
-      { code: 'purchase:inbound', label: '进货入库', path: '/pages-sub/finance/purchase/in-stock', icon: '/static/icons/fn-stockin.svg', hot: true, permCodes: ['inventory:inbound'] },
-      { code: 'purchase:supplier', label: '供应商管理', path: '/pages-sub/product/suppliers/suppliers', icon: '/static/icons/fn-supplier.svg' },
+      { code: 'purchase:inbound', label: '进货入库', path: '/pages-sub/finance/purchase/in-stock', icon: '/static/icons/fn-stockin.svg', permCodes: ['inventory:inbound'] },
+      { code: 'purchase:supplier', label: '供应商管理', path: '/pages-sub/product/suppliers/suppliers', icon: '/static/icons/fn-supplier.svg', hot: true },
     ],
   },
   {
@@ -108,7 +108,6 @@ export const functionMenu: FunctionGroup[] = [
       { code: 'finance:reconciliation', label: '收银对账', path: '/pages-sub/finance/reconciliation/reconciliation', icon: '/static/icons/fn-settle.svg', hot: true, inProfile: true, permCodes: ['report:finance'] },
       { code: 'finance:expenses', label: '费用支出', path: '/pages-sub/finance/finance/expenses', icon: '/static/icons/fn-expense.svg' },
       { code: 'finance:statement', label: '对账单', path: '/pages-sub/finance/statements/statements', icon: '/static/icons/fn-statement.svg' },
-      { code: 'finance:transfer', label: '门店调拨', path: '/pages-sub/finance/transfer/transfer', icon: '/static/icons/fn-transfer.svg', permCodes: ['store:transfer'] },
     ],
   },
   {
@@ -131,7 +130,7 @@ export const functionMenu: FunctionGroup[] = [
     items: [
       { code: 'store:list', label: '门店管理', path: '/pages-sub/admin/stores/stores', icon: '/static/icons/fn-store.svg', hot: true, inProfile: true },
       { code: 'store:employees', label: '员工管理', path: '/pages-sub/admin/admin/employees', icon: '/static/icons/fn-staff.svg', inProfile: true, permCodes: ['system:user:create', 'system:user:edit'] },
-      { code: 'store:roles', label: '角色管理', path: '/pages-sub/admin/roles/roles', icon: '/static/icons/fn-role.svg', permCodes: ['system:role:create', 'system:role:edit'] },
+      { code: 'store:roles', label: '岗位管理', path: '/pages-sub/admin/roles/roles', icon: '/static/icons/fn-role.svg', permCodes: ['system:role:create', 'system:role:edit'] },
     ],
   },
   {
@@ -236,9 +235,9 @@ export function buildMenuVisibility(codes: Set<string>): MenuVisibility {
  * 为什么要保留②这条回退（而不是只认①的严格 code 判定）：
  *   生产菜单库（t_sys_menu，当前 64 码）里**没有**手机端 44 页中 25 页的 code
  *   （清单见 docs/migrations/186_app-mobile页面菜单码补齐.sql，尚未落库）。严格只认①时，
- *   这 25 页对**所有角色**（含超管：超管拿的是库里全部码）都会从功能中心消失，
+ *   这 25 页对**所有岗位**（含超管：超管拿的是库里全部码）都会从功能中心消失，
  *   相对改造前是可见性变化，属于不能合并的差异；回退②使「生产当前数据」与「补码后数据」
- *   两种状态下逐格都与改造前一致（对照表 A/B 各 8 角色 × 44 页，差异格 0）。
+ *   两种状态下逐格都与改造前一致（对照表 A/B 各 8 岗位 × 44 页，差异格 0）。
  *
  * 何时可以去掉②这条回退（改回严格 code 判定）：
  *   S3-143 落地（25 码进入生产菜单库）**且**两张对照表都为 0 差异之后，由凌舟裁定再改。
@@ -254,7 +253,7 @@ export function isPageVisible(code: string, visibility: MenuVisibility | null | 
 }
 
 /**
- * 按角色可见性过滤注册表分组（角色过滤；判定口径见 isPageVisible）。
+ * 按岗位可见性过滤注册表分组（岗位过滤；判定口径见 isPageVisible）。
  * 传 null/undefined 表示"尚未取到权限信息"（首屏加载中）⇒ 返回全量，保持改造前首屏行为；
  * 取到结果后调用方必须传**真实对象**（可以是空集，空集＝一页都不显示）。
  */
@@ -275,7 +274,7 @@ export function filterGroupsByCodes(
   return base
 }
 
-/** 按角色可见性过滤单个条目列表（高频宫格/数据工具）；语义同 filterGroupsByCodes */
+/** 按岗位可见性过滤单个条目列表（高频宫格/数据工具）；语义同 filterGroupsByCodes */
 export function filterItemsByCodes(
   items: FunctionItem[],
   visibility: MenuVisibility | null | undefined
@@ -286,9 +285,9 @@ export function filterItemsByCodes(
 
 /**
  * 入口权限门过滤（S3-230，**与菜单 code 可见性是两道独立闸**）：
- *  · 菜单 code 可见性（`filterItemsByCodes`）回答"这个角色被授予了该页吗"；
+ *  · 菜单 code 可见性（`filterItemsByCodes`）回答"这个岗位被授予了该页吗"；
  *  · 本函数回答"该页写端点所用权限码，这个账号持有吗"（授权模型不变量 I1）。
- * 两道都过才显示 —— 只过菜单闸时，角色进得去、点写按钮 403（B 类根因）。
+ * 两道都过才显示 —— 只过菜单闸时，岗位进得去、点写按钮 403（B 类根因）。
  *
  * `perms` = null/undefined ⇒ 尚未取到权限码 ⇒ 放行（口径见 config/permission-gates.ts 文件头）；
  * `perms` = 空数组 ⇒ 确实无码 ⇒ 带码门的条目全部隐藏（失败关闭）。

@@ -9,10 +9,10 @@
       </template>
     </page-header>
 
-    <!-- 角色选择 -->
+    <!-- 岗位选择 -->
     <view class="section">
       <view class="section-header">
-        <text class="section-title">选择角色</text>
+        <text class="section-title">选择岗位</text>
       </view>
       <view class="role-list">
         <view
@@ -27,7 +27,6 @@
           </view>
           <view class="role-info">
             <text class="role-name">{{ role.name }}</text>
-            <text class="role-code">{{ role.code }}</text>
           </view>
         </view>
       </view>
@@ -213,8 +212,7 @@ onMounted(() => {
 <style lang="scss" scoped>
 .store-permission-page {
   min-height: 100vh;
-  background: $uni-bg-color-grey;
-}
+  background: transparent;}
 
 .top-bar {
   display: flex;
@@ -233,12 +231,12 @@ onMounted(() => {
 }
 
 .back-icon {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   color: $uni-gray-700;
 }
 
 .bar-title {
-  font-size: 32rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -250,7 +248,7 @@ onMounted(() => {
 }
 
 .save-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-text-color-inverse;
 }
 
@@ -271,7 +269,7 @@ onMounted(() => {
 }
 
 .section-title {
-  font-size: 30rpx;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
   color: $uni-gray-700;
 }
@@ -281,7 +279,7 @@ onMounted(() => {
 }
 
 .select-all-text {
-  font-size: 26rpx;
+  font-size: $zx-font-body;
   color: $uni-color-primary;
 }
 
@@ -332,18 +330,18 @@ onMounted(() => {
 
 .role-name,
 .scope-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .role-code {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .scope-desc {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
@@ -381,7 +379,7 @@ onMounted(() => {
 }
 
 .check-icon {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-text-color-inverse;
 }
 
@@ -394,18 +392,18 @@ onMounted(() => {
 }
 
 .store-name {
-  font-size: 28rpx;
+  font-size: $zx-font-body;
   color: $uni-gray-700;
   font-weight: 500;
 }
 
 .store-code {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .store-address {
-  font-size: 22rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-300;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -419,7 +417,7 @@ onMounted(() => {
 }
 
 .count-text {
-  font-size: 24rpx;
+  font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
