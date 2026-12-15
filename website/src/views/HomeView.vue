@@ -94,7 +94,7 @@
               <a :href="downloads.mobile" class="btn btn-primary">直接下载 APK</a>
               <a :href="downloads.mobileWeb" class="btn btn-outline" target="_blank" rel="noopener">打开网页版</a>
             </div>
-            <p class="mobile-download-meta">版本 1.0.2 · 约 20.5MB · 微信扫码时请选择“在浏览器打开”</p>
+            <p class="mobile-download-meta">版本 1.0.3 · 约 20.5MB · 微信扫码时请选择“在浏览器打开”</p>
           </div>
         </div>
 
@@ -228,7 +228,7 @@ const solutions = [
 ];
 
 const downloads = {
-  mobile: "/downloads/app-mobile/1.0.2/zhixiang-app-1.0.2.apk",
+  mobile: "/downloads/app-mobile/1.0.3/zhixiang-app-1.0.3.apk",
   mobileWeb: "https://m.onepan.cn",
   x64: "/downloads/zhixiang-client-0.1.0-x64-setup.exe",
   ia32: "/downloads/zhixiang-client-0.1.0-ia32-setup.exe",
