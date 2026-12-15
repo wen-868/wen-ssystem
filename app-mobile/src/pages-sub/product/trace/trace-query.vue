@@ -791,16 +791,21 @@ function copyCode() {
   border-radius: $uni-border-radius-base;
   background: $uni-bg-color-page;
   display: flex;
-  flex-direction: column;
-  gap: 5rpx;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
 }
 
 .trace-info-label {
+  flex-shrink: 0;
   font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 
 .trace-info-value {
+  min-width: 0;
+  text-align: right;
   font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-text-color;

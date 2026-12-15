@@ -80,7 +80,7 @@ const receivableApi = {
   async receivableAging(): Promise<AgingItem[]> {
     const res: any = await get('/admin/receivables/aging')
     const raw = res?.result ?? res
-    const rows: any[] = raw?.list ?? raw ?? (Array.isArray(raw) ? raw : [])
+    const rows: any[] = Array.isArray(raw) ? raw : (raw?.list ?? raw?.records ?? [])
     return rows.map((r: any) => ({
       range: r.range ?? r.rangeLabel ?? '',
       amount: Number(r.amount ?? 0),
@@ -92,7 +92,7 @@ const receivableApi = {
   async payableAging(): Promise<AgingItem[]> {
     const res: any = await get('/admin/receivables/payables/aging')
     const raw = res?.result ?? res
-    const rows: any[] = raw?.list ?? raw ?? (Array.isArray(raw) ? raw : [])
+    const rows: any[] = Array.isArray(raw) ? raw : (raw?.list ?? raw?.records ?? [])
     return rows.map((r: any) => ({
       range: r.range ?? r.rangeLabel ?? '',
       amount: Number(r.amount ?? 0),

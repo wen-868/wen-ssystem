@@ -257,6 +257,7 @@
 
 <script setup lang="ts">
 import { scanCode } from '@/native/scan'
+import { findProductByBarcode } from '@/utils/barcode-lookup'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { dashboardApi, type SalesTrend } from '@/api/modules/dashboard'
 import { ordersApi, storeSaleBillsApi, type OrderInfo } from '@/api/modules/orders'
@@ -570,10 +571,8 @@ async function onScan() {
     const code = result?.code
     if (!code) return
     uni.showLoading({ title: '查询商品...' })
-    const res = await productsApi.list({ keyword: code, page: 1, pageSize: 10 })
+    const matched = await findProductByBarcode(code)
     uni.hideLoading()
-    const rows = res?.list ?? []
-    const matched = rows.find((p) => String(p.skuId) === code || (p.name || '').includes(code)) ?? rows[0]
     if (matched) {
       // QODER-26：商品列表是 SKU 粒度（matched.id = SKU 行主键），详情接口只认 SPU 主键
       if (matched.spuId > 0) {

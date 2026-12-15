@@ -50,7 +50,7 @@
           </view>
           <view class="employee-info">
             <text class="employee-name">{{ item.name }}</text>
-            <text class="employee-role">{{ item.roleName }} · {{ item.storeName }}</text>
+            <text class="employee-role">{{ employeeRoleLine(item) }}</text>
           </view>
           <view class="employee-status" :class="'status-' + item.status">
             <text class="status-text">{{ item.statusLabel }}</text>
@@ -110,6 +110,13 @@ const { errors, validate, clearError } = useFormValidation(searchForm, searchRul
 
 const employeeList = ref<Employee[]>([])
 const loading = ref(false)
+
+function employeeRoleLine(item: Employee): string {
+  const parts = [item.roleName, item.storeName].filter(Boolean)
+  if (parts.length) return parts.join(' · ')
+  if (item.username) return `账号 ${item.username}`
+  return '未分配岗位'
+}
 
 function onSearch() { loadEmployees() }
 function clearSearch() { searchForm.keyword = ''; loadEmployees() }

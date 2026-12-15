@@ -163,6 +163,12 @@ const LEGACY_KEEPS_TASK = /const task = uni\.request\(/.test(aiApiText)
 const ENTRY_PASSES_CANCEL = aiApiText.includes(
   'streamChatLegacy(params, handlers, controls.registerCancel)'
 )
+const LEGACY_ACCEPTS_2XX = /isAiHttpSuccess\(res\.statusCode\)/.test(aiApiText)
+const LEGACY_RESPONSE_TEXT = /responseType:\s*'text'/.test(aiApiText)
+const LEGACY_SSE_ACCEPT = /Accept:\s*'text\/event-stream'/.test(aiApiText)
+const MODEL_FALLBACK_INVALID = /id:\s*'default'|selectedModel\.value\s*=\s*'default'/.test(
+  aiChatLines.join('\n')
+)
 
 // ---- G9 typeof 平台探测红线自证 ----
 // 只拦**运行期**探测（`typeof uni.xxx !== 'undefined'` 之类用来掩盖平台错配的写法）；
@@ -237,6 +243,16 @@ describe('QODER-25 AI Chat 三端条件编译与自绘 tabBar 静态配对守卫
     expect(ENTRY_PASSES_CANCEL, 'ai.ts 的 streamChat 未把 registerCancel 透传给降级实现').toBe(true)
   })
 
+  it('G8b 非 H5 按 2xx 成功处理 SSE（201 不得误判失败）并声明文本/SSE 头', () => {
+    expect(LEGACY_ACCEPTS_2XX, 'ai.ts 的 App/小程序分支未按 2xx 判定成功（生产 SSE 返回 201）').toBe(true)
+    expect(LEGACY_RESPONSE_TEXT, 'ai.ts 的 App/小程序分支未显式使用 responseType=text').toBe(true)
+    expect(LEGACY_SSE_ACCEPT, 'ai.ts 的 SSE 请求未携带 Accept: text/event-stream').toBe(true)
+  })
+
+  it('G8c 模型列表失败不得注入伪模型 default', () => {
+    expect(MODEL_FALLBACK_INVALID, '模型列表失败仍注入了非法 default 模型').toBe(false)
+  })
+
   it('G9 未用 typeof 探测吞掉平台错配（红线自证）', () => {
     expect(TYPEOF_PROBES, `出现 typeof 平台探测：${fmt(TYPEOF_PROBES)}`).toEqual([])
   })
@@ -249,5 +265,62 @@ describe('QODER-25 AI Chat 三端条件编译与自绘 tabBar 静态配对守卫
       `getFileSystemManager 被包在非 H5 指令块内（App 端会一并落进小程序分支）：${fmt(FS_HITS)}`
     ).toEqual([])
     expect(aiChatLines.join('\n').includes('fetch(filePath)'), 'H5 读图分支（fetch）不应消失').toBe(true)
+  })
+})
+
+describe('移动端 AI HTTP/响应归一回归', () => {
+  it('2xx（含 201）为成功，非 2xx 均失败', async () => {
+    const ai = await import('../src/api/modules/ai')
+    expect(ai.isAiHttpSuccess(200)).toBe(true)
+    expect(ai.isAiHttpSuccess(201)).toBe(true)
+    expect(ai.isAiHttpSuccess(299)).toBe(true)
+    expect(ai.isAiHttpSuccess(199)).toBe(false)
+    expect(ai.isAiHttpSuccess(300)).toBe(false)
+    expect(ai.isAiHttpSuccess(401)).toBe(false)
+    expect(ai.isAiHttpSuccess(500)).toBe(false)
+  })
+
+  it('SSE 字符串原样解析，单条事件对象补成 data 行', async () => {
+    const ai = await import('../src/api/modules/ai')
+    const raw = 'data: {"type":"text","content":"真机"}\r\n\r\ndata: {"type":"done","conversationId":"c-1"}'
+    expect(ai.normalizeAiResponseText(raw)).toBe(raw)
+    expect(
+      ai.normalizeAiResponseText({ type: 'text', content: '真机' })
+    ).toBe('data: {"type":"text","content":"真机"}')
+    const texts: string[] = []
+    let done = ''
+    const count = ai.dispatchSseText(raw, {
+      onText: (c) => texts.push(c),
+      onToolStart: () => {},
+      onToolResult: () => {},
+      onDone: (id) => (done = id),
+      onError: () => {}
+    })
+    expect(count).toBe(2)
+    expect(texts).toEqual(['真机'])
+    expect(done).toBe('c-1')
+  })
+
+  it('模型选择只使用服务端真实模型，非法默认值回落到首项或空', async () => {
+    const ai = await import('../src/api/modules/ai')
+    const valid = ai.resolveAiModelSelection({
+      default: 'glm',
+      models: [
+        { value: 'glm', label: 'GLM', type: 'builtin' },
+        { value: 'deepseek', label: 'DeepSeek', type: 'builtin' }
+      ]
+    })
+    expect(valid.selected).toBe('glm')
+    expect(valid.models).toHaveLength(2)
+
+    const fallback = ai.resolveAiModelSelection({
+      default: 'not-exists',
+      models: [{ value: 'deepseek', label: 'DeepSeek', type: 'builtin' }]
+    })
+    expect(fallback.selected).toBe('deepseek')
+
+    const empty = ai.resolveAiModelSelection(null)
+    expect(empty.models).toEqual([])
+    expect(empty.selected).toBe('')
   })
 })

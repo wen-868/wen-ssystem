@@ -9,6 +9,13 @@ export interface OrderItem {
   bottleQty: number
   totalBottleQty: number
   quantity?: number
+  unit?: string
+  inputUnit?: string
+  inputQty?: number
+  factorSnapshot?: number
+  mainUnit?: string
+  mainFactor?: number
+  baseQty?: number
   unitPrice: number
   totalPrice?: number
   subtotalAmount: number
@@ -155,6 +162,13 @@ function mapOrderItem(it: any): OrderItem {
     bottleQty: Number(it.bottleQty ?? it.bottle_qty ?? quantity),
     totalBottleQty: Number(it.totalBottleQty ?? it.total_bottle_qty ?? quantity),
     quantity,
+    unit: it.unit,
+    inputUnit: it.inputUnit ?? it.input_unit,
+    inputQty: it.inputQty != null || it.input_qty != null ? Number(it.inputQty ?? it.input_qty) : undefined,
+    factorSnapshot: it.factorSnapshot != null || it.factor_snapshot != null ? Number(it.factorSnapshot ?? it.factor_snapshot) : undefined,
+    mainUnit: it.mainUnit ?? it.main_unit,
+    mainFactor: it.mainFactor != null || it.main_factor != null ? Number(it.mainFactor ?? it.main_factor) : undefined,
+    baseQty: it.baseQty != null || it.base_qty != null ? Number(it.baseQty ?? it.base_qty) : undefined,
     unitPrice: Number(it.unitPrice ?? it.unit_price ?? 0),
     totalPrice: totalPrice != null ? Number(totalPrice) : undefined,
     subtotalAmount: Number(

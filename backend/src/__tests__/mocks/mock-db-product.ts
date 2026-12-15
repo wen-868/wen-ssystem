@@ -136,6 +136,51 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
     return null;
   },
 
+  // 单据单位链查询（loadSkuUnitContexts）：t_product_sku LEFT JOIN t_product_sku_unit
+  (s, params) => {
+    if (s.includes("from t_product_sku s") && s.includes("left join t_product_sku_unit")) {
+      const ids = params.slice(0, -1).map(Number);
+      const rows: Row[] = [];
+      for (const skuId of ids) {
+        const product = state.products.find((p) => Number(p.skuId) === skuId);
+        if (!product) continue;
+        ensureMockBaseUnit(product);
+        const units = mockUnits
+          .filter((u) => Number(u.skuId) === skuId)
+          .sort((a, b) => Number(b.isBase) - Number(a.isBase) || Number(a.sortNo) - Number(b.sortNo));
+        if (units.length === 0) {
+          rows.push({
+            skuId,
+            skuName: product.skuName,
+            baseUnit: product.baseUnit ?? product.skuName,
+            boxUnit: product.boxUnit ?? null,
+            boxRatio: product.boxRatio ?? 1,
+            unitName: null,
+            ratio: null,
+            isBase: null,
+            sortNo: null,
+          });
+          continue;
+        }
+        for (const u of units) {
+          rows.push({
+            skuId,
+            skuName: product.skuName,
+            baseUnit: product.baseUnit ?? "瓶",
+            boxUnit: product.boxUnit ?? "箱",
+            boxRatio: product.boxRatio ?? 1,
+            unitName: u.unitName,
+            ratio: u.ratio,
+            isBase: u.isBase,
+            sortNo: u.sortNo,
+          });
+        }
+      }
+      return rows;
+    }
+    return null;
+  },
+
   // 商品单位详情（getProductDetail：按 sku_id IN (...) 查询）
   (s, params) => {
     if (s.includes("from t_product_sku_unit") && s.includes("sku_id in")) {
@@ -267,17 +312,24 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
   // product_sku join t_product_spu join t_product_price (product listing)
   (s, _params) => {
     if ((s.includes("from t_product_sku") || s.includes("from t_product_sku")) && (s.includes("join t_product_spu") || s.includes("join t_product_spu")) && (s.includes("join t_product_price") || s.includes("join t_product_price"))) {
-      // SQL 参数顺序：[storeId, tenantId, keyword, %kw%, %kw%, %kw%, barcode, barcode, (categoryId)]
-      const keyword = String(_params[2] ?? "");
-      const barcode = String(_params[6] ?? "");
-      const categoryId = Number(_params[8] ?? 0);
+      const lowerSql = s.toLowerCase();
+      const isNewSearch = lowerSql.includes("trim(coalesce(s.barcode") || lowerSql.includes("exists (");
+      // 新查询参数：[tenantId, 6×like, 6×kw, 2×like, pageSize, offset]
+      // 旧查询参数：[storeId, tenantId, keyword, %kw%, %kw%, %kw%, barcode, barcode, (categoryId)]
+      const keyword = isNewSearch ? String(_params[7] ?? "").trim() : String(_params[2] ?? "");
+      const barcode = isNewSearch ? "" : String(_params[6] ?? "");
+      const categoryId = isNewSearch ? 0 : Number(_params[8] ?? 0);
       return state.products
         .filter((product) => {
           if (categoryId && Number(product.categoryId) !== categoryId) return false;
           if (barcode) {
             if (String(product.barcode) !== barcode) return false;
           } else if (keyword) {
-            const haystack = `${product.name} ${product.skuName} ${product.skuCode} ${product.barcode}`.toLowerCase();
+            const unitBarcodes = mockUnits
+              .filter((u) => Number(u.skuId) === Number(product.skuId))
+              .map((u) => String(u.barcode ?? ""))
+              .join(" ");
+            const haystack = `${product.name} ${product.skuName} ${product.skuCode} ${product.barcode ?? ""} ${product.boxBarcode ?? ""} ${unitBarcodes}`.toLowerCase();
             if (!haystack.includes(keyword.toLowerCase())) return false;
           }
           return true;
@@ -386,9 +438,22 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
     return result();
   },
 
+  // product_sku_unit barcode 同步（改 SKU 主条码时同步基础单位行）
+  (s, params) => {
+    if (/^update t_product_sku_unit set barcode = \? where sku_id = \?/i.test(s)) {
+      const barcode = params[0] ?? null;
+      const skuId = Number(params[1]);
+      for (const u of mockUnits) {
+        if (Number(u.skuId) === skuId && Number(u.isBase) === 1) u.barcode = barcode;
+      }
+      return result();
+    }
+    return null;
+  },
+
   // product_sku UPDATE（追溯码开关 / 预警阈值 / SKU 档案）
   (s, params) => {
-    const matched = s.match(/^update t_product_sku set (.+) where id = \?/);
+    const matched = s.match(/^update t_product_sku set (.+) where id = \?(?: and tenant_id = \?)?/i);
     if (!matched) return null;
     const columnMap: Record<string, string> = {
       sku_name: "skuName",

@@ -2,6 +2,7 @@ import { query, queryOne, queryWithTenant, queryOneWithTenant, transaction } fro
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { makeBizNo } from "../../shared/id";
 import { bindTraceCodeOnInStock } from "../../shared/trace-code";
+import { attachUnitChainsToItems, getSkuUnitContext, loadSkuUnitContexts, resolveBaseUnitCost, resolveSkuLine } from "../../shared/unit-calc";
 
 // ==================== 类型定义 ====================
 
@@ -63,6 +64,12 @@ interface PurchaseInStockItemRow {
   productionDate: string | Date | null;
   expiryDate: string | Date | null;
   remark: string | null;
+  inputUnit?: string | null;
+  inputQty?: number | string | null;
+  factorSnapshot?: number | string | null;
+  mainUnit?: string | null;
+  mainFactor?: number | string | null;
+  baseQty?: number | string | null;
 }
 
 /** 采购入库单明细原始行 */
@@ -202,14 +209,17 @@ export async function getDetail(stockNo: string, tenantId: string) {
     [stockNo, tenantId]
   );
   if (!stock) throw Object.assign(new Error("入库单不存在"), { statusCode: 404 });
-  const items = await query<PurchaseInStockItemRawRow>(
+  const rawItems = await query<PurchaseInStockItemRawRow>(
     `SELECT id, sku_id AS skuId, sku_name AS skuName, box_qty AS boxQty, bottle_qty AS bottleQty,
             total_bottle_qty AS totalBottleQty, unit_price AS unitPrice, tax_rate AS taxRate,
             subtotal_amount AS subtotalAmount, tax_amount AS taxAmount, total_amount AS totalAmount,
+            input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+            main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty,
             batch_no AS batchNo, production_date AS productionDate, expiry_date AS expiryDate, remark
      FROM t_purchase_in_stock_item WHERE stock_no = ? ORDER BY id ASC`,
     [stockNo]
   );
+  const items = await attachUnitChainsToItems(rawItems as any[], tenantId);
   return { ...stock, items };
 }
 
@@ -218,6 +228,7 @@ export async function create(body: {
   store_id: number; remark?: string;
   items: Array<{
     sku_id: number; sku_name: string; box_qty?: number; bottle_qty?: number;
+    input_unit?: string; input_qty?: number; inputUnit?: string; inputQty?: number;
     unit_price: number; tax_rate?: number; batch_no?: string; production_date?: string;
     expiry_date?: string; remark?: string;
   }>;
@@ -226,26 +237,37 @@ export async function create(body: {
   let goodsAmount = 0;
   let taxAmount = 0;
 
-  // 读取各 SKU 箱瓶比（box_ratio），避免硬编码 12 导致数量计算错误
-  const skuIds = body.items.map((i) => i.sku_id);
-  const skuRows = skuIds.length > 0
-    ? await queryWithTenant<{ id: number | string; box_ratio: number | string | null }>(
-        `SELECT id, box_ratio FROM t_product_sku WHERE id IN (${skuIds.map(() => "?").join(",")}) AND tenant_id = ?`,
-        [...skuIds, tenantId],
-        tenantId
-      )
-    : [];
-  const boxRatioMap = new Map((skuRows ?? []).map((r) => [Number(r.id), Number(r.box_ratio) || 1]));
+  const unitContexts = await loadSkuUnitContexts(body.items.map((i) => i.sku_id), tenantId);
 
   const itemsWithAmount = body.items.map(item => {
-    const boxRatio = boxRatioMap.get(Number(item.sku_id)) || 1;
-    const totalBottleQty = (item.box_qty || 0) * boxRatio + (item.bottle_qty || 0);
-    const subtotalAmount = totalBottleQty * item.unit_price;
+    const unitCtx = getSkuUnitContext(unitContexts, item.sku_id);
+    const resolved = resolveSkuLine(unitCtx, {
+      inputUnit: item.input_unit ?? item.inputUnit,
+      inputQty: item.input_qty ?? item.inputQty,
+      boxQty: item.box_qty,
+      bottleQty: item.bottle_qty,
+    }, item.unit_price);
+    const totalBottleQty = resolved.baseQty;
+    const subtotalAmount = resolved.amount;
     const itemTaxAmount = subtotalAmount * (item.tax_rate || 0);
     const totalAmount = subtotalAmount + itemTaxAmount;
     goodsAmount += subtotalAmount;
     taxAmount += itemTaxAmount;
-    return { ...item, total_bottle_qty: totalBottleQty, subtotal_amount: subtotalAmount, tax_amount: itemTaxAmount, total_amount: totalAmount };
+    return {
+      ...item,
+      box_qty: 0,
+      bottle_qty: resolved.baseQty,
+      total_bottle_qty: totalBottleQty,
+      input_unit: resolved.inputUnit,
+      input_qty: resolved.inputQty,
+      factor_snapshot: resolved.inputFactor,
+      main_unit: resolved.mainUnit,
+      main_factor: resolved.mainFactor,
+      base_qty: resolved.baseQty,
+      subtotal_amount: subtotalAmount,
+      tax_amount: itemTaxAmount,
+      total_amount: totalAmount,
+    };
   });
 
   const totalAmount = goodsAmount + taxAmount;
@@ -261,11 +283,14 @@ export async function create(body: {
     for (const item of itemsWithAmount) {
       await conn.query(
         `INSERT INTO t_purchase_in_stock_item (stock_no, sku_id, sku_name, box_qty, bottle_qty, total_bottle_qty,
-          unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, batch_no, production_date, expiry_date, remark, tenant_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, batch_no, production_date, expiry_date, remark,
+          input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [stockNo, item.sku_id, item.sku_name, item.box_qty || 0, item.bottle_qty || 0, item.total_bottle_qty,
           item.unit_price, item.tax_rate || 0, item.subtotal_amount, item.tax_amount, item.total_amount,
           item.batch_no || null, item.production_date || null, item.expiry_date || null, item.remark || null,
+          item.input_unit ?? null, item.input_qty ?? item.bottle_qty ?? 0, item.factor_snapshot ?? 1,
+          item.main_unit ?? null, item.main_factor ?? 1, item.base_qty ?? item.total_bottle_qty,
           tenantId]
       );
     }
@@ -289,8 +314,10 @@ export async function approve(stockNo: string, tenantId: string, userId: number,
   await transaction(async (conn) => {
     await conn.query("UPDATE t_purchase_in_stock SET stock_status = 'COMPLETED', auditor_id = ?, audited_at = NOW() WHERE stock_no = ? AND tenant_id = ?", [userId, stockNo, tenantId]);
     const [itemRows] = await conn.query("SELECT sku_id, total_bottle_qty, unit_price, batch_no, production_date, expiry_date FROM t_purchase_in_stock_item WHERE stock_no = ?", [stockNo]);
+    const approveRows = (itemRows as ApproveItemRow[]) || [];
+    const unitContexts = await loadSkuUnitContexts(approveRows.map((i) => Number(i.sku_id)), tenantId);
 
-    for (const item of (itemRows as ApproveItemRow[])) {
+    for (const item of approveRows) {
       // 更新移动加权平均成本（R72-05：采购入库接入 cost_price）
       const costRows = (await conn.query(
         "SELECT cost_price FROM t_product_sku WHERE id = ? AND tenant_id = ?",
@@ -303,7 +330,9 @@ export async function approve(stockNo: string, tenantId: string, userId: number,
       const existingCost = Number(costRows?.[0]?.cost_price ?? 0);
       const existingQty = Math.max(Number(totalInvRows?.[0]?.total ?? 0) - Number(item.total_bottle_qty), 0);
       const inQty = Number(item.total_bottle_qty);
-      const inUnitPrice = Number(item.unit_price ?? 0);
+      const unitCtx = getSkuUnitContext(unitContexts, Number(item.sku_id));
+      // 入库单 unit_price 是主单位价，库存成本必须换算到基准单位成本（如 50元/盒 ÷ 10支/盒 = 5元/支）
+      const inUnitPrice = resolveBaseUnitCost(unitCtx, Number(item.unit_price ?? 0));
       const totalQty = existingQty + inQty;
       const newCost = totalQty > 0
         ? Math.round((existingQty * existingCost + inQty * inUnitPrice) / totalQty * 100) / 100
@@ -381,6 +410,8 @@ export async function purchaseInStock(id: number, params: {
     skuName: string;
     boxQty: number;
     bottleQty: number;
+    inputUnit?: string;
+    inputQty?: number;
     totalBottleQty: number;
     unitPrice: number;
     taxRate: number;
@@ -406,13 +437,31 @@ export async function purchaseInStock(id: number, params: {
     throw Object.assign(new Error("当前状态不允许入库"), { statusCode: 400 });
   }
 
+  const unitContexts = await loadSkuUnitContexts(items.map((i) => i.skuId), params.tenantId);
+  const resolvedItems = items.map((item) => {
+    const unitCtx = getSkuUnitContext(unitContexts, item.skuId);
+    const resolved = resolveSkuLine(unitCtx, item, item.unitPrice);
+    return {
+      ...item,
+      totalBottleQty: resolved.baseQty,
+      unitPrice: item.unitPrice,
+      subtotalAmount: resolved.amount,
+      inputUnit: resolved.inputUnit,
+      inputQty: resolved.inputQty,
+      factorSnapshot: resolved.inputFactor,
+      mainUnit: resolved.mainUnit,
+      mainFactor: resolved.mainFactor,
+      baseQty: resolved.baseQty,
+    };
+  });
+
   const result = await transaction(async (conn) => {
     const stockNo = makeBizNo("CGRK");
     let goodsAmount = 0;
     let taxAmount = 0;
 
-    for (const item of items) {
-      const subtotal = item.totalBottleQty * item.unitPrice;
+    for (const item of resolvedItems) {
+      const subtotal = item.subtotalAmount;
       const tax = subtotal * (item.taxRate || 0);
       goodsAmount += subtotal;
       taxAmount += tax;
@@ -427,18 +476,21 @@ export async function purchaseInStock(id: number, params: {
         goodsAmount, taxAmount, totalAmount, operatorId, remark ?? null, tenantId]
     );
 
-    for (const item of items) {
-      const subtotal = item.totalBottleQty * item.unitPrice;
+    for (const item of resolvedItems) {
+      const subtotal = item.subtotalAmount;
       const tax = subtotal * (item.taxRate || 0);
       const total = subtotal + tax;
       await conn.execute(
         `INSERT INTO t_purchase_in_stock_item (stock_no, sku_id, sku_name, box_qty, bottle_qty,
           total_bottle_qty, unit_price, tax_rate, subtotal_amount, tax_amount, total_amount,
-          batch_no, production_date, expiry_date, remark, tenant_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          batch_no, production_date, expiry_date, remark,
+          input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [stockNo, item.skuId, item.skuName, item.boxQty, item.bottleQty, item.totalBottleQty,
           item.unitPrice, item.taxRate, subtotal, tax, total,
           item.batchNo ?? null, item.productionDate ?? null, item.expiryDate ?? null, item.remark ?? null,
+          item.inputUnit ?? null, item.inputQty ?? item.bottleQty, item.factorSnapshot ?? 1,
+          item.mainUnit ?? null, item.mainFactor ?? 1, item.baseQty ?? item.totalBottleQty,
           tenantId]
       );
 
@@ -559,15 +611,18 @@ export async function getPurchaseInStockDetail(id: number, tenantId: string) {
   if (!stock) {
     throw Object.assign(new Error("入库单不存在"), { statusCode: 404 });
   }
-  const items = await query<PurchaseInStockItemRow>(
+  const rawItems = await query<PurchaseInStockItemRow>(
     `SELECT id, stock_no AS stockNo, sku_id AS skuId, sku_name AS skuName,
             box_qty AS boxQty, bottle_qty AS bottleQty, total_bottle_qty AS totalBottleQty,
             unit_price AS unitPrice, tax_rate AS taxRate,
             subtotal_amount AS subtotalAmount, tax_amount AS taxAmount, total_amount AS totalAmount,
+            input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+            main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty,
             batch_no AS batchNo, production_date AS productionDate, expiry_date AS expiryDate,
             remark
      FROM t_purchase_in_stock_item WHERE stock_no = ?`,
     [stock.stockNo]
   );
+  const items = await attachUnitChainsToItems(rawItems as any[], tenantId);
   return { ...stock, items };
 }

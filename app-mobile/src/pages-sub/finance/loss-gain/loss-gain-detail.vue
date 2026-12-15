@@ -302,8 +302,8 @@ onLoad((options: any) => {
 .goods-header { margin-bottom: 16rpx; }
 .goods-name { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 .goods-body { display: flex; gap: $uni-spacing-base; }
-.goods-info { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.goods-info-label { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; margin-bottom: $uni-spacing-xs; }
+.goods-info { flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; justify-content: center; gap: 8rpx; }
+.goods-info-label { flex-shrink: 0; font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; margin-bottom: 0; }
 .goods-info-value { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 
 .text-danger { color: $uni-color-error; }

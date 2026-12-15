@@ -1,6 +1,6 @@
 {
   "name": "zhixiang-app-mobile",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "智享全链管理系统 - 移动端APP（uni-app混合方案）",
   "scripts": {
     "dev:app": "uni -p app",
@@ -29,7 +29,8 @@
     "@dcloudio/uni-mp-weixin": "3.0.0-5020620260917001",
     "@dcloudio/uni-ui": "^1.5.7",
     "pinia": "^2.1.7",
-    "vue": "3.4.21"
+    "vue": "3.4.21",
+    "@zhixiang/calc": "1.0.0"
   },
   "devDependencies": {
     "@dcloudio/types": "^3.4.8",

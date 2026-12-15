@@ -1,3 +1,4 @@
+import { isValidBaseFactor, normalizeBaseFactor } from "@zhixiang/calc";
 import { queryWithTenant, queryOneWithTenant, transaction } from "../../shared/db";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import logger from "../../shared/logger";
@@ -248,6 +249,78 @@ interface ProductPriceRow {
   [key: string]: unknown;
 }
 
+/** 扫码条码归一：去空白；UPC-A(12位) 与 EAN-13(前置0) 互为等价候选 */
+export function normalizeBarcodeCandidates(raw: unknown): string[] {
+  const base = String(raw ?? "").replace(/\s+/g, "").trim();
+  if (!base) return [];
+  const list = [base];
+  if (/^\d{12}$/.test(base)) list.push(`0${base}`);
+  if (/^0\d{12}$/.test(base)) list.push(base.slice(1));
+  return [...new Set(list)];
+}
+
+/**
+ * 扫码精确查询当前租户商品（SKU 粒度）。
+ * 仅接受主条码 / 箱条码 / 单位条码字段的精确匹配（含 UPC-A/EAN-13 互认）；
+ * 名称、SKU 编码包含数字不参与匹配；多条 SKU 精确冲突时 fail-closed 返回 null。
+ */
+export async function findProductByExactBarcode(rawBarcode: string, tenantId: string) {
+  const candidates = normalizeBarcodeCandidates(rawBarcode);
+  if (candidates.length === 0) return null;
+  const placeholders = candidates.map(() => "?").join(",");
+  const matchRows = await queryWithTenant<{ skuId: number | string }>(
+    `SELECT DISTINCT s.id AS skuId
+     FROM t_product_sku s
+     JOIN t_product_spu p ON p.id = s.spu_id
+     WHERE p.tenant_id = ? AND (
+       TRIM(COALESCE(s.barcode, '')) IN (${placeholders})
+       OR TRIM(COALESCE(s.box_barcode, '')) IN (${placeholders})
+       OR EXISTS (
+         SELECT 1 FROM t_product_sku_unit bu
+         WHERE bu.sku_id = s.id AND bu.tenant_id = s.tenant_id AND bu.status = 1
+           AND TRIM(COALESCE(bu.barcode, '')) IN (${placeholders})
+       )
+     )
+     LIMIT 2`,
+    [tenantId, ...candidates, ...candidates, ...candidates],
+    tenantId
+  );
+  const matched = Array.isArray(matchRows) ? matchRows : [];
+  if (matched.length !== 1) return null;
+  const skuId = Number(matched[0]?.skuId);
+  if (!Number.isFinite(skuId) || skuId <= 0) return null;
+  const rows = await queryWithTenant<ProductListRow>(
+    `SELECT p.id AS spuId, p.spu_code AS spuCode, p.name, p.category_id AS categoryId,
+            pc.name AS categoryName, pc.allow_online_sale AS allowOnlineSale,
+            p.brand_id AS brandId, b.name AS brandName, p.unit, p.specs,
+            p.alcohol_content AS alcoholContent, p.origin, p.main_image AS mainImage,
+            p.image_urls AS imageUrls, p.detail, p.sale_channels AS saleChannels,
+            p.sort_no AS sortNo, p.is_new AS isNew, p.is_recommend AS isRecommend,
+            p.description, p.marketing_tags AS marketingTags, p.status,
+            p.enabled, p.shelf_life_on AS shelfLifeOn, p.batch_on AS batchOn,
+            s.id AS skuId, s.sku_code AS skuCode, s.sku_name AS skuName, s.barcode, s.box_barcode AS boxBarcode,
+            s.volume, s.packaging, s.base_unit AS baseUnit, s.box_unit AS boxUnit,
+            s.box_ratio AS boxRatio, s.temperature, s.trace_enabled AS traceEnabled,
+            s.warning_threshold AS warningThreshold,
+            pp.retail_price AS retailPrice, pp.wholesale_price AS wholesalePrice,
+            pp.cost_price AS costPrice, pp.miniapp_price AS miniappPrice,
+            pp.store_price AS storePrice,
+            COALESCE(ib.available_qty, 0) AS availableQty
+     FROM t_product_sku s
+     JOIN t_product_spu p ON p.id = s.spu_id
+     JOIN t_product_price pp ON pp.sku_id = s.id
+     LEFT JOIN t_product_category pc ON pc.id = p.category_id
+     LEFT JOIN t_brand b ON b.id = p.brand_id
+     LEFT JOIN t_inventory_balance ib ON ib.sku_id = s.id AND ib.stock_type = 'OFFLINE'
+     WHERE s.id = ? AND p.tenant_id = ?
+     LIMIT 1`,
+    [skuId, tenantId],
+    tenantId
+  );
+  const list = Array.isArray(rows) ? rows : [];
+  return list[0] ?? null;
+}
+
 export async function listProducts(keyword: string, page: number, pageSize: number, tenantId: string) {
   // 有搜索关键词时不使用缓存
   if (keyword) {
@@ -278,9 +351,23 @@ export async function listProducts(keyword: string, page: number, pageSize: numb
        LEFT JOIN t_product_category pc ON pc.id = p.category_id
        LEFT JOIN t_brand b ON b.id = p.brand_id
        LEFT JOIN t_inventory_balance ib ON ib.sku_id = s.id AND ib.stock_type = 'OFFLINE'
-       WHERE p.tenant_id = ? AND (p.name LIKE ? OR s.sku_name LIKE ? OR s.sku_code LIKE ? OR s.barcode LIKE ?)
+       WHERE p.tenant_id = ? AND (
+         p.name LIKE ? OR s.sku_name LIKE ? OR s.sku_code LIKE ?
+         OR TRIM(COALESCE(s.barcode, '')) LIKE ? OR TRIM(COALESCE(s.box_barcode, '')) LIKE ?
+         OR EXISTS (
+           SELECT 1 FROM t_product_sku_unit bu
+           WHERE bu.sku_id = s.id AND bu.tenant_id = s.tenant_id AND bu.status = 1
+             AND TRIM(COALESCE(bu.barcode, '')) LIKE ?
+         )
+       )
        ORDER BY CASE
-         WHEN s.barcode = ? THEN 0
+         WHEN TRIM(COALESCE(s.barcode, '')) = ? THEN 0
+         WHEN TRIM(COALESCE(s.box_barcode, '')) = ? THEN 0
+         WHEN EXISTS (
+           SELECT 1 FROM t_product_sku_unit bu
+           WHERE bu.sku_id = s.id AND bu.tenant_id = s.tenant_id AND bu.status = 1
+             AND TRIM(COALESCE(bu.barcode, '')) = ?
+         ) THEN 0
          WHEN s.sku_code = ? THEN 1
          WHEN p.name = ? THEN 2
          WHEN s.sku_name = ? THEN 3
@@ -288,15 +375,23 @@ export async function listProducts(keyword: string, page: number, pageSize: numb
          WHEN s.sku_name LIKE ? THEN 5
          ELSE 6 END, p.id DESC, s.id DESC
        LIMIT ? OFFSET ?`,
-      [tenantId, like, like, like, like, kw, kw, kw, kw, like, like, pageSize, offset],
+      [tenantId, like, like, like, like, like, like, kw, kw, kw, kw, kw, kw, like, like, pageSize, offset],
       tenantId
     );
     const totalRow = await queryOneWithTenant<CountTotalRow>(
       `SELECT COUNT(*) AS total
        FROM t_product_sku s
        JOIN t_product_spu p ON p.id = s.spu_id
-       WHERE p.tenant_id = ? AND (p.name LIKE ? OR s.sku_name LIKE ? OR s.sku_code LIKE ? OR s.barcode LIKE ?)`,
-      [tenantId, like, like, like, like],
+       WHERE p.tenant_id = ? AND (
+         p.name LIKE ? OR s.sku_name LIKE ? OR s.sku_code LIKE ?
+         OR TRIM(COALESCE(s.barcode, '')) LIKE ? OR TRIM(COALESCE(s.box_barcode, '')) LIKE ?
+         OR EXISTS (
+           SELECT 1 FROM t_product_sku_unit bu
+           WHERE bu.sku_id = s.id AND bu.tenant_id = s.tenant_id AND bu.status = 1
+             AND TRIM(COALESCE(bu.barcode, '')) LIKE ?
+         )
+       )`,
+      [tenantId, like, like, like, like, like, like],
       tenantId
     );
     return { total: totalRow?.total ?? 0, page, pageSize, records };
@@ -408,7 +503,7 @@ export async function getProductDetail(spuId: number, tenantId: string) {
       sourceUnits.unshift({
         id: 0,
         skuId: s.id,
-        unitName: (s as any).baseUnit || "瓶",
+        unitName: (s as any).baseUnit || "单位",
         ratio: 1,
         barcode: (s as any).barcode ?? null,
         retailPrice: s.retailPrice,
@@ -419,17 +514,33 @@ export async function getProductDetail(spuId: number, tenantId: string) {
         sortNo: 0,
       });
     }
-    const units = sourceUnits.map((u) => {
-      if (u.isBase) {
-        // 基础单位价格以 SKU 价格（t_product_price）为准
+    // 商品所有单位动态规范为绝对基准因子（1 单位 = N 个最小基准单位），主单位(isBase)也可以是 N 倍
+    const rawFactors = sourceUnits.map((u) => {
+      const f = normalizeBaseFactor(u.ratio);
+      return f > 0 ? f : 1;
+    });
+    const minFactor = Math.min(...rawFactors);
+    const factors = rawFactors.map((f) => {
+      const scaled = f / minFactor;
+      const rounded = Math.round(scaled);
+      return Math.abs(scaled - rounded) < 1e-4 ? rounded : Math.round(scaled * 10000) / 10000;
+    });
+    const mainIndex = Math.max(0, sourceUnits.findIndex((u) => Number(u.isBase) === 1));
+    const mainFactor = factors[mainIndex] || 1;
+    const units = sourceUnits.map((u, idx) => {
+      const factor = factors[idx] || 1;
+      u.ratio = factor;
+      if (Number(u.isBase) === 1) {
+        // 主单位价以 SKU 价格（t_product_price）为准；主单位可为任意自定义单位
         u.retailPrice = s.retailPrice;
         u.wholesalePrice = s.wholesalePrice;
         u.storePrice = s.storePrice;
         u.miniappPrice = s.miniappPrice;
       } else {
-        const ratio = Number(u.ratio || 1);
+        // 辅单位价 = 主单位价 × (辅单位基准因子 ÷ 主单位基准因子)
+        const scale = factor / mainFactor;
         const derive = (v: number | string | null | undefined, base: number | string | null | undefined) =>
-          v === null || v === undefined ? Number(base || 0) * ratio : v;
+          v === null || v === undefined ? Number(base || 0) * scale : v;
         u.retailPrice = derive(u.retailPrice, s.retailPrice);
         u.wholesalePrice = derive(u.wholesalePrice, s.wholesalePrice);
         u.storePrice = derive(u.storePrice, s.storePrice);
@@ -650,17 +761,40 @@ export async function updateProduct(spuId: number, body: {
   if (body.shelfLifeOn !== undefined) { sets.push("shelf_life_on = ?"); params.push(body.shelfLifeOn ? 1 : 0); }
   if (body.batchOn !== undefined) { sets.push("batch_on = ?"); params.push(body.batchOn ? 1 : 0); }
   if (body.description !== undefined) { sets.push("description = ?"); params.push(body.description); }
-  if (sets.length === 0) { return { spuId }; }
-  sets.push("updated_at = NOW()");
-  params.push(spuId, tenantId);
-  await queryWithTenant(`UPDATE t_product_spu SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, params, tenantId);
+  const hasSkuPatch = body.barcode !== undefined || body.boxRatio !== undefined;
+  if (sets.length === 0 && !hasSkuPatch) { return { spuId }; }
+  if (sets.length > 0) {
+    sets.push("updated_at = NOW()");
+    params.push(spuId, tenantId);
+    await queryWithTenant(`UPDATE t_product_spu SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, params, tenantId);
+  }
 
   if (body.barcode !== undefined) {
-    await queryWithTenant("UPDATE t_product_sku SET barcode = ? WHERE spu_id = ? AND tenant_id = ?", [body.barcode, spuId, tenantId], tenantId);
+    // SPU 更新只带 spuId 时定位首个 SKU，避免 WHERE spu_id 批量改多个 SKU 触发条码唯一键冲突
+    const trimmedBarcode = body.barcode.trim() || null;
+    const targetSku = await queryOneWithTenant<{ id: number }>(
+      "SELECT id FROM t_product_sku WHERE spu_id = ? AND tenant_id = ? ORDER BY id ASC LIMIT 1",
+      [spuId, tenantId],
+      tenantId,
+    );
+    if (targetSku?.id) {
+      await queryWithTenant(
+        "UPDATE t_product_sku SET barcode = ?, updated_at = NOW() WHERE id = ? AND tenant_id = ?",
+        [trimmedBarcode, targetSku.id, tenantId],
+        tenantId,
+      );
+      // 基础单位行同步条码，避免商品详情/单位表仍显示旧条码
+      await queryWithTenant(
+        "UPDATE t_product_sku_unit SET barcode = ? WHERE sku_id = ? AND is_base = 1 AND tenant_id = ?",
+        [trimmedBarcode, targetSku.id, tenantId],
+        tenantId,
+      );
+    }
   }
   if (body.boxRatio !== undefined) {
     await queryWithTenant("UPDATE t_product_sku SET box_ratio = ? WHERE spu_id = ? AND tenant_id = ?", [body.boxRatio, spuId, tenantId], tenantId);
   }
+  if (sets.length === 0) return { spuId };
 
   const changedFields = detectChangedFields<Record<string, unknown>>(body, {
     name: existing.name,
@@ -866,13 +1000,18 @@ export async function updateSkuBarcode(
   const trimmed = (barcode || "").trim();
   try {
     const result = await queryWithTenant(
-      `UPDATE t_product_sku SET barcode = ?, updated_at = NOW() WHERE id = ?`,
-      [trimmed || null, skuId],
+      `UPDATE t_product_sku SET barcode = ?, updated_at = NOW() WHERE id = ? AND tenant_id = ?`,
+      [trimmed || null, skuId, tenantId],
       tenantId,
     );
     if ((result as { affectedRows?: number }).affectedRows === 0) {
       throw Object.assign(new Error("SKU 不存在"), { statusCode: 404 });
     }
+    await queryWithTenant(
+      `UPDATE t_product_sku_unit SET barcode = ? WHERE sku_id = ? AND is_base = 1 AND tenant_id = ?`,
+      [trimmed || null, skuId, tenantId],
+      tenantId,
+    );
     return { skuId, barcode: trimmed || null };
   } catch (e: any) {
     // 唯一键冲突：条码已存在
@@ -936,6 +1075,19 @@ export async function updateSku(
   return { skuId };
 }
 
+/** 校验单位换算因子：必须为正整数（1 单位 = N 个最小基准单位） */
+function parseUnitRatioInput(raw: unknown, fallback?: number): number {
+  const value = raw === undefined || raw === null || raw === "" ? fallback : Number(raw)
+  if (value === undefined) throw Object.assign(new Error("换算比例不能为空"), { statusCode: 400 });
+  if (!Number.isFinite(value) || value <= 0) {
+    throw Object.assign(new Error("换算比例必须大于 0"), { statusCode: 400 });
+  }
+  if (!isValidBaseFactor(value)) {
+    throw Object.assign(new Error("换算比例必须为正整数"), { statusCode: 400 });
+  }
+  return normalizeBaseFactor(value);
+}
+
 /** 同步 SKU 遗留字段（base_unit/box_unit/box_ratio/box_barcode），保证销售/库存旧流程可用 */
 async function syncSkuLegacyUnits(skuId: number, tenantId: string) {
   const units = await queryWithTenant<{ unit_name: string; ratio: number | string; barcode: string | null; is_base: number }>(
@@ -945,17 +1097,27 @@ async function syncSkuLegacyUnits(skuId: number, tenantId: string) {
     [skuId, tenantId],
     tenantId,
   );
-  const base = units.find((u) => u.is_base);
-  const firstNonBase = units.find((u) => !u.is_base);
+  const mainUnit = units.find((u) => u.is_base);
+  const allNormalized = units.map((u) => ({ ...u, factor: normalizeBaseFactor(u.ratio) }));
+  const positiveFactors = allNormalized.map((u) => u.factor).filter((f) => f > 0);
+  const minFactor = positiveFactors.length ? Math.min(...positiveFactors) : 1;
+  const normalized = allNormalized.map((u) => ({ ...u, factor: u.factor / minFactor }));
+  // 兼容列只保留最大组合单位（如 瓶→包→箱 时取箱的因子 24）
+  const boxUnit = normalized
+    .slice()
+    .sort((a, b) => b.factor - a.factor)[0];
+  const mainFactor = normalized.find((u) => u.is_base)?.factor || 1;
+  // 遗留口径：1 最大组合单位 = N 个 base_unit（通常 base_unit 即主单位），不能直接写绝对最小单位因子
+  const legacyBoxRatio = boxUnit && mainFactor > 0 ? boxUnit.factor / mainFactor : 1;
   await queryWithTenant(
     `UPDATE t_product_sku
      SET base_unit = ?, box_unit = ?, box_ratio = ?, box_barcode = ?
      WHERE id = ? AND tenant_id = ?`,
     [
-      base?.unit_name ?? "瓶",
-      firstNonBase?.unit_name ?? "箱",
-      Number(firstNonBase?.ratio ?? 1),
-      firstNonBase?.barcode ?? null,
+      mainUnit?.unit_name ?? "单位",
+      boxUnit?.unit_name ?? mainUnit?.unit_name ?? "单位",
+      legacyBoxRatio,
+      boxUnit?.barcode ?? null,
       skuId,
       tenantId,
     ],
@@ -1021,8 +1183,7 @@ export async function addSkuUnit(
   if (!sku) return null;
   const unitName = (body.unitName || "").trim();
   if (!unitName) throw Object.assign(new Error("单位名称不能为空"), { statusCode: 400 });
-  const ratio = Number(body.ratio ?? 1);
-  if (!(ratio > 0)) throw Object.assign(new Error("换算比例必须大于 0"), { statusCode: 400 });
+  const ratio = parseUnitRatioInput(body.ratio, 1);
   await ensureBaseSkuUnit(skuId, tenantId);
   try {
     const result = await queryWithTenant<{ insertId: number }>(
@@ -1078,8 +1239,7 @@ export async function updateSkuUnit(
     params.push(unitName);
   }
   if (body.ratio !== undefined) {
-    const ratio = Number(body.ratio);
-    if (!(ratio > 0)) throw Object.assign(new Error("换算比例必须大于 0"), { statusCode: 400 });
+    const ratio = parseUnitRatioInput(body.ratio);
     sets.push("ratio = ?");
     params.push(ratio);
   }

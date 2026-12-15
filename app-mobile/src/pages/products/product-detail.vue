@@ -96,7 +96,7 @@
                         </view>
                     </view>
                     <view class="f-row static" :class="{ 'f-row--active': dropOpen === 'unit' }" @tap="toggleDrop('unit')">
-                        <text class="f-label">基础单位</text>
+                        <text class="f-label">主单位</text>
                         <text class="f-value" :class="{ 'f-value--ph': !form.unit }">{{ form.unit || '请选择' }}</text>
                         <view class="f-arrow" :class="{ 'f-arrow--up': dropOpen === 'unit' }"></view>
                     </view>
@@ -254,8 +254,7 @@
                     </view>
                     <view class="f-row static">
                         <text class="f-label">当前库存</text>
-                        <text class="f-value f-value--mono">{{ stock }}</text>
-                        <text class="f-unit">{{ form.unit }}</text>
+                        <text class="f-value f-value--mono">{{ stockBreakdown }}</text>
                     </view>
                     <view class="f-row static">
                         <text class="f-label">预警阈值</text>
@@ -484,6 +483,7 @@ import {
   updateProduct,
   updateSkuPrice,
   updateSku,
+  updateSkuBarcode,
   addSkuUnit,
   updateSkuUnit,
   deleteSkuUnit,
@@ -497,6 +497,7 @@ import {
   type UnitItem,
 } from '@/api/modules/products'
 import { categoriesApi, type CategoryInfo } from '@/api/modules/categories'
+import { formatBaseQuantity, normalizeBaseFactor } from '@zhixiang/calc'
 import { PRODUCT_DETAIL_THUMB_COLORS } from '@/constants/colors'
 import { SYSTEM_PRICE_TYPES, type SystemPriceKey } from '@/constants/price-types'
 
@@ -652,7 +653,7 @@ function pickUnit(name: string) {
   unitCustom.value = ''
   dropOpen.value = ''
   markField('unit')
-  uni.showToast({ title: `基础单位已设为「${v}」`, icon: 'none' })
+  uni.showToast({ title: `主单位已设为「${v}」`, icon: 'none' })
 }
 
 function pickSpec(v: string) {
@@ -737,7 +738,7 @@ const priceRows = computed<Array<{ key: SystemPriceKey; label: string }>>(() =>
 // 辅单位列表（价格表辅列遍历用；units[0] 为基础单位，不生成辅列）
 const subUnits = computed(() => units.value.slice(1))
 // 表头单位列：已有单位数组直接用；新商品/后端未返回单位行时至少展示基础单位（默认瓶）
-const baseUnitName = computed(() => form.unit || sku.value?.baseUnit || '瓶')
+const baseUnitName = computed(() => form.unit || sku.value?.baseUnit || '')
 const priceUnits = computed(() => (
   units.value.length > 0
     ? units.value
@@ -754,6 +755,16 @@ const stockBadgeTxt = computed(() => {
   if (stock.value <= 0) return '已缺货'
   if (warningThreshold.value > 0 && stock.value <= warningThreshold.value) return '库存预警'
   return '库存充足'
+})
+
+/** 库存按商品主单位向下拆解显示：如 65 支、主单位盒 → 6盒5支 */
+const stockBreakdown = computed(() => {
+  const fallbackUnit = String(form.unit || sku.value?.baseUnit || '')
+  if (!units.value.length) return `${stock.value}${fallbackUnit}`
+  const mainName = String(units.value[0]?.unitName || fallbackUnit)
+  if (!mainName) return String(stock.value)
+  const text = formatBaseQuantity(stock.value, units.value as any, mainName)
+  return text || `${stock.value}${fallbackUnit}`
 })
 
 // 零售毛利 / 毛利率：原稿带 ¥ 前缀 + 百分比
@@ -937,21 +948,17 @@ function applyDetail(d: ProductDetail) {
   form.mainImage = d.mainImage || ''
   tags.value = Array.isArray(d.marketingTags) ? d.marketingTags : []
   // 深拷贝单位行：行内编辑直接改 units 元素，必须与 original 隔离，取消编辑才能回滚
-  // 派生 a/b 时把 ratio 还原成用户输入习惯的形式：1/r 为整数则 a=1/r, b=1（如 ratio=1/6 → 6 瓶 = 1 包）
+  // 标准口径：ratio = 1 单位等于多少个基准单位（baseFactor）；界面显示上一级到本级的关系 [a 上一级] = [b 本级]
   const rawUnits: any[] = (skuItem?.units || []).map(u => {
-    const r = Number(u.ratio) || 1
-    const inv = 1 / r
-    const useInverse = Math.abs(inv - Math.round(inv)) < 1e-9 && Math.round(inv) !== 1
-    const a = useInverse ? Math.round(inv) : 1
-    const b = useInverse ? 1 : Math.round(r * 10000) / 10000
-    return { ...u, a, b }
+    const factor = normalizeBaseFactor(u.ratio)
+    return { ...u, ratio: factor, a: 1, b: 1 }
   })
   const baseIdx = rawUnits.findIndex((u) => Number(u.isBase) === 1)
   if (baseIdx < 0) {
     // 历史/新建商品可能没有基础单位行：始终补齐基础单位列，保证单位表结构与保存下标稳定
     rawUnits.unshift({
       id: 0,
-      unitName: skuItem?.baseUnit || d.unit || form.unit || '瓶',
+      unitName: skuItem?.baseUnit || d.unit || form.unit || '',
       ratio: '1',
       barcode: skuItem?.barcode || '',
       retailPrice: skuItem?.retailPrice ?? '',
@@ -965,6 +972,23 @@ function applyDetail(d: ProductDetail) {
   } else if (baseIdx > 0) {
     const [baseUnit] = rawUnits.splice(baseIdx, 1)
     rawUnits.unshift(baseUnit)
+  }
+  for (let i = 1; i < rawUnits.length; i++) {
+    const prevFactor = normalizeBaseFactor(rawUnits[i - 1]?.ratio)
+    const curFactor = normalizeBaseFactor(rawUnits[i]?.ratio)
+    // 表达式 a 上一级 = b 本级：b/a = prevFactor / curFactor（1 主单位 = 多少个本级）
+    const prevInt = Math.round(prevFactor)
+    const curInt = Math.round(curFactor)
+    const isIntPair = Math.abs(prevFactor - prevInt) < 1e-6 && Math.abs(curFactor - curInt) < 1e-6 && prevInt > 0 && curInt > 0
+    if (isIntPair) {
+      let x = prevInt, y = curInt
+      while (y) { const t = x % y; x = y; y = t }
+      rawUnits[i].a = curInt / x
+      rawUnits[i].b = prevInt / x
+    } else {
+      rawUnits[i].a = 1
+      rawUnits[i].b = Math.round((prevFactor / curFactor) * 10000) / 10000
+    }
   }
   units.value = rawUnits as ProductDetail['skus'][0]['units']
   sku.value = skuItem || null
@@ -1094,7 +1118,6 @@ async function save() {
       // 品牌/分类按字符串名提交，后端 updateProduct 解析为对应 id（见 product.service.ts#updateProduct）
       brand: form.brandName.trim() || undefined,
       category: form.categoryName.trim() || undefined,
-      barcode: form.barcode.trim() || undefined,
       unit: form.unit.trim() || undefined,
       specs: form.specs.trim() || undefined,
       origin: form.origin.trim() || undefined,
@@ -1114,6 +1137,7 @@ async function save() {
       // 判据：只有该分支确有改动时才要求对应码（无改动不检查、也不发写请求）；
       //       有改动但无权限 ⇒ 中断并给出该动作的说明（不得用 goods:edit 一把大锁覆盖四条码）。
       const priceDirty = Object.keys(dirtyKeys).some((k) => k.startsWith('price:'))
+      const barcodeDirty = !!dirtyKeys['barcode'] || form.barcode.trim() !== (skuItem.barcode || '')
       const skuMetaDirty = !!(dirtyKeys['traceEnabled'] || dirtyKeys['warningThreshold'])
       const baseUnitRename = !!(dirtyKeys['unit'] && (() => {
         const b = units.value.find((u) => Number(u.isBase) === 1)
@@ -1124,7 +1148,7 @@ async function save() {
       const hasDelete = removedUnitIds.value.length > 0
 
       if (priceDirty && !gateOrHint(gateGoodsPrice)) return
-      if ((skuMetaDirty || baseUnitRename || unitRowEdits.size > 0) && !gateOrHint(gateGoodsEdit)) return
+      if ((barcodeDirty || skuMetaDirty || baseUnitRename || unitRowEdits.size > 0) && !gateOrHint(gateGoodsEdit)) return
       if (hasDelete && !gateOrHint(gateGoodsDelete)) return
       if (newUnitRows > 0 && !gateOrHint(gateGoodsCreate)) return
 
@@ -1144,6 +1168,10 @@ async function save() {
           traceEnabled: traceEnabled.value,
           warningThreshold: warningThreshold.value,
         })
+      }
+      // 商品条码：PUT /admin/products/skus/:skuId/barcode（SKU 维度，goods:edit）
+      if (barcodeDirty) {
+        await updateSkuBarcode(Number(skuItem.id), form.barcode.trim())
       }
       // 基础单位改名：PUT /admin/products/skus/:skuId/units/:unitId（goods:edit，:71）
       if (baseUnitRename) {
@@ -1324,18 +1352,19 @@ function closeScanner() {
 
 function applyScanned(type: 'base' | 'unit', index: number, code: string) {
   closeScanner()
-  if (!code) return
+  const scanned = String(code || '').trim()
+  if (!scanned) return
   if (type === 'unit') {
     const u = units.value[index]
     if (!u) return
-    u.barcode = code
-    unitEdits[index] = { ...(unitEdits[index] || {}), barcode: code }
+    u.barcode = scanned
+    unitEdits[index] = { ...(unitEdits[index] || {}), barcode: scanned }
     markField(`unit:${index}:barcode`)
-    uni.showToast({ title: `已录入「${u.unitName || '辅单位'}」条码 ${code}`, icon: 'none' })
+    uni.showToast({ title: `已录入「${u.unitName || '辅单位'}」条码 ${scanned}`, icon: 'none' })
   } else {
-    form.barcode = code
+    form.barcode = scanned
     markField('barcode')
-    uni.showToast({ title: `已录入商品条码 ${code}`, icon: 'none' })
+    uni.showToast({ title: `已录入商品条码 ${scanned}`, icon: 'none' })
   }
 }
 
@@ -1431,14 +1460,33 @@ function abValue(i: number, side: 'a' | 'b'): string {
   if (v !== undefined && v !== null && v !== '') return String(v)
   return side === 'a' ? '1' : String(Number(u.ratio) || 1)
 }
-/** 链式换算系数：1 个基础单位 = f 个 units[i]（f = ∏ b_j/a_j） */
+/** 1 个主单位 = f 个 units[i]（f = ∏ b_j/a_j；如 1包=6瓶 → 瓶 f=6） */
 function unitFactor(i: number): number {
   let f = 1
   for (let j = 1; j <= i; j++) {
     const { a, b } = unitAb(j)
-    f *= b / a
+    if (a > 0 && b > 0) f *= b / a
   }
   return f
+}
+
+/** 任意自定义单位链：取相对主单位最多的那个单位作为最小基准单位，换算成绝对基准因子 */
+function unitAbsoluteFactor(i: number): number {
+  const rels = units.value.map((_, idx) => { const f = unitFactor(idx); return f > 0 ? f : 1 })
+  const maxRel = rels.reduce((m, f) => Math.max(m, f), 1)
+  const rel = rels[i] || 1
+  const abs = maxRel / rel
+  return Math.abs(abs - Math.round(abs)) < 1e-4 ? Math.round(abs) : Math.round(abs * 10000) / 10000
+}
+
+/** 把 a/b 变化同步为所有单位的绝对 ratio（1 单位 = N 基准单位）并标记待保存 */
+function recalcUnitRatios() {
+  for (let j = 0; j < units.value.length; j++) {
+    const u = units.value[j] as any
+    const ratio = unitAbsoluteFactor(j)
+    u.ratio = ratio
+    if (u.id) unitEdits[j] = { ...(unitEdits[j] || {}), ratio }
+  }
 }
 
 /** 双向比值输入：a/b 任一改动 → ratio = b/a 落到后端契约，并重算第 i 级及其后代的辅单位价格 */
@@ -1449,15 +1497,12 @@ function onSubRatio(i: number, side: 'a' | 'b', e: any) {
   const raw = e?.detail?.value ?? ''
   const n = Number(raw)
   u[side] = raw === '' || !isFinite(n) ? '' : String(n)
-  const { a, b } = unitAb(i)
-  const ratio = b / a
-  ;(u as any).ratio = ratio
-  unitEdits[i] = { ...(unitEdits[i] || {}), ratio }
+  recalcUnitRatios()
   markField(`unit:${i}:ratio`)
   // 换算率变化后派生关系整体改变，进货价手改暂存作废
   Object.keys(unitCostManual.value).forEach(k => delete unitCostManual.value[Number(k)])
   // 换算率变化 → 该级及其后各级价格按新系数重算（基础价未填时保留原值）
-  for (let j = i; j < units.value.length; j++) {
+  for (let j = 1; j < units.value.length; j++) {
     const f = unitFactor(j)
     if (!f) continue
     UNIT_PRICE_KEYS.forEach((k) => {
@@ -1523,7 +1568,7 @@ function onUnitCostInput(si: number, e: any) {
   const val = parseFloat(v)
   if (!isFinite(val)) return
   const f = unitFactor(i) || 1
-  ;(priceForm as any).costPrice = (Math.round(val * f * 100) / 100).toFixed(2)
+  ;(priceForm as any).costPrice = (Math.round((val * f) * 100) / 100).toFixed(2)
   markField('price:costPrice')
   Object.keys(unitCostManual.value).forEach(k => {
     if (Number(k) !== i) delete unitCostManual.value[Number(k)]
@@ -1542,7 +1587,7 @@ function onUnitPrice(i: number, key: string, e: any) {
   const val = parseFloat(v)
   if (!isFinite(val)) return
   const fEdit = unitFactor(i) || 1
-  const base = Math.round(val * fEdit * 100) / 100
+  const base = Math.round((val * fEdit) * 100) / 100
   // 反推并回写基础单位价
   priceForm[key as keyof typeof priceForm] = base.toFixed(2)
   markField('price:' + key)
@@ -1596,13 +1641,14 @@ function addUnitByName(name: string) {
   if (!editable.value) { needEdit(); return }
   const idx = units.value.length
   // 新行 id=0 表示"本地新增、待保存落库"；价格 = 基础价 ÷ 上一级换算系数（初始 ratio=1 与上一级同价）
-  const f = unitFactor(idx - 1)
+  const prevFactor = unitFactor(idx - 1)
   const pf: Record<string, string> = {}
   UNIT_PRICE_KEYS.forEach((k) => {
     const base = Number(priceForm[k as keyof typeof priceForm])
-    pf[k] = isFinite(base) && f ? (Math.round((base / f) * 100) / 100).toFixed(2) : ''
+    pf[k] = isFinite(base) && prevFactor ? (Math.round((base / prevFactor) * 100) / 100).toFixed(2) : ''
   })
   units.value.push({ id: 0, unitName: nm, ratio: 1, barcode: '', isBase: 0, a: 1, b: 1 } as any)
+  recalcUnitRatios()
   unitPriceForm.value[idx] = pf
   markField(`unit:add:${idx}`)
   unitPicker.value = false
@@ -1631,10 +1677,19 @@ function removeUnit(i: number) {
   // 链合并（原稿）：被删单位的 a/b 乘进下一级，整链折算不变；价格按新系数重算
   const next = units.value[i] as any
   if (next && nab) {
-    next.a = removedAb.a * nab.a
-    next.b = removedAb.b * nab.b
-    next.ratio = next.b / next.a
-    unitEdits[i] = { ...(unitEdits[i] || {}), ratio: next.ratio }
+    const ra = removedAb.a * nab.a
+    const rb = removedAb.b * nab.b
+    const ria = Math.round(ra), rib = Math.round(rb)
+    if (Math.abs(ra - ria) < 1e-6 && Math.abs(rb - rib) < 1e-6 && ria > 0 && rib > 0) {
+      let x = ria, y = rib
+      while (y) { const t = x % y; x = y; y = t }
+      next.a = ria / x
+      next.b = rib / x
+    } else {
+      next.a = ra
+      next.b = rb
+    }
+    recalcUnitRatios()
     markField(`unit:${i}:ratio`)
   }
   markField(`unit:del:${u.id || u.unitName || 'x'}`)

@@ -174,6 +174,12 @@ export const queryHandlers: Array<(s: string, params: unknown[]) => Row[] | null
         taxAmount: i.tax_amount,
         totalAmount: i.total_amount,
         inStockedQty: i.in_stocked_qty || 0,
+        inputUnit: i.input_unit ?? null,
+        inputQty: i.input_qty ?? null,
+        factorSnapshot: i.factor_snapshot ?? null,
+        mainUnit: i.main_unit ?? null,
+        mainFactor: i.main_factor ?? null,
+        baseQty: i.base_qty ?? null,
       }));
     }
     return null;
@@ -927,6 +933,18 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
         total_amount: params[11],
         remark: params[12],
         in_stocked_qty: 0,
+        input_unit: params[13],
+        inputUnit: params[13],
+        input_qty: params[14],
+        inputQty: params[14],
+        factor_snapshot: params[15],
+        factorSnapshot: params[15],
+        main_unit: params[16],
+        mainUnit: params[16],
+        main_factor: params[17],
+        mainFactor: params[17],
+        base_qty: params[18],
+        baseQty: params[18],
       });
       return result();
     }
@@ -1075,6 +1093,18 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
         production_date: params[12],
         expiry_date: params[13],
         remark: params[14],
+        input_unit: params[15],
+        inputUnit: params[15],
+        input_qty: params[16],
+        inputQty: params[16],
+        factor_snapshot: params[17],
+        factorSnapshot: params[17],
+        main_unit: params[18],
+        mainUnit: params[18],
+        main_factor: params[19],
+        mainFactor: params[19],
+        base_qty: params[20],
+        baseQty: params[20],
       });
       return result();
     }
@@ -1151,6 +1181,18 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
         tax_amount: params[9],
         total_amount: params[10],
         reason: params[11],
+        input_unit: params[12],
+        inputUnit: params[12],
+        input_qty: params[13],
+        inputQty: params[13],
+        factor_snapshot: params[14],
+        factorSnapshot: params[14],
+        main_unit: params[15],
+        mainUnit: params[15],
+        main_factor: params[16],
+        mainFactor: params[16],
+        base_qty: params[17],
+        baseQty: params[17],
       });
       return result();
     }
@@ -1225,6 +1267,18 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
         unit_price: params[6],
         subtotal_amount: params[7],
         reason: params[8],
+        input_unit: params[9],
+        inputUnit: params[9],
+        input_qty: params[10],
+        inputQty: params[10],
+        factor_snapshot: params[11],
+        factorSnapshot: params[11],
+        main_unit: params[12],
+        mainUnit: params[12],
+        main_factor: params[13],
+        mainFactor: params[13],
+        base_qty: params[14],
+        baseQty: params[14],
         created_at: new Date().toISOString(),
       });
       return result();

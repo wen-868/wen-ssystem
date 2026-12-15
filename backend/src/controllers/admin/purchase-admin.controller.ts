@@ -11,7 +11,11 @@ const service = { ...purchaseOrderService, ...purchaseInStockService, ...purchas
 // ── Zod schemas ──
 const purchaseItemSchema = z.object({
   skuId: z.number().int().positive(),
-  quantity: z.number().positive(),
+  quantity: z.number().positive().optional(),
+  inputUnit: z.string().max(32).optional(),
+  inputQty: z.number().min(0).optional(),
+  boxQty: z.number().min(0).optional(),
+  bottleQty: z.number().min(0).optional(),
   unitPrice: z.number().min(0),
   remark: z.string().max(200).optional(),
 });
@@ -34,7 +38,13 @@ const purchaseInStockSchema = z.object({
   remark: z.string().max(500).optional(),
   items: z.array(z.object({
     skuId: z.number().int().positive(),
-    quantity: z.number().positive(),
+    quantity: z.number().positive().optional(),
+    inputUnit: z.string().max(32).optional(),
+    inputQty: z.number().min(0).optional(),
+    boxQty: z.number().min(0).optional(),
+    bottleQty: z.number().min(0).optional(),
+    unitPrice: z.number().min(0).optional(),
+    taxRate: z.number().min(0).max(1).optional(),
     batchNo: z.string().optional(),
     productionDate: z.string().optional(),
     expiryDate: z.string().optional(),
@@ -49,8 +59,13 @@ const purchaseReturnSchema = z.object({
   remark: z.string().max(500).optional(),
   items: z.array(z.object({
     skuId: z.number().int().positive(),
-    quantity: z.number().positive(),
+    quantity: z.number().positive().optional(),
+    inputUnit: z.string().max(32).optional(),
+    inputQty: z.number().min(0).optional(),
+    boxQty: z.number().min(0).optional(),
+    bottleQty: z.number().min(0).optional(),
     unitPrice: z.number().min(0),
+    taxRate: z.number().min(0).max(1).optional(),
     reason: z.string().max(200).optional(),
   })).min(1),
 });

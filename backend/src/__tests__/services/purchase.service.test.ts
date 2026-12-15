@@ -77,6 +77,7 @@ describe("purchase.service - 创建/修改/删除", () => {
   const item = { skuId: 1, skuName: "茅台", boxQty: 1, bottleQty: 0, unitPrice: 10, taxRate: 0.1 };
 
   it("createOrder 计算金额并落库", async () => {
+    mocks.queryWithTenant.mockResolvedValueOnce([{ id: 1, box_ratio: 12 }]);
     const res = await purchaseService.createOrder({ supplierId: 5, supplierName: "S", storeId: 2, items: [item] }, ctx);
     expect(res.purchaseNo).toBe("CGDD-TEST");
     expect(mocks.makeBizNo).toHaveBeenCalledWith("CGDD");

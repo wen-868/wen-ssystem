@@ -260,19 +260,24 @@ onMounted(() => {
 
 .info-item {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
   padding: $uni-spacing-sm;
   background: $uni-gray-50;
   border-radius: $uni-border-radius-xs;
 }
 
 .info-label {
+  flex-shrink: 0;
   font-size: $zx-font-caption;
   color: $uni-gray-400;
-  margin-bottom: $uni-spacing-xs;
 }
 
 .info-value {
+  min-width: 0;
+  text-align: right;
   font-size: $zx-font-body;
   font-weight: 600;
   color: $uni-gray-700;

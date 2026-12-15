@@ -132,8 +132,13 @@ export const useUserStore = defineStore('user', () => {
     // H5 直接回启动登录页，并标记 logout=1：跳过启动动画，直接展示登录表单
     window.location.replace('/static/zxql-startup-login.html?logout=1')
     // #endif
+    // #ifdef APP-PLUS
+    ;(uni as any).reLaunch({ url: '/pages/login/login?logout=1', noTransition: true })
+    // #endif
     // #ifndef H5
+    // #ifndef APP-PLUS
     ;(uni as any).reLaunch({ url: '/pages/login/login', noTransition: true })
+    // #endif
     // #endif
   }
 

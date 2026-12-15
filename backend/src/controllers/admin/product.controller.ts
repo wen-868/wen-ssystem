@@ -42,6 +42,13 @@ export const listProducts = asyncHandler(async (req, res) => {
   res.json(ok(result));
 });
 
+export const getProductByBarcode = asyncHandler(async (req, res) => {
+  const tenantId = req.tenantId!;
+  const barcode = getQueryString(req, "barcode");
+  const result = await productService.findProductByExactBarcode(barcode, tenantId);
+  res.json(ok(result));
+});
+
 export const getProductDetail = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId!;
   const result = await productService.getProductDetail(Number(req.params.spuId), tenantId);

@@ -10,7 +10,8 @@
     "website",
     "app-mobile",
     "miniapp",
-    "platform-miniapp"
+    "platform-miniapp",
+    "packages/*"
   ],
   "overrides": {
     "vue": "3.4.21",

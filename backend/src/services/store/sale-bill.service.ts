@@ -1,3 +1,4 @@
+import { attachUnitChainsToItems, getSkuUnitContext, loadSkuUnitContexts, resolveSkuLine } from "../../shared/unit-calc";
 import { queryWithTenant, queryOneWithTenant, transaction, pool } from "../../shared/db";
 import { makeBizNo, makeToken } from "../../shared/id";
 import { computeSellingPrice, getPriceType, type CustomerType } from "../../shared/fulfillment";
@@ -103,6 +104,12 @@ interface SaleBillItemRow {
   totalBottleQty: number;
   unitPrice: number;
   subtotalAmount: number;
+  inputUnit?: string | null;
+  inputQty?: number | string | null;
+  factorSnapshot?: number | string | null;
+  mainUnit?: string | null;
+  mainFactor?: number | string | null;
+  baseQty?: number | string | null;
 }
 
 /** 会员行 */
@@ -224,15 +231,18 @@ export async function getSaleBillDetail(billNo: string, tenantId: string) {
     tenantId
   );
   if (!bill) return null;
-  const items = await queryWithTenant<SaleBillItemRow>(
+  const rawItems = await queryWithTenant<SaleBillItemRow>(
     `SELECT sku_id AS skuId, sku_name AS skuName, sku_spec AS skuSpec, unit, barcode,
             box_qty AS boxQty, bottle_qty AS bottleQty, total_bottle_qty AS totalBottleQty,
             unit_price AS unitPrice, subtotal_amount AS subtotalAmount,
+            input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+            main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty,
             item_remark AS remark, item_discount AS itemDiscount, trace_codes AS traceCodes
      FROM t_sale_bill_item WHERE bill_no = ?`,
     [billNo],
     tenantId
   );
+  const items = await attachUnitChainsToItems(rawItems as any[], tenantId);
   return { ...bill, items };
 }
 
@@ -243,6 +253,8 @@ export async function createSaleBill(params: {
   dueDate?: string; items: Array<{
     skuId: number; boxQty: number; bottleQty: number;
     totalBottleQty: number; unitPrice?: number; priceType?: string;
+    inputUnit?: string; inputQty?: number;
+    mainUnit?: string; mainFactor?: number;
     spec?: string; unit?: string; barcode?: string;
     remark?: string; discount?: number; traceCodes?: string[];
   }>;
@@ -254,6 +266,8 @@ export async function createSaleBill(params: {
   const { tenantId, userId, storeId, customerId, customerName, customerMobile,
     discountAmount, roundingAmount, remark, internalRemark, saleType, dueDate, items,
     operatorId, operatorName, auditorId, auditorName, salesmanId, salesmanName } = params;
+  // 服务端按数据库完整单位链独立重算数量与金额，前端因子/快照仅作展示参考
+  const unitContexts = await loadSkuUnitContexts(items.map((it) => it.skuId), tenantId);
   return transaction(async (conn) => {
     const billNo = makeBizNo("XS");
     const member = customerId
@@ -264,6 +278,9 @@ export async function createSaleBill(params: {
       skuId: number; skuName: string; boxQty: number; bottleQty: number;
       totalBottleQty: number; unitPrice: number; priceType: string;
       subtotalAmount: number; skuSpec?: string | null; unit?: string | null;
+      mainUnit?: string; mainFactor?: number;
+      inputUnit?: string; inputQty?: number; factorSnapshot?: number; baseQty?: number;
+      units?: Array<{ name: string; baseFactor: number; isBase: boolean; isMain: boolean }>;
       barcode?: string | null; itemRemark?: string | null; itemDiscount?: number;
       traceCodes?: string[];
     }> = [];
@@ -281,18 +298,30 @@ export async function createSaleBill(params: {
       if (!price) throw new AppError(`SKU不存在：${item.skuId}`, 400);
       const customerType = member?.customer_type ?? "RETAIL";
       const computedPrice = item.unitPrice ?? computeSellingPrice(customerType as CustomerType, price.wholesale_price, price.store_price, price.retail_price);
-      const subtotal = computedPrice * item.totalBottleQty;
+      const unitCtx = getSkuUnitContext(unitContexts, item.skuId);
+      const resolved = resolveSkuLine(unitCtx, item, computedPrice);
+      const subtotal = resolved.amount;
       goodsAmount += subtotal;
       // 规格快照：净含量 + 包装（如 "500ml 瓶装"），前端传入优先
       const spec = item.spec || [price.volume, price.packaging].filter(Boolean).join(" ") || null;
       itemSnapshots.push({
         ...item,
         skuName: price.sku_name,
+        boxQty: 0,
+        bottleQty: resolved.baseQty,
+        totalBottleQty: resolved.baseQty,
         unitPrice: computedPrice,
         subtotalAmount: subtotal,
         priceType: item.priceType ?? getPriceType(customerType as CustomerType),
         skuSpec: spec,
-        unit: item.unit || price.base_unit || "瓶",
+        unit: resolved.mainUnit,
+        mainUnit: resolved.mainUnit,
+        mainFactor: resolved.mainFactor,
+        inputUnit: resolved.inputUnit,
+        inputQty: resolved.inputQty,
+        factorSnapshot: resolved.inputFactor,
+        baseQty: resolved.baseQty,
+        units: unitCtx.units.map((u) => ({ name: u.name, baseFactor: u.baseFactor, isBase: !!u.isBase, isMain: !!u.isMain })),
         barcode: item.barcode || price.barcode || null,
         itemRemark: item.remark || null,
         itemDiscount: item.discount ?? 0,
@@ -317,12 +346,19 @@ export async function createSaleBill(params: {
       await conn.execute(
         `INSERT INTO t_sale_bill_item (bill_no, sku_id, sku_name, sku_spec, unit, barcode,
                 box_qty, bottle_qty, total_bottle_qty, unit_price, price_type, subtotal_amount,
-                item_remark, item_discount, trace_codes, tenant_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                item_remark, item_discount, trace_codes,
+                input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [billNo, item.skuId, item.skuName, item.skuSpec ?? null, item.unit ?? "瓶", item.barcode ?? null,
          item.boxQty, item.bottleQty, item.totalBottleQty, item.unitPrice, item.priceType, item.subtotalAmount,
          item.itemRemark ?? null, item.itemDiscount ?? 0,
          item.traceCodes && item.traceCodes.length > 0 ? JSON.stringify(item.traceCodes) : null,
+         item.inputUnit ?? item.unit ?? null,
+         item.inputQty ?? item.bottleQty ?? 0,
+         item.factorSnapshot ?? 1,
+         item.mainUnit ?? item.unit ?? null,
+         item.mainFactor ?? 1,
+         item.baseQty ?? item.totalBottleQty ?? 0,
          tenantId]
       );
     }

@@ -15,7 +15,7 @@
                 <view class="cp-metric cp-metric--orange"><text class="cp-metric-value">{{ stats.receivedCount }}</text><text class="cp-metric-label">已领取</text></view>
                 <view class="cp-metric cp-metric--green"><text class="cp-metric-value">{{ stats.usedCount }}</text><text class="cp-metric-label">已使用</text></view>
                 <view class="cp-metric cp-metric--gray"><text class="cp-metric-value">{{ stats.claimRate }}</text><text class="cp-metric-label">领取率</text></view>
-                <view class="cp-metric cp-metric--channel"><text class="cp-metric-value">{{ miniappIds.size }}</text><text class="cp-metric-label">已投放mall</text></view>
+                <view class="cp-metric cp-metric--channel"><text class="cp-metric-value">{{ miniappIds.size }}</text><text class="cp-metric-label">已投放商城</text></view>
             </view>
         </view>
 
@@ -55,7 +55,7 @@
                     <view class="cp-stats"><text>领取 {{ item.receivedCount }}/{{ item.totalCount }}</text><text>使用 {{ item.usedCount }}</text></view>
                     <view class="cp-channel" :class="{ 'cp-channel--on': miniappIds.has(item.id) }">
                         <text class="cp-channel-dot"></text>
-                        <text>投放mall：{{ miniappIds.has(item.id) ? '已投放' : '未投放' }}</text>
+                        <text>投放商城：{{ miniappIds.has(item.id) ? '已投放' : '未投放' }}</text>
                         <text class="cp-channel-actions" @tap.stop>
                             <text class="cp-mini cp-mini--preview" @tap.stop="openPreview(item)">预览</text>
                             <text class="cp-mini cp-mini--verify" @tap.stop="openVerify(item)">验收</text>

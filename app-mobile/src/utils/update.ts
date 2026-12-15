@@ -29,7 +29,7 @@ import {
 } from '../config/update-security'
 
 // 与 app-mobile/package.json 同步，发版时更新（APP 端实际以 plus.runtime.version 为准）
-const H5_LOCAL_VERSION = "1.0.1"
+const H5_LOCAL_VERSION = "1.0.2"
 
 /**
  * 后端 `/app/version/app_mobile` 下发的最新版本对象。

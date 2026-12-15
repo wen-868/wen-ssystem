@@ -199,7 +199,7 @@ CREATE TABLE t_product_sku (
   packaging VARCHAR(32) DEFAULT NULL COMMENT '包装类型（瓶装/罐装/桶装）',
   base_unit VARCHAR(16) NOT NULL DEFAULT '瓶' COMMENT '基础单位',
   box_unit VARCHAR(16) NOT NULL DEFAULT '箱' COMMENT '组合单位',
-  box_ratio INT NOT NULL DEFAULT 1 COMMENT '箱瓶换算比例',
+  box_ratio DECIMAL(18,6) NOT NULL DEFAULT 1.000000 COMMENT '箱瓶比例（1组合单位=N主单位，允许小数）',
   temperature VARCHAR(32) NOT NULL DEFAULT 'NORMAL' COMMENT '温度属性：NORMAL/CHILLED',
   trace_enabled TINYINT NOT NULL DEFAULT 0 COMMENT '是否启用追溯',
   warning_threshold INT NOT NULL DEFAULT 0 COMMENT '库存预警阈值，单位瓶',

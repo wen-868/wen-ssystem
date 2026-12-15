@@ -8,6 +8,9 @@
  * ⚠️ 口径说明见回传卡 §七（任务书"环境变量缺失即失败"的落地解释）。
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 async function loadEnvModule() {
   vi.resetModules()
@@ -50,5 +53,16 @@ describe('API 基址解析（VITE_API_BASE）', () => {
   it('基址解析为空 ⇒ 判据即失败（抛错点名，不允许空基址继续跑）', () => {
     expect(() => assertUsableBase('API_BASE_H5', '')).toThrow(/缺失/)
     expect(() => assertUsableBase('API_BASE_NATIVE', 'not-a-url')).toThrow(/非法/)
+  })
+})
+
+describe('App 启动登录页本地 WebView 网络适配', () => {
+  it('App 模式跨域走 plus.net.XMLHttpRequest，H5 仍走浏览器 fetch', () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    const bridge = readFileSync(join(root, 'src', 'static', 'uni.webview.js'), 'utf8')
+    expect(bridge).toContain('new plus.net.XMLHttpRequest()')
+    expect(bridge).toContain('window.__ZX_APP_MODE')
+    expect(bridge).toContain('nativeFetch(input,init)')
+    expect(bridge).not.toMatch(/window\.__ZX_APP_MODE\s*&&\s*false/)
   })
 })

@@ -492,20 +492,19 @@
                 </template>
               </el-table-column>
             </el-table>
-            <div class="detail-section-title detail-section-title--sub">单位价格明细（支持多单位增加与换算：1 单位 = 换算 个基础单位）</div>
+            <div class="detail-section-title detail-section-title--sub">单位价格明细（支持任意自定义单位：1 单位 = 换算 个最小基准单位）</div>
             <el-table :data="skuUnitRows" size="small" stripe border max-height="320">
               <el-table-column label="单位" width="122">
                 <template #default="{ row }">
                   <div class="sku-unit-name-cell">
                     <el-input v-model="row.unitName" size="small" :disabled="!detailEditing" @change="saveSkuUnitName(row)" />
-                    <el-tag v-if="row.isBase" size="small" type="success" class="sku-unit-base-tag">基础</el-tag>
+                    <el-tag v-if="row.isBase" size="small" type="success" class="sku-unit-base-tag">主单位</el-tag>
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column label="换算(折基础)" width="115">
+              <el-table-column label="换算(折基准)" width="125">
                 <template #default="{ row }">
-                  <el-input-number v-if="!row.isBase" v-model="row.ratio" :min="0.01" :precision="2" size="small" controls-position="right" style="width: 100%" :disabled="!detailEditing" @change="saveSkuUnitRatio(row)" />
-                  <span v-else>1</span>
+                  <el-input-number v-model="row.ratio" :min="1" :precision="0" size="small" controls-position="right" style="width: 100%" :disabled="!detailEditing" @change="saveSkuUnitRatio(row)" />
                 </template>
               </el-table-column>
               <el-table-column label="条码" width="142">
@@ -1224,7 +1223,7 @@ async function saveSkuUnitName(row: any) {
   }
 }
 
-/** 保存单位换算比例（1 单位 = 换算 个基础单位） */
+/** 保存单位换算比例（1 单位 = 换算 个最小基准单位） */
 async function saveSkuUnitRatio(row: any) {
   if (!row?.skuId || !row?.id) return;
   try {

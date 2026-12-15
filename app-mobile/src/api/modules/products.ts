@@ -1,4 +1,5 @@
 ﻿import { get, post, put, del, buildSecureHeaders } from '../request'
+import { normalizeBaseFactor } from '@zhixiang/calc'
 import { API_BASE_H5, API_BASE_NATIVE } from '../../config/env'
 
 /** API 基础地址（与 request.ts 保持一致） */
@@ -158,6 +159,12 @@ export interface SkuUpdateParams {
 export async function updateSku(skuId: number, data: SkuUpdateParams): Promise<any> {
   const id = assertSkuId(skuId, 'updateSku')
   return put(`/admin/products/skus/${id}`, data)
+}
+
+/** 更新 SKU 条码（PUT /admin/products/skus/:skuId/barcode，SKU 维度） */
+export async function updateSkuBarcode(skuId: number, barcode: string): Promise<any> {
+  const id = assertSkuId(skuId, 'updateSkuBarcode')
+  return put(`/admin/products/skus/${id}/barcode`, { barcode: String(barcode || '').trim() })
 }
 
 /** 新增辅单位（POST /admin/products/skus/:skuId/units，units 无 costPrice 字段） */
@@ -383,7 +390,7 @@ export function mapProductRecords(records: any[]): ProductInfo[] {
       unit: r.baseUnit ?? r.unit ?? '瓶',
       baseUnit: r.baseUnit ?? r.unit ?? '瓶',
       boxUnit: r.boxUnit ?? '箱',
-      boxRatio: r.boxRatio != null && Number(r.boxRatio) > 0 ? Number(r.boxRatio) : 1,
+      boxRatio: normalizeBaseFactor(r.boxRatio ?? 1),
       image: r.mainImage ?? r.image,
       specs: r.specs,
       origin: r.origin,
@@ -481,6 +488,19 @@ const productsApi = {
     return createProduct(data)
   },
 
+  /**
+   * 扫码精确条码查询（GET /admin/products/by-barcode?barcode=...）
+   * 后端仅按主条码/箱条码/单位条码字段精确匹配（含 UPC-A/EAN-13 互认），
+   * 名称或 SKU 编码相似不会命中；多条精确冲突时后端 fail-closed 返回 null。
+   */
+  async findByBarcode(barcode: string): Promise<ProductInfo | null> {
+    const res = (await get('/admin/products/by-barcode', { barcode })) as any
+    const raw = res?.record ?? res?.product ?? res
+    if (!raw) return null
+    const rows = Array.isArray(raw) ? raw : [raw]
+    return mapProductRecords(rows)[0] ?? null
+  },
+
   async list(params?: ProductListParams): Promise<ProductListResult> {
     const res = (await get('/admin/products', params)) as any
     const raw = res?.result ?? res
@@ -505,7 +525,8 @@ const productsApi = {
   async categories(): Promise<CategoryInfo[]> {
     // 后端分类路由 prefix 为 /api/admin/products/categories
     const res = (await get('/admin/products/categories')) as any
-    const rows: any[] = res?.list ?? res ?? []
+    const raw = res?.result ?? res
+    const rows: any[] = Array.isArray(raw) ? raw : (raw?.list ?? raw?.records ?? [])
     // 后端返回下划线命名 allow_online_sale，统一映射为驼峰 allowOnlineSale
     return rows.map((c: any) => ({
       id: c.id,

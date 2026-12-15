@@ -30,7 +30,8 @@
     "pinia-plugin-persistedstate": "^4.7.1",
     "qrcode-generator": "^2.0.4",
     "vue": "3.4.21",
-    "vue-router": "^4.4.0"
+    "vue-router": "^4.4.0",
+    "@zhixiang/calc": "1.0.0"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^7.0.0",

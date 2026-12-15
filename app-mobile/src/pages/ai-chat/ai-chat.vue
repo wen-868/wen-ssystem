@@ -256,6 +256,7 @@ import { ref, reactive, computed, onUnmounted } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
   aiApi,
+  resolveAiModelSelection,
   type AiModelOption,
   type AiToolPreview,
   type AiChatToolResultEvent,
@@ -843,11 +844,14 @@ function onKeyboardHeightChange(_e: any) {
 aiApi
   .fetchModels()
   .then((data) => {
-    models.value = data.models
-    selectedModel.value = data.default
+    const selection = resolveAiModelSelection(data)
+    models.value = selection.models
+    selectedModel.value = selection.selected
   })
   .catch(() => {
-    // 模型列表加载失败不阻塞对话，静默降级
+    // 模型列表不可用时留空，发送时不带 model 字段，由服务端使用真实默认模型
+    models.value = []
+    selectedModel.value = ''
   })
 
 /** 欢迎页快捷示例 */

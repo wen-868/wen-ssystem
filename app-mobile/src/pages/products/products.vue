@@ -199,6 +199,7 @@
 
 <script setup lang="ts">
 import { scanCode } from '@/native/scan'
+import { findProductByBarcode } from '@/utils/barcode-lookup'
 import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { productsApi, type ProductInfo, type CategoryInfo } from '@/api/modules/products'
@@ -503,11 +504,8 @@ async function onScan() {
     const code = result?.code
     if (!code) return
     uni.showLoading({ title: '查询商品...' })
-    const res = await productsApi.list({ keyword: code, page: 1, pageSize: 10 })
+    const matched = await findProductByBarcode(code)
     uni.hideLoading()
-    const rows = res?.list ?? []
-    const matched =
-      rows.find((p) => String(p.skuId) === code || (p.name || '').includes(code)) ?? rows[0]
     if (matched) {
       // 扫码进详情同样是 SPU 维度（详情接口只认 spuId）
       goDetail(matched.spuId)

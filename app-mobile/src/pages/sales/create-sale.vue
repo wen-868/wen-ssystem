@@ -4,7 +4,7 @@
         <view class="page-hd">
             <back-button @click="goBack" />
             <text class="hd-title">{{ docTitle }}</text>
-            <view class="hd-status" :class="isSaved ? 'hd-status--saved' : 'hd-status--draft'">
+            <view class="hd-status" :class="formLocked ? 'hd-status--saved' : 'hd-status--draft'">
                 <text class="hd-status-text">{{ headerStatusText }}</text>
             </view>
             <view class="qo-menu-trigger" @tap="onMoreMenu">
@@ -107,7 +107,7 @@
 
         <!-- 单据表单容器 -->
         <view class="sale-form-scroll">
-            <scroll-view class="sale-form" :class="{ 'sale-form--locked': isSaved }" scroll-y>
+            <scroll-view class="sale-form" :class="{ 'sale-form--locked': formLocked, 'sale-form--picking': isSalePickingStage }" scroll-y>
                 <!-- 退货：关联原单（原稿 link-box）+ 退货原因 + 退货仓库 -->
                 <view class="form-section" v-if="isReturnDoc">
                     <view class="link-box">
@@ -335,10 +335,10 @@
                                                 @input="onPriceChange(index, $event)"
                                                 @blur="onPriceConfirm(index)"
                                             />
-                                            <text class="pu-unit">/{{ item.baseUnit || item.unit || '瓶' }}</text>
+                                            <text class="pu-unit">/{{ item.baseUnit || item.unit || '' }}</text>
                                         </view>
                                         <view class="prod-qty-group">
-                                            <view class="qty-ctrl" v-if="!isSaved">
+                                            <view class="qty-ctrl" v-if="!formLocked">
                                                 <view class="qty-btn" :class="{ 'qty-btn--disabled': (item.quantity ?? 0) <= 1 }" @tap.stop="decreaseQty(index)">−</view>
                                                 <input
                                                     class="qty-input"
@@ -351,16 +351,17 @@
                                             <text class="qty-read" v-else>{{ formatQuantity(item.quantity) }}</text>
                                             <view
                                                 class="unit-capsule"
-                                                v-if="hasUnitToggle(item)"
+                                                v-if="item.unit"
                                                 :class="{
                                                     'unit-capsule--box': isBoxUnitActive(item),
-                                                    'unit-capsule--disabled': isSaved
+                                                    'unit-capsule--disabled': formLocked || !hasUnitToggle(item),
+                                                    'unit-capsule--static': !hasUnitToggle(item)
                                                 }"
                                                 @tap.stop="toggleItemUnit(index)"
                                             >
-                                                <view class="unit-orbit unit-orbit--a"></view>
-                                                <view class="unit-orbit unit-orbit--b"></view>
-                                                <text class="unit-capsule-text" :key="item.unit">{{ item.unit || '瓶' }}</text>
+                                                <view class="unit-orbit unit-orbit--a" v-if="hasUnitToggle(item)"></view>
+                                                <view class="unit-orbit unit-orbit--b" v-if="hasUnitToggle(item)"></view>
+                                                <text class="unit-capsule-text" :key="item.unit">{{ item.unit || '' }}</text>
                                             </view>
                                         </view>
                                     </view>
@@ -535,7 +536,7 @@
                             <text class="amount-label">税额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
                         </view>
-                        <view class="sum-divider"></view>
+<view class="sum-divider"></view>
                         <view class="amount-row">
                             <text class="amount-label">定金金额</text>
                             <input class="sf-input sf-input--money" :value="deposit" type="digit" @input="onDepositChange" />
@@ -591,7 +592,7 @@
                         </view>
                     </template>
 
-                    <!-- 销售单（出货）：抹零 + 配送费 -->
+                    <!-- 销售单（仓库拣货/配送）：只展示商品、税额、配送费 -->
                     <template v-else-if="docKey === 'sale_ticket'">
                         <view class="amount-row">
                             <text class="amount-label">商品总额</text>
@@ -601,24 +602,7 @@
                             <text class="amount-label">税额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
                         </view>
-                        <view class="amount-row" v-if="!isSaved">
-                            <text class="amount-label amount-label--red">抹零</text>
-                            <view class="round-wrap">
-                                <text class="amount-value amount-value--red amount-value--mono">-{{ fmt(roundOffAmount) }}</text>
-                                <view class="round-chips">
-                                    <view
-                                        v-for="m in roundModes"
-                                        :key="m[0]"
-                                        class="chip chip--sm"
-                                        :class="{ 'chip--active': roundMode === m[0] }"
-                                        @tap="selectRoundMode(m[0] as any)"
-                                    >
-                                        {{ m[1] }}
-                                    </view>
-                                </view>
-                            </view>
-                        </view>
-                        <view class="amount-row" v-if="isLogistics">
+                                                <view class="amount-row" v-if="isLogistics">
                             <text class="amount-label amount-label--orange">配送费</text>
                             <input class="sf-input sf-input--money sf-input--inline" :value="shipping" type="digit" @input="onShippingChange" />
                         </view>
@@ -857,6 +841,7 @@
 <script setup lang="ts">
 import { printSaleBill } from '@/native/print'
 import { scanCode } from '@/native/scan'
+import { findProductByBarcode } from '@/utils/barcode-lookup'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick, type ComputedRef } from 'vue'
 // R96-02: 小程序端转发钩子。小程序没有 plus.share，转发只能走右上角菜单，
 // 必须注册 onShareAppMessage 后右上角「··· → 转发」才可用（此前全项目未注册，导致小程序端分享完全不可用）。
@@ -882,6 +867,21 @@ import { buildQrSvg } from '@/utils/qr-code'
 import { shareText } from '@/utils/share-action'
 import type { ButtonGateResult } from '@/config/button-gates'
 import { salesDocPath, type SalesDocKey } from '@/utils/sales-doc-pages'
+import {
+  calcLineAmount,
+  calcMaxSellableQuantity,
+  calcSalesTotals,
+  convertQuantityToBase,
+  isQuantityWithinStock,
+  normalizeBaseFactor,
+  normalizeUnitChain,
+  resolveMainUnit,
+  roundMoney,
+  roundQuantity,
+  toBaseQuantity,
+  unitFactorOf,
+  type UnitDefinition,
+} from '@zhixiang/calc'
 import {
   BUSINESS_SETTING_KEYS,
   decimalPlacesSetting,
@@ -1096,6 +1096,10 @@ const groupFlow = computed<{ kind: 'sale' | 'purchase'; steps: FlowStep[]; stage
   }
   return null
 })
+const isSalePickingStage = computed(() => groupFlow.value?.kind === 'sale' && groupFlow.value.stage === 1)
+const isSaleFlowLocked = computed(() => groupFlow.value?.kind === 'sale' && (groupFlow.value.stage === 1 || groupFlow.value.stage === 2))
+const formLocked = computed(() => isSaved.value || isSaleFlowLocked.value)
+
 function onFlowStepTap(index: number) {
   const flow = groupFlow.value
   const docs = props.groupDocs || []
@@ -1111,6 +1115,7 @@ function onFlowStepTap(index: number) {
       return
     }
     if (index <= 2) {
+      if (index > flow.stage && flow.stage === 1 && !ensureTraceComplete()) return
       docMain.value = 'sale'
       docSub.value = '销售单'
       isSaved.value = false
@@ -1441,6 +1446,8 @@ async function handlePurchaseOrderInStock() {
         skuId: Number(item.skuId ?? item.productId),
         boxQty: Number(item.boxQty || 0),
         bottleQty: Number(item.bottleQty || item.quantity || 0),
+        inputUnit: item.unit,
+        inputQty: Number(item.quantity || 0),
       })),
     })
     uni.showToast({ title: '已转入库单', icon: 'success' })
@@ -1514,16 +1521,20 @@ const visibleActions = computed(() => {
         : act)
     }
     if (docKey.value === 'sale_ticket' && flow.stage === 1) {
-      // 拣货录入阶段：仓库录入追溯码后推进到配送
-      return actions.map((act) => act.label === '转收款单'
-        ? { ...act, label: '拣货完成', handler: finishPicking, needsSaved: false }
-        : act)
+      // 拣货录入阶段：单据只读，仅可录追溯码；保存改为退回上一级
+      return actions.map((act) => {
+        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevStage }
+        if (act.label === '转收款单') return { ...act, label: '拣货完成', handler: finishPicking, needsSaved: false }
+        return act
+      })
     }
     if (docKey.value === 'sale_ticket' && flow.stage === 2) {
-      // 配送阶段：安排配送并转入收款
-      return actions.map((act) => act.label === '转收款单'
-        ? { ...act, label: '安排配送', handler: arrangeDelivery, loadingText: '安排配送中...', needsSaved: true }
-        : act)
+      // 配送阶段：单据只读；保存改为退回上一级
+      return actions.map((act) => {
+        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevStage }
+        if (act.label === '转收款单') return { ...act, label: '安排配送', handler: arrangeDelivery, loadingText: '安排配送中...', needsSaved: true }
+        return act
+      })
     }
   }
   return actions
@@ -1597,11 +1608,8 @@ function onDateChange(e: any) {
 // 交货/到货日期（订单类：销售订单=交货，采购订单=到货）
 const deliveryDate = ref('')
 
-// ===== 扩展字段（对齐 HTML 8 单据：定金/抹零/物流/税率/批次/退货/核销/预付款） =====
-// 抹零方式（原稿 round-modes 四档）
-const roundModes: Array<[string, string]> = [['none', '不抹'], ['fen', '抹分'], ['jiao', '抹角'], ['both', '抹角分']]
-const roundMode = ref<'none' | 'fen' | 'jiao' | 'both'>('none')
-function selectRoundMode(m: 'none' | 'fen' | 'jiao' | 'both') { roundMode.value = m }
+// ===== 扩展字段（对齐 HTML 8 单据：定金/物流/税率/批次/退货/核销/预付款） =====
+// 抹零仅财务整单结算处理，开单计算不参与
 
 const taxRate = ref(0) // 百分比数值（如 13 表示 13%）
 function onTaxRateInput(e: any) {
@@ -1697,24 +1705,11 @@ function onDepositChange(e: any) { deposit.value = Math.max(0, Number(e.detail.v
 const shipping = ref(0)
 function onShippingChange(e: any) { shipping.value = Math.max(0, Number(e.detail.value) || 0) }
 
-// 抹零计算（对齐 HTML roundOff）
-function roundOff(base: number, mode: 'none' | 'fen' | 'jiao' | 'both'): number {
-  if (!mode || mode === 'none') return 0
-  const yuan = Math.floor(base)
-  const frac = +(base - yuan).toFixed(2)
-  if (mode === 'fen') { const jiao = Math.floor(frac * 10) / 10; return +(frac - jiao).toFixed(2) }
-  if (mode === 'jiao' || mode === 'both') { return frac }
-  return 0
-}
-
 // 各单据初始默认值（对齐 HTML initDocState）
 function applyDocDefaults(k: string) {
   const isOrder = k === 'sale_order' || k === 'pur_order'
   const isInbound = k === 'pur_inbound'
   const isReturn = k.includes('return')
-  const isPayment = k === 'pur_payment'
-  const isTicket = k === 'sale_ticket'
-  roundMode.value = isTicket ? 'both' : 'none'
   // 真实默认：金额类字段一律 0/空，由用户录入；不预填任何演示数值
   deposit.value = 0
   taxRate.value = (isInbound || k === 'pur_order') ? 13 : 0
@@ -1872,7 +1867,6 @@ function resetDoc() {
   swipeOpenIndex.value = -1
   // 扩展字段复位
   deliveryDate.value = ''
-  roundMode.value = 'none'
   taxRate.value = 0
   taxIncluded.value = false
   batchNo.value = ''
@@ -1973,7 +1967,7 @@ function onDeliveryDateChange(e: any) {
 }
 
 // ========== 计算属性 ==========
-const totalAmount = computed(() => saleItems.reduce((sum, item) => sum + (item.total ?? 0), 0))
+const totalAmount = computed(() => roundMoney(saleItems.reduce((sum, item) => sum + (item.total ?? 0), 0)))
 const totalQty = computed(() => saleItems.reduce((sum, item) => sum + (item.quantity ?? 0), 0))
 // 提交前置：订单 / 进货需有商品；收款单需金额>0（在各 submit 内单独校验）
 const canSubmit = computed(() => !submitting.value)
@@ -1997,30 +1991,28 @@ function fmt(n: number | string | null | undefined): string {
 // ========== 金额汇总计算（对齐原稿 calcTotals，按单据类型分列） ==========
 const isMoneyDoc = computed(() => docKey.value === 'sale_receipt' || docKey.value === 'pur_payment')
 const isReturnDoc = computed(() => docKey.value.includes('return'))
-const isOrderDoc = computed(() => docKey.value === 'sale_order' || docKey.value === 'pur_order')
-// 税额：是否含税开启时按价内分离计算
-const taxAmount = computed(() => {
-  const r = taxRate.value / 100
-  if (r <= 0) return 0
-  return taxIncluded.value
-    ? +(totalAmount.value / (1 + r) * r).toFixed(2)
-    : +(totalAmount.value * r).toFixed(2)
+const goodsDocKind = computed<'sale_order' | 'sale_ticket' | 'pur_order' | 'pur_inbound' | 'other'>(() => {
+  const k = docKey.value
+  if (k === 'sale_order' || k === 'sale_ticket' || k === 'pur_order' || k === 'pur_inbound') return k
+  return 'other'
 })
-// 抹零金额（仅销售单按抹零方式自动计算）
-const roundOffAmount = computed(() => {
-  if (docKey.value !== 'sale_ticket') return 0
-  return roundOff(totalAmount.value + shipping.value + (taxIncluded.value ? 0 : taxAmount.value), roundMode.value)
-})
+// 标准汇总：商品总额 → 税额 → 应收/应付总额（抹零仅在财务整单结算时处理）
+const salesTotals = computed(() => calcSalesTotals({
+  goodsAmount: totalAmount.value,
+  taxEnabled: taxIncluded.value,
+  taxRatePercent: taxRate.value,
+  shipping: shipping.value,
+  kind: goodsDocKind.value,
+}))
+const taxAmount = computed(() => salesTotals.value.taxAmount)
 // 核销合计 / 待核销总额（收款单/付款单）
 const verifiedTotal = computed(() => verifiedDocs.filter(d => d.checked).reduce((s, d) => s + (d.verifyAmount || 0), 0))
 const pendingTotal = computed(() => verifiedDocs.reduce((s, d) => s + d.amount, 0))
 // 应收/应付合计（各单据口径）
 const docTotal = computed(() => {
-  const k = docKey.value
+  // 收付款单：本次收/付 = 已确认金额 - 定金抵扣
   if (isMoneyDoc.value) return Math.max(0, verifiedTotal.value - prepaymentDeduct.value)
-  if (k === 'sale_ticket') return Math.max(0, totalAmount.value - roundOffAmount.value + shipping.value)
-  if (k === 'pur_inbound') return totalAmount.value + (taxIncluded.value ? 0 : taxAmount.value) + shipping.value
-  if (isOrderDoc.value) return totalAmount.value + (taxIncluded.value ? 0 : taxAmount.value) + shipping.value
+  if (goodsDocKind.value !== 'other') return salesTotals.value.totalAmount
   return totalAmount.value // 退货：按商品原额
 })
 // 状态文案（新建单据真实初始态）
@@ -2028,7 +2020,7 @@ const orderStatusLabel = computed(() => orderStatus.value === 'confirmed' ? '已
 const refundStatusLabel = computed(() => ({ pending: '待退款', partial: '部分退款', refunded: '已退款' }[refundStatus.value || 'pending'] || '待退款'))
 /** 顶部栏唯一状态胶囊：单据状态与编辑/保存态合并为一个标签 */
 const headerStatusText = computed(() => {
-  const editLabel = isSaved.value ? '已保存' : '编辑中'
+  const editLabel = formLocked.value ? '已保存' : '编辑中'
   let docLabel = ''
   if (docConfig.value.showOrderStatus) docLabel = orderStatusLabel.value
   else if (isReturnDoc.value) docLabel = refundStatusLabel.value
@@ -2156,83 +2148,176 @@ function stockAvailable(fallback?: number | null): number | null {
 }
 
 /** 负库存开关关闭时，阻止销售数量超过可用库存（ratio = 1 当前单位等于多少基础单位） */
-function canSellQty(nextQty: number, unit?: string, fallbackStock?: number | null, ratio = 1): boolean {
+function canSellQty(nextQty: number, unit?: string, fallbackStock?: number | null, factor = 1): boolean {
   if (docMain.value !== 'sale' || allowNegativeStock.value) return true
   const limit = stockAvailable(fallbackStock)
-  const f = ratio > 0 ? ratio : 1
-  if (limit == null || nextQty * f <= limit + 1e-9) return true
-  const maxQty = Math.floor(limit / f + 1e-9)
+  if (isQuantityWithinStock(nextQty, limit, factor)) return true
+  const maxQty = calcMaxSellableQuantity(limit, factor)
   uni.showToast({ title: `库存不足，最多可售 ${formatStock(maxQty)}${unit || ''}`, icon: 'none' })
   return false
 }
 
 interface ProductUnitOption {
   name: string
-  /** ratio = 1 当前单位等于多少基础单位（商品资料原值，基础单位固定为 1） */
-  ratio: number
-  /** 当前单位单价：基础单位价 × ratio（后端详情已按该口径下发） */
+  /** baseFactor：1 当前单位 = baseFactor 个基准单位（如 1箱=6瓶 → 6） */
+  baseFactor: number
+  /** 当前单位单价（仅展示/兼容，开单价格固定使用主单位价） */
   price: number
-  /** 是否基础单位 */
+  /** 是否基准单位（最小计算单位） */
   isBase: boolean
 }
 interface ProductUnitChain { mainUnit: string; units: ProductUnitOption[] }
 
-/** 读取商品真实单位换算链：直接使用商品单位行的 ratio，不假设主/辅单位谁大谁小 */
+function toUnitOptions(units: UnitDefinition[], basePrice: number, mainName: string, mainPrice: number): ProductUnitOption[] {
+  const mainFactor = units.find((u) => u.name === mainName)?.baseFactor || 1
+  return units.map((u) => {
+    const isMain = u.name === mainName
+    const fallbackUnitPrice = roundMoney(Number(mainPrice || 0) * (u.baseFactor || 1) / mainFactor)
+    return {
+      name: u.name,
+      baseFactor: u.baseFactor,
+      price: isMain ? mainPrice : (u.price != null && u.price > 0 ? Number(u.price) : fallbackUnitPrice),
+      isBase: !!u.isBase,
+    }
+  })
+}
+
+/** 读取商品真实单位换算链：基准单位是最小计算单位，主单位是默认展示/价格单位 */
 async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUnitChain> {
-  const fallbackMain = product.baseUnit || product.unit || '瓶'
-  let units: ProductUnitOption[] = []
+  const fallbackMain = product.baseUnit || product.unit || ''
+  const rawUnits: any[] = []
   try {
     const detail: any = await productsApi.detail(product.spuId)
     const skuList: any[] = Array.isArray(detail?.skus) ? detail.skus : []
     const sku = skuList.find((s: any) => Number(s.id ?? s.skuId) === Number(product.skuId)) || skuList[0]
-    const rawUnits: any[] = Array.isArray(sku?.units) ? sku.units : []
-    if (rawUnits.length > 0) {
-      const sorted = [...rawUnits].sort((a, b) =>
-        (Number(b.isBase || 0) - Number(a.isBase || 0)) ||
-        (Number(a.sortNo || 0) - Number(b.sortNo || 0))
-      )
-      const seen = new Set<string>()
-      sorted.forEach((u) => {
-        const name = String(u.unitName || '').trim()
-        if (!name || seen.has(name)) return
-        const ratio = Number(u.ratio)
-        seen.add(name)
-        units.push({
-          name,
-          ratio: ratio > 0 ? ratio : 1,
-          price: Number(u.retailPrice ?? product.price ?? 0),
-          isBase: Number(u.isBase || 0) === 1,
-        })
+    const detailUnits: any[] = Array.isArray(sku?.units) ? sku.units : []
+    for (const u of detailUnits) {
+      rawUnits.push({
+        name: String(u.unitName || u.unit_name || '').trim(),
+        ratio: Number(u.ratio),
+        isBase: Number(u.isBase ?? u.is_base ?? 0) === 1,
+        isMain: Number(u.isMain ?? u.isDefaultInput ?? u.is_default_input ?? 0) === 1,
+        price: u.retailPrice != null ? Number(u.retailPrice) : undefined,
       })
     }
   } catch {
     // 商品详情不可用时按列表字段兜底
   }
-  // 详情只返回基础单位时，用列表里的箱单位/箱规补齐二级换算
-  if (units.length === 1 && product.boxUnit && product.boxUnit !== units[0].name) {
-    const boxRatio = Number(product.boxRatio || 1)
-    units.push({ name: product.boxUnit, ratio: boxRatio > 0 ? boxRatio : 1, price: Number(product.price || 0) * (boxRatio > 0 ? boxRatio : 1), isBase: false })
+  // 列表箱规仅用于详情缺失时的兜底；全部以商品单位表动态读取为准
+  const boxFactor = normalizeBaseFactor(product.boxRatio)
+  const mainNameFromRows = rawUnits.find((u) => u.isBase)?.name || fallbackMain
+  if (rawUnits.length === 0) {
+    if (mainNameFromRows) rawUnits.push({ name: mainNameFromRows, ratio: 1, isBase: true, price: Number(product.price || 0) })
+  } else if (!rawUnits.some((u) => u.isBase)) {
+    const idx = rawUnits.findIndex((u) => u.name === mainNameFromRows)
+    if (idx >= 0) rawUnits[idx].isBase = true
+    else rawUnits[0].isBase = true
   }
-  if (units.length === 0) {
-    units = [{ name: fallbackMain, ratio: 1, price: Number(product.price || 0), isBase: true }]
-    if (product.boxUnit && product.boxUnit !== fallbackMain) {
-      const boxRatio = Number(product.boxRatio || 1)
-      units.push({ name: product.boxUnit, ratio: boxRatio > 0 ? boxRatio : 1, price: Number(product.price || 0) * (boxRatio > 0 ? boxRatio : 1), isBase: false })
-    }
+  // 只有详情没有返回完整单位链时才补遗留箱单位，不覆盖商品自定义单位
+  if (rawUnits.length <= 1 && product.boxUnit && !rawUnits.some((u) => u.name === product.boxUnit)) {
+    rawUnits.push({ name: product.boxUnit, ratio: boxFactor, isBase: false })
   }
-  return { mainUnit: units[0]?.name || fallbackMain, units }
+  const normalized = normalizeUnitChain(rawUnits)
+  const mainCandidate = (product as any).mainUnit || (product as any).defaultUnit || (product as any).defaultInputUnit || product.unit || product.baseUnit || normalized.find((u) => u.isBase)?.name
+  const main = resolveMainUnit(normalized, mainCandidate) || normalized[0]
+  const mainName = main?.name || mainNameFromRows || ''
+  const mainRawPrice = normalized.find((u) => u.name === mainName)?.price
+  const basePrice = Number(product.price || 0)
+  // 商品 SKU 价格即主单位价（主单位可为任意单位）；单位表有主单位价时优先使用
+  const mainPrice = mainRawPrice != null && mainRawPrice > 0 ? Number(mainRawPrice) : basePrice
+  const units = toUnitOptions(normalized, basePrice, mainName, mainPrice)
+  return { mainUnit: mainName, units }
 }
 function itemUnitOptions(item: SaleItem): ProductUnitOption[] {
-  if (item.units && item.units.length) return item.units
-  return [{ name: item.baseUnit || item.unit || '瓶', ratio: 1, price: Number(item.price || 0), isBase: true }]
+  if (item.units && item.units.length) return item.units as unknown as ProductUnitOption[]
+  return [{ name: item.baseUnit || item.unit || '', baseFactor: 1, price: Number(item.price || 0), isBase: true }]
 }
 function itemMainUnit(item: SaleItem): string {
-  return item.baseUnit || itemUnitOptions(item)[0]?.name || item.unit || '瓶'
+  return item.mainUnit || item.baseUnit || itemUnitOptions(item)[0]?.name || item.unit || ''
+}
+/**
+ * 还原单据详情行的完整单位链：
+ *  - 优先解析后端随详情返回的 units（完整单位链快照）；
+ *  - 旧数据没有 units 时，用主单位/录入单位与快照因子重建，避免可编辑单据退回 1:1 换算。
+ */
+function parseDetailUnits(
+  item: any,
+  opts: {
+    inputUnit: string
+    inputQty: number
+    factorSnapshot?: number
+    mainUnit: string
+    mainFactor?: number
+    unitPrice: number
+    baseQty: number
+  }
+): ProductUnitOption[] {
+  let rawUnits = item?.units ?? item?.unitChain ?? item?.unit_chain
+  if (typeof rawUnits === 'string') {
+    try {
+      rawUnits = JSON.parse(rawUnits)
+    } catch {
+      rawUnits = []
+    }
+  }
+  const rawList = Array.isArray(rawUnits) ? rawUnits : []
+  let normalized: UnitDefinition[] = rawList.length
+    ? normalizeUnitChain(
+        rawList.map((u: any) => ({
+          name: String(u?.name ?? u?.unitName ?? u?.unit_name ?? '').trim(),
+          baseFactor: u?.baseFactor ?? u?.base_factor ?? u?.factor ?? u?.ratio,
+          isBase: u?.isBase ?? u?.is_base,
+          isMain: u?.isMain ?? u?.is_main,
+        }))
+      )
+    : []
+  const targetMain = opts.mainUnit || normalized.find((u) => u.isMain)?.name || normalized.find((u) => u.isBase)?.name || normalized[0]?.name || opts.inputUnit
+  const targetInput = opts.inputUnit || targetMain
+  const derivedInputFactor = opts.factorSnapshot && opts.factorSnapshot > 0
+    ? opts.factorSnapshot
+    : (opts.inputQty > 0 && opts.baseQty > 0 ? opts.baseQty / opts.inputQty : 1)
+  if (normalized.length === 0) {
+    const rebuilt: any[] = []
+    if (targetMain) {
+      rebuilt.push({
+        name: targetMain,
+        baseFactor: opts.mainFactor && opts.mainFactor > 0 ? opts.mainFactor : (targetMain === targetInput ? derivedInputFactor : 1),
+        isBase: targetMain === targetInput && !(opts.mainFactor && opts.mainFactor > 1),
+      })
+    }
+    if (targetInput && targetInput !== targetMain) {
+      rebuilt.push({ name: targetInput, baseFactor: derivedInputFactor, isBase: false })
+    }
+    normalized = normalizeUnitChain(rebuilt)
+  } else {
+    if (targetMain && !normalized.some((u) => u.name === targetMain)) {
+      normalized = normalizeUnitChain([
+        ...normalized,
+        { name: targetMain, baseFactor: opts.mainFactor && opts.mainFactor > 0 ? opts.mainFactor : 1, isBase: false },
+      ])
+    }
+    if (targetInput && !normalized.some((u) => u.name === targetInput)) {
+      normalized = normalizeUnitChain([
+        ...normalized,
+        { name: targetInput, baseFactor: derivedInputFactor > 0 ? derivedInputFactor : 1, isBase: false },
+      ])
+    }
+  }
+  const mainName = normalized.find((u) => u.name === targetMain)?.name || normalized[0]?.name || targetMain
+  const mainFactor = normalized.find((u) => u.name === mainName)?.baseFactor || 1
+  const unitPrice = Number(opts.unitPrice || 0)
+  return normalized.map((u) => ({
+    name: u.name,
+    baseFactor: u.baseFactor,
+    price: u.name === mainName ? unitPrice : roundMoney(unitPrice * (u.baseFactor || 1) / mainFactor),
+    isBase: !!u.isBase,
+  }))
+}
+function itemMainFactor(item: SaleItem): number {
+  return unitFactorOf(itemUnitOptions(item), itemMainUnit(item))
 }
 function itemCurrentUnitRatio(item: SaleItem): number {
-  const hit = itemUnitOptions(item).find((u) => u.name === item.unit)
-  const ratio = Number(hit?.ratio ?? 1)
-  return ratio > 0 ? ratio : 1
+  return unitFactorOf(itemUnitOptions(item), item.unit)
 }
 function hasUnitToggle(item: SaleItem): boolean {
   return itemUnitOptions(item).length > 1
@@ -2240,16 +2325,17 @@ function hasUnitToggle(item: SaleItem): boolean {
 function isBoxUnitActive(item: SaleItem): boolean {
   return hasUnitToggle(item) && item.unit !== itemMainUnit(item)
 }
-/** 按当前单位同步数量语义与行金额：单价固定主单位价，金额 = 固定主单位价 × 当前数量 × 商品 ratio */
+/** 按当前单位同步三层数量与行金额：录入数量 → 基准数量 → 按主单位价计算金额 */
 function syncItemUnit(item: SaleItem) {
   const qty = Number(item.quantity || 0)
-  const ratio = itemCurrentUnitRatio(item)
+  const inputFactor = itemCurrentUnitRatio(item)
+  const mainFactor = itemMainFactor(item)
   const unitPrice = Number(item.price || 0)
-  const baseQty = qty * ratio
-  item.totalBottleQty = +baseQty.toFixed(6)
+  const baseQty = toBaseQuantity(qty, inputFactor)
+  item.totalBottleQty = baseQty
   item.boxQty = 0
-  item.bottleQty = +baseQty.toFixed(6)
-  item.total = +(unitPrice * baseQty).toFixed(2)
+  item.bottleQty = baseQty
+  item.total = calcLineAmount(unitPrice, baseQty, mainFactor)
   item.subtotalAmount = item.total
   item.unitPrice = unitPrice
 }
@@ -2265,18 +2351,25 @@ function toggleItemUnit(index: number) {
   const warning = belowCostMessage(item)
   if (warning) uni.showToast({ title: warning, icon: 'none' })
 }
-/** 提交销售单时的行载荷：数量按商品 ratio 折算为基础单位，单价固定主单位价 */
+/** 提交销售单时的行载荷：数量按录入单位折算为基准单位，单价固定主单位价 */
 function saleSubmitItem(item: SaleItem): SaleItem {
   const qty = Number(item.quantity || 0)
-  const ratio = itemCurrentUnitRatio(item)
-  const baseQty = qty * ratio
+  const inputFactor = itemCurrentUnitRatio(item)
+  const mainFactor = itemMainFactor(item)
+  const baseQty = toBaseQuantity(qty, inputFactor)
   return {
     ...item,
     boxQty: 0,
-    bottleQty: +baseQty.toFixed(6),
-    totalBottleQty: +baseQty.toFixed(6),
+    bottleQty: baseQty,
+    totalBottleQty: baseQty,
     unitPrice: Number(item.price || 0),
-    subtotalAmount: Number(item.total ?? (Number(item.price || 0) * baseQty)),
+    unit: item.unit,
+    inputUnit: item.unit,
+    inputQty: qty,
+    mainUnit: itemMainUnit(item),
+    mainFactor,
+    inputFactor,
+    subtotalAmount: calcLineAmount(Number(item.price || 0), baseQty, mainFactor),
   }
 }
 
@@ -2297,15 +2390,19 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
   if (!canUseProductInOrder(product)) return false
   const traceEnabled = Number(product.traceEnabled ?? 0) === 1
   const safeQty = Math.max(1, Number(qty) || 1)
-  const fallbackMain = product.baseUnit || product.unit || '瓶'
-  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, ratio: 1, price: Number(product.price || 0), isBase: true }]
+  const fallbackMain = product.baseUnit || product.unit || ''
+  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, baseFactor: 1, price: Number(product.price || 0), isBase: true }]
   if (product.boxUnit && product.boxUnit !== fallbackMain) {
-    const boxRatio = Number(product.boxRatio || 1)
-    fallbackUnits.push({ name: product.boxUnit, ratio: boxRatio > 0 ? boxRatio : 1, price: Number(product.price || 0) * (boxRatio > 0 ? boxRatio : 1), isBase: false })
+    const boxFactor = normalizeBaseFactor(product.boxRatio)
+    fallbackUnits.push({ name: product.boxUnit, baseFactor: boxFactor, price: roundMoney(Number(product.price || 0) * boxFactor), isBase: false })
   }
   const unitChain = chain || { mainUnit: fallbackMain, units: fallbackUnits }
   const mainUnit = unitChain.mainUnit || fallbackMain
+  const mainUnitDef = unitChain.units.find((u) => u.name === mainUnit)
+  const mainFactor = mainUnitDef?.baseFactor || 1
   const unitOptions = unitChain.units.length ? unitChain.units : fallbackUnits
+  // 主单位价直接取商品当前 SKU 报价（主单位可为任意自定义单位）
+  const mainPrice = mainUnitDef?.price && mainUnitDef.price > 0 ? mainUnitDef.price : Number(product.price || 0)
   // 检查是否已添加
   const existingIndex = saleItems.findIndex(item => item.productId === product.id)
   if (existingIndex >= 0) {
@@ -2332,22 +2429,38 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
     uni.showToast({ title: warning || '已添加', icon: 'none' })
     return true
   }
-  if (!canSellQty(safeQty, mainUnit, product.stock, 1)) return false
-  // 新增：默认单位为主单位（价格单位）
+  // 默认按主单位添加；库存不足一个主单位时自动落到最小单位，避免用户无法先加入再切换辅单位销售
+  let initialUnit = mainUnit
+  let initialQty = safeQty
+  const stockLimit = stockAvailable(product.stock)
+  if (!isQuantityWithinStock(initialQty, stockLimit, mainFactor)) {
+    const smallestUnit = unitOptions
+      .slice()
+      .sort((a, b) => (a.baseFactor || 1) - (b.baseFactor || 1))[0]
+    if (smallestUnit && smallestUnit.name !== mainUnit && isQuantityWithinStock(1, stockLimit, smallestUnit.baseFactor)) {
+      initialUnit = smallestUnit.name
+      const maxSmall = calcMaxSellableQuantity(stockLimit, smallestUnit.baseFactor)
+      initialQty = Math.max(1, Math.min(safeQty, maxSmall))
+    } else {
+      canSellQty(safeQty, mainUnit, product.stock, mainFactor)
+      return false
+    }
+  }
+  // 新增：默认单位为主单位（价格单位），库存不足时使用最小单位
   const newItem: SaleItem = {
     productId: product.id,
     skuId: product.skuId ? Number(product.skuId) : undefined,
     productName: product.name,
-    price: product.price,
+    price: mainPrice,
     costPrice: product.costPrice ?? null,
     stock: product.stock,
-    quantity: safeQty,
-    total: product.price * safeQty,
+    quantity: initialQty,
+    total: 0,
     boxQty: 0,
-    bottleQty: safeQty,
-    unitPrice: product.price,
-    subtotalAmount: product.price * safeQty,
-    unit: mainUnit,
+    bottleQty: 0,
+    unitPrice: mainPrice,
+    subtotalAmount: 0,
+    unit: initialUnit,
     baseUnit: mainUnit,
     units: unitOptions,
     specs: product.specs,
@@ -2370,10 +2483,8 @@ async function handleScanAdd() {
     const code = result?.code
     if (!code) return
     uni.showLoading({ title: '查询商品...' })
-    const res = await productsApi.list({ keyword: code, page: 1, pageSize: 10 })
+    const matched = await findProductByBarcode(code)
     uni.hideLoading()
-    const rows = res?.list ?? []
-    const matched = rows.find((p) => String(p.skuId) === code || (p.name || '').includes(code)) ?? rows[0]
     if (matched) {
       // 条码已关联：数量恒 1；仅拣货阶段把扫码结果写入追溯码
       const chain = await resolveProductUnitChain(matched)
@@ -2408,11 +2519,16 @@ function increaseQty(index: number) {
 function onQtyChange(index: number, e: any) {
   const item = saleItems[index]!
   let qty = Math.max(1, Number(e.detail.value) || 1)
-  const ratio = itemCurrentUnitRatio(item)
+  const inputFactor = itemCurrentUnitRatio(item)
+  const converted = convertQuantityToBase(qty, itemUnitOptions(item), item.unit)
+  if (!converted.ok) {
+    uni.showToast({ title: converted.error || '数量不符合整数基准单位', icon: 'none' })
+    qty = Math.max(1, Math.floor(qty))
+  }
   if (docMain.value === 'sale' && !allowNegativeStock.value) {
     const limit = stockAvailable(item.stock)
-    if (limit != null && qty * ratio > limit + 1e-9) {
-      qty = Math.max(1, Math.floor(limit / ratio + 1e-9))
+    if (!isQuantityWithinStock(qty, limit, inputFactor)) {
+      qty = Math.max(1, calcMaxSellableQuantity(limit, inputFactor))
       uni.showToast({ title: `库存不足，最多可售 ${formatStock(qty)}${item.unit || ''}`, icon: 'none' })
     }
   }
@@ -2647,10 +2763,45 @@ function handoffToWarehouse() {
   }
   docMain.value = 'sale'
   docSub.value = '销售单'
-  isSaved.value = false
   swipeOpenIndex.value = -1
   flowStageManual.value = 1
   uni.showToast({ title: '已转给仓库，等待拣货录入', icon: 'none' })
+}
+
+/** 退回上一级：拣货退回开单、配送退回拣货 */
+function returnToPrevStage() {
+  const flow = groupFlow.value
+  if (!flow || flow.kind !== 'sale') return
+  if (flow.stage === 1) {
+    docMain.value = 'sale'
+    docSub.value = '订单'
+    flowStageManual.value = 0
+    isSaved.value = false
+    swipeOpenIndex.value = -1
+    uni.showToast({ title: '已退回开单', icon: 'none' })
+    return
+  }
+  if (flow.stage === 2) {
+    docMain.value = 'sale'
+    docSub.value = '销售单'
+    flowStageManual.value = 1
+    swipeOpenIndex.value = -1
+    uni.showToast({ title: '已退回拣货录入', icon: 'none' })
+  }
+}
+
+/** 校验开启追溯码的商品是否都已录入追溯码 */
+function missingTraceCount(): number {
+  return saleItems.filter((item) => item.traceEnabled && !(item.traceCodes && item.traceCodes.length)).length
+}
+
+function ensureTraceComplete(): boolean {
+  const missing = missingTraceCount()
+  if (missing > 0) {
+    uni.showToast({ title: `还有 ${missing} 种商品未录入追溯码，不能流转`, icon: 'none' })
+    return false
+  }
+  return true
 }
 
 /** 拣货录入完成：校验需录码商品，推进到「配送」步骤 */
@@ -2659,12 +2810,7 @@ function finishPicking() {
     uni.showToast({ title: '请先添加商品', icon: 'none' })
     return
   }
-  const missing = saleItems.filter((item) => item.traceEnabled && !(item.traceCodes && item.traceCodes.length))
-  if (missing.length > 0) {
-    uni.showToast({ title: `还有 ${missing.length} 种商品未录入追溯码`, icon: 'none' })
-    return
-  }
-  isSaved.value = false
+  if (!ensureTraceComplete()) return
   swipeOpenIndex.value = -1
   flowStageManual.value = 2
   uni.showToast({ title: '拣货完成，已转配送', icon: 'none' })
@@ -2672,11 +2818,7 @@ function finishPicking() {
 
 /** 安排配送：校验拣货录码与物流单号后创建销售单并转入收款 */
 async function arrangeDelivery() {
-  const missing = saleItems.filter((item) => item.traceEnabled && !(item.traceCodes && item.traceCodes.length))
-  if (missing.length > 0) {
-    uni.showToast({ title: `还有 ${missing.length} 种商品未录入追溯码`, icon: 'none' })
-    return
-  }
+  if (!ensureTraceComplete()) return
   if (deliveryMethod.value === '物流配送' && !logisticsNo.value.trim()) {
     uni.showToast({ title: '请录入物流单号', icon: 'none' })
     return
@@ -2733,6 +2875,8 @@ interface CreatePurchaseInStockPayload {
     sku_name: string
     box_qty?: number
     bottle_qty?: number
+    input_unit?: string
+    input_qty?: number
     unit_price: number
     tax_rate?: number
   }>
@@ -2786,6 +2930,8 @@ async function submitPurchaseIn(): Promise<void> {
       sku_name: item.productName || '',
       box_qty: item.boxQty ?? 0,
       bottle_qty: item.bottleQty ?? item.quantity ?? 0,
+      input_unit: item.unit,
+      input_qty: Number(item.quantity || 0),
       unit_price: Number(item.unitPrice ?? item.price ?? 0),
     })),
   }
@@ -2838,15 +2984,16 @@ async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment'
       await purchaseApi.createOrder({
         supplierId: selectedSupplierId.value,
         supplierName: supplier?.name || '',
+        storeId: selectedStoreId.value ?? storeOptions.value[0]?.id ?? 1,
         items: saleItems.map(item => ({
-          productId: item.productId,
-          productName: item.productName,
           skuId: item.skuId ?? Number(item.productId),
           skuName: item.productName || '',
-          quantity: item.quantity ?? 0,
-          unit: item.unit || '件',
+          boxQty: Number(item.boxQty || 0),
+          bottleQty: Number(item.bottleQty || item.quantity || 0),
+          inputUnit: item.unit,
+          inputQty: Number(item.quantity || 0),
           unitPrice: Number(item.unitPrice ?? item.price ?? 0),
-          subtotal: Number(item.subtotalAmount ?? item.total ?? 0),
+          taxRate: taxIncluded.value ? Number(taxRate.value || 0) / 100 : 0,
         })),
         remark: remark.value || '',
       } as any)
@@ -2932,6 +3079,8 @@ async function submitSaleReturn() {
         skuName: item.productName || '',
         boxQty: item.boxQty ?? 0,
         bottleQty: item.bottleQty ?? item.quantity ?? 0,
+        inputUnit: item.unit,
+        inputQty: Number(item.quantity || 0),
         unitPrice: Number(item.unitPrice ?? item.price ?? 0),
       })),
     } as any)
@@ -2960,6 +3109,8 @@ async function submitPurchaseReturn() {
         sku_name: item.productName || '',
         box_qty: item.boxQty ?? 0,
         bottle_qty: item.bottleQty ?? item.quantity ?? 0,
+        input_unit: item.unit,
+        input_qty: Number(item.quantity || 0),
         unit_price: Number(item.unitPrice ?? item.price ?? 0),
       })),
     } as any)
@@ -3006,7 +3157,7 @@ function startEdit() {
 watch(
   [
     remark, selectedCustomer, deliveryMethod, orderDate, deliveryDate,
-    discount, deposit, shipping, roundMode, taxRate, taxIncluded,
+    discount, deposit, shipping, taxRate, taxIncluded,
     batchNo, expiryDate, invoiceStatus, returnReason, originalDoc,
     logisticsNo, prepaymentDeduct, paymentMethod, receiptAmount,
     selectedSupplierId, selectedStoreId, selectedSourceBill,
@@ -3049,7 +3200,16 @@ async function loadSaleBillDetail(no: string) {
     shipping.value = 0
     saleItems.splice(0)
     for (const item of data.items || []) {
-      const qty = Number(item.quantity ?? item.totalBottleQty ?? item.bottleQty ?? 0)
+      const snapBaseQty = Number(item.baseQty ?? item.base_qty ?? item.totalBottleQty ?? item.total_bottle_qty ?? 0)
+      const snapInputQty = item.inputQty ?? item.input_qty
+      const snapInputUnit = String(item.inputUnit ?? item.input_unit ?? item.unit ?? '')
+      const snapMainUnit = String(item.mainUnit ?? item.main_unit ?? item.unit ?? '')
+      const qty = snapInputQty != null && Number.isFinite(Number(snapInputQty))
+        ? Number(snapInputQty)
+        : Number(item.quantity ?? snapBaseQty ?? item.bottleQty ?? 0)
+      const unitPrice = Number(item.unitPrice || 0)
+      const factorSnapshot = item.factorSnapshot != null || item.factor_snapshot != null ? Number(item.factorSnapshot ?? item.factor_snapshot) : undefined
+      const mainFactor = item.mainFactor != null || item.main_factor != null ? Number(item.mainFactor ?? item.main_factor) : undefined
       saleItems.push({
         productId: Number(item.skuId || 0),
         skuId: Number(item.skuId || 0),
@@ -3059,9 +3219,26 @@ async function loadSaleBillDetail(no: string) {
         total: Number(item.subtotalAmount || 0),
         boxQty: Number(item.boxQty || 0),
         bottleQty: Number(item.bottleQty || 0),
-        unitPrice: Number(item.unitPrice || 0),
+        totalBottleQty: snapBaseQty || Number(item.bottleQty || 0),
+        baseQty: snapBaseQty || Number(item.bottleQty || 0),
+        inputUnit: snapInputUnit || undefined,
+        inputQty: snapInputQty != null ? Number(snapInputQty) : undefined,
+        factorSnapshot,
+        mainUnit: snapMainUnit || undefined,
+        mainFactor,
+        units: parseDetailUnits(item, {
+          inputUnit: snapInputUnit,
+          inputQty: qty,
+          factorSnapshot,
+          mainUnit: snapMainUnit,
+          mainFactor,
+          unitPrice,
+          baseQty: snapBaseQty,
+        }),
+        unitPrice,
         subtotalAmount: Number(item.subtotalAmount || 0),
-        unit: item.unit || '瓶',
+        unit: snapInputUnit,
+        baseUnit: snapMainUnit,
         specs: item.skuSpec || '',
         traceCodes: parseTraceCodes(item.traceCodes ?? item.trace_codes),
       })
@@ -3087,13 +3264,16 @@ function detailDate(...values: any[]): string {
 }
 
 function normalizeDetailItem(item: any): SaleItem {
-  const quantity = detailNumber(
-    item.quantity,
-    item.totalBottleQty,
-    item.total_bottle_qty,
-    item.bottleQty,
-    item.bottle_qty,
-  )
+  const snapshotBaseRaw = item.baseQty ?? item.base_qty
+  const baseQty = snapshotBaseRaw != null && snapshotBaseRaw !== ''
+    ? Number(snapshotBaseRaw) || 0
+    : detailNumber(
+        item.quantity,
+        item.totalBottleQty,
+        item.total_bottle_qty,
+        item.bottleQty,
+        item.bottle_qty,
+      )
   const unitPrice = detailNumber(item.unitPrice, item.unit_price, item.price)
   const subtotal = detailNumber(
     item.subtotalAmount,
@@ -3101,21 +3281,51 @@ function normalizeDetailItem(item: any): SaleItem {
     item.subtotal,
     item.totalAmount,
     item.total_amount,
-    unitPrice * quantity,
+    unitPrice * baseQty,
   )
+  const snapshotInputQty = item.inputQty ?? item.input_qty
+  const snapshotInputUnit = String(item.inputUnit ?? item.input_unit ?? item.unit ?? '')
+  const snapshotMainUnit = String(item.mainUnit ?? item.main_unit ?? item.unit ?? '')
+  // 优先还原保存时的录入单位/录入数量；旧数据没有快照时才按金额÷主单位价兜底
+  const mainQty = snapshotInputQty != null && snapshotInputQty !== ''
+    ? Number(snapshotInputQty) || 0
+    : (unitPrice > 0 && subtotal > 0 ? roundQuantity(subtotal / unitPrice) : baseQty)
   const traceCodes = parseTraceCodes(item.traceCodes ?? item.trace_codes)
+  const factorSnapshot = item.factorSnapshot != null || item.factor_snapshot != null
+    ? Number(item.factorSnapshot ?? item.factor_snapshot)
+    : undefined
+  const mainFactor = item.mainFactor != null || item.main_factor != null
+    ? Number(item.mainFactor ?? item.main_factor)
+    : undefined
   return {
     productId: detailNumber(item.skuId, item.sku_id, item.productId, item.product_id),
     skuId: detailNumber(item.skuId, item.sku_id, item.productId, item.product_id),
     productName: String(item.skuName ?? item.sku_name ?? item.productName ?? item.product_name ?? '商品'),
     price: unitPrice,
-    quantity,
+    quantity: mainQty,
     total: subtotal,
     boxQty: detailNumber(item.boxQty, item.box_qty),
-    bottleQty: detailNumber(item.bottleQty, item.bottle_qty, quantity),
+    bottleQty: detailNumber(item.bottleQty, item.bottle_qty, baseQty),
+    totalBottleQty: baseQty,
+    baseQty,
+    inputUnit: snapshotInputUnit || undefined,
+    inputQty: snapshotInputQty != null && snapshotInputQty !== '' ? Number(snapshotInputQty) : undefined,
+    factorSnapshot,
+    mainUnit: snapshotMainUnit || undefined,
+    mainFactor,
+    units: parseDetailUnits(item, {
+      inputUnit: snapshotInputUnit,
+      inputQty: mainQty,
+      factorSnapshot,
+      mainUnit: snapshotMainUnit,
+      mainFactor,
+      unitPrice,
+      baseQty,
+    }),
     unitPrice,
     subtotalAmount: subtotal,
-    unit: String(item.unit || '瓶'),
+    unit: snapshotInputUnit,
+    baseUnit: snapshotMainUnit,
     specs: String(item.skuSpec ?? item.sku_spec ?? ''),
     traceEnabled: item.traceEnabled !== undefined ? Number(item.traceEnabled) === 1 : traceCodes.length > 0,
     shelfLifeOn: item.shelfLifeOn !== undefined ? Number(item.shelfLifeOn) === 1 : false,
@@ -3235,6 +3445,8 @@ async function savePurchaseOrderDetail() {
         skuName: item.productName,
         boxQty: Number(item.boxQty || 0),
         bottleQty: Number(item.bottleQty || item.quantity || 0),
+        inputUnit: item.unit,
+        inputQty: Number(item.quantity || 0),
         unitPrice: Number(item.unitPrice ?? item.price ?? 0),
         taxRate: taxIncluded.value ? Number(taxRate.value || 0) / 100 : 0,
       })),
@@ -3664,23 +3876,40 @@ function onDocFocus(e: FocusEvent) {
   padding-bottom: 160rpx;
 }
 
-/* 已保存只读锁定态（原稿 doc-panel.locked：内容不可改，opacity 降级） */
+/* 已保存/流转只读锁定态：滚动容器保持可滚动，仅表单项不可交互 */
 .sale-form--locked {
-  pointer-events: none;
   opacity: 1;
+}
+.sale-form--locked .form-section {
+  pointer-events: none;
 }
 
 /* 保存态隐藏一切输入态控件，只保留业务数据 */
 .sale-form--locked .qty-btn,
-.sale-form--locked .trace-input,
-.sale-form--locked .trace-scan,
-.sale-form--locked .trace-x,
 .sale-form--locked .add-prod-row,
-.sale-form--locked .round-chips,
 .sale-form--locked .logi-scan,
 .sale-form--locked .fr-arrow,
 .sale-form--locked .qc-chev {
   display: none;
+}
+
+/* 仓库拣货阶段：单据字段锁定，但保留追溯码录入/扫码/删除入口 */
+.sale-form--locked .trace-input,
+.sale-form--locked .trace-scan,
+.sale-form--locked .trace-x {
+  display: none;
+}
+.sale-form--picking .prod-trace {
+  pointer-events: auto;
+}
+.sale-form--picking .trace-input {
+  display: block;
+}
+.sale-form--picking .trace-scan {
+  display: flex;
+}
+.sale-form--picking .trace-x {
+  display: inline;
 }
 
 .sale-form--locked .toggle-switch {
@@ -3802,12 +4031,15 @@ function onDocFocus(e: FocusEvent) {
 
 .sc-body {
   flex: 1;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 4rpx;
+  flex-direction: row;
+  align-items: center;
+  gap: 16rpx;
 }
 
 .sc-label {
+  flex-shrink: 0;
   font-size: $zx-info-label-font;
   font-weight: $zx-info-weight;
   opacity: 0.8;
@@ -3815,9 +4047,13 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .sc-name {
+  min-width: 0;
   font-size: $zx-info-name-font;
   font-weight: $zx-info-weight;
   color: $uni-gray-0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sc-arrow {
@@ -3872,20 +4108,29 @@ function onDocFocus(e: FocusEvent) {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 4rpx;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
 }
 
 .fr-label {
+  flex-shrink: 0;
   font-size: $zx-info-label-font;
   font-weight: $zx-info-weight;
   color: $uni-gray-400;
 }
 
 .fr-value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
   font-size: $zx-info-name-font;
   font-weight: $zx-info-weight;
   color: $uni-text-color;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fr-value--placeholder {
@@ -3953,6 +4198,7 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .qc-val {
+  text-align: right;
   font-size: $zx-info-name-font;
   font-weight: $zx-info-weight;
   color: $uni-text-color;
@@ -4258,6 +4504,10 @@ function onDocFocus(e: FocusEvent) {
 }
 .unit-capsule--disabled {
   opacity: 0.45;
+  pointer-events: none;
+}
+.unit-capsule--static {
+  opacity: 1;
   pointer-events: none;
 }
 .unit-capsule-text {
@@ -5601,24 +5851,6 @@ function onDocFocus(e: FocusEvent) {
   margin-top: 24rpx;
   padding-top: 24rpx;
   border-top: 1rpx solid $uni-gray-100;
-}
-
-/* 抹零 chips / 配送费行 */
-.round-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.round-chips {
-  display: flex;
-  gap: 8rpx;
-}
-.chip--sm {
-  font-size: 22rpx;
-  padding: 6rpx 16rpx;
 }
 
 /* 物流单号行 */

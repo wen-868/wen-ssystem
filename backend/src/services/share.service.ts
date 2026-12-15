@@ -129,7 +129,9 @@ export async function getCollectionLink(token: string) {
 
   const items = await query<SaleBillItemRow>(
     `SELECT sku_id AS skuId, sku_name AS skuName, box_qty AS boxQty, bottle_qty AS bottleQty,
-            total_bottle_qty AS totalBottleQty, unit_price AS unitPrice, subtotal_amount AS subtotalAmount
+            total_bottle_qty AS totalBottleQty, unit_price AS unitPrice, subtotal_amount AS subtotalAmount,
+            input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+            main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty
      FROM t_sale_bill_item WHERE bill_no = ? AND tenant_id = ?`,
     [link.sourceNo, link.tenantId]
   );
@@ -184,7 +186,9 @@ export async function getCollectionPage(token: string) {
     `SELECT sku_id AS skuId, sku_name AS skuName,
             box_qty AS boxQty, bottle_qty AS bottleQty,
             total_bottle_qty AS totalBottleQty,
-            unit_price AS unitPrice, subtotal_amount AS subtotalAmount
+            unit_price AS unitPrice, subtotal_amount AS subtotalAmount,
+            input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+            main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty
      FROM t_sale_bill_item WHERE bill_no = ? AND tenant_id = ?`,
     [link.sourceNo, link.tenantId]
   );

@@ -229,7 +229,7 @@ const isOpenNow = computed(() => {
 })
 
 const businessStatusText = computed(() => {
-  if (!businessHours.value) return '未设置'
+  if (!businessHours.value) return '休息中'
   return isOpenNow.value ? '营业中' : '休息中'
 })
 async function loadProfileExtras() {

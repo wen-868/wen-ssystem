@@ -74,7 +74,7 @@ const FILE_191 = `191_${MIG_191}`;
 // APP-UPDATE-INTEGRITY（2026-12-14）：新增 `210_app_version_package_integrity.sql`
 // （t_app_version 增加 package_sha256/package_size，为移动端 .wgt 自动安装提供摘要与大小）。
 // ⇒ 最高编号 209 → 210。判据本身未变，只同步编号期望值。
-const EXPECTED_MAX_MIGRATION = 210;
+const EXPECTED_MAX_MIGRATION = 212;
 
 const mig190 = readSql(MIG_190);
 const mig191 = readSql(FILE_191);
@@ -156,6 +156,15 @@ describe("C6-4-1 两表的列/索引口径", () => {
     expect(create).toContain("UNIQUE KEY uk_tenant_library (tenant_id, library_spu_id)");
     expect(create).toContain("KEY idx_copy_spu (spu_id)");
     expect(create).toContain("copied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+  });
+});
+
+describe("迁移 212 单位快照与 box_ratio 精度", () => {
+  it("末尾提示编号为 212，且把 t_product_sku.box_ratio 扩为 DECIMAL 支持非整除因子", () => {
+    const mig = readSql("212_单据明细单位快照.sql");
+    expect(mig.raw).not.toContain("211 document item unit snapshot");
+    expect(mig.raw).toContain("212 document item unit snapshot columns ready");
+    expect(mig.raw).toContain("MODIFY COLUMN box_ratio DECIMAL(18,6)");
   });
 });
 

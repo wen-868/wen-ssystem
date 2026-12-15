@@ -55,7 +55,7 @@ adminProductRouter.put("/products/:id/status", requirePermission("goods:edit"), 
 //   · `goods-batch-price-submit`（批量改价页「提交」按钮，门码 = goods:price）
 // 逐条码选取：主数据/状态类 ⇒ `goods:edit`；改价 ⇒ `goods:price`（同文件 :41/:43 先例）；
 // 新增 SKU 单位（生成新记录）⇒ `goods:create`；删除单位 ⇒ `goods:delete`（与 :37 建品 `goods:create`、S3-220 三行同族）。
-// ⚠️ 报备项：桌面 `views/Products.vue`（`router/index.ts:165` 角色含 STORE_MANAGER）会因本次收编对店长返回 403 —— 
+// ⚠️ 报备项：桌面 `views/Products.vue`（`router/index.ts:165` 角色含 STORE_MANAGER）会因本次收编对店长返回 403 ——
 // 店长只持 `goods:price`（移动端批量改价页不受影响），该受众变化与 S3-230 裁定 §二.1「商品详情编辑 ⇒ 只剩超管」一致。
 adminProductRouter.put("/products/:id", requirePermission("goods:edit"), productController.updateProduct);
 adminProductRouter.put("/products/:id/disable", requirePermission("goods:edit"), productController.disableProduct);
@@ -73,6 +73,8 @@ adminProductRouter.delete("/products/skus/:skuId/units/:unitId", requirePermissi
 adminProductRouter.post("/products/import", productController.importProducts);
 adminProductRouter.put("/products/:spuId/marketing-tags", requirePermission("goods:edit"), productController.setMarketingTags);
 adminProductRouter.put("/products/:id/warning-threshold", requirePermission("goods:edit"), stockWarningController.updateWarningThreshold);
+// 扫码精确条码查询：只匹配主条码/箱条码/单位条码，避免名称或 SKU 编码模糊误命中
+adminProductRouter.get("/products/by-barcode", productController.getProductByBarcode);
 
 // ========== 路由自动发现配置 ==========
 export const routeConfig: RouteConfig = {

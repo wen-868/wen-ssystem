@@ -48,11 +48,16 @@ const lines = out.split(/\r?\n/)
 
 /** vue-tsc 行形态：`src/utils/crypto.ts(825,17): error TS2323: ...` */
 const ERR_RE = /^(\S+?)\((\d+),(\d+)\):\s*error\s+(TS\d+):/
+const RAW_ERROR_RE = /\berror\s+TS\d+:/
 const seen = new Map()
 const found = []
+const unmatchedErrors = []
 for (const line of lines) {
   const m = line.match(ERR_RE)
-  if (!m) continue
+  if (!m) {
+    if (RAW_ERROR_RE.test(line)) unmatchedErrors.push(line.trim())
+    continue
+  }
   const key = `${m[1]}::${m[4]}`
   seen.set(key, (seen.get(key) ?? 0) + 1)
   found.push({ file: m[1], line: Number(m[2]), col: Number(m[3]), code: m[4], key, raw: line.trim() })
@@ -71,6 +76,11 @@ for (const [key, count] of seen) {
 
 console.log(`—— type-check（vue-tsc --noEmit，0 新增口径）——`)
 console.log(`vue-tsc EXIT=${res.status}，当前错误 ${currentTotal} 条，基线 ${Object.values(allowed).reduce((a, b) => a + b, 0)} 条`)
+if (unmatchedErrors.length > 0) {
+  console.error('✗ 检出未绑定到源文件位置的 TypeScript 配置/依赖错误（不得静默放过）：')
+  unmatchedErrors.forEach((line) => console.error(`  ${line}`))
+  process.exit(1)
+}
 if (fresh.length > 0) {
   console.error(`✗ 新增类型错误 ${fresh.length} 条（基线之外，逐条点名）：`)
   fresh.forEach((f) => console.error(`  ${f.raw}`))

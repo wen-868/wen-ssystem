@@ -19,6 +19,7 @@
 
 import { get } from '@/api/request'
 import { productsApi, type ProductInfo, type LibraryLookupResult } from '@/api/modules/products'
+import { findProductByBarcode } from '@/utils/barcode-lookup'
 
 // ====================== 类型定义 ======================
 
@@ -592,23 +593,6 @@ async function queryTraceChain(traceCode: string): Promise<TraceChainData> {
     // 这里再兼容一次 result 字段（部分老接口返回 { result: ... }）
     const data = res as Record<string, unknown> | null
     return (data?.result ?? data ?? {}) as TraceChainData
-}
-
-/**
- * 通过条码查询商品
- *
- * 查询策略（S3-247：本地 SQLite 离线链已下线，仅保留网络查询）：
- *  - 网络 GET /admin/products?keyword=${barcode}（对齐后端 product.service.ts 的 s.barcode LIKE ? 搜索）
- *
- * @param barcode 商品条码
- * @returns 商品信息，未找到返回 null
- */
-async function findProductByBarcode(barcode: string): Promise<ProductInfo | null> {
-    const res = await productsApi.list({ keyword: barcode, page: 1, pageSize: 10 })
-    if (res.list && res.list.length > 0) {
-        return res.list[0]
-    }
-    return null
 }
 
 /**

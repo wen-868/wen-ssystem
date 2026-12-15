@@ -3,6 +3,7 @@ import { makeBizNo } from "../shared/id";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import type { ServiceContext, PageResult } from "../types/index";
 import { submitApproval } from "./admin/approval-records.service";
+import { attachUnitChainsToItems, getSkuUnitContext, loadSkuUnitContexts, resolveSkuLine } from "../shared/unit-calc";
 
 // ── 数据库行接口定义 ──
 
@@ -69,6 +70,12 @@ interface SaleReturnItem {
   total_bottle_qty: number;
   unit_price: number;
   subtotal_amount: number;
+  input_unit?: string | null;
+  input_qty?: number | string | null;
+  factor_snapshot?: number | string | null;
+  main_unit?: string | null;
+  main_factor?: number | string | null;
+  base_qty?: number | string | null;
   reason: string | null;
   created_at: string;
 }
@@ -118,6 +125,8 @@ interface CreateSaleReturnItemDTO {
   skuName: string;
   boxQty: number;
   bottleQty: number;
+  inputUnit?: string;
+  inputQty?: number;
   unitPrice: number;
   reason?: string;
 }
@@ -188,10 +197,11 @@ class SaleReturnService {
     );
     if (!returnOrder) return null;
 
-    const items = await query<SaleReturnItem>(
-      "SELECT * FROM t_sale_return_item WHERE return_no = ? AND tenant_id = ?",
+    const rawItems = await query<SaleReturnItem>(
+      "SELECT *, input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot, main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty FROM t_sale_return_item WHERE return_no = ? AND tenant_id = ?",
       [returnNo, ctx.tenantId]
     );
+    const items = await attachUnitChainsToItems(rawItems as any[], ctx.tenantId);
 
     return { ...returnOrder, items };
   }
@@ -200,15 +210,23 @@ class SaleReturnService {
     const returnNo = makeBizNo("TH");
 
     let goodsAmount = 0;
+    const unitContexts = await loadSkuUnitContexts(dto.items.map((i) => i.skuId), ctx.tenantId);
 
     const itemsWithAmount = dto.items.map(item => {
-      const totalBottleQty = item.boxQty * 12 + item.bottleQty;
-      const subtotal = totalBottleQty * item.unitPrice;
+      const unitCtx = getSkuUnitContext(unitContexts, item.skuId);
+      const resolved = resolveSkuLine(unitCtx, item, item.unitPrice);
+      const subtotal = resolved.amount;
       goodsAmount += subtotal;
 
       return {
         ...item,
-        totalBottleQty,
+        totalBottleQty: resolved.baseQty,
+        baseQty: resolved.baseQty,
+        inputUnit: resolved.inputUnit,
+        inputQty: resolved.inputQty,
+        factorSnapshot: resolved.inputFactor,
+        mainUnit: resolved.mainUnit,
+        mainFactor: resolved.mainFactor,
         subtotal,
       };
     });
@@ -245,18 +263,25 @@ class SaleReturnService {
           conn,
           `INSERT INTO t_sale_return_item (
             return_no, sku_id, sku_name, box_qty, bottle_qty, total_bottle_qty,
-            unit_price, subtotal_amount, reason, tenant_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            unit_price, subtotal_amount, reason,
+            input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             returnNo,
             item.skuId,
             item.skuName,
-            item.boxQty,
-            item.bottleQty,
+            item.boxQty || 0,
+            item.baseQty,
             item.totalBottleQty,
             item.unitPrice,
             item.subtotal,
             item.reason || null,
+            item.inputUnit ?? null,
+            item.inputQty ?? item.baseQty,
+            item.factorSnapshot ?? 1,
+            item.mainUnit ?? null,
+            item.mainFactor ?? 1,
+            item.baseQty,
             ctx.tenantId,
           ]
         );
@@ -421,12 +446,13 @@ class SaleReturnService {
     );
     if (!bill) return null;
 
-    const items = await queryWithTenant<SaleBillItemRow>(
+    const rawItems = await queryWithTenant<SaleBillItemRow>(
       "SELECT * FROM t_sale_bill_item WHERE bill_no = ?",
       [billNo],
       ctx.tenantId
     );
 
+    const items = await attachUnitChainsToItems(rawItems as any[], ctx.tenantId);
     return { ...bill, items };
   }
 }

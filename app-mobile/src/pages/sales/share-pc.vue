@@ -309,15 +309,25 @@ function goBack() {
   margin-top: 18rpx;
 }
 
+.pc-kv-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10rpx;
+}
+
 .pc-kv-key {
   display: block;
+  flex-shrink: 0;
   font-size: $zx-font-micro;
   color: $uni-gray-400;
 }
 
 .pc-kv-value {
   display: block;
-  margin-top: 4rpx;
+  min-width: 0;
+  margin-top: 0;
   font-size: $zx-font-caption;
   font-weight: 600;
   color: $uni-gray-900;

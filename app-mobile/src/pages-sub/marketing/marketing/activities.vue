@@ -10,7 +10,7 @@
             <view class="ma-metrics">
                 <view class="ma-metric ma-metric--blue"><text class="ma-metric-value">{{ total }}</text><text class="ma-metric-label">全部活动</text></view>
                 <view class="ma-metric ma-metric--green"><text class="ma-metric-value">{{ activeCount }}</text><text class="ma-metric-label">进行中</text></view>
-                <view class="ma-metric ma-metric--orange"><text class="ma-metric-value">{{ miniappCount }}</text><text class="ma-metric-label">已投放mall</text></view>
+                <view class="ma-metric ma-metric--orange"><text class="ma-metric-value">{{ miniappCount }}</text><text class="ma-metric-label">已投放商城</text></view>
             </view>
         </view>
 

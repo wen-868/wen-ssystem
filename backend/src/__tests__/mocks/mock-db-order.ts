@@ -327,7 +327,7 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
     return null;
   },
 
-  // sale_bill_item INSERT（字段顺序对齐 sale-bill.service.ts 的 16 列）
+  // sale_bill_item INSERT（字段顺序对齐 sale-bill.service.ts 的 22 列）
   (s, params) => {
     if (insertIntoTable(s, "sale_bill_item")) {
       state.saleBillItems.push({
@@ -347,7 +347,19 @@ export const executeHandlers: Array<(s: string, params: unknown[]) => Row[] | nu
         remark: params[12],
         itemDiscount: params[13],
         traceCodes: params[14],
-        tenant_id: params[15]
+        input_unit: params[15],
+        inputUnit: params[15],
+        input_qty: params[16],
+        inputQty: params[16],
+        factor_snapshot: params[17],
+        factorSnapshot: params[17],
+        main_unit: params[18],
+        mainUnit: params[18],
+        main_factor: params[19],
+        mainFactor: params[19],
+        base_qty: params[20],
+        baseQty: params[20],
+        tenant_id: params[21]
       });
       return result();
     }

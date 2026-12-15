@@ -129,9 +129,10 @@ const operationLogApi = {
     const res: any = await get('/admin/operation-logs', query)
     const raw = res?.result ?? res
     const rows: any[] = raw?.records ?? raw?.list ?? (Array.isArray(raw) ? raw : [])
+    const reportedTotal = Number(raw?.total ?? 0)
     return {
       list: rows.map(normalizeLog),
-      total: raw?.total ?? rows.length,
+      total: Number.isFinite(reportedTotal) && reportedTotal >= rows.length ? reportedTotal : rows.length,
     }
   },
 

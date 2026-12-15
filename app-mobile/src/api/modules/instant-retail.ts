@@ -101,19 +101,25 @@ const instantRetailApi = {
   /** 平台列表 */
   async platforms(): Promise<RetailPlatform[]> {
     const res: any = await get('/admin/instant-retail/platforms')
-    const rows: any[] = res?.list ?? res ?? (Array.isArray(res) ? res : [])
-    return rows.map((r: any) => ({
-      code: r.code ?? r.platform ?? '',
-      name: r.name ?? r.platformName ?? '',
-      icon: r.icon,
-      status: r.status != null ? Number(r.status) : undefined,
-    }))
+    const raw = res?.result ?? res
+    const rows: any[] = Array.isArray(raw) ? raw : (raw?.records ?? raw?.list ?? [])
+    const labels: Record<string, string> = { JD: '京东到家', MEITUAN: '美团', ELEME: '饿了么' }
+    return rows.map((r: any) => {
+      const code = String(r.code ?? r.platform ?? '')
+      return {
+        code,
+        name: r.name ?? r.platformName ?? r.platform_name ?? labels[code] ?? code,
+        icon: r.icon,
+        status: r.status != null ? Number(r.status) : (r.enabled ? 1 : 0),
+      }
+    })
   },
 
   /** 平台对接配置列表 */
   async configs(): Promise<PlatformConfig[]> {
     const res: any = await get('/admin/instant-retail/configs')
-    const rows: any[] = res?.list ?? res ?? (Array.isArray(res) ? res : [])
+    const raw = res?.result ?? res
+    const rows: any[] = Array.isArray(raw) ? raw : (raw?.records ?? raw?.list ?? [])
     return rows.map((r: any) => ({
       id: r.id,
       platform: r.platform ?? r.platformCode ?? '',

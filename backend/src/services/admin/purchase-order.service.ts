@@ -1,6 +1,7 @@
 import { queryWithTenant, queryOneWithTenant, transaction } from "../../shared/db";
 import type { ResultSetHeader } from "mysql2/promise";
 import { makeBizNo } from "../../shared/id";
+import { attachUnitChainsToItems, getSkuUnitContext, loadSkuUnitContexts, resolveSkuLine } from "../../shared/unit-calc";
 
 // ==================== 类型定义 ====================
 
@@ -54,6 +55,12 @@ interface PurchaseOrderItemRow {
   totalAmount: number | string;
   inStockedQty: number;
   remark: string | null;
+  inputUnit?: string | null;
+  inputQty?: number | string | null;
+  factorSnapshot?: number | string | null;
+  mainUnit?: string | null;
+  mainFactor?: number | string | null;
+  baseQty?: number | string | null;
 }
 
 /** 供应商信息行 */
@@ -156,16 +163,20 @@ export async function getPurchaseOrderDetail(id: number, tenantId: string) {
   if (!order) {
     throw Object.assign(new Error("采购订单不存在"), { statusCode: 404 });
   }
-  const items = await queryWithTenant<PurchaseOrderItemRow>(
+  const rawItems = await queryWithTenant<PurchaseOrderItemRow>(
     `SELECT id, order_no AS orderNo, sku_id AS skuId, sku_name AS skuName, barcode,
             box_qty AS boxQty, bottle_qty AS bottleQty, total_bottle_qty AS totalBottleQty,
             unit_price AS unitPrice, tax_rate AS taxRate,
             subtotal_amount AS subtotalAmount, tax_amount AS taxAmount, total_amount AS totalAmount,
-            in_stocked_qty AS inStockedQty, remark
+            in_stocked_qty AS inStockedQty,
+            input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+            main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty,
+            remark
      FROM t_purchase_order_item WHERE order_no = ?`,
     [order.orderNo],
     tenantId
   );
+  const items = await attachUnitChainsToItems(rawItems as any[], tenantId);
   return { ...order, items };
 }
 
@@ -181,9 +192,13 @@ export async function createPurchaseOrder(params: {
     skuId: number;
     skuName: string;
     barcode?: string;
-    boxQty: number;
-    bottleQty: number;
-    totalBottleQty: number;
+    boxQty?: number;
+    bottleQty?: number;
+    inputUnit?: string;
+    inputQty?: number;
+    quantity?: number;
+    unit?: string;
+    totalBottleQty?: number;
     unitPrice: number;
     taxRate: number;
     remark?: string;
@@ -201,13 +216,36 @@ export async function createPurchaseOrder(params: {
     throw Object.assign(new Error("供应商不存在"), { statusCode: 400 });
   }
 
+  const resolveAdminItem = (item: any, ctx: any) => {
+    const hasInput = (item.inputUnit || item.unit) && (item.inputQty ?? item.quantity) != null
+    const input = hasInput
+      ? { inputUnit: item.inputUnit || item.unit || ctx.mainUnit, inputQty: item.inputQty ?? item.quantity }
+      : { boxQty: item.boxQty, bottleQty: item.bottleQty, totalBottleQty: item.totalBottleQty, quantity: item.quantity }
+    const resolved = resolveSkuLine(ctx, input, Number(item.unitPrice || 0))
+    return {
+      ...item,
+      boxQty: 0,
+      bottleQty: resolved.baseQty,
+      totalBottleQty: resolved.baseQty,
+      inputUnit: resolved.inputUnit,
+      inputQty: resolved.inputQty,
+      factorSnapshot: resolved.inputFactor,
+      mainUnit: resolved.mainUnit,
+      mainFactor: resolved.mainFactor,
+      baseQty: resolved.baseQty,
+      subtotalAmount: resolved.amount,
+    }
+  }
+  const unitContexts = await loadSkuUnitContexts(items.map((i) => i.skuId), tenantId)
+  const resolvedItems = items.map((item) => resolveAdminItem(item, getSkuUnitContext(unitContexts, item.skuId)))
+
   const result = await transaction(async (conn) => {
     const orderNo = makeBizNo("CG");
     let goodsAmount = 0;
     let taxAmount = 0;
 
-    for (const item of items) {
-      const subtotal = item.totalBottleQty * item.unitPrice;
+    for (const item of resolvedItems) {
+      const subtotal = item.subtotalAmount;
       const tax = subtotal * (item.taxRate || 0);
       goodsAmount += subtotal;
       taxAmount += tax;
@@ -225,17 +263,20 @@ export async function createPurchaseOrder(params: {
         expectedDate ?? null, operatorId, remark ?? null, tenantId]
     );
 
-    for (const item of items) {
-      const subtotal = item.totalBottleQty * item.unitPrice;
+    for (const item of resolvedItems) {
+      const subtotal = item.subtotalAmount;
       const tax = subtotal * (item.taxRate || 0);
       const total = subtotal + tax;
       await conn.execute(
         `INSERT INTO t_purchase_order_item (order_no, sku_id, sku_name, barcode, box_qty, bottle_qty,
-          total_bottle_qty, unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark, tenant_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          total_bottle_qty, unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark,
+          input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [orderNo, item.skuId, item.skuName, item.barcode ?? null,
           item.boxQty, item.bottleQty, item.totalBottleQty,
-          item.unitPrice, item.taxRate, subtotal, tax, total, item.remark ?? null, tenantId]
+          item.unitPrice, item.taxRate, subtotal, tax, total, item.remark ?? null,
+          item.inputUnit ?? null, item.inputQty ?? item.bottleQty, item.factorSnapshot ?? 1,
+          item.mainUnit ?? null, item.mainFactor ?? 1, item.baseQty ?? item.totalBottleQty, tenantId]
       );
     }
 
@@ -253,9 +294,13 @@ export async function updatePurchaseOrder(id: number, params: {
     skuId: number;
     skuName: string;
     barcode?: string;
-    boxQty: number;
-    bottleQty: number;
-    totalBottleQty: number;
+    boxQty?: number;
+    bottleQty?: number;
+    inputUnit?: string;
+    inputQty?: number;
+    quantity?: number;
+    unit?: string;
+    totalBottleQty?: number;
     unitPrice: number;
     taxRate: number;
     remark?: string;
@@ -275,6 +320,31 @@ export async function updatePurchaseOrder(id: number, params: {
     throw Object.assign(new Error("当前状态不允许修改"), { statusCode: 400 });
   }
 
+  const unitContexts = items && items.length > 0
+    ? await loadSkuUnitContexts(items.map((i) => i.skuId), tenantId)
+    : new Map<number, ReturnType<typeof getSkuUnitContext>>()
+  const resolvedItems = (items || []).map((item) => {
+    const ctx: any = getSkuUnitContext(unitContexts, item.skuId)
+    const hasInput = (item.inputUnit || item.unit) && (item.inputQty ?? item.quantity) != null
+    const input = hasInput
+      ? { inputUnit: item.inputUnit || item.unit || ctx.mainUnit, inputQty: item.inputQty ?? item.quantity }
+      : { boxQty: item.boxQty, bottleQty: item.bottleQty, totalBottleQty: item.totalBottleQty, quantity: item.quantity }
+    const resolved = resolveSkuLine(ctx, input, Number(item.unitPrice || 0))
+    return {
+      ...item,
+      boxQty: 0,
+      bottleQty: resolved.baseQty,
+      totalBottleQty: resolved.baseQty,
+      inputUnit: resolved.inputUnit,
+      inputQty: resolved.inputQty,
+      factorSnapshot: resolved.inputFactor,
+      mainUnit: resolved.mainUnit,
+      mainFactor: resolved.mainFactor,
+      baseQty: resolved.baseQty,
+      subtotalAmount: resolved.amount,
+    }
+  })
+
   await transaction(async (conn) => {
     const updates: string[] = [];
     const updateParams: unknown[] = [];
@@ -292,8 +362,8 @@ export async function updatePurchaseOrder(id: number, params: {
     if (items && items.length > 0) {
       let goodsAmount = 0;
       let taxAmount = 0;
-      for (const item of items) {
-        const subtotal = item.totalBottleQty * item.unitPrice;
+      for (const item of resolvedItems) {
+        const subtotal = item.subtotalAmount;
         const tax = subtotal * (item.taxRate || 0);
         goodsAmount += subtotal;
         taxAmount += tax;
@@ -304,17 +374,20 @@ export async function updatePurchaseOrder(id: number, params: {
 
       // 删除旧明细，重新插入
       await conn.execute("DELETE FROM t_purchase_order_item WHERE order_no = ?", [existing.orderNo]);
-      for (const item of items) {
-        const subtotal = item.totalBottleQty * item.unitPrice;
+      for (const item of resolvedItems) {
+        const subtotal = item.subtotalAmount;
         const tax = subtotal * (item.taxRate || 0);
         const total = subtotal + tax;
         await conn.execute(
           `INSERT INTO t_purchase_order_item (order_no, sku_id, sku_name, barcode, box_qty, bottle_qty,
-            total_bottle_qty, unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark, tenant_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            total_bottle_qty, unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark,
+            input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [existing.orderNo, item.skuId, item.skuName, item.barcode ?? null,
           item.boxQty, item.bottleQty, item.totalBottleQty,
-          item.unitPrice, item.taxRate, subtotal, tax, total, item.remark ?? null, tenantId]
+          item.unitPrice, item.taxRate, subtotal, tax, total, item.remark ?? null,
+          item.inputUnit ?? null, item.inputQty ?? item.bottleQty, item.factorSnapshot ?? 1,
+          item.mainUnit ?? null, item.mainFactor ?? 1, item.baseQty ?? item.totalBottleQty, tenantId]
         );
       }
     }

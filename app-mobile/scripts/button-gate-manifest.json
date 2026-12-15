@@ -339,6 +339,23 @@
       "codeProof": "admin-product.routes.ts:69 requirePermission(\"goods:edit\") [PUT /admin/products/skus/:skuId]"
     },
     {
+      "id": "pd-updateSkuBarcode",
+      "actionId": "pd-updateSkuBarcode",
+      "page": "product-detail",
+      "selector": "商品条码输入（保存链）",
+      "handler": "save→updateSkuBarcode",
+      "method": "PUT",
+      "endpoint": "/admin/products/skus/{skuId}/barcode",
+      "permissionCodes": [
+        "goods:edit"
+      ],
+      "gateVar": "gateGoodsEdit",
+      "gateExpr": "save 内 barcodeDirty 时 gateOrHint(gateGoodsEdit)",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "admin-product.routes.ts:68 requirePermission(\"goods:edit\") [PUT /admin/products/skus/:skuId/barcode]"
+    },
+    {
       "id": "pd-addSkuUnit",
       "actionId": "pd-addSkuUnit",
       "page": "product-detail",
@@ -679,7 +696,9 @@
       "handler": "saveEdit",
       "method": "POST",
       "endpoint": "/store/members/manage",
-      "permissionCodes": ["customer:create"],
+      "permissionCodes": [
+        "customer:create"
+      ],
       "gateVar": "gateMemberCreate",
       "gateExpr": "编辑态 ab-btn[保存](isNew) @tap=\"gateMemberCreate.enabled && saveEdit()\" + :class 禁用态 + saveEdit 首行 gate.value.enabled 预检（MOBILE-32F4F1 双层 fail-closed）",
       "status": "GATED",
@@ -694,7 +713,9 @@
       "handler": "saveEdit",
       "method": "PUT",
       "endpoint": "/store/members/{id}",
-      "permissionCodes": ["customer:edit"],
+      "permissionCodes": [
+        "customer:edit"
+      ],
       "gateVar": "gateMemberUpdate",
       "gateExpr": "编辑态 ab-btn[保存](非 isNew) @tap=\"gateMemberUpdate.enabled && saveEdit()\" + :class 禁用态 + saveEdit 首行预检（与 mbr-dtl-create 分按钮分码）",
       "status": "GATED",
@@ -709,7 +730,9 @@
       "handler": "toggleStatus",
       "method": "PUT",
       "endpoint": "/store/members/{id}",
-      "permissionCodes": ["customer:edit"],
+      "permissionCodes": [
+        "customer:edit"
+      ],
       "gateVar": "gateMemberStatus",
       "gateExpr": "状态开关 @tap=\"gateMemberStatus.enabled && toggleStatus()\" + .sw--disabled + toggleStatus 首行预检；与 mbr-dtl-update 同端点同码、不同按钮（保存 vs 状态开关），逐动作分记",
       "status": "GATED",
@@ -724,7 +747,9 @@
       "handler": "confirmDlg",
       "method": "POST",
       "endpoint": "/admin/store-value-cards/{cardNo}/recharge",
-      "permissionCodes": ["finance:create"],
+      "permissionCodes": [
+        "finance:create"
+      ],
       "gateVar": "gateValueCardRecharge",
       "gateExpr": "弹窗确认 @tap 分流 \"gateValueCardRecharge.enabled && confirmDlg()\" + confirmDlg 首行预检（已有卡分支；与 mbr-dtl-opencard 同按钮同码）",
       "status": "GATED",
@@ -739,7 +764,9 @@
       "handler": "confirmDlg",
       "method": "POST",
       "endpoint": "/admin/store-value-cards",
-      "permissionCodes": ["finance:create"],
+      "permissionCodes": [
+        "finance:create"
+      ],
       "gateVar": "gateValueCardRecharge",
       "gateExpr": "弹窗确认 @tap 分流 \"gateValueCardRecharge.enabled && confirmDlg()\"（无卡先开卡分支，与 recharge 同按钮同码 confirmDlg）",
       "status": "GATED",
@@ -754,7 +781,9 @@
       "handler": "confirmDlg",
       "method": "POST",
       "endpoint": "/admin/members/{id}/points/adjust",
-      "permissionCodes": ["customer:points"],
+      "permissionCodes": [
+        "customer:points"
+      ],
       "gateVar": "gatePointsAdjust",
       "gateExpr": "入口门 canEntry(mkt-points-adjust)=gated(customer:points) granted 可见/denied 隐藏/失败关闭；弹窗确认 @tap 分流 \"gatePointsAdjust.enabled && confirmDlg()\" + confirmDlg 首行预检",
       "status": "GATED",

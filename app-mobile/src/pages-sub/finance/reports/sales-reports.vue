@@ -103,16 +103,26 @@
     <!-- 日销售趋势 -->
     <view class="chart-section">
       <view class="section-title">日销售趋势</view>
-      <view class="chart-placeholder">
+      <view class="chart-card" v-if="trendList.length">
+        <view class="trend-bars">
+          <view class="trend-col" v-for="item in trendList" :key="item.date">
+            <view class="trend-bar-wrap">
+              <view class="trend-bar" :style="{ height: trendBarHeight(item.amount) + '%' }"></view>
+            </view>
+            <text class="trend-date">{{ String(item.date || '').slice(5) }}</text>
+          </view>
+        </view>
+      </view>
+      <view class="chart-placeholder" v-else>
         <image class="chart-icon ic" src="/static/icons/ic/chart.svg" mode="aspectFit"/>
-        <text class="chart-text">图表加载中...</text>
+        <text class="chart-text">暂无销售趋势数据</text>
       </view>
     </view>
 
     <!-- 分类销售占比 -->
     <view class="category-section">
       <view class="section-title">分类销售占比</view>
-      <view class="category-list">
+      <view class="category-list" v-if="categoryList.length">
         <view class="category-item" v-for="item in categoryList" :key="item.id">
           <view class="category-info">
             <text class="category-name">{{ item.name }}</text>
@@ -126,12 +136,15 @@
           </view>
         </view>
       </view>
+      <view class="chart-placeholder chart-placeholder--small" v-else>
+        <text class="chart-text">暂无分类销售数据</text>
+      </view>
     </view>
 
     <!-- 销售排行（原稿：销售排行 + Top 商品） -->
     <view class="rank-section">
       <view class="section-title">销售排行</view>
-      <view class="rank-list">
+      <view class="rank-list" v-if="rankList.length">
         <view class="rank-item" v-for="(item, idx) in rankList" :key="item.id">
           <text class="rank-no" :class="idx < 3 ? 'rank-no--top' : 'rank-no--normal'">{{ idx + 1 }}</text>
           <view class="rank-info">
@@ -140,6 +153,9 @@
           </view>
           <text class="rank-val">¥{{ item.salesAmount }}</text>
         </view>
+      </view>
+      <view class="chart-placeholder chart-placeholder--small" v-else>
+        <text class="chart-text">暂无销售排行数据</text>
       </view>
     </view>
 
@@ -158,7 +174,7 @@
 <script setup lang="ts">
 function goBack(){ uni.navigateBack() }
 
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { useFormValidation, type Rules } from '@/composables/useFormValidation'
 import { reportsApi } from '@/api/modules/reports'
 import { get } from '@/api/request'
@@ -236,6 +252,14 @@ const summary = ref<any>({
 
 const categoryList = ref<any[]>([])
 const rankList = ref<any[]>([])
+const trendList = ref<Array<{ date: string; amount: number; orderCount?: number }>>([])
+const trendMax = computed(() => Math.max(1, ...trendList.value.map((item) => Number(item.amount || 0))))
+
+function trendBarHeight(amount: number): number {
+  const value = Number(amount || 0)
+  if (value <= 0) return 0
+  return Math.max(6, Math.round((value / trendMax.value) * 100))
+}
 
 function onStartDateChange(e: any) {
   filterForm.startDate = e?.detail?.value || ''
@@ -372,8 +396,8 @@ async function loadReportData() {
       avgPrice: summaryData.avgPrice.toFixed(2),
       customerCount: summaryData.customerCount,
     }
-    categoryList.value = trendData
-    rankList.value = rankData
+    trendList.value = Array.isArray(trendData) ? trendData : []
+    rankList.value = Array.isArray(rankData) ? rankData : []
   } catch (err) {
     console.error('加载销售报表失败:', err)
   }
@@ -484,6 +508,51 @@ onMounted(() => {
   font-weight: 600;
   color: $uni-gray-700;
   margin-bottom: $uni-spacing-sm;
+}
+.chart-card {
+  background: $uni-bg-color;
+  border-radius: 16rpx;
+  height: 360rpx;
+  padding: 28rpx 24rpx 20rpx;
+  box-shadow: 0 2rpx 12rpx $zx-black-40;
+  box-sizing: border-box;
+}
+.trend-bars {
+  display: flex;
+  align-items: stretch;
+  gap: 12rpx;
+  height: 100%;
+}
+.trend-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+}
+.trend-bar-wrap {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.trend-bar {
+  width: 60%;
+  max-width: 32rpx;
+  min-height: 4rpx;
+  border-radius: 8rpx 8rpx 2rpx 2rpx;
+  background: linear-gradient(180deg, $uni-color-primary, rgba(37, 99, 235, 0.35));
+  transition: height 0.3s ease;
+}
+.trend-date {
+  font-size: $zx-font-micro;
+  color: $uni-gray-400;
+  white-space: nowrap;
+}
+.chart-placeholder--small {
+  height: 180rpx;
 }
 .chart-placeholder {
   background: $uni-bg-color;

@@ -3,6 +3,7 @@ import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import type { ServiceContext, PageResult } from "../types/index";
 import { makeBizNo } from "../shared/id";
 import { submitApproval } from "./admin/approval-records.service";
+import { attachUnitChainsToItems, getSkuUnitContext, loadSkuUnitContexts, resolveSkuLine } from "../shared/unit-calc";
 
 // ---------------------------------------------------------------------------
 // Type Definitions (previously in purchase.model.ts)
@@ -88,6 +89,12 @@ export interface PurchaseOrderItemVO {
   totalAmount: number;
   inStockedQty: number;
   remark: string | null;
+  inputUnit?: string | null;
+  inputQty?: number | string | null;
+  factorSnapshot?: number | string | null;
+  mainUnit?: string | null;
+  mainFactor?: number | string | null;
+  baseQty?: number | string | null;
 }
 
 export interface PurchaseOrderDetailVO {
@@ -123,6 +130,8 @@ export interface CreatePurchaseOrderDTO {
     barcode?: string;
     boxQty: number;
     bottleQty: number;
+    inputUnit?: string;
+    inputQty?: number;
     unitPrice: number;
     taxRate: number;
     remark?: string;
@@ -141,6 +150,8 @@ export interface UpdatePurchaseOrderDTO {
     barcode?: string;
     boxQty: number;
     bottleQty: number;
+    inputUnit?: string;
+    inputQty?: number;
     unitPrice: number;
     taxRate: number;
     remark?: string;
@@ -154,6 +165,8 @@ export interface InStockDTO {
     skuId: number;
     boxQty: number;
     bottleQty: number;
+    inputUnit?: string;
+    inputQty?: number;
   }>;
 }
 
@@ -299,18 +312,21 @@ class PurchaseService {
 
     if (!order) return null;
 
-    const items = await query<PurchaseOrderItemVO>(
+    const rawItems = await query<PurchaseOrderItemVO>(
       `SELECT sku_id AS skuId, sku_name AS skuName, barcode, box_qty AS boxQty,
               bottle_qty AS bottleQty, total_bottle_qty AS totalBottleQty,
               unit_price AS unitPrice, tax_rate AS taxRate,
               subtotal_amount AS subtotalAmount, tax_amount AS taxAmount,
               total_amount AS totalAmount, COALESCE(in_stocked_qty, 0) AS inStockedQty,
+              input_unit AS inputUnit, input_qty AS inputQty, factor_snapshot AS factorSnapshot,
+              main_unit AS mainUnit, main_factor AS mainFactor, base_qty AS baseQty,
               remark
        FROM t_purchase_order_item
        WHERE order_no = ? AND tenant_id = ?`,
       [orderNo, ctx.tenantId]
     );
 
+    const items = await attachUnitChainsToItems(rawItems as any[], ctx.tenantId);
     return { ...order, items } as PurchaseOrderDetailVO;
   }
 
@@ -319,10 +335,13 @@ class PurchaseService {
 
     let goodsAmount = 0;
     let taxAmount = 0;
+    const unitContexts = await loadSkuUnitContexts(dto.items.map((i) => i.skuId), ctx.tenantId);
 
     const itemsWithAmount = dto.items.map((item) => {
-      const totalBottleQty = item.boxQty * 12 + item.bottleQty;
-      const subtotal = totalBottleQty * item.unitPrice;
+      const unitCtx = getSkuUnitContext(unitContexts, item.skuId);
+      const resolved = resolveSkuLine(unitCtx, item, item.unitPrice);
+      const totalBottleQty = resolved.baseQty;
+      const subtotal = resolved.amount;
       const itemTaxAmount = subtotal * item.taxRate;
       const totalAmount = subtotal + itemTaxAmount;
 
@@ -331,7 +350,15 @@ class PurchaseService {
 
       return {
         ...item,
+        boxQty: 0,
+        bottleQty: resolved.baseQty,
         totalBottleQty,
+        inputUnit: resolved.inputUnit,
+        inputQty: resolved.inputQty,
+        factorSnapshot: resolved.inputFactor,
+        mainUnit: resolved.mainUnit,
+        mainFactor: resolved.mainFactor,
+        baseQty: resolved.baseQty,
         subtotal,
         taxAmount: itemTaxAmount,
         totalAmount,
@@ -371,8 +398,9 @@ class PurchaseService {
           conn,
           `INSERT INTO t_purchase_order_item (
             order_no, sku_id, sku_name, barcode, box_qty, bottle_qty, total_bottle_qty,
-            unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark, tenant_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark,
+            input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             orderNo,
             item.skuId,
@@ -387,6 +415,12 @@ class PurchaseService {
             item.taxAmount,
             item.totalAmount,
             item.remark || null,
+            item.inputUnit ?? null,
+            item.inputQty ?? item.bottleQty,
+            item.factorSnapshot ?? 1,
+            item.mainUnit ?? null,
+            item.mainFactor ?? 1,
+            item.baseQty ?? item.totalBottleQty,
             ctx.tenantId,
           ]
         );
@@ -414,6 +448,10 @@ class PurchaseService {
     if (!["DRAFT", "PENDING"].includes(existing.status)) {
       throw Object.assign(new Error("当前状态不允许修改"), { statusCode: 400 });
     }
+
+    const unitContexts = dto.items && dto.items.length > 0
+      ? await loadSkuUnitContexts(dto.items.map((i) => i.skuId), ctx.tenantId)
+      : new Map<number, ReturnType<typeof getSkuUnitContext>>();
 
     await transaction(async (conn) => {
       const updates: string[] = [];
@@ -445,13 +483,20 @@ class PurchaseService {
         let taxAmount = 0;
 
         const itemsWithAmount = dto.items.map((item) => {
-          const totalBottleQty = item.boxQty * 12 + item.bottleQty;
-          const subtotal = totalBottleQty * item.unitPrice;
+          const unitCtx = getSkuUnitContext(unitContexts, item.skuId);
+          const resolved = resolveSkuLine(unitCtx, item, item.unitPrice);
+          const totalBottleQty = resolved.baseQty;
+          const subtotal = resolved.amount;
           const itemTaxAmount = subtotal * item.taxRate;
           const totalAmount = subtotal + itemTaxAmount;
           goodsAmount += subtotal;
           taxAmount += itemTaxAmount;
-          return { ...item, totalBottleQty, subtotal, taxAmount: itemTaxAmount, totalAmount };
+          return {
+            ...item, boxQty: 0, bottleQty: resolved.baseQty, totalBottleQty,
+            inputUnit: resolved.inputUnit, inputQty: resolved.inputQty, factorSnapshot: resolved.inputFactor,
+            mainUnit: resolved.mainUnit, mainFactor: resolved.mainFactor, baseQty: resolved.baseQty,
+            subtotal, taxAmount: itemTaxAmount, totalAmount,
+          };
         });
 
         const discount = dto.discountAmount ?? 0;
@@ -470,8 +515,9 @@ class PurchaseService {
             conn,
             `INSERT INTO t_purchase_order_item (
               order_no, sku_id, sku_name, barcode, box_qty, bottle_qty, total_bottle_qty,
-              unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark, tenant_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              unit_price, tax_rate, subtotal_amount, tax_amount, total_amount, remark,
+              input_unit, input_qty, factor_snapshot, main_unit, main_factor, base_qty, tenant_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               orderNo,
               item.skuId,
@@ -486,6 +532,12 @@ class PurchaseService {
               item.taxAmount,
               item.totalAmount,
               item.remark || null,
+              item.inputUnit ?? null,
+              item.inputQty ?? item.bottleQty,
+              item.factorSnapshot ?? 1,
+              item.mainUnit ?? null,
+              item.mainFactor ?? 1,
+              item.baseQty ?? item.totalBottleQty,
               ctx.tenantId,
             ]
           );
@@ -647,13 +699,15 @@ class PurchaseService {
       [orderNo]
     );
     const itemMap = new Map<number, PurchaseOrderItemInStockRow>(orderItems.map((i) => [i.sku_id, i]));
+    const unitContexts = await loadSkuUnitContexts(dto.items.map((i) => i.skuId), ctx.tenantId);
 
     await transaction(async (conn) => {
       for (const item of dto.items) {
         const orderItem = itemMap.get(item.skuId);
         if (!orderItem) continue;
 
-        const inStockBottleQty = item.boxQty * 12 + item.bottleQty;
+        const unitCtx = getSkuUnitContext(unitContexts, item.skuId);
+        const inStockBottleQty = resolveSkuLine(unitCtx, item, 0).baseQty;
         const newInStockedQty = Number(orderItem.in_stocked_qty || 0) + inStockBottleQty;
 
         await connExecute<ResultSetHeader>(

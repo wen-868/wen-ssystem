@@ -25,6 +25,23 @@ const H5_NAV_TRANSITION = (() => {
   // #endif
 })()
 
+/** App 端页面在独立原生 WebView 中渲染，统一走系统原生页面转场参数，避免 DOM clip-path 卡死 */
+const APP_NATIVE_ANIMATION = (() => {
+  let enabled = false
+  // #ifdef APP-PLUS
+  enabled = true
+  // #endif
+  return enabled
+})()
+
+/** App 端统一页面转场：所有 uni 导航入口自动注入同一套时长/动画类型 */
+function withAppPageMotion(options: any, mode: 'forward' | 'fade' | 'back' = 'forward') {
+  const opts = options || {}
+  if (!APP_NATIVE_ANIMATION || opts.noTransition || opts.animationType) return opts
+  const animationType = mode === 'back' ? 'slide-out-right' : mode === 'fade' ? 'fade-in' : 'slide-in-right'
+  return { ...opts, animationType, animationDuration: MOTION_DURATION.enter }
+}
+
 function reducedMotion(): boolean {
   // 真机全局动效由主题中心统一开启；系统「减弱动态效果」不再关闭全站动效
   return false
@@ -295,14 +312,14 @@ function navigateBackWithTransition(options: any, native: (options?: any) => any
 function installNavigationTransition() {
   if (navigationPatched || typeof uni === 'undefined') return
   navigationPatched = true
-  const bridge = (name: string) => {
+  ;['navigateTo', 'redirectTo', 'switchTab', 'reLaunch'].forEach((name) => {
     const original = (uni as any)?.[name]
     if (typeof original !== 'function') return
     const bound = original.bind(uni)
     if (name === 'navigateTo') nativeNavigateTo = bound
-    ;(uni as any)[name] = (options: any) => navigateWithReveal(options, bound)
-  }
-  ;['navigateTo', 'redirectTo', 'switchTab', 'reLaunch'].forEach(bridge)
+    ;(uni as any)[name] = (options: any) =>
+      navigateWithReveal(withAppPageMotion(options, name === 'switchTab' || name === 'reLaunch' ? 'fade' : 'forward'), bound)
+  })
 
   const originalBack = (uni as any)?.navigateBack
   if (typeof originalBack === 'function') {
@@ -317,7 +334,7 @@ function installNavigationTransition() {
         return
       }
       const callerFail = options?.fail
-      return navigateBackWithTransition({
+      return navigateBackWithTransition(withAppPageMotion({
         ...(options || {}),
         fail: (error: any) => {
           if (callerFail) {
@@ -327,7 +344,7 @@ function installNavigationTransition() {
           // 栈信息与实际返回能力不一致时，仍然给用户一个明确出口
           fallback()
         },
-      }, nativeNavigateBack)
+      }, 'back'), nativeNavigateBack)
     }
   }
 }
@@ -582,7 +599,7 @@ function initEdgeSwipeBack() {
 export function revealFromElement(path: string, event?: Event, originSelector?: string) {
   if (!path) return
   if (!H5_NAV_TRANSITION || typeof document === 'undefined') {
-    nativeNavigateTo({ url: path })
+    nativeNavigateTo(withAppPageMotion({ url: path }, 'forward'))
     return
   }
   const anyEvent = event as Event & { detail?: { x?: number; y?: number }; touches?: Array<{ clientX?: number; clientY?: number }> }

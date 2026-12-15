@@ -283,8 +283,8 @@ onLoad((options: any) => {
 .item-name { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 .item-sku { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; }
 .item-body { display: flex; gap: $uni-spacing-base; }
-.item-info { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.info-label { font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; margin-bottom: $uni-spacing-xs; }
+.item-info { flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8rpx; }
+.info-label { flex-shrink: 0; font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-400; margin-bottom: 0; }
 .info-value { font-size: $zx-info-name-font; font-weight: $zx-info-weight; color: $uni-gray-700; }
 .qty-input { width: 120rpx; height: 60rpx; border: 1rpx solid $uni-gray-300; border-radius: 8rpx; text-align: center; font-size: $zx-font-body; }
 .diff-action { margin-top: $uni-spacing-sm; padding-top: $uni-spacing-sm; border-top: 1rpx solid $uni-gray-100; }

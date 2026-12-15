@@ -515,17 +515,23 @@ function goBack() {
 
 .sp-doc-item {
   min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10rpx;
 }
 
 .sp-doc-key {
   display: block;
+  flex-shrink: 0;
   font-size: $zx-font-caption;
   color: $uni-gray-400;
 }
 
 .sp-doc-value {
   display: block;
-  margin-top: 4rpx;
+  min-width: 0;
+  margin-top: 0;
   font-size: $zx-font-caption;
   font-weight: 500;
   color: $uni-gray-900;

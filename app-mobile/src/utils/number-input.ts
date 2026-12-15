@@ -38,10 +38,27 @@ function syncInputValue(el: HTMLInputElement, next: string) {
   el.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+function selectAllSafely(el: HTMLInputElement) {
+  try {
+    el.select()
+  } catch {
+    try { el.setSelectionRange(0, el.value.length) } catch { /* number 输入不支持选区时忽略 */ }
+  }
+}
+
 function onNumberFocus(event: FocusEvent) {
   const el = event.target
   if (!isEligibleNumberInput(el)) return
   if (el.value !== '0') syncInputValue(el, '0')
+  // 归零后立即全选，用户直接输入即替换 0；不能用 setTimeout，否则快速输入会被延迟选中覆盖
+  selectAllSafely(el)
+}
+
+function onNumberClick(event: Event) {
+  const el = event.target
+  if (!isEligibleNumberInput(el)) return
+  // 鼠标点击会在 focus 之后重新定位光标，点击完成时若仍是归零态则再次全选
+  if (el.value === '0') selectAllSafely(el)
 }
 
 function onNumberInput(event: Event) {
@@ -59,5 +76,6 @@ export function initGlobalNumberInput(): void {
   if (initialized || typeof document === 'undefined') return
   initialized = true
   document.addEventListener('focusin', onNumberFocus, true)
+  document.addEventListener('click', onNumberClick, true)
   document.addEventListener('input', onNumberInput, true)
 }

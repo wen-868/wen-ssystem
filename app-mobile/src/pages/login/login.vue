@@ -1,4 +1,8 @@
 <template>
+  <!-- #ifdef APP-PLUS -->
+  <web-view v-if="appStartupUrl" :src="appStartupUrl" @message="onStartupMessage"></web-view>
+  <!-- #endif -->
+  <!-- #ifndef APP-PLUS -->
   <view class="login-page zxql-frozen-login">
     <!-- 无外框画布；保留 authApi.login / verifyMfa / demo 状态机 -->
     <view class="form-section">
@@ -124,6 +128,7 @@
     </view>
 
   </view>
+  <!-- #endif -->
 </template>
 
 <script setup lang="ts">
@@ -134,11 +139,42 @@ import { useFormValidation, type Rules } from '@/composables/useFormValidation'
 import { authApi, DEMO_ACCOUNT, DEMO_PASSWORD } from '@/api/modules/auth'
 import { getSavedAccount, getSavedPassword, syncSavedCredentials, getRememberMe } from '@/api/storage'
 import manifest from '@/manifest.json'
+import { API_BASE_NATIVE } from '@/config/env'
 
 const userStore = useUserStore()
 
+// App 端启动登录页：直接内嵌生产启动登录 HTML，登录结果经 uni.webview 桥接回原生存储
+const appStartupUrl = ref('')
+
+function onStartupMessage(event: any) {
+  // #ifdef APP-PLUS
+  let data = event?.detail?.data
+  if (Array.isArray(data)) data = data[data.length - 1]
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data) } catch { return }
+  }
+  if (!data || data.type !== 'ZXQL_AUTH' || !data.session?.token) return
+  const session = data.session
+  userStore.applyLoginResult({
+    token: session.token,
+    csrfToken: session.csrfToken || '',
+    user: session.user || {},
+  } as any)
+  uni.reLaunch({ url: '/pages/home/home' })
+  // #endif
+}
+
 // 已登录（如跳转失败后刷新/重新显示本页）时自动进入系统
-onLoad(() => {
+onLoad((options?: any) => {
+  // #ifdef APP-PLUS
+  if (userStore.isLoggedIn) {
+    goHome()
+    return
+  }
+  const logout = String(options?.logout || '') === '1'
+  appStartupUrl.value = `/static/zxql-startup-login.html?app=1&api=${encodeURIComponent(API_BASE_NATIVE)}${logout ? '&logout=1' : ''}`
+  if (appStartupUrl.value) return
+  // #endif
   // #ifdef H5
   // H5 端统一使用原型启动登录页（静态成品稿，含启动动画/自动登录/注册）
   // 未登录时直接跳转原型页，旧 uni 登录页不再展示
@@ -151,6 +187,7 @@ onLoad(() => {
   if (userStore.isLoggedIn) goHome()
   else if (rememberMe.value && loginForm.username && loginForm.password) autoLogin()
 })
+
 
 /** 已记住账号口令时直接自动登录，用户无需再次输入 */
 async function autoLogin() {

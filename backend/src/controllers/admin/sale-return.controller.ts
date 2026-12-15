@@ -57,8 +57,10 @@ export async function createSaleReturn(req: any, res: any) {
     items: z.array(z.object({
       skuId: z.number().int().positive(),
       skuName: z.string().min(1).max(128),
-      boxQty: z.number().int().min(0).default(0),
-      bottleQty: z.number().int().min(0).default(0),
+      boxQty: z.number().min(0).default(0),
+      bottleQty: z.number().min(0).default(0),
+      inputUnit: z.string().max(32).optional(),
+      inputQty: z.number().min(0).optional(),
       unitPrice: z.number().min(0),
       reason: z.string().max(255).optional(),
     })).min(1),

@@ -1,4 +1,5 @@
 import { get, post } from '../request'
+import { normalizeBaseFactor, toBaseQuantity } from '@zhixiang/calc'
 
 export interface SaleItem {
   productId: number
@@ -17,6 +18,10 @@ export interface SaleItem {
   total?: number
   boxQty: number
   bottleQty: number
+  inputUnit?: string
+  inputQty?: number
+  factorSnapshot?: number
+  baseQty?: number
   /** 后端明细快照：总瓶数（箱×换算+散瓶） */
   totalBottleQty?: number
   /** 每箱换算瓶数（箱规，如 24 瓶/箱）；用于把整箱数量换算为总瓶数 */
@@ -24,9 +29,12 @@ export interface SaleItem {
   unitPrice: number
   subtotalAmount: number
   unit?: string
-  /** 主单位（价格单位）与换算链：factor 表示 1 主单位 = factor 该单位 */
+  /** 主单位（前端默认展示/价格单位，可为中间单位）与换算链 */
   baseUnit?: string
-  units?: Array<{ name: string; factor: number }>
+  mainUnit?: string
+  mainFactor?: number
+  inputFactor?: number
+  units?: Array<{ name: string; baseFactor: number; price?: number; isBase?: boolean }>
   specs?: string
   /** 后端明细快照：行备注 */
   remark?: string
@@ -124,23 +132,26 @@ const salesApi = {
       items: params.items.map((it) => {
         const boxQty = Number(it.boxQty ?? 0)
         const bottleQty = Number(it.bottleQty ?? 0)
-        const boxRatio = Number(it.boxRatio ?? 0)
-        // R102-07：后端 schemas/store-sale-bill.ts 的 transform 用 `totalBottleQty ?? quantity`
-        // 作为「总瓶数」，并据此按 unitPrice 重算金额、扣减库存。
-        // 原实现发送 quantity = 箱数 + 瓶数（量纲混加），一旦录入整箱会把 2箱(24瓶/箱)+5瓶 记成 7 瓶。
-        // 这里统一换算为总瓶数，且保留 quantity 字段保证向后兼容。
+        const boxFactor = normalizeBaseFactor(it.boxRatio)
+        // 统一换算为基准数量（最小单位），并保留 quantity 字段保证向后兼容
         const totalBottleQty = Number(
           it.totalBottleQty != null
             ? it.totalBottleQty
-            : (boxRatio > 0 ? boxQty * boxRatio + bottleQty : bottleQty)
+            : toBaseQuantity(boxQty, boxFactor) + bottleQty
         )
         return {
           skuId: it.skuId ?? it.productId,
           boxQty,
           bottleQty,
+          inputUnit: it.inputUnit ?? it.unit,
+          inputQty: it.inputQty ?? it.quantity,
           quantity: totalBottleQty,
           totalBottleQty,
           unitPrice: it.unitPrice ?? 0,
+          unit: it.unit,
+          mainUnit: it.mainUnit,
+          mainFactor: it.mainFactor,
+          subtotalAmount: it.subtotalAmount,
           traceCodes: it.traceCodes?.length ? it.traceCodes : undefined,
         }
       }),

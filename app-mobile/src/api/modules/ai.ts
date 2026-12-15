@@ -147,16 +147,45 @@ export function parseSseData(line: string): AiChatEvent | null {
   }
 }
 
+/** HTTP 2xx 均视为成功（AI 对话接口正常返回 201 Created + SSE） */
+export function isAiHttpSuccess(statusCode: number): boolean {
+  return Number.isFinite(statusCode) && statusCode >= 200 && statusCode < 300
+}
+
+/**
+ * 兼容不同平台 uni.request 对响应体的处理：
+ * - 正常 SSE 为原始字符串；
+ * - 个别代理/基础库可能把单条事件解析成对象；
+ * - 空响应保持为空串。
+ */
+export function normalizeAiResponseText(data: unknown): string {
+  if (typeof data === 'string') return data
+  if (data == null) return ''
+  if (typeof data === 'object' && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>
+    if (typeof obj.data === 'string') return obj.data
+    if (typeof obj.type === 'string') return `data: ${JSON.stringify(obj)}`
+  }
+  try {
+    return JSON.stringify(data)
+  } catch {
+    return String(data)
+  }
+}
+
 /**
  * 解析一段 SSE 文本（可能含多个 data 行），逐事件分发到回调
  * @param text 一段 SSE 原始文本（不含事件分隔空行）
  * @param handlers 事件回调集合
+ * @returns 成功解析并分发的事件数量
  */
-export function dispatchSseText(text: string, handlers: AiChatHandlers): void {
-  const lines = text.split('\n')
+export function dispatchSseText(text: string, handlers: AiChatHandlers): number {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  let count = 0
   for (const line of lines) {
     const event = parseSseData(line)
     if (!event) continue
+    count += 1
     switch (event.type) {
       case 'text':
         handlers.onText(event.content)
@@ -175,6 +204,11 @@ export function dispatchSseText(text: string, handlers: AiChatHandlers): void {
         break
     }
   }
+  return count
+}
+
+function buildSseHeaders(): Record<string, string> {
+  return buildJsonHeaders({ Accept: 'text/event-stream' })
 }
 
 // ====================== H5 端：fetch + ReadableStream 流式实现 ======================
@@ -190,7 +224,7 @@ async function streamChatH5(
 ): Promise<void> {
   const res = await fetch(`${AI_BASE_URL}/api/chat`, {
     method: 'POST',
-    headers: buildHeaders(),
+    headers: buildSseHeaders(),
     body: JSON.stringify(params),
     signal
   })
@@ -259,6 +293,7 @@ function streamChatLegacy(
   return new Promise<void>((resolve, reject) => {
     // 主动取消标记：abort() 后 uni.request 走 fail 回调，那不是网络错误
     let cancelledByUser = false
+    const headers = buildSseHeaders()
     const task = uni.request({
       url: `${AI_BASE_URL}/api/chat`,
       method: 'POST',
@@ -271,20 +306,32 @@ function streamChatLegacy(
         ...(params.scope ? { scope: params.scope } : {}),
         ...(params.image ? { image: params.image } : {})
       },
-      header: buildHeaders(),
+      header: headers,
+      responseType: 'text',
+      // 真机模型/工具链可能多次调用，30s 内未结束不应直接判死
+      timeout: 300000,
       success: (res) => {
-        if (res.statusCode !== 200) {
-          const message =
-            typeof res.data === 'string' && res.data
-              ? res.data
-              : `对话请求失败（HTTP ${res.statusCode}）`
+        if (!isAiHttpSuccess(res.statusCode)) {
+          const raw = normalizeAiResponseText(res.data)
+          let message = raw || `对话请求失败（HTTP ${res.statusCode}）`
+          try {
+            const parsed = JSON.parse(raw) as { message?: string; msg?: string; error?: string }
+            message = parsed.message || parsed.msg || parsed.error || message
+          } catch {
+            // 非 JSON 错误体保留原文
+          }
           handlers.onError(message)
           reject(new Error(message))
           return
         }
-        const text =
-          typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '')
-        dispatchSseText(text, handlers)
+        const text = normalizeAiResponseText(res.data)
+        const eventCount = dispatchSseText(text, handlers)
+        if (eventCount === 0) {
+          const message = 'AI 服务返回了无法解析的响应'
+          handlers.onError(message)
+          reject(new Error(message))
+          return
+        }
         resolve()
       },
       fail: () => {
@@ -370,6 +417,24 @@ export interface AiModelsResponse {
   models: AiModelOption[]
 }
 
+/** 归一模型选择：只选择服务端真实返回的模型，失败时留空交由服务端使用默认模型 */
+export function resolveAiModelSelection(response: AiModelsResponse | null | undefined): {
+  models: AiModelOption[]
+  selected: string
+} {
+  const models = Array.isArray(response?.models)
+    ? response.models.filter(
+        (item): item is AiModelOption =>
+          !!item && typeof item.value === 'string' && item.value.trim().length > 0
+      )
+    : []
+  const preferred = String(response?.default || '').trim()
+  const selected = models.some((item) => item.value === preferred)
+    ? preferred
+    : models[0]?.value || ''
+  return { models, selected }
+}
+
 /**
  * 获取当前租户可用模型列表（内置 + 启用外部模型）与默认模型
  * 平台自适应：H5 用 fetch，其他端用 uni.request
@@ -377,7 +442,9 @@ export interface AiModelsResponse {
 export function fetchAiModels(): Promise<AiModelsResponse> {
   return (() => {
     // #ifdef H5
-    return fetch(`${AI_BASE_URL}/api/chat/models`, { headers: buildHeaders() }).then(
+    return fetch(`${AI_BASE_URL}/api/chat/models`, {
+      headers: buildJsonHeaders({ Accept: 'application/json' })
+    }).then(
       async (r) => {
         if (!r.ok) {
           const text = await r.text().catch(() => '')
@@ -403,9 +470,9 @@ export function fetchAiModels(): Promise<AiModelsResponse> {
       uni.request({
         url: `${AI_BASE_URL}/api/chat/models`,
         method: 'GET',
-        header: buildHeaders(),
+        header: buildJsonHeaders({ Accept: 'application/json' }),
         success: (res) => {
-          if (res.statusCode < 200 || res.statusCode >= 300) {
+          if (!isAiHttpSuccess(res.statusCode)) {
             const d = res.data as { message?: string; msg?: string; error?: string } | undefined
             reject(new Error(d?.message || d?.msg || d?.error || `获取模型列表失败（HTTP ${res.statusCode}）`))
             return
