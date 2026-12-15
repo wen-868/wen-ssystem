@@ -2155,21 +2155,29 @@ function stockAvailable(fallback?: number | null): number | null {
   return fallback == null ? null : Number(fallback)
 }
 
-/** 负库存开关关闭时，阻止销售数量超过可用库存（factor = 1 主单位等于多少当前单位） */
-function canSellQty(nextQty: number, unit?: string, fallbackStock?: number | null, factor = 1): boolean {
+/** 负库存开关关闭时，阻止销售数量超过可用库存（ratio = 1 当前单位等于多少基础单位） */
+function canSellQty(nextQty: number, unit?: string, fallbackStock?: number | null, ratio = 1): boolean {
   if (docMain.value !== 'sale' || allowNegativeStock.value) return true
   const limit = stockAvailable(fallbackStock)
-  const f = factor > 0 ? factor : 1
+  const f = ratio > 0 ? ratio : 1
   if (limit == null || nextQty * f <= limit + 1e-9) return true
   const maxQty = Math.floor(limit / f + 1e-9)
   uni.showToast({ title: `库存不足，最多可售 ${formatStock(maxQty)}${unit || ''}`, icon: 'none' })
   return false
 }
 
-interface ProductUnitOption { name: string; factor: number }
+interface ProductUnitOption {
+  name: string
+  /** ratio = 1 当前单位等于多少基础单位（商品资料原值，基础单位固定为 1） */
+  ratio: number
+  /** 当前单位单价：基础单位价 × ratio（后端详情已按该口径下发） */
+  price: number
+  /** 是否基础单位 */
+  isBase: boolean
+}
 interface ProductUnitChain { mainUnit: string; units: ProductUnitOption[] }
 
-/** 读取商品真实单位换算链：主单位排第一，factor = 1 主单位等于多少个当前单位 */
+/** 读取商品真实单位换算链：直接使用商品单位行的 ratio，不假设主/辅单位谁大谁小 */
 async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUnitChain> {
   const fallbackMain = product.baseUnit || product.unit || '瓶'
   let units: ProductUnitOption[] = []
@@ -2183,17 +2191,18 @@ async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUni
         (Number(b.isBase || 0) - Number(a.isBase || 0)) ||
         (Number(a.sortNo || 0) - Number(b.sortNo || 0))
       )
-      let factor = 1
       const seen = new Set<string>()
-      sorted.forEach((u, idx) => {
+      sorted.forEach((u) => {
         const name = String(u.unitName || '').trim()
         if (!name || seen.has(name)) return
-        if (idx > 0) {
-          const ratio = Number(u.ratio)
-          if (ratio > 0) factor *= ratio
-        }
+        const ratio = Number(u.ratio)
         seen.add(name)
-        units.push({ name, factor: idx === 0 ? 1 : factor })
+        units.push({
+          name,
+          ratio: ratio > 0 ? ratio : 1,
+          price: Number(u.retailPrice ?? product.price ?? 0),
+          isBase: Number(u.isBase || 0) === 1,
+        })
       })
     }
   } catch {
@@ -2202,28 +2211,28 @@ async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUni
   // 详情只返回基础单位时，用列表里的箱单位/箱规补齐二级换算
   if (units.length === 1 && product.boxUnit && product.boxUnit !== units[0].name) {
     const boxRatio = Number(product.boxRatio || 1)
-    units.push({ name: product.boxUnit, factor: boxRatio > 0 ? boxRatio : 1 })
+    units.push({ name: product.boxUnit, ratio: boxRatio > 0 ? boxRatio : 1, price: Number(product.price || 0) * (boxRatio > 0 ? boxRatio : 1), isBase: false })
   }
   if (units.length === 0) {
-    units = [{ name: fallbackMain, factor: 1 }]
+    units = [{ name: fallbackMain, ratio: 1, price: Number(product.price || 0), isBase: true }]
     if (product.boxUnit && product.boxUnit !== fallbackMain) {
       const boxRatio = Number(product.boxRatio || 1)
-      units.push({ name: product.boxUnit, factor: boxRatio > 0 ? boxRatio : 1 })
+      units.push({ name: product.boxUnit, ratio: boxRatio > 0 ? boxRatio : 1, price: Number(product.price || 0) * (boxRatio > 0 ? boxRatio : 1), isBase: false })
     }
   }
   return { mainUnit: units[0]?.name || fallbackMain, units }
 }
 function itemUnitOptions(item: SaleItem): ProductUnitOption[] {
   if (item.units && item.units.length) return item.units
-  return [{ name: item.baseUnit || item.unit || '瓶', factor: 1 }]
+  return [{ name: item.baseUnit || item.unit || '瓶', ratio: 1, price: Number(item.price || 0), isBase: true }]
 }
 function itemMainUnit(item: SaleItem): string {
   return item.baseUnit || itemUnitOptions(item)[0]?.name || item.unit || '瓶'
 }
-function itemCurrentUnitFactor(item: SaleItem): number {
+function itemCurrentUnitRatio(item: SaleItem): number {
   const hit = itemUnitOptions(item).find((u) => u.name === item.unit)
-  const factor = Number(hit?.factor ?? 1)
-  return factor > 0 ? factor : 1
+  const ratio = Number(hit?.ratio ?? 1)
+  return ratio > 0 ? ratio : 1
 }
 function hasUnitToggle(item: SaleItem): boolean {
   return itemUnitOptions(item).length > 1
@@ -2231,17 +2240,18 @@ function hasUnitToggle(item: SaleItem): boolean {
 function isBoxUnitActive(item: SaleItem): boolean {
   return hasUnitToggle(item) && item.unit !== itemMainUnit(item)
 }
-/** 按当前单位同步数量语义与行金额：单价固定为主单位价格，总价按换算链折算 */
+/** 按当前单位同步数量语义与行金额：单价固定主单位价，金额 = 固定主单位价 × 当前数量 × 商品 ratio */
 function syncItemUnit(item: SaleItem) {
   const qty = Number(item.quantity || 0)
-  const factor = itemCurrentUnitFactor(item)
-  const mainQty = qty * factor
-  item.totalBottleQty = +mainQty.toFixed(6)
+  const ratio = itemCurrentUnitRatio(item)
+  const unitPrice = Number(item.price || 0)
+  const baseQty = qty * ratio
+  item.totalBottleQty = +baseQty.toFixed(6)
   item.boxQty = 0
-  item.bottleQty = +mainQty.toFixed(6)
-  item.total = +(Number(item.price || 0) * mainQty).toFixed(2)
+  item.bottleQty = +baseQty.toFixed(6)
+  item.total = +(unitPrice * baseQty).toFixed(2)
   item.subtotalAmount = item.total
-  item.unitPrice = Number(item.price || 0)
+  item.unitPrice = unitPrice
 }
 /** 点击切换单位：沿换算链循环（主单位→辅单位1→辅单位2→主单位…） */
 function toggleItemUnit(index: number) {
@@ -2249,23 +2259,24 @@ function toggleItemUnit(index: number) {
   if (!item || isSaved.value || !hasUnitToggle(item)) return
   const opts = itemUnitOptions(item)
   const cur = opts.findIndex((u) => u.name === item.unit)
-  item.unit = opts[(cur + 1) % opts.length].name
+  const next = opts[(cur + 1) % opts.length]
+  item.unit = next.name
   syncItemUnit(item)
   const warning = belowCostMessage(item)
   if (warning) uni.showToast({ title: warning, icon: 'none' })
 }
-/** 提交销售单时的行载荷：折算为主单位数量，单价始终是主单位价格 */
+/** 提交销售单时的行载荷：数量按商品 ratio 折算为基础单位，单价固定主单位价 */
 function saleSubmitItem(item: SaleItem): SaleItem {
   const qty = Number(item.quantity || 0)
-  const factor = itemCurrentUnitFactor(item)
-  const mainQty = qty * factor
+  const ratio = itemCurrentUnitRatio(item)
+  const baseQty = qty * ratio
   return {
     ...item,
     boxQty: 0,
-    bottleQty: +mainQty.toFixed(6),
-    totalBottleQty: +mainQty.toFixed(6),
+    bottleQty: +baseQty.toFixed(6),
+    totalBottleQty: +baseQty.toFixed(6),
     unitPrice: Number(item.price || 0),
-    subtotalAmount: Number(item.total ?? (Number(item.price || 0) * mainQty)),
+    subtotalAmount: Number(item.total ?? (Number(item.price || 0) * baseQty)),
   }
 }
 
@@ -2287,10 +2298,10 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
   const traceEnabled = Number(product.traceEnabled ?? 0) === 1
   const safeQty = Math.max(1, Number(qty) || 1)
   const fallbackMain = product.baseUnit || product.unit || '瓶'
-  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, factor: 1 }]
+  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, ratio: 1, price: Number(product.price || 0), isBase: true }]
   if (product.boxUnit && product.boxUnit !== fallbackMain) {
     const boxRatio = Number(product.boxRatio || 1)
-    fallbackUnits.push({ name: product.boxUnit, factor: boxRatio > 0 ? boxRatio : 1 })
+    fallbackUnits.push({ name: product.boxUnit, ratio: boxRatio > 0 ? boxRatio : 1, price: Number(product.price || 0) * (boxRatio > 0 ? boxRatio : 1), isBase: false })
   }
   const unitChain = chain || { mainUnit: fallbackMain, units: fallbackUnits }
   const mainUnit = unitChain.mainUnit || fallbackMain
@@ -2301,8 +2312,8 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
     // 已存在，数量累加
     const item = saleItems[existingIndex]!
     const nextQty = (item.quantity ?? 0) + safeQty
-    const factor = itemCurrentUnitFactor(item)
-    if (!canSellQty(nextQty, item.unit, item.stock ?? product.stock, factor)) return false
+    const ratio = itemCurrentUnitRatio(item)
+    if (!canSellQty(nextQty, item.unit, item.stock ?? product.stock, ratio)) return false
     item.quantity = nextQty
     item.stock = product.stock
     item.traceEnabled = traceEnabled
@@ -2389,7 +2400,7 @@ function decreaseQty(index: number) {
 function increaseQty(index: number) {
   const item = saleItems[index]!
   const nextQty = (item.quantity ?? 0) + 1
-  if (!canSellQty(nextQty, item.unit, item.stock, itemCurrentUnitFactor(item))) return
+  if (!canSellQty(nextQty, item.unit, item.stock, itemCurrentUnitRatio(item))) return
   item.quantity = nextQty
   syncItemUnit(item)
 }
@@ -2397,11 +2408,11 @@ function increaseQty(index: number) {
 function onQtyChange(index: number, e: any) {
   const item = saleItems[index]!
   let qty = Math.max(1, Number(e.detail.value) || 1)
-  const factor = itemCurrentUnitFactor(item)
+  const ratio = itemCurrentUnitRatio(item)
   if (docMain.value === 'sale' && !allowNegativeStock.value) {
     const limit = stockAvailable(item.stock)
-    if (limit != null && qty / factor > limit + 1e-9) {
-      qty = Math.max(1, Math.floor(limit * factor + 1e-9))
+    if (limit != null && qty * ratio > limit + 1e-9) {
+      qty = Math.max(1, Math.floor(limit / ratio + 1e-9))
       uni.showToast({ title: `库存不足，最多可售 ${formatStock(qty)}${item.unit || ''}`, icon: 'none' })
     }
   }
