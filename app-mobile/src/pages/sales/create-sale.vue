@@ -2202,13 +2202,13 @@ async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUni
   // 详情只返回基础单位时，用列表里的箱单位/箱规补齐二级换算
   if (units.length === 1 && product.boxUnit && product.boxUnit !== units[0].name) {
     const boxRatio = Number(product.boxRatio || 1)
-    units.push({ name: product.boxUnit, factor: boxRatio > 0 ? 1 / boxRatio : 1 })
+    units.push({ name: product.boxUnit, factor: boxRatio > 0 ? boxRatio : 1 })
   }
   if (units.length === 0) {
     units = [{ name: fallbackMain, factor: 1 }]
     if (product.boxUnit && product.boxUnit !== fallbackMain) {
       const boxRatio = Number(product.boxRatio || 1)
-      units.push({ name: product.boxUnit, factor: boxRatio > 0 ? 1 / boxRatio : 1 })
+      units.push({ name: product.boxUnit, factor: boxRatio > 0 ? boxRatio : 1 })
     }
   }
   return { mainUnit: units[0]?.name || fallbackMain, units }
@@ -2290,7 +2290,7 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
   const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, factor: 1 }]
   if (product.boxUnit && product.boxUnit !== fallbackMain) {
     const boxRatio = Number(product.boxRatio || 1)
-    fallbackUnits.push({ name: product.boxUnit, factor: boxRatio > 0 ? 1 / boxRatio : 1 })
+    fallbackUnits.push({ name: product.boxUnit, factor: boxRatio > 0 ? boxRatio : 1 })
   }
   const unitChain = chain || { mainUnit: fallbackMain, units: fallbackUnits }
   const mainUnit = unitChain.mainUnit || fallbackMain
