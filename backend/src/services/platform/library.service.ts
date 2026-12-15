@@ -26,11 +26,23 @@ export interface SpuListParams {
 export interface SpuCreateData {
   name: string;
   brandId?: number;
+  categoryName?: string;
+  categoryPath?: string;
+  origin?: string;
+  alcoholContent?: string;
+  saleChannels?: string | string[];
+  marketingTags?: string | string[];
+  sortNo?: number;
+  isNew?: boolean;
+  isRecommend?: boolean;
+  enabled?: boolean;
+  shelfLifeOn?: boolean;
+  batchOn?: boolean;
   specs?: string;
   unit?: string;
   mainImage?: string;
-  imageUrls?: string;
-  properties?: string;
+  imageUrls?: string | string[];
+  properties?: string | Record<string, unknown>;
   description?: string;
   detail?: string;
   suggestedRetailPrice?: number;
@@ -42,11 +54,23 @@ export interface SpuCreateData {
 export interface SpuUpdateData {
   name?: string;
   brandId?: number;
+  categoryName?: string;
+  categoryPath?: string;
+  origin?: string;
+  alcoholContent?: string;
+  saleChannels?: string | string[];
+  marketingTags?: string | string[];
+  sortNo?: number;
+  isNew?: boolean;
+  isRecommend?: boolean;
+  enabled?: boolean;
+  shelfLifeOn?: boolean;
+  batchOn?: boolean;
   specs?: string;
   unit?: string;
   mainImage?: string;
-  imageUrls?: string;
-  properties?: string;
+  imageUrls?: string | string[];
+  properties?: string | Record<string, unknown>;
   description?: string;
   detail?: string;
   suggestedRetailPrice?: number;
@@ -56,24 +80,44 @@ export interface SpuUpdateData {
 export interface SkuCreateData {
   skuName?: string;
   barcode?: string;
+  boxBarcode?: string;
   volume?: string;
   packaging?: string;
   baseUnit?: string;
   boxUnit?: string;
   boxRatio?: number;
   skuImage?: string;
+  temperature?: string;
+  traceEnabled?: boolean;
+  warningThreshold?: number;
+  safetyStock?: number;
+  costPrice?: number;
+  retailPrice?: number;
+  wholesalePrice?: number;
+  storePrice?: number;
+  miniappPrice?: number;
 }
 
 /** SKU 更新数据 */
 export interface SkuUpdateData {
   skuName?: string;
   barcode?: string;
+  boxBarcode?: string;
   volume?: string;
   packaging?: string;
   baseUnit?: string;
   boxUnit?: string;
   boxRatio?: number;
   skuImage?: string;
+  temperature?: string;
+  traceEnabled?: boolean;
+  warningThreshold?: number;
+  safetyStock?: number;
+  costPrice?: number;
+  retailPrice?: number;
+  wholesalePrice?: number;
+  storePrice?: number;
+  miniappPrice?: number;
   status?: string;
 }
 
@@ -156,6 +200,23 @@ interface SpuListRow {
   name: string;
   brandId: number | null;
   brandName: string | null;
+  categoryName: string | null;
+  categoryPath: string | null;
+  origin: string | null;
+  alcoholContent: string | null;
+  saleChannels: unknown;
+  marketingTags: unknown;
+  sortNo: number | null;
+  isNew: number;
+  isRecommend: number;
+  enabled: number;
+  shelfLifeOn: number;
+  batchOn: number;
+  sourceTenantId: string | null;
+  sourceSpuCode: string | null;
+  lastSyncedAt: Date | string | null;
+  primaryBarcode: string | null;
+  skuCount: number;
   specs: string | null;
   unit: string | null;
   mainImage: string | null;
@@ -180,6 +241,22 @@ interface SpuDetailRow {
   name: string;
   brandId: number | null;
   brandName: string | null;
+  categoryName: string | null;
+  categoryPath: string | null;
+  origin: string | null;
+  alcoholContent: string | null;
+  saleChannels: unknown;
+  marketingTags: unknown;
+  sortNo: number | null;
+  isNew: number;
+  isRecommend: number;
+  enabled: number;
+  shelfLifeOn: number;
+  batchOn: number;
+  sourceTenantId: string | null;
+  sourceSpuCode: string | null;
+  lastSyncedAt: Date | string | null;
+  primaryBarcode: string | null;
   specs: string | null;
   unit: string | null;
   mainImage: string | null;
@@ -203,7 +280,9 @@ interface SkuRow {
   id: number;
   spuId: number;
   skuCode: string;
+  sourceSkuCode: string | null;
   barcode: string | null;
+  boxBarcode: string | null;
   skuName: string | null;
   volume: string | null;
   packaging: string | null;
@@ -211,9 +290,33 @@ interface SkuRow {
   boxUnit: string | null;
   boxRatio: number | null;
   skuImage: string | null;
+  temperature: string | null;
+  traceEnabled: number;
+  warningThreshold: number;
+  safetyStock: number;
+  costPrice: number | string | null;
+  retailPrice: number | string | null;
+  wholesalePrice: number | string | null;
+  storePrice: number | string | null;
+  miniappPrice: number | string | null;
   status: string;
   createdAt: Date | string;
   updatedAt: Date | string;
+}
+
+/** 商品库 SKU 多单位链行 */
+interface LibrarySkuUnitRow {
+  id: number;
+  skuId: number;
+  unitName: string;
+  ratio: number | string;
+  barcode: string | null;
+  retailPrice: number | string | null;
+  wholesalePrice: number | string | null;
+  storePrice: number | string | null;
+  miniappPrice: number | string | null;
+  isBase: number;
+  sortNo: number;
 }
 
 /** 品牌行 */
@@ -325,6 +428,34 @@ function generateSkuCode(): string {
   return `SKU${Date.now()}${String(Math.floor(Math.random() * 900) + 100)}`;
 }
 
+function jsonParam(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (Array.isArray(raw) || typeof raw === "object") return JSON.stringify(raw);
+  const text = String(raw).trim();
+  return text ? text : null;
+}
+
+function boolSql(value: boolean | undefined, fallback: 0 | 1): 0 | 1 {
+  if (value === undefined) return fallback;
+  return value ? 1 : 0;
+}
+
+function parseStringArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map((item) => String(item ?? "").trim()).filter(Boolean);
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return [];
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map((item) => String(item ?? "").trim()).filter(Boolean);
+      return parsed == null || parsed === "" ? [] : [String(parsed)];
+    } catch {
+      return text.split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
+    }
+  }
+  return raw == null ? [] : [String(raw)];
+}
+
 // ─── SPU 管理 ──────────────────────────────────────────────────
 
 /** SPU 分页列表 */
@@ -335,9 +466,23 @@ async function getSpus(params: SpuListParams) {
   const sqlParams: unknown[] = [];
 
   if (keyword) {
-    conditions.push("(s.name LIKE ? OR s.spu_code LIKE ?)");
+    conditions.push(
+      `(
+        s.name LIKE ? OR s.spu_code LIKE ? OR s.category_name LIKE ? OR s.origin LIKE ?
+        OR EXISTS (
+          SELECT 1 FROM t_library_sku ks
+          WHERE ks.spu_id = s.id
+            AND (ks.barcode LIKE ? OR ks.box_barcode LIKE ?)
+        )
+        OR EXISTS (
+          SELECT 1 FROM t_library_sku ku
+          INNER JOIN t_library_sku_unit kuu ON kuu.sku_id = ku.id
+          WHERE ku.spu_id = s.id AND kuu.barcode LIKE ?
+        )
+      )`
+    );
     const like = `%${keyword}%`;
-    sqlParams.push(like, like);
+    sqlParams.push(like, like, like, like, like, like, like);
   }
   if (status) {
     conditions.push("s.status = ?");
@@ -357,12 +502,24 @@ async function getSpus(params: SpuListParams) {
     ),
     query<SpuListRow>(
       `SELECT s.id, s.spu_code AS spuCode, s.name, s.brand_id AS brandId,
-              b.name AS brandName, s.specs, s.unit, s.main_image AS mainImage,
+              b.name AS brandName, s.category_name AS categoryName, s.category_path AS categoryPath,
+              s.origin, s.alcohol_content AS alcoholContent, s.sale_channels AS saleChannels,
+              s.marketing_tags AS marketingTags, s.sort_no AS sortNo,
+              s.is_new AS isNew, s.is_recommend AS isRecommend, s.enabled,
+              s.shelf_life_on AS shelfLifeOn, s.batch_on AS batchOn,
+              s.specs, s.unit, s.main_image AS mainImage,
               s.image_urls AS imageUrls, s.properties, s.description,
               s.suggested_retail_price AS suggestedRetailPrice,
               s.status, s.source, s.submit_count AS submitCount,
               s.hit_count AS hitCount, s.reviewed_by AS reviewedBy,
-              s.reviewed_at AS reviewedAt, s.created_at AS createdAt, s.updated_at AS updatedAt
+              s.reviewed_at AS reviewedAt, s.created_at AS createdAt, s.updated_at AS updatedAt,
+              s.source_tenant_id AS sourceTenantId, s.source_spu_code AS sourceSpuCode,
+              s.last_synced_at AS lastSyncedAt,
+              (SELECT COUNT(*) FROM t_library_sku ks2
+               WHERE ks2.spu_id = s.id AND ks2.status = 'APPROVED') AS skuCount,
+              (SELECT ks3.barcode FROM t_library_sku ks3
+               WHERE ks3.spu_id = s.id
+               ORDER BY (ks3.status = 'APPROVED') DESC, ks3.id ASC LIMIT 1) AS primaryBarcode
        FROM t_library_spu s
        LEFT JOIN t_library_brand b ON b.id = s.brand_id
        WHERE ${where}
@@ -376,7 +533,11 @@ async function getSpus(params: SpuListParams) {
     total: Number(totalRow?.total ?? 0),
     page,
     pageSize,
-    records,
+    records: records.map((row) => ({
+      ...row,
+      saleChannels: parseStringArray(row.saleChannels),
+      marketingTags: parseStringArray(row.marketingTags),
+    })),
   };
 }
 
@@ -384,12 +545,22 @@ async function getSpus(params: SpuListParams) {
 async function getSpuById(id: number) {
   const spu = await queryOne<SpuDetailRow>(
     `SELECT s.id, s.spu_code AS spuCode, s.name, s.brand_id AS brandId,
-            b.name AS brandName, s.specs, s.unit, s.main_image AS mainImage,
+            b.name AS brandName, s.category_name AS categoryName, s.category_path AS categoryPath,
+            s.origin, s.alcohol_content AS alcoholContent, s.sale_channels AS saleChannels,
+            s.marketing_tags AS marketingTags, s.sort_no AS sortNo,
+            s.is_new AS isNew, s.is_recommend AS isRecommend, s.enabled,
+            s.shelf_life_on AS shelfLifeOn, s.batch_on AS batchOn,
+            s.specs, s.unit, s.main_image AS mainImage,
             s.image_urls AS imageUrls, s.properties, s.description, s.detail,
             s.suggested_retail_price AS suggestedRetailPrice,
             s.status, s.source, s.submit_count AS submitCount,
             s.hit_count AS hitCount, s.reviewed_by AS reviewedBy,
-            s.reviewed_at AS reviewedAt, s.created_at AS createdAt, s.updated_at AS updatedAt
+            s.reviewed_at AS reviewedAt, s.created_at AS createdAt, s.updated_at AS updatedAt,
+            s.source_tenant_id AS sourceTenantId, s.source_spu_code AS sourceSpuCode,
+            s.last_synced_at AS lastSyncedAt
+            , (SELECT ks.barcode FROM t_library_sku ks
+               WHERE ks.spu_id = s.id
+               ORDER BY (ks.status = 'APPROVED') DESC, ks.id ASC LIMIT 1) AS primaryBarcode
      FROM t_library_spu s
      LEFT JOIN t_library_brand b ON b.id = s.brand_id
      WHERE s.id = ?`,
@@ -400,9 +571,15 @@ async function getSpuById(id: number) {
 
   // 查询关联 SKU 列表
   const skus = await query<SkuRow>(
-    `SELECT id, spu_id AS spuId, sku_code AS skuCode, barcode, sku_name AS skuName,
+    `SELECT id, spu_id AS spuId, sku_code AS skuCode, source_sku_code AS sourceSkuCode,
+            barcode, box_barcode AS boxBarcode, sku_name AS skuName,
             volume, packaging, base_unit AS baseUnit, box_unit AS boxUnit,
-            box_ratio AS boxRatio, sku_image AS skuImage,
+            box_ratio AS boxRatio, sku_image AS skuImage, temperature,
+            trace_enabled AS traceEnabled, warning_threshold AS warningThreshold,
+            safety_stock AS safetyStock,
+            cost_price AS costPrice, retail_price AS retailPrice,
+            wholesale_price AS wholesalePrice, store_price AS storePrice,
+            miniapp_price AS miniappPrice,
             status, created_at AS createdAt, updated_at AS updatedAt
      FROM t_library_sku
      WHERE spu_id = ?
@@ -410,7 +587,37 @@ async function getSpuById(id: number) {
     [id]
   );
 
-  return { ...spu, skus };
+  const unitsBySku = await loadUnitsForSkus(skus.map((sku) => Number(sku.id)));
+  return {
+    ...spu,
+    saleChannels: parseStringArray(spu.saleChannels),
+    marketingTags: parseStringArray(spu.marketingTags),
+    skus: skus.map((sku) => ({ ...sku, units: unitsBySku.get(Number(sku.id)) || [] })),
+  };
+}
+
+/** 批量加载商品库 SKU 多单位链 */
+async function loadUnitsForSkus(skuIds: number[]): Promise<Map<number, LibrarySkuUnitRow[]>> {
+  const result = new Map<number, LibrarySkuUnitRow[]>();
+  if (skuIds.length === 0) return result;
+  const placeholders = skuIds.map(() => "?").join(",");
+  const rows = await query<LibrarySkuUnitRow>(
+    `SELECT id, sku_id AS skuId, unit_name AS unitName, ratio, barcode,
+            retail_price AS retailPrice, wholesale_price AS wholesalePrice,
+            store_price AS storePrice, miniapp_price AS miniappPrice,
+            is_base AS isBase, sort_no AS sortNo
+     FROM t_library_sku_unit
+     WHERE sku_id IN (${placeholders})
+     ORDER BY is_base DESC, sort_no ASC, id ASC`,
+    skuIds,
+  );
+  for (const row of rows) {
+    const key = Number(row.skuId);
+    const list = result.get(key) || [];
+    list.push(row);
+    result.set(key, list);
+  }
+  return result;
 }
 
 /** 创建 SPU（同时创建关联 SKU） */
@@ -442,18 +649,34 @@ async function createSpu(data: SpuCreateData) {
     const [insertResult] = await connExecute<ResultSetHeader>(
       conn,
       `INSERT INTO t_library_spu
-       (spu_code, name, brand_id, specs, unit, main_image, image_urls,
-        properties, description, detail, suggested_retail_price, status, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+       (spu_code, name, brand_id, category_name, category_path, origin,
+        specs, unit, main_image, image_urls, properties, sale_channels, marketing_tags,
+        alcohol_content, sort_no, is_new, is_recommend, enabled, shelf_life_on, batch_on,
+        description, detail, suggested_retail_price, status, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON),
+               CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?,
+               ?, ?, ?, 'PENDING', ?)`,
       [
         spuCode,
         data.name,
         data.brandId ?? null,
+        data.categoryName ?? null,
+        data.categoryPath ?? null,
+        data.origin ?? null,
         data.specs ?? null,
         data.unit ?? null,
         data.mainImage ?? null,
-        data.imageUrls ?? null,
-        data.properties ?? null,
+        jsonParam(data.imageUrls),
+        jsonParam(data.properties),
+        jsonParam(data.saleChannels),
+        jsonParam(data.marketingTags),
+        data.alcoholContent ?? null,
+        data.sortNo ?? 0,
+        boolSql(data.isNew, 0),
+        boolSql(data.isRecommend, 0),
+        boolSql(data.enabled, 1),
+        boolSql(data.shelfLifeOn, 1),
+        boolSql(data.batchOn, 0),
         data.description ?? null,
         data.detail ?? null,
         data.suggestedRetailPrice ?? null,
@@ -470,13 +693,16 @@ async function createSpu(data: SpuCreateData) {
         await connExecute<ResultSetHeader>(
           conn,
           `INSERT INTO t_library_sku
-           (spu_id, sku_code, barcode, sku_name, volume, packaging,
-            base_unit, box_unit, box_ratio, sku_image, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
+           (spu_id, sku_code, barcode, box_barcode, sku_name, volume, packaging,
+            base_unit, box_unit, box_ratio, sku_image, temperature, trace_enabled,
+            warning_threshold, safety_stock, cost_price, retail_price, wholesale_price, store_price,
+            miniapp_price, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
           [
             spuId,
             skuCode,
             sku.barcode ?? null,
+            sku.boxBarcode ?? null,
             sku.skuName ?? null,
             sku.volume ?? null,
             sku.packaging ?? null,
@@ -484,6 +710,15 @@ async function createSpu(data: SpuCreateData) {
             sku.boxUnit ?? null,
             sku.boxRatio ?? null,
             sku.skuImage ?? null,
+            sku.temperature ?? "NORMAL",
+            boolSql(sku.traceEnabled, 0),
+            sku.warningThreshold ?? 0,
+            sku.safetyStock ?? 0,
+            sku.costPrice ?? null,
+            sku.retailPrice ?? null,
+            sku.wholesalePrice ?? null,
+            sku.storePrice ?? null,
+            sku.miniappPrice ?? null,
           ]
         );
       }
@@ -516,6 +751,54 @@ async function updateSpu(id: number, data: SpuUpdateData) {
     fields.push("brand_id = ?");
     values.push(data.brandId);
   }
+  if (data.categoryName !== undefined) {
+    fields.push("category_name = ?");
+    values.push(data.categoryName);
+  }
+  if (data.categoryPath !== undefined) {
+    fields.push("category_path = ?");
+    values.push(data.categoryPath);
+  }
+  if (data.origin !== undefined) {
+    fields.push("origin = ?");
+    values.push(data.origin);
+  }
+  if (data.alcoholContent !== undefined) {
+    fields.push("alcohol_content = ?");
+    values.push(data.alcoholContent);
+  }
+  if (data.saleChannels !== undefined) {
+    fields.push("sale_channels = CAST(? AS JSON)");
+    values.push(jsonParam(data.saleChannels));
+  }
+  if (data.marketingTags !== undefined) {
+    fields.push("marketing_tags = CAST(? AS JSON)");
+    values.push(jsonParam(data.marketingTags));
+  }
+  if (data.sortNo !== undefined) {
+    fields.push("sort_no = ?");
+    values.push(data.sortNo);
+  }
+  if (data.isNew !== undefined) {
+    fields.push("is_new = ?");
+    values.push(boolSql(data.isNew, 0));
+  }
+  if (data.isRecommend !== undefined) {
+    fields.push("is_recommend = ?");
+    values.push(boolSql(data.isRecommend, 0));
+  }
+  if (data.enabled !== undefined) {
+    fields.push("enabled = ?");
+    values.push(boolSql(data.enabled, 1));
+  }
+  if (data.shelfLifeOn !== undefined) {
+    fields.push("shelf_life_on = ?");
+    values.push(boolSql(data.shelfLifeOn, 1));
+  }
+  if (data.batchOn !== undefined) {
+    fields.push("batch_on = ?");
+    values.push(boolSql(data.batchOn, 0));
+  }
   if (data.specs !== undefined) {
     fields.push("specs = ?");
     values.push(data.specs);
@@ -529,12 +812,12 @@ async function updateSpu(id: number, data: SpuUpdateData) {
     values.push(data.mainImage);
   }
   if (data.imageUrls !== undefined) {
-    fields.push("image_urls = ?");
-    values.push(data.imageUrls);
+    fields.push("image_urls = CAST(? AS JSON)");
+    values.push(jsonParam(data.imageUrls));
   }
   if (data.properties !== undefined) {
-    fields.push("properties = ?");
-    values.push(data.properties);
+    fields.push("properties = CAST(? AS JSON)");
+    values.push(jsonParam(data.properties));
   }
   if (data.description !== undefined) {
     fields.push("description = ?");
@@ -799,16 +1082,23 @@ async function getCategoryOverview() {
 /** 获取 SPU 下的 SKU 列表 */
 async function getSkusBySpuId(spuId: number) {
   const skus = await query<SkuRow>(
-    `SELECT id, spu_id AS spuId, sku_code AS skuCode, barcode, sku_name AS skuName,
+    `SELECT id, spu_id AS spuId, sku_code AS skuCode, source_sku_code AS sourceSkuCode,
+            barcode, box_barcode AS boxBarcode, sku_name AS skuName,
             volume, packaging, base_unit AS baseUnit, box_unit AS boxUnit,
-            box_ratio AS boxRatio, sku_image AS skuImage,
+            box_ratio AS boxRatio, sku_image AS skuImage, temperature,
+            trace_enabled AS traceEnabled, warning_threshold AS warningThreshold,
+            safety_stock AS safetyStock,
+            cost_price AS costPrice, retail_price AS retailPrice,
+            wholesale_price AS wholesalePrice, store_price AS storePrice,
+            miniapp_price AS miniappPrice,
             status, created_at AS createdAt, updated_at AS updatedAt
      FROM t_library_sku
      WHERE spu_id = ?
      ORDER BY created_at ASC`,
     [spuId]
   );
-  return skus;
+  const unitsBySku = await loadUnitsForSkus(skus.map((sku) => Number(sku.id)));
+  return skus.map((sku) => ({ ...sku, units: unitsBySku.get(Number(sku.id)) || [] }));
 }
 
 /** 为 SPU 添加 SKU */
@@ -838,13 +1128,16 @@ async function addSku(spuId: number, data: SkuCreateData) {
 
   const result = await query<InsertResult>(
     `INSERT INTO t_library_sku
-     (spu_id, sku_code, barcode, sku_name, volume, packaging,
-      base_unit, box_unit, box_ratio, sku_image, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
+     (spu_id, sku_code, barcode, box_barcode, sku_name, volume, packaging,
+      base_unit, box_unit, box_ratio, sku_image, temperature, trace_enabled,
+      warning_threshold, safety_stock, cost_price, retail_price, wholesale_price, store_price,
+      miniapp_price, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
     [
       spuId,
       skuCode,
       data.barcode ?? null,
+      data.boxBarcode ?? null,
       data.skuName ?? null,
       data.volume ?? null,
       data.packaging ?? null,
@@ -852,6 +1145,15 @@ async function addSku(spuId: number, data: SkuCreateData) {
       data.boxUnit ?? null,
       data.boxRatio ?? null,
       data.skuImage ?? null,
+      data.temperature ?? "NORMAL",
+      boolSql(data.traceEnabled, 0),
+      data.warningThreshold ?? 0,
+      data.safetyStock ?? 0,
+      data.costPrice ?? null,
+      data.retailPrice ?? null,
+      data.wholesalePrice ?? null,
+      data.storePrice ?? null,
+      data.miniappPrice ?? null,
     ]
   );
 
@@ -891,6 +1193,10 @@ async function updateSku(id: number, data: SkuUpdateData) {
     fields.push("barcode = ?");
     values.push(data.barcode);
   }
+  if (data.boxBarcode !== undefined) {
+    fields.push("box_barcode = ?");
+    values.push(data.boxBarcode);
+  }
   if (data.volume !== undefined) {
     fields.push("volume = ?");
     values.push(data.volume);
@@ -914,6 +1220,42 @@ async function updateSku(id: number, data: SkuUpdateData) {
   if (data.skuImage !== undefined) {
     fields.push("sku_image = ?");
     values.push(data.skuImage);
+  }
+  if (data.temperature !== undefined) {
+    fields.push("temperature = ?");
+    values.push(data.temperature);
+  }
+  if (data.traceEnabled !== undefined) {
+    fields.push("trace_enabled = ?");
+    values.push(boolSql(data.traceEnabled, 0));
+  }
+  if (data.warningThreshold !== undefined) {
+    fields.push("warning_threshold = ?");
+    values.push(data.warningThreshold);
+  }
+  if (data.safetyStock !== undefined) {
+    fields.push("safety_stock = ?");
+    values.push(data.safetyStock);
+  }
+  if (data.costPrice !== undefined) {
+    fields.push("cost_price = ?");
+    values.push(data.costPrice);
+  }
+  if (data.retailPrice !== undefined) {
+    fields.push("retail_price = ?");
+    values.push(data.retailPrice);
+  }
+  if (data.wholesalePrice !== undefined) {
+    fields.push("wholesale_price = ?");
+    values.push(data.wholesalePrice);
+  }
+  if (data.storePrice !== undefined) {
+    fields.push("store_price = ?");
+    values.push(data.storePrice);
+  }
+  if (data.miniappPrice !== undefined) {
+    fields.push("miniapp_price = ?");
+    values.push(data.miniappPrice);
   }
   if (data.status !== undefined) {
     fields.push("status = ?");

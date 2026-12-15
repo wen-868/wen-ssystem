@@ -61,7 +61,8 @@ export const createProduct = asyncHandler(async (req, res) => {
   const body = z.object({
     name: z.string(),
     categoryId: z.number(),
-    brand: z.string().optional(),
+    brandId: z.number().int().positive().optional(),
+    brand: z.union([z.string(), z.number()]).optional(),
     unit: z.string().optional(),
     specs: z.string().optional(),
     mainImage: z.string().optional(),
@@ -146,8 +147,9 @@ export const updateProduct = asyncHandler(async (req, res) => {
   const body = z.object({
     name: z.string().optional(),
     barcode: z.string().optional(),
-    category: z.string().optional(),
-    brand: z.string().optional(),
+    category: z.union([z.string(), z.number()]).optional(),
+    brandId: z.number().int().positive().nullable().optional(),
+    brand: z.union([z.string(), z.number()]).optional(),
     unit: z.string().optional(),
     boxRatio: z.number().optional(),
     specs: z.string().optional(),

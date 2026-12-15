@@ -74,7 +74,7 @@ const FILE_191 = `191_${MIG_191}`;
 // APP-UPDATE-INTEGRITY（2026-12-14）：新增 `210_app_version_package_integrity.sql`
 // （t_app_version 增加 package_sha256/package_size，为移动端 .wgt 自动安装提供摘要与大小）。
 // ⇒ 最高编号 209 → 210。判据本身未变，只同步编号期望值。
-const EXPECTED_MAX_MIGRATION = 212;
+const EXPECTED_MAX_MIGRATION = 213;
 
 const mig190 = readSql(MIG_190);
 const mig191 = readSql(FILE_191);
@@ -165,6 +165,39 @@ describe("迁移 212 单位快照与 box_ratio 精度", () => {
     expect(mig.raw).not.toContain("211 document item unit snapshot");
     expect(mig.raw).toContain("212 document item unit snapshot columns ready");
     expect(mig.raw).toContain("MODIFY COLUMN box_ratio DECIMAL(18,6)");
+  });
+});
+
+describe("迁移 213 商品档案同步结构", () => {
+  it("包含完整多单位链、来源映射和同步运行记录，且可重复执行", () => {
+    const mig = readSql("213_商品档案定时同步.sql");
+    expect(mig.raw).toContain("213 product archive sync schema ready");
+    expect(mig.raw).toContain("CREATE TABLE IF NOT EXISTS t_library_sku_unit");
+    expect(mig.raw).toContain("CREATE TABLE IF NOT EXISTS t_library_archive_sync_run");
+    expect(mig.raw).toContain("uk_library_source_spu");
+    expect(mig.raw).toContain("uk_library_source_sku");
+    expect(mig.raw).toContain("MODIFY COLUMN box_ratio DECIMAL(18,6)");
+    for (const column of [
+      "source_spu_code",
+      "alcohol_content",
+      "sale_channels",
+      "marketing_tags",
+      "shelf_life_on",
+      "batch_on",
+      "source_sku_code",
+      "temperature",
+      "trace_enabled",
+      "warning_threshold",
+      "safety_stock",
+      "cost_price",
+      "retail_price",
+      "wholesale_price",
+      "store_price",
+      "miniapp_price",
+    ]) {
+      expect(mig.raw).toContain(`COLUMN_NAME = '${column}'`);
+    }
+    expect(mig.raw).not.toMatch(/^\s*DROP\s+/im);
   });
 });
 

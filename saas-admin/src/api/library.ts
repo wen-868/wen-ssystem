@@ -15,6 +15,22 @@ export interface SpuListItem {
   name: string
   brandId: number | null
   brandName: string
+  categoryName?: string
+  categoryPath?: string
+  origin?: string
+  alcoholContent?: string
+  saleChannels?: string[]
+  marketingTags?: string[]
+  sortNo?: number
+  isNew?: boolean
+  isRecommend?: boolean
+  enabled?: boolean
+  shelfLifeOn?: boolean
+  batchOn?: boolean
+  sourceSpuCode?: string
+  sourceTenantId?: string
+  lastSyncedAt?: string
+  primaryBarcode?: string
   specs: string
   unit: string
   mainImage: string
@@ -32,13 +48,27 @@ export interface SpuDetail {
   name: string
   brandId: number | null
   brandName: string
+  categoryName?: string
+  categoryPath?: string
+  origin?: string
+  primaryBarcode?: string
   specs: string
   unit: string
   mainImage: string
   imageUrls: string
   properties: string
   alcoholContent?: string
-  origin?: string
+  saleChannels?: string[]
+  marketingTags?: string[]
+  sortNo?: number
+  isNew?: boolean
+  isRecommend?: boolean
+  enabled?: boolean
+  shelfLifeOn?: boolean
+  batchOn?: boolean
+  sourceSpuCode?: string
+  sourceTenantId?: string
+  lastSyncedAt?: string
   aromaType?: string
   description: string
   detail: string
@@ -55,7 +85,9 @@ export interface SkuItem {
   id?: number
   spuId?: number
   skuCode?: string
+  sourceSkuCode?: string
   barcode: string
+  boxBarcode?: string
   skuName: string
   volume: string | number
   packaging: string
@@ -63,9 +95,30 @@ export interface SkuItem {
   boxUnit: string
   boxRatio: string | number
   skuImage?: string
+  temperature?: string
+  traceEnabled?: boolean
+  warningThreshold?: number
+  safetyStock?: number
+  costPrice?: string | number | null
+  retailPrice?: string | number | null
+  wholesalePrice?: string | number | null
+  storePrice?: string | number | null
+  miniappPrice?: string | number | null
   status?: string
   suggestedRetailPrice: string | number
   createdAt?: string
+  units?: Array<{
+    id?: number
+    unitName: string
+    ratio: string | number
+    barcode?: string
+    retailPrice?: string | number | null
+    wholesalePrice?: string | number | null
+    storePrice?: string | number | null
+    miniappPrice?: string | number | null
+    isBase?: boolean
+    sortNo?: number
+  }>
 }
 
 export interface BrandItem {
@@ -149,13 +202,23 @@ export function getSpuApi(id: number) {
 export function createSpuApi(data: {
   name: string
   brandId?: number | null
+  categoryName?: string
+  categoryPath?: string
+  origin?: string
   specs: string
   unit?: string
   mainImage?: string
   imageUrls?: string
   properties?: string
   alcoholContent?: string
-  origin?: string
+  saleChannels?: string[]
+  marketingTags?: string[]
+  sortNo?: number
+  isNew?: boolean
+  isRecommend?: boolean
+  enabled?: boolean
+  shelfLifeOn?: boolean
+  batchOn?: boolean
   aromaType?: string
   description?: string
   detail?: string
@@ -168,13 +231,23 @@ export function createSpuApi(data: {
 export function updateSpuApi(id: number, data: {
   name: string
   brandId?: number | null
+  categoryName?: string
+  categoryPath?: string
+  origin?: string
   specs: string
   unit?: string
   mainImage?: string
   imageUrls?: string
   properties?: string
   alcoholContent?: string
-  origin?: string
+  saleChannels?: string[]
+  marketingTags?: string[]
+  sortNo?: number
+  isNew?: boolean
+  isRecommend?: boolean
+  enabled?: boolean
+  shelfLifeOn?: boolean
+  batchOn?: boolean
   aromaType?: string
   description?: string
   detail?: string

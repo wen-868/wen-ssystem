@@ -135,6 +135,15 @@ platformLibraryRouter.delete(
 // GET /api/platform/library/api-keys/:id/stats - 调用统计
 platformLibraryRouter.get("/api-keys/:id/stats", asyncHandler(controller.getApiKeyStats));
 
+// ─── 商品档案 → 总台商品中心每日同步 ────────────────────────────
+platformLibraryRouter.get("/archive-sync/status", asyncHandler(controller.getArchiveSyncStatus));
+platformLibraryRouter.get("/archive-sync/runs", asyncHandler(controller.listArchiveSyncRuns));
+platformLibraryRouter.post(
+  "/archive-sync/run",
+  requirePlatformPermission("library:manage"),
+  asyncHandler(controller.runArchiveSync),
+);
+
 // ─── R101-C6-4-1：平台侧调取统计（4 条，路径逐字对齐立项草案 §4.3 P1~P4） ────
 // 取数点唯一 = t_library_call_log（禁用 t_library_spu.hit_count，那是扫码命中）
 // 传 librarySpuId 即"某商品被哪些租户调取"；P5 类目分布按 Q9 不注册（无类目载体）

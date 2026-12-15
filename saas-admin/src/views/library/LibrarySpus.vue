@@ -130,6 +130,7 @@
                       <th>主图</th>
                       <th>商品名称</th>
                       <th>类目路径</th>
+                      <th>产地</th>
                       <th>品牌</th>
                       <th>规格 / SKU</th>
                       <th>单位</th>
@@ -143,7 +144,7 @@
                   </thead>
                   <tbody>
                     <tr v-for="s in spuList" :key="s.id">
-                      <td>{{ s.spuCode || '—' }}</td>
+                      <td>{{ s.primaryBarcode || s.spuCode || '—' }}</td>
                       <td>
                         <span v-if="s.mainImage" class="v16-thumb" style="width:24px;height:24px">
                           <img :src="s.mainImage" style="width:100%;height:100%;border-radius:var(--radius-sm);object-fit:cover" alt="" />
@@ -151,7 +152,8 @@
                         <span v-else class="v16-thumb">图</span>
                       </td>
                       <td><b>{{ s.name }}</b></td>
-                      <td class="muted">—</td>
+                      <td>{{ s.categoryPath || s.categoryName || '—' }}</td>
+                      <td>{{ s.origin || '—' }}</td>
                       <td>{{ s.brandName || '—' }}</td>
                       <td>{{ s.specs || '—' }}<span class="sub" v-if="s.skuCount">{{ s.skuCount }} 个 SKU</span></td>
                       <td>{{ s.unit || '—' }}</td>
@@ -429,7 +431,7 @@
           <div class="frow">
             <span class="fld" style="flex:1">
               <span>类目路径</span>
-              <span class="sel">请选择类目 ▾</span>
+              <input class="ipt" placeholder="如：白酒 / 酱香型" v-model="spuForm.categoryName" />
             </span>
             <span class="fld" style="width:var(--rbac-perm-col-w)">
               <span>品牌</span>
@@ -437,6 +439,12 @@
                 <option :value="null">无品牌</option>
                 <option v-for="b in brandOptions" :key="b.id" :value="b.id">{{ b.name }}</option>
               </select>
+            </span>
+          </div>
+          <div class="frow">
+            <span class="fld" style="flex:1">
+              <span>产地</span>
+              <input class="ipt" placeholder="如：贵州仁怀" v-model="spuForm.origin" />
             </span>
           </div>
           <div class="frow">
@@ -505,11 +513,15 @@
           <div class="frow">
             <span class="fld" style="flex:1">
               <span>标准条码（GS1）</span>
-              <span class="ipt">{{ detailSpu?.spuCode || '—' }}</span>
+              <span class="ipt">{{ detailSpu?.primaryBarcode || '—' }}</span>
             </span>
             <span class="fld" style="flex:1">
               <span>平台编码</span>
               <span class="ipt">{{ detailSpu?.spuCode || '—' }}</span>
+            </span>
+            <span class="fld" style="flex:1">
+              <span>来源编码</span>
+              <span class="ipt">{{ detailSpu?.sourceSpuCode || '—' }}</span>
             </span>
             <span class="fld" style="width:110px">
               <span>状态</span>
@@ -522,8 +534,7 @@
           <div class="frow">
             <span class="fld" style="flex:1.4">
               <span>类目路径</span>
-              <!-- ③ 类 #14：删除静态占位（原写死"食品饮料 > 饮料 > 包装饮用水"）；平台类目无表（R3(甲)）⇒ 无值显示 — -->
-              <span class="ipt">{{ detailSpu?.categoryPath || '—' }}</span>
+              <span class="ipt">{{ detailSpu?.categoryPath || detailSpu?.categoryName || '—' }}</span>
             </span>
             <span class="fld" style="flex:1">
               <span>品牌</span>
@@ -540,21 +551,29 @@
               <thead>
                 <tr>
                   <th>SKU 规格</th>
-                  <th>SKU 条码</th>
-                  <th class="num">参考进价</th>
+                  <th>主条码</th>
+                  <th>箱码</th>
+                  <th>多单位链</th>
                   <th class="num">参考售价</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-if="!detailSkus.length">
                   <!-- ③ 类 #14：SKU 明细已接 getSpuApi（① #10/#14）⇒ 空态只表达"无数据"，不复述能力缺失类措辞 -->
-                  <td colspan="4" class="muted">{{ detailLoading ? '加载中…' : '暂无 SKU 明细' }}</td>
+                  <td colspan="5" class="muted">{{ detailLoading ? '加载中…' : '暂无 SKU 明细' }}</td>
                 </tr>
                 <tr v-for="(k, i) in detailSkus" :key="i">
-                  <td>{{ k.specs }}</td>
+                  <td>
+                    <div>{{ k.specs }}</div>
+                    <div class="sub">{{ k.metaText }}</div>
+                  </td>
                   <td>{{ k.skuCode }}</td>
-                  <td class="num">¥{{ k.cost }}</td>
-                  <td class="num">¥{{ k.price }}</td>
+                  <td>{{ k.boxBarcode }}</td>
+                  <td>{{ k.unitsText }}</td>
+                  <td class="num">
+                    <div>¥{{ k.price }}</div>
+                    <div class="sub">{{ k.priceRange }}</div>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -563,15 +582,45 @@
           <div class="frow">
             <span class="fld" style="flex:1">
               <span>属性：产地</span>
-              <span class="ipt">—</span>
+              <span class="ipt">{{ detailSpu?.origin || '—' }}</span>
             </span>
             <span class="fld" style="flex:1">
-              <span>属性：保质期</span>
-              <span class="ipt">—</span>
+              <span>属性：酒精度</span>
+              <span class="ipt">{{ detailSpu?.alcoholContent || '—' }}</span>
             </span>
             <span class="fld" style="flex:1">
-              <span>属性：储存条件</span>
-              <span class="ipt">—</span>
+              <span>属性：规格</span>
+              <span class="ipt">{{ detailSpu?.specs || '—' }}</span>
+            </span>
+          </div>
+
+          <div class="frow">
+            <span class="fld" style="flex:1">
+              <span>保质期开关</span>
+              <span class="ipt">{{ detailSpu?.shelfLifeOn ? '开启' : '关闭' }}</span>
+            </span>
+            <span class="fld" style="flex:1">
+              <span>批次管理</span>
+              <span class="ipt">{{ detailSpu?.batchOn ? '开启' : '关闭' }}</span>
+            </span>
+            <span class="fld" style="flex:1.4">
+              <span>可售渠道</span>
+              <span class="ipt">{{ listText(detailSpu?.saleChannels) }}</span>
+            </span>
+          </div>
+
+          <div class="frow">
+            <span class="fld" style="flex:1.4">
+              <span>营销标签</span>
+              <span class="ipt">{{ listText(detailSpu?.marketingTags) }}</span>
+            </span>
+            <span class="fld" style="flex:1">
+              <span>同步来源</span>
+              <span class="ipt">{{ detailSpu?.sourceTenantId || detailSpu?.source || '—' }}</span>
+            </span>
+            <span class="fld" style="flex:1">
+              <span>最近同步</span>
+              <span class="ipt">{{ detailSpu?.lastSyncedAt ? String(detailSpu.lastSyncedAt).replace('T', ' ').substring(0, 19) : '—' }}</span>
             </span>
           </div>
 
@@ -769,12 +818,29 @@ const SPU_SOURCE: Record<string, { label: string; cls: string }> = {
   IMPORT: { label: '供应商提交', cls: 'cus' },
   OPEN_API: { label: '接口导入', cls: 'cus' },
   AI: { label: 'AI 采集', cls: 'cus' },
+  ARCHIVE_SYNC: { label: '商品档案同步', cls: 'pub' },
 }
 function spuSourceLabel(s: string) {
   return (SPU_SOURCE[s] || { label: s || '—' }).label
 }
 function spuSourceClass(s: string) {
   return (SPU_SOURCE[s] || { cls: 'pub' }).cls
+}
+
+function listText(raw: unknown): string {
+  if (Array.isArray(raw)) return raw.filter(Boolean).join(' / ') || '—'
+  if (typeof raw === 'string') {
+    const text = raw.trim()
+    if (!text) return '—'
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return parsed.filter(Boolean).join(' / ') || '—'
+      return String(parsed ?? '—')
+    } catch {
+      return text
+    }
+  }
+  return raw == null ? '—' : String(raw)
 }
 
 /* ───────── 商品详情弹窗（设计稿 sec-goods 第 2 figure） ───────── */
@@ -825,10 +891,25 @@ async function openDetail(s: SpuListItem) {
     detailSpu.value = data
     detailSkus.value = (data.skus || []).map((k: any) => ({
       specs: [k.volume, k.packaging].filter(Boolean).join(' ') || k.skuName || '—',
-      skuCode: k.skuCode || k.barcode || '—',
-      // SKU 无参考进价字段（后端 SkuItem 不含 cost）⇒ 显式 —，不做本地推算
-      cost: '—',
-      price: k.suggestedRetailPrice ?? '—',
+      metaText: [
+        k.sourceSkuCode ? `来源 ${k.sourceSkuCode}` : '',
+        k.temperature === 'CHILLED' ? '冷藏' : '常温',
+        k.traceEnabled ? '启用追溯' : '',
+        k.warningThreshold ? `预警 ${k.warningThreshold}` : '',
+        k.safetyStock ? `安全库存 ${k.safetyStock}` : '',
+      ].filter(Boolean).join(' · ') || '—',
+      skuCode: k.barcode || k.skuCode || '—',
+      boxBarcode: k.boxBarcode || '—',
+      unitsText: (k.units || [])
+        .map((u: any) => `${u.unitName}×${Number(u.ratio || 1)}${u.barcode ? `(${u.barcode})` : ''}${u.retailPrice != null ? ` ¥${u.retailPrice}` : ''}`)
+        .join(' / ') || [k.baseUnit, k.boxUnit].filter(Boolean).join(' / ') || '—',
+      price: k.retailPrice ?? data.suggestedRetailPrice ?? '—',
+      priceRange: [
+        k.costPrice != null ? `成本 ¥${k.costPrice}` : '',
+        k.wholesalePrice != null ? `批发 ¥${k.wholesalePrice}` : '',
+        k.storePrice != null ? `门店 ¥${k.storePrice}` : '',
+        k.miniappPrice != null ? `小程序 ¥${k.miniappPrice}` : '',
+      ].filter(Boolean).join(' · ') || '—',
     }))
   } catch (e: any) {
     ElMessage.error(e?.message || '商品详情加载失败')
@@ -842,19 +923,23 @@ const spuModal = ref(false)
 const editingSpuId = ref<number | null>(null)
 const spuSaving = ref(false)
 const spuForm = reactive({
-  name: '', spuCode: '', brandId: null as number | null, specs: '', unit: '',
+  name: '', spuCode: '', brandId: null as number | null, categoryName: '', origin: '', specs: '', unit: '',
   cost: '', price: '', status: 'APPROVED', source: 'MANUAL',
 })
 function openSpuModal(s?: SpuListItem) {
   if (s) {
     editingSpuId.value = s.id
     Object.assign(spuForm, {
-      name: s.name, spuCode: s.spuCode || '', brandId: s.brandId ?? null, specs: s.specs || '',
+      name: s.name, spuCode: s.spuCode || '', brandId: s.brandId ?? null,
+      categoryName: s.categoryName || s.categoryPath || '', origin: s.origin || '', specs: s.specs || '',
       unit: s.unit || '', cost: '', price: '', status: s.status, source: s.source,
     })
   } else {
     editingSpuId.value = null
-    Object.assign(spuForm, { name: '', spuCode: '', brandId: null, specs: '', unit: '', cost: '', price: '', status: 'APPROVED', source: 'MANUAL' })
+    Object.assign(spuForm, {
+      name: '', spuCode: '', brandId: null, categoryName: '', origin: '', specs: '', unit: '',
+      cost: '', price: '', status: 'APPROVED', source: 'MANUAL',
+    })
   }
   spuModal.value = true
 }
@@ -868,6 +953,9 @@ async function saveSpu() {
     const payload: any = {
       name: spuForm.name,
       brandId: spuForm.brandId,
+      categoryName: spuForm.categoryName || undefined,
+      categoryPath: spuForm.categoryName || undefined,
+      origin: spuForm.origin || undefined,
       specs: spuForm.specs,
       unit: spuForm.unit || undefined,
       skus: [] as Partial<SkuItem>[],

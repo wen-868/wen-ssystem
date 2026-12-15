@@ -6,6 +6,11 @@
 
 import { ok, fail } from "../../shared/response";
 import { libraryService } from "../../services/platform/library.service";
+import {
+  getLibraryArchiveSyncStatus,
+  listLibraryArchiveSyncRuns,
+  runLibraryArchiveSync,
+} from "../../services/platform/library-archive-sync.service";
 import fs from "node:fs";
 import path from "node:path";
 import { asyncHandler } from "../../middleware/async-handler";
@@ -42,8 +47,10 @@ export async function getSpu(req: any, res: any) {
 
 /** 创建 SPU */
 export async function createSpu(req: any, res: any) {
-  const { name, brandId, specs, unit, mainImage, imageUrls, properties,
-          description, detail, suggestedRetailPrice, source, skus } = req.body;
+  const { name, brandId, categoryName, categoryPath, origin, alcoholContent, saleChannels,
+          marketingTags, sortNo, isNew, isRecommend, enabled, shelfLifeOn, batchOn,
+          specs, unit, mainImage, imageUrls, properties, description, detail,
+          suggestedRetailPrice, source, skus } = req.body;
 
   if (!name) {
     res.status(400).json(fail("缺少必填字段：name", "400"));
@@ -53,6 +60,18 @@ export async function createSpu(req: any, res: any) {
   const result = await libraryService.createSpu({
     name,
     brandId: brandId ? Number(brandId) : undefined,
+    categoryName,
+    categoryPath,
+    origin,
+    alcoholContent,
+    saleChannels,
+    marketingTags,
+    sortNo: sortNo !== undefined ? Number(sortNo) : undefined,
+    isNew: isNew !== undefined ? Boolean(isNew) : undefined,
+    isRecommend: isRecommend !== undefined ? Boolean(isRecommend) : undefined,
+    enabled: enabled !== undefined ? Boolean(enabled) : undefined,
+    shelfLifeOn: shelfLifeOn !== undefined ? Boolean(shelfLifeOn) : undefined,
+    batchOn: batchOn !== undefined ? Boolean(batchOn) : undefined,
     specs,
     unit,
     mainImage,
@@ -76,12 +95,26 @@ export async function updateSpu(req: any, res: any) {
     return;
   }
 
-  const { name, brandId, specs, unit, mainImage, imageUrls, properties,
-          description, detail, suggestedRetailPrice } = req.body;
+  const { name, brandId, categoryName, categoryPath, origin, alcoholContent, saleChannels,
+          marketingTags, sortNo, isNew, isRecommend, enabled, shelfLifeOn, batchOn,
+          specs, unit, mainImage, imageUrls, properties, description, detail,
+          suggestedRetailPrice } = req.body;
 
   const result = await libraryService.updateSpu(id, {
     name,
     brandId: brandId !== undefined ? Number(brandId) : undefined,
+    categoryName,
+    categoryPath,
+    origin,
+    alcoholContent,
+    saleChannels,
+    marketingTags,
+    sortNo: sortNo !== undefined ? Number(sortNo) : undefined,
+    isNew: isNew !== undefined ? Boolean(isNew) : undefined,
+    isRecommend: isRecommend !== undefined ? Boolean(isRecommend) : undefined,
+    enabled: enabled !== undefined ? Boolean(enabled) : undefined,
+    shelfLifeOn: shelfLifeOn !== undefined ? Boolean(shelfLifeOn) : undefined,
+    batchOn: batchOn !== undefined ? Boolean(batchOn) : undefined,
     specs,
     unit,
     mainImage,
@@ -192,17 +225,29 @@ export async function addSku(req: any, res: any) {
     return;
   }
 
-  const { skuName, barcode, volume, packaging, baseUnit, boxUnit, boxRatio, skuImage } = req.body;
+  const { skuName, barcode, boxBarcode, volume, packaging, baseUnit, boxUnit, boxRatio,
+          skuImage, temperature, traceEnabled, warningThreshold, safetyStock, costPrice, retailPrice,
+          wholesalePrice, storePrice, miniappPrice } = req.body;
 
   const result = await libraryService.addSku(spuId, {
     skuName,
     barcode,
+    boxBarcode,
     volume,
     packaging,
     baseUnit,
     boxUnit,
     boxRatio: boxRatio !== undefined ? Number(boxRatio) : undefined,
     skuImage,
+    temperature,
+    traceEnabled: traceEnabled !== undefined ? Boolean(traceEnabled) : undefined,
+    warningThreshold: warningThreshold !== undefined ? Number(warningThreshold) : undefined,
+    safetyStock: safetyStock !== undefined ? Number(safetyStock) : undefined,
+    costPrice: costPrice !== undefined ? Number(costPrice) : undefined,
+    retailPrice: retailPrice !== undefined ? Number(retailPrice) : undefined,
+    wholesalePrice: wholesalePrice !== undefined ? Number(wholesalePrice) : undefined,
+    storePrice: storePrice !== undefined ? Number(storePrice) : undefined,
+    miniappPrice: miniappPrice !== undefined ? Number(miniappPrice) : undefined,
   });
 
   res.json(ok(result));
@@ -216,17 +261,29 @@ export async function updateSku(req: any, res: any) {
     return;
   }
 
-  const { skuName, barcode, volume, packaging, baseUnit, boxUnit, boxRatio, skuImage, status } = req.body;
+  const { skuName, barcode, boxBarcode, volume, packaging, baseUnit, boxUnit, boxRatio,
+          skuImage, temperature, traceEnabled, warningThreshold, safetyStock, costPrice, retailPrice,
+          wholesalePrice, storePrice, miniappPrice, status } = req.body;
 
   const result = await libraryService.updateSku(id, {
     skuName,
     barcode,
+    boxBarcode,
     volume,
     packaging,
     baseUnit,
     boxUnit,
     boxRatio: boxRatio !== undefined ? Number(boxRatio) : undefined,
     skuImage,
+    temperature,
+    traceEnabled: traceEnabled !== undefined ? Boolean(traceEnabled) : undefined,
+    warningThreshold: warningThreshold !== undefined ? Number(warningThreshold) : undefined,
+    safetyStock: safetyStock !== undefined ? Number(safetyStock) : undefined,
+    costPrice: costPrice !== undefined ? Number(costPrice) : undefined,
+    retailPrice: retailPrice !== undefined ? Number(retailPrice) : undefined,
+    wholesalePrice: wholesalePrice !== undefined ? Number(wholesalePrice) : undefined,
+    storePrice: storePrice !== undefined ? Number(storePrice) : undefined,
+    miniappPrice: miniappPrice !== undefined ? Number(miniappPrice) : undefined,
     status,
   });
 
@@ -471,5 +528,30 @@ export async function getApiKeyStats(req: any, res: any) {
   }
 
   const result = await libraryService.getApiKeyStats(id);
+  res.json(ok(result));
+}
+
+// ─── 商品档案 → 总台商品中心定时同步 ───────────────────────────
+
+/** 手动执行一次商品档案同步 */
+export async function runArchiveSync(req: any, res: any) {
+  const operatorName = req.user?.realName ?? req.user?.username ?? null;
+  const result = await runLibraryArchiveSync({
+    triggerType: "MANUAL",
+    operatorName,
+  });
+  res.json(ok(result));
+}
+
+/** 查询最近同步运行记录 */
+export async function listArchiveSyncRuns(req: any, res: any) {
+  const limit = Math.max(1, Math.min(100, Number(req.query?.limit || 20)));
+  const rows = await listLibraryArchiveSyncRuns(limit);
+  res.json(ok({ records: rows }));
+}
+
+/** 查询同步配置与最近一次运行状态 */
+export async function getArchiveSyncStatus(_req: any, res: any) {
+  const result = await getLibraryArchiveSyncStatus();
   res.json(ok(result));
 }

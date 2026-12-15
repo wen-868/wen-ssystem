@@ -50,6 +50,16 @@ const SOURCE = {
   spuCode: "SPU20260101001",
   name: "茅台 飞天 53度",
   brandId: 7,
+  origin: "贵州仁怀",
+  alcoholContent: "53",
+  saleChannels: ["MINIAPP", "STORE"],
+  marketingTags: ["HOT", "RECOMMEND"],
+  sortNo: 6,
+  isNew: 1,
+  isRecommend: 1,
+  enabled: 1,
+  shelfLifeOn: 1,
+  batchOn: 1,
   specs: "500ml×6瓶/箱",
   unit: "瓶",
   mainImage: "https://x/m.jpg",
@@ -60,8 +70,51 @@ const SOURCE = {
 };
 
 const SKUS = [
-  { id: 5, spuId: 123, skuCode: "LSKU1", barcode: "6901234567890", skuName: "500ml 光瓶", volume: "500ml", packaging: "光瓶", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6, skuImage: "" },
-  { id: 6, spuId: 123, skuCode: "LSKU2", barcode: "6901234567891", skuName: "500ml 礼盒", volume: "500ml", packaging: "礼盒", baseUnit: "瓶", boxUnit: "箱", boxRatio: 6, skuImage: "" },
+  {
+    id: 5,
+    spuId: 123,
+    skuCode: "LSKU1",
+    barcode: "6901234567890",
+    boxBarcode: "6901234567806",
+    skuName: "500ml 光瓶",
+    volume: "500ml",
+    packaging: "光瓶",
+    baseUnit: "瓶",
+    boxUnit: "箱",
+    boxRatio: 6,
+    skuImage: "https://x/sku1.jpg",
+    temperature: "CHILLED",
+    traceEnabled: 1,
+    warningThreshold: 10,
+    safetyStock: 20,
+    costPrice: 100,
+    retailPrice: 1299,
+    wholesalePrice: 1200,
+    storePrice: 1299,
+    miniappPrice: 1280,
+  },
+  {
+    id: 6,
+    spuId: 123,
+    skuCode: "LSKU2",
+    barcode: "6901234567891",
+    boxBarcode: "6901234567807",
+    skuName: "500ml 礼盒",
+    volume: "500ml",
+    packaging: "礼盒",
+    baseUnit: "瓶",
+    boxUnit: "箱",
+    boxRatio: 6,
+    skuImage: "",
+    temperature: "NORMAL",
+    traceEnabled: 0,
+    warningThreshold: 0,
+    costPrice: 0,
+    retailPrice: 1299,
+    wholesalePrice: null,
+    storePrice: null,
+    miniappPrice: null,
+  },
 ];
 
 /** 每个用例可覆写的桩状态 */
@@ -71,6 +124,9 @@ let brandRows: any[] = [];
 let mappingRow: any = null;
 let planRow: any = null;
 let productCount = 0;
+let libraryUnits: any[] = [];
+let tenantCategoryRow: any = null;
+let tenantBrandRow: any = null;
 /** true ⇒ 第一次带条码的 SKU INSERT 抛 ER_DUP_ENTRY（模拟撞全库唯一键） */
 let duplicateBarcodeOnce = false;
 /** 记录所有写语句（INSERT/UPDATE/DELETE）与其参数 */
@@ -85,10 +141,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   sources = [SOURCE];
   skus = SKUS;
-  brandRows = [{ id: 7, name: "贵州茅台" }];
+  brandRows = [{
+    id: 7,
+    name: "贵州茅台",
+    logo: "https://x/brand-logo.png",
+    description: "贵州茅台品牌档案",
+    sortNo: 3,
+    status: 1,
+  }];
   mappingRow = null;
   planRow = { maxProducts: 100 };
   productCount = 0;
+  libraryUnits = [];
+  tenantCategoryRow = null;
+  tenantBrandRow = null;
   duplicateBarcodeOnce = false;
   writes = [];
   insertIdSeq = 9000;
@@ -138,6 +204,7 @@ beforeEach(() => {
         },
       ];
     }
+    if (sql.includes("FROM t_library_sku_unit")) return libraryUnits;
     throw new Error(`未打桩的 query SQL：${sql}`);
   });
 
@@ -153,12 +220,15 @@ beforeEach(() => {
 
   mocks.connQueryOne.mockImplementation(async (_conn: unknown, sql: string) => {
     if (sql.includes("FROM t_tenant_library_copy")) return mappingRow;
+    if (sql.includes("FROM t_product_category")) return tenantCategoryRow;
+    if (sql.includes("FROM t_brand WHERE tenant_id")) return tenantBrandRow;
     if (sql.includes("JOIN t_subscription_plan")) return planRow;
     if (sql.includes("COUNT(*) AS total FROM t_product_spu")) return { total: productCount };
     throw new Error(`未打桩的 connQueryOne SQL：${sql}`);
   });
 
   mocks.connQuery.mockImplementation(async (_conn: unknown, sql: string) => {
+    if (sql.includes("FROM t_library_sku_unit")) return libraryUnits;
     if (sql.includes("FROM t_library_sku")) return skus;
     throw new Error(`未打桩的 connQuery SQL：${sql}`);
   });
@@ -172,6 +242,7 @@ beforeEach(() => {
       throw err;
     }
     writes.push({ sql, params });
+    if (sql.includes("INSERT INTO t_brand")) return [{ insertId: 7001, affectedRows: 1 }, undefined];
     return [{ insertId: sql.includes("INSERT INTO t_product_spu") ? 9001 : insertIdSeq++, affectedRows: 1 }, undefined];
   });
 });
@@ -218,6 +289,16 @@ function writtenValue(table: string, column: string): unknown {
   return writesTo(table)[0].params[insertParamIndex(table, column)];
 }
 
+function expectWriteParamCountsMatch() {
+  for (const write of writes) {
+    const placeholders = (write.sql.match(/\?/g) ?? []).length;
+    expect(
+      placeholders,
+      `SQL 占位符数 ${placeholders} 与参数数 ${write.params.length} 不一致：${write.sql}`,
+    ).toBe(write.params.length);
+  }
+}
+
 describe("library-copy.service · copyLibrarySpus（T3）", () => {
   it("调取成功 ⇒ CREATED + 流水与映射各 +1 + 返回 spuId/skuCount（反测②的正向）", async () => {
     const result = await copyLibrarySpus({
@@ -241,14 +322,47 @@ describe("library-copy.service · copyLibrarySpus（T3）", () => {
     expect(callLog[0].params).toEqual(["t-001", 123, "SPU20260101001", "茅台 飞天 53度", 9001, 2, "COPY", 7, "张三"]);
     // 租户私有 SPU 落库状态与既有建品一致（草稿，商家确认价格后再上架）
     expect(writtenValue("t_product_spu", "status")).toBe("DRAFT");
-    // 平台品牌不跨域写 id（平台 t_library_brand.id ≠ 租户 t_brand.id），只带名称快照
-    // 品牌/单位快照按列名定位（不按下标猜）：category_id / brand_id 是 SQL 字面量不占参数，
-    // 故 brand = params[2]、unit = params[3]（= source.unit）；改 SQL 列序也不会写错断言
-    expect(() => writtenValue("t_product_spu", "category_id")).toThrow();
-    expect(() => writtenValue("t_product_spu", "brand_id")).toThrow();
+    // 平台品牌 id 不复用，但会在租户品牌表按名称查重/建档后绑定租户内品牌 ID，保证详情联表可见。
+    expect(writtenValue("t_product_spu", "category_id")).toBe(0);
+    expect(writtenValue("t_product_spu", "brand_id")).toBe(7001);
     expect(writtenValue("t_product_spu", "brand")).toBe("贵州茅台");
     expect(writtenValue("t_product_spu", "unit")).toBe("瓶");
-    expect(writesTo("t_product_spu")[0].sql).toContain("category_id");
+    expect(writtenValue("t_product_spu", "origin")).toBe("贵州仁怀");
+    expect(writtenValue("t_product_spu", "alcohol_content")).toBe("53");
+    expect(writtenValue("t_product_spu", "sale_channels")).toBe('["MINIAPP","STORE"]');
+    expect(writtenValue("t_product_spu", "marketing_tags")).toBe('["HOT","RECOMMEND"]');
+    expect(writtenValue("t_product_spu", "sort_no")).toBe(6);
+    expect(writtenValue("t_product_spu", "is_new")).toBe(1);
+    expect(writtenValue("t_product_spu", "is_recommend")).toBe(1);
+    expect(writtenValue("t_product_spu", "enabled")).toBe(1);
+    expect(writtenValue("t_product_spu", "shelf_life_on")).toBe(1);
+    expect(writtenValue("t_product_spu", "batch_on")).toBe(1);
+
+    // 完整 SKU 档案：条码、图片、温控、追溯、预警/安全库存和全部价格域一并带入租户档案。
+    expect(writtenValue("t_product_sku", "box_barcode")).toBe("6901234567806");
+    expect(writtenValue("t_product_sku", "name")).toBe("500ml 光瓶");
+    expect(writtenValue("t_product_sku", "unit")).toBe("瓶");
+    expect(writtenValue("t_product_sku", "image")).toBe("https://x/sku1.jpg");
+    expect(writtenValue("t_product_sku", "temperature")).toBe("CHILLED");
+    expect(writtenValue("t_product_sku", "trace_enabled")).toBe(1);
+    expect(writtenValue("t_product_sku", "warning_threshold")).toBe(10);
+    expect(writtenValue("t_product_sku", "safety_stock")).toBe(20);
+    expect(writtenValue("t_product_price", "cost_price")).toBe(100);
+    expect(writtenValue("t_product_price", "retail_price")).toBe(1299);
+    expect(writtenValue("t_product_price", "wholesale_price")).toBe(1200);
+    expect(writtenValue("t_product_price", "store_price")).toBe(1299);
+    expect(writtenValue("t_product_price", "miniapp_price")).toBe(1280);
+    const brandWrites = writesTo("t_brand");
+    expect(brandWrites).toHaveLength(1);
+    expect(brandWrites[0].params).toEqual([
+      "贵州茅台",
+      "https://x/brand-logo.png",
+      "贵州茅台品牌档案",
+      3,
+      1,
+      "t-001",
+    ]);
+    expectWriteParamCountsMatch();
   });
 
   it("幂等（方案 B 唯一键命中）⇒ SKIPPED + 回既有 spuId + **零写入**（Q4：软删后同样 SKIPPED）", async () => {
@@ -357,7 +471,58 @@ describe("library-copy.service · copyLibrarySpus（T3）", () => {
 
     expect(result.items[0].skuCount).toBe(1);
     expect(writesTo("t_product_sku")).toHaveLength(1);
-    expect(writesTo("t_product_sku")[0].params[3]).toBe("500ml 礼盒");
+    expect(writtenValue("t_product_sku", "sku_name")).toBe("500ml 礼盒");
+  });
+
+  it("调取时带入分类、产地和完整多单位链", async () => {
+    sources = [{ ...SOURCE, id: 124, categoryName: "酱香型", categoryPath: "酒类 / 白酒 / 酱香型", origin: "贵州仁怀" }];
+    skus = [{ ...SKUS[0], boxBarcode: "6901234567899" }];
+    tenantBrandRow = { id: 577, name: "贵州茅台" };
+    libraryUnits = [
+      { id: 1, skuId: 5, unitName: "盒", ratio: 10, barcode: "6901234567890", retailPrice: 1299, wholesalePrice: null, storePrice: null, miniappPrice: null, isBase: 1, sortNo: 2 },
+      { id: 2, skuId: 5, unitName: "支", ratio: 1, barcode: "6901234567883", retailPrice: 129.9, wholesalePrice: null, storePrice: null, miniappPrice: null, isBase: 0, sortNo: 1 },
+    ];
+    tenantCategoryRow = null;
+    mocks.connQueryOne.mockImplementation(async (_conn: unknown, sql: string, params: unknown[] = []) => {
+      if (sql.includes("FROM t_tenant_library_copy")) return mappingRow;
+      if (sql.includes("FROM t_product_category")) {
+        if (String(params[1]) === "酒类") return { id: 54 };
+        if (String(params[1]) === "白酒" && Number(params[2]) === 54) return { id: 55 };
+        if (String(params[1]) === "酱香型" && Number(params[2]) === 55) return null;
+      }
+      if (sql.includes("FROM t_brand WHERE tenant_id")) return tenantBrandRow;
+      if (sql.includes("JOIN t_subscription_plan")) return planRow;
+      if (sql.includes("COUNT(*) AS total FROM t_product_spu")) return { total: productCount };
+      throw new Error(`未打桩的 connQueryOne SQL：${sql}`);
+    });
+    mocks.connExecute.mockImplementation(async (_conn: unknown, sql: string, params: unknown[] = []) => {
+      writes.push({ sql, params });
+      if (sql.includes("INSERT INTO t_product_spu")) return [{ insertId: 9001, affectedRows: 1 }, undefined];
+      if (sql.includes("INSERT INTO t_product_category")) {
+        return [{ insertId: String(params[0]) === "酱香型" ? 56 : 55, affectedRows: 1 }, undefined];
+      }
+      return [{ insertId: insertIdSeq++, affectedRows: 1 }, undefined];
+    });
+
+    const result = await copyLibrarySpus({
+      tenantId: "t-001",
+      operatorId: null,
+      operatorName: "系统初始化",
+      librarySpuIds: [124],
+    });
+
+    expect(result.items[0]).toMatchObject({ result: "CREATED", skuCount: 1 });
+    expect(writtenValue("t_product_spu", "category_id")).toBe(56);
+    expect(writtenValue("t_product_spu", "brand_id")).toBe(577);
+    expect(writtenValue("t_product_spu", "origin")).toBe("贵州仁怀");
+    expect(writtenValue("t_product_sku", "box_barcode")).toBe("6901234567899");
+    const categoryWrites = writesTo("t_product_category");
+    expect(categoryWrites).toHaveLength(1);
+    expect(categoryWrites[0].params).toEqual(["酱香型", 55, "t-001"]);
+    const units = writesTo("t_product_sku_unit");
+    expect(units).toHaveLength(2);
+    expect(units[0].params).toEqual([9000, "盒", 10, "6901234567890", 1299, null, null, null, 1, 2, "t-001"]);
+    expect(units[1].params).toEqual([9000, "支", 1, "6901234567883", 129.9, null, null, null, 0, 1, "t-001"]);
   });
 
   it("租户开通默认同步全部 APPROVED 商品；已有映射跳过且不写客户调取流水", async () => {
@@ -381,6 +546,7 @@ describe("library-copy.service · copyLibrarySpus（T3）", () => {
       if (sql.includes("FROM t_tenant_library_copy")) {
         return mappingBySpu.get(Number(params[1])) ?? null;
       }
+      if (sql.includes("FROM t_brand WHERE tenant_id")) return tenantBrandRow;
       throw new Error(`未打桩的 connQueryOne SQL：${sql}`);
     });
 

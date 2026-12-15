@@ -29,6 +29,7 @@ import { brandAuthLetterDir } from "./controllers/platform/library.controller";
 import { platformLogoDir } from "./controllers/platform/platform-logo.controller";
 import "./jobs/report-aggregation.job.js";
 import "./jobs/auto-backup.job.js";
+import { startLibraryArchiveSyncJob } from "./jobs/library-archive-sync.job";
 import { insertErrorLog, cleanupOldLogs } from "./services/admin/error-log.service";
 import { reportToLingZhou } from "./shared/feishu-report";
 import cron from "node-cron";
@@ -277,6 +278,8 @@ async function start() {
     startOverdueScanner();
     // 启动订阅到期检测
     startSubscriptionExpiryScanner();
+    // 启动商品档案中心 → 总台商品中心每日同步
+    startLibraryArchiveSyncJob();
     // 启动 error_logs 定时清理任务（每天凌晨3点执行）
     cron.schedule("0 3 * * *", async () => {
       logger.info("[cron] 开始清理过期错误日志");

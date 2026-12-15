@@ -558,6 +558,7 @@ export async function createProduct(body: {
   name: string;
   categoryId: number;
   brandId?: number;
+  brand?: string | number;
   unit?: string;
   specs?: string;
   mainImage?: string;
@@ -597,14 +598,50 @@ export async function createProduct(body: {
       if (quota.limit !== null && quota.used >= quota.limit) {
         throw new ProductQuotaExceededError(quota.used, quota.limit);
       }
+
+      // 品牌解析：优先 brandId；前端传自定义品牌名或数字品牌 ID 时都在租户品牌库沉淀。
+      let resolvedBrandId: number | null = null;
+      let resolvedBrandName: string | null = null;
+      const candidateBrandId = typeof body.brand === "number" ? body.brand : body.brandId;
+      if (candidateBrandId != null) {
+        const [brandRows] = await conn.query<RowDataPacket[]>(
+          "SELECT id, name FROM t_brand WHERE id = ? AND tenant_id = ? LIMIT 1",
+          [candidateBrandId, tenantId],
+        );
+        const brandRow = brandRows[0] as { id: number; name: string } | undefined;
+        if (!brandRow) {
+          throw Object.assign(new Error("品牌不存在"), { statusCode: 400 });
+        }
+        resolvedBrandId = Number(brandRow.id);
+        resolvedBrandName = brandRow.name;
+      } else if (typeof body.brand === "string" && body.brand.trim()) {
+        const brandName = body.brand.trim();
+        const [brandRows] = await conn.query<RowDataPacket[]>(
+          "SELECT id, name FROM t_brand WHERE name = ? AND tenant_id = ? LIMIT 1",
+          [brandName, tenantId],
+        );
+        const existingBrand = brandRows[0] as { id: number; name: string } | undefined;
+        if (existingBrand) {
+          resolvedBrandId = Number(existingBrand.id);
+          resolvedBrandName = existingBrand.name;
+        } else {
+          const [brandInsert] = await conn.query<ResultSetHeader>(
+            "INSERT INTO t_brand (name, sort_no, tenant_id) VALUES (?, 0, ?)",
+            [brandName, tenantId],
+          );
+          resolvedBrandId = Number(brandInsert.insertId);
+          resolvedBrandName = brandName;
+        }
+      }
+
       const spuCode = makeBizNo("SPU");
       const [spuResult] = await conn.query<ResultSetHeader>(
-        `INSERT INTO t_product_spu (spu_code, name, category_id, brand_id, unit, specs,
+        `INSERT INTO t_product_spu (spu_code, name, category_id, brand_id, brand, unit, specs,
          main_image, image_urls, sale_channels, alcohol_content, origin, sort_no, is_new, is_recommend,
          description, detail, status, tenant_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
         [spuCode, body.name, body.categoryId,
-          body.brandId ?? null, body.unit ?? null, body.specs ?? null,
+          resolvedBrandId, resolvedBrandName, body.unit ?? null, body.specs ?? null,
           body.mainImage ?? null, JSON.stringify(normalizeImageUrls(body.imageUrls)),
           JSON.stringify(body.saleChannels),
           body.alcoholContent ?? null, body.origin ?? null,
@@ -675,9 +712,9 @@ export async function updateProductStatus(spuId: number, status: string, tenantI
 export async function updateProduct(spuId: number, body: {
   name?: string;
   barcode?: string;
-  category?: string;
-  brand?: string;
-  brandId?: number;
+  category?: string | number;
+  brand?: string | number;
+  brandId?: number | null;
   unit?: string;
   boxRatio?: number;
   specs?: string;
@@ -704,19 +741,48 @@ export async function updateProduct(spuId: number, body: {
   // 品牌/分类契约：controller zod 只收字符串名（brand/category），落库前解析为对应 id。
   // 原实现把 category 字符串直写 int 外键列 category_id、brand 字符串被整体丢弃，均为缺陷，此处修正。
   let categoryId: number | undefined;
-  if (body.category !== undefined) {
-    const cat = await queryOneWithTenant<{ id: number }>(
-      `SELECT id FROM t_product_category WHERE name = ? AND tenant_id = ? AND status = 1 LIMIT 1`,
-      [body.category, tenantId], tenantId
-    );
-    if (cat) categoryId = cat.id; // 非库内分类不改动原值，避免写入无效 id
+  if (body.category !== undefined && body.category !== "") {
+    if (typeof body.category === "number") {
+      const cat = await queryOneWithTenant<{ id: number }>(
+        `SELECT id FROM t_product_category WHERE id = ? AND tenant_id = ? AND status = 1 LIMIT 1`,
+        [body.category, tenantId], tenantId
+      );
+      if (cat) categoryId = Number(cat.id);
+    } else {
+      const cat = await queryOneWithTenant<{ id: number }>(
+        `SELECT id FROM t_product_category WHERE name = ? AND tenant_id = ? AND status = 1 LIMIT 1`,
+        [body.category, tenantId], tenantId
+      );
+      if (cat) categoryId = Number(cat.id); // 非库内分类不改动原值，避免写入无效 id
+    }
   }
-  const brandName = body.brand !== undefined ? (body.brand || "").trim() : undefined;
+
+  let brandName: string | null | undefined;
   let brandId: number | null | undefined;
-  if (brandName !== undefined) {
+  const explicitBrandId = body.brandId !== undefined
+    ? body.brandId
+    : (typeof body.brand === "number" ? body.brand : undefined);
+
+  if (explicitBrandId !== undefined) {
+    if (explicitBrandId === null) {
+      brandId = null;
+      brandName = null;
+    } else {
+      const brand = await queryOneWithTenant<{ id: number; name: string }>(
+        `SELECT id, name FROM t_brand WHERE id = ? AND tenant_id = ? LIMIT 1`,
+        [explicitBrandId, tenantId], tenantId
+      );
+      if (!brand) {
+        throw Object.assign(new Error("品牌不存在"), { statusCode: 400 });
+      }
+      brandId = Number(brand.id);
+      brandName = brand.name;
+    }
+  } else if (body.brand !== undefined) {
+    brandName = String(body.brand || "").trim();
     if (brandName) {
-      let brand = await queryOneWithTenant<{ id: number }>(
-        `SELECT id FROM t_brand WHERE name = ? AND tenant_id = ? LIMIT 1`,
+      let brand = await queryOneWithTenant<{ id: number; name: string }>(
+        `SELECT id, name FROM t_brand WHERE name = ? AND tenant_id = ? LIMIT 1`,
         [brandName, tenantId], tenantId
       );
       if (!brand) {
@@ -725,9 +791,10 @@ export async function updateProduct(spuId: number, body: {
           `INSERT INTO t_brand (name, sort_no, tenant_id) VALUES (?, 0, ?)`,
           [brandName, tenantId], tenantId
         );
-        brand = { id: (ins as unknown as { insertId: number }).insertId };
+        brand = { id: (ins as unknown as { insertId: number }).insertId, name: brandName };
       }
-      brandId = brand.id;
+      brandId = Number(brand.id);
+      brandName = brand.name;
     } else {
       brandId = null; // 传空串视为清空品牌
     }
@@ -737,8 +804,12 @@ export async function updateProduct(spuId: number, body: {
   const params: unknown[] = [];
   if (body.name !== undefined) { sets.push("name = ?"); params.push(body.name); }
   if (categoryId !== undefined) { sets.push("category_id = ?"); params.push(categoryId); }
-  if (body.brand !== undefined) { sets.push("brand_id = ?"); params.push(brandId); sets.push("brand = ?"); params.push(brandName ?? null); }
-  else if (body.brandId !== undefined) { sets.push("brand_id = ?"); params.push(body.brandId); }
+  if (brandId !== undefined || brandName !== undefined) {
+    sets.push("brand_id = ?");
+    params.push(brandId ?? null);
+    sets.push("brand = ?");
+    params.push(brandName ?? null);
+  }
   if (body.unit !== undefined) { sets.push("unit = ?"); params.push(body.unit); }
   if (body.specs !== undefined) { sets.push("specs = ?"); params.push(body.specs); }
   if (body.mainImage !== undefined) { sets.push("main_image = ?"); params.push(body.mainImage); }
@@ -799,8 +870,8 @@ export async function updateProduct(spuId: number, body: {
   const changedFields = detectChangedFields<Record<string, unknown>>(body, {
     name: existing.name,
     category: categoryId ?? existing.category_id,
-    brand: brandName ?? existing.brand,
-    brandId: brandId ?? existing.brand_id,
+    brand: brandName !== undefined ? brandName : existing.brand,
+    brandId: brandId !== undefined ? brandId : existing.brand_id,
     unit: existing.unit,
     status: existing.status,
     enabled: !!existing.enabled,

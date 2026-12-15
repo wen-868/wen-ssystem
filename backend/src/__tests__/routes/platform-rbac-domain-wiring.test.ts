@@ -115,7 +115,7 @@ const SUITES: DomainSuite[] = [
     router: platformLibraryRouter,
     permCode: "library:manage",
     moduleCode: "library",
-    expected: 15,
+    expected: 16,
   },
   {
     name: "open 开放平台",
@@ -256,9 +256,9 @@ describe("S3-219 · 端点清单与权限码登记（台账 §二 逐条对齐�
     }
   });
 
-  it("3 域写端点数为 library 15 ／ open 10 ／ review 3 ＝ 28 条", () => {
+  it("3 域写端点数为 library 16 ／ open 10 ／ review 3 ＝ 29 条", () => {
     expect(SUITES.map((s) => routesOf(s).length)).toEqual(SUITES.map((s) => s.expected));
-    expect(ALL).toHaveLength(28);
+    expect(ALL).toHaveLength(29);
   });
 
   it("每条端点的权限码已登记，且 level=WRITE、catalogReady=true（目录扩的实证）", () => {
