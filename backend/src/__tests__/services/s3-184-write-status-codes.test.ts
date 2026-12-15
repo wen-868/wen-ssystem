@@ -190,6 +190,23 @@ describe("S3-184 - sale-bill.offlinePayment 状态码", () => {
       "库存不足，无法完成收款出库"
     );
   });
+
+  it("允许负库存销售开启 ⇒ 0 库存仍可收款出库并扣成负数", async () => {
+    mocks.queryOneWithTenant.mockResolvedValueOnce({ configValue: "1" });
+    mockConn.query.mockResolvedValueOnce([[{ bill_no: "XS5", store_id: 1, received_amount: 0, receivable_amount: 100, collection_status: "UNPAID" }]]);
+    mockConn.query.mockResolvedValueOnce([[]]);
+    mockConn.query.mockResolvedValueOnce([[{ skuId: 1, quantity: 5 }]]);
+    mockConn.query.mockResolvedValueOnce([[{ physicalQty: 0, availableQty: 0 }]]);
+    mockConn.execute.mockResolvedValue([]);
+    const res = await offlinePayment({
+      billNo: "XS5", amount: 100, paymentMethod: "CASH",
+      userId: 1, username: "admin", tenantId,
+    });
+    expect(res.collectionStatus).toBe("PAID");
+    const inventoryUpdate = mockConn.execute.mock.calls.find((call: any[]) => String(call[0]).includes("UPDATE t_inventory_balance"));
+    expect(inventoryUpdate).toBeTruthy();
+    expect(inventoryUpdate![1].slice(0, 2)).toEqual([5, 5]);
+  });
 });
 
 describe("S3-184 - sale-bill.paymentOnSaleBill 状态码", () => {

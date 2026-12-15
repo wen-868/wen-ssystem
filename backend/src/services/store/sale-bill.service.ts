@@ -458,6 +458,14 @@ export async function offlinePayment(params: {
   userId: number; username: string; tenantId: string;
 }) {
   const { billNo, amount, paymentMethod, remark, transactionId, authCode, userId, username, tenantId } = params;
+  // 系统设置「允许负库存销售」：开启时出库允许扣成负数；关闭时库存不足才拦截（默认关闭）
+  const stockSetting = await queryOneWithTenant<{ configValue?: string | number | null }>(
+    "SELECT config_value AS configValue FROM t_sys_config WHERE config_key = 'allow_negative_stock_sale' AND tenant_id = ? LIMIT 1",
+    [tenantId],
+    tenantId
+  ).catch(() => null);
+  const stockSettingValue = String(stockSetting?.configValue ?? '').trim().toLowerCase();
+  const allowNegativeStockSale = stockSettingValue === '1' || stockSettingValue === 'true';
   return transaction(async (conn) => {
     const [rows] = await conn.query<SaleBillConnRow[]>(
       "SELECT bill_no, store_id, received_amount, receivable_amount, collection_status FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ? FOR UPDATE",
@@ -507,8 +515,8 @@ export async function offlinePayment(params: {
         const inventory = inventoryRows[0];
         const beforeQty = Number(inventory?.availableQty ?? 0);
         const quantity = Number(item.quantity ?? item.totalBottleQty);
-        // 当前库存状态不允许本次出库 ⇒ 409（与"入参非法"区分：金额/单号都对，是货物状态冲突）
-        if (beforeQty < quantity) throw new AppError("库存不足，无法完成收款出库", 409);
+        // 未允许负库存销售且库存不足才拦截 ⇒ 409（允许负库存时按真实库存扣减到负数）
+        if (!allowNegativeStockSale && beforeQty < quantity) throw new AppError("库存不足，无法完成收款出库", 409);
         const afterQty = beforeQty - quantity;
         await conn.execute(
           `UPDATE t_inventory_balance SET physical_qty = physical_qty - ?, available_qty = available_qty - ?, updated_at = NOW() WHERE store_id = ? AND sku_id = ? AND stock_type = 'OFFLINE' AND tenant_id = ?`,
