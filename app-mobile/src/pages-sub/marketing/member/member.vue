@@ -24,7 +24,7 @@
         <text class="asset-label">积分</text>
       </view>
       <view class="asset-item" @tap="navigateTo('/pages-sub/marketing/stored-cards/stored-cards')">
-        <text class="asset-value">¥{{ memberInfo.balance || '0.00' }}</text>
+        <text class="asset-value">¥{{ fmtMoney(memberInfo.balance || 0) }}</text>
         <text class="asset-label">储值余额</text>
       </view>
       <view class="asset-item" @tap="navigateTo('/pages-sub/marketing/marketing/coupons')">
@@ -92,6 +92,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'

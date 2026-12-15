@@ -1,15 +1,21 @@
 <template>
-  <products-page ref="productPageRef" selection-mode @select="onSelect" @back="goBack" />
+  <products-page ref="productPageRef" selection-mode :customer-type="customerType" @select="onSelect" @back="goBack" />
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import ProductsPage from './products.vue'
 import type { ProductInfo } from '@/api/modules/products'
 
 const productPageRef = ref<any>(null)
+const customerType = ref('RETAIL')
 let firstShow = true
+
+onLoad((options: any) => {
+  const raw = String(options?.customerType || '').toUpperCase()
+  customerType.value = raw.includes('WHOLESALE') || raw.includes('批发') ? 'WHOLESALE' : 'RETAIL'
+})
 
 onShow(() => {
   if (firstShow) {

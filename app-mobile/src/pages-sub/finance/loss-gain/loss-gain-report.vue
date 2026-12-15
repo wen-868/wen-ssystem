@@ -11,19 +11,19 @@
         </view>
         <view class="lg-net" :class="netAmount >= 0 ? 'lg-net--gain' : 'lg-net--loss'">
           <text class="lg-net-label">净损益</text>
-          <text class="lg-net-value">{{ netAmount >= 0 ? '+' : '-' }}¥{{ Math.abs(netAmount).toFixed(2) }}</text>
+          <text class="lg-net-value">{{ netAmount >= 0 ? '+' : '-' }}¥{{ fmtPriceMoney(Math.abs(netAmount)) }}</text>
         </view>
       </view>
 
       <view class="lg-summary-grid">
         <view class="lg-metric lg-metric--loss">
           <text class="lg-metric-label">报损金额</text>
-          <text class="lg-metric-value">¥{{ stats.totalLossAmount.toFixed(2) }}</text>
+          <text class="lg-metric-value">¥{{ fmtPriceMoney(stats.totalLossAmount) }}</text>
           <text class="lg-metric-sub">{{ stats.totalLossCount }} 单</text>
         </view>
         <view class="lg-metric lg-metric--gain">
           <text class="lg-metric-label">报溢金额</text>
-          <text class="lg-metric-value">¥{{ stats.totalGainAmount.toFixed(2) }}</text>
+          <text class="lg-metric-value">¥{{ fmtPriceMoney(stats.totalGainAmount) }}</text>
           <text class="lg-metric-sub">{{ stats.totalGainCount }} 单</text>
         </view>
         <view class="lg-metric lg-metric--pending" @tap="showPending">
@@ -108,12 +108,12 @@
         <view class="lg-card-body">
           <text class="lg-card-goods">{{ firstGoods(item) }}</text>
           <text class="lg-card-amount" :class="item.type === 'LOSS' ? 'lg-amount--loss' : 'lg-amount--gain'">
-            {{ item.type === 'LOSS' ? '-' : '+' }}¥{{ item.totalAmount.toFixed(2) }}
+            {{ item.type === 'LOSS' ? '-' : '+' }}¥{{ fmtPriceMoney(item.totalAmount) }}
           </text>
         </view>
 
         <view class="lg-card-meta">
-          <text>{{ item.totalQty }} 件</text>
+          <text>{{ fmtQty(item.totalQty) }} 件</text>
           <text>{{ item.reasonText || '未填写原因' }}</text>
           <text>{{ formatTime(item.createdAt) }}</text>
         </view>
@@ -142,6 +142,9 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 import { computed, ref } from 'vue'
 import { onReachBottom, onShow } from '@dcloudio/uni-app'
 import {

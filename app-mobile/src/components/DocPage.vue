@@ -47,7 +47,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 
 /** 单据行：由父级把真实接口数据归一化后传入，保证组件可复用（供应商/会员/公司通用） */
 export interface DocRow {
@@ -88,9 +89,9 @@ function statusClass(t?: DocRow['statusType']): string {
 }
 
 function formatMoney(n: number): string {
-  const v = Number(n || 0)
-  return '¥' + v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return '¥' + formatMoneyNumber(n, businessSettingsState)
 }
+onMounted(() => { void loadBusinessSettings() })
 </script>
 
 <style lang="scss" scoped>

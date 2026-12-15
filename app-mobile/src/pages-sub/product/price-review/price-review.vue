@@ -31,7 +31,7 @@
           <text class="result-name">{{ item.name }}</text>
           <text class="result-spec">{{ item.specs || '标准规格' }}</text>
         </view>
-        <text class="result-price">¥{{ item.price.toFixed(2) }}</text>
+        <text class="result-price">¥{{ fmtPriceMoney(item.price) }}</text>
       </view>
       <view class="search-empty" v-if="!searchLoading && searchResults.length === 0">
         <text class="search-empty-text">未找到相关商品</text>
@@ -96,6 +96,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
@@ -123,7 +125,7 @@ const suggestions = reactive<Record<string, string>>({})
 /** 当前价文本：无该档价格时如实显示 ¥—（不造假） */
 function currentText(p: (typeof priceTypes)[number]): string {
   const v = selected.value?.[p.field]
-  return v != null ? `¥${Number(v).toFixed(2)}` : '¥—'
+  return v != null ? `¥${fmtPriceMoney(v)}` : '¥—'
 }
 
 /** 成本价受权限控制，无权限（null/undefined）时该档不可核价 */

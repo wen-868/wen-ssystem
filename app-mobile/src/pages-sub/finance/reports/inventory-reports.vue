@@ -24,12 +24,12 @@
       <view class="summary-card">
         <view class="summary-row">
           <view class="summary-item">
-            <text class="summary-value">{{ summary.totalQty }}</text>
+            <text class="summary-value">{{ fmtQty(summary.totalQty) }}</text>
             <text class="summary-label">库存总量</text>
           </view>
           <view class="summary-divider"></view>
           <view class="summary-item">
-            <text class="summary-value">¥{{ summary.totalValue }}</text>
+            <text class="summary-value">¥{{ fmtMoney(summary.totalValue) }}</text>
             <text class="summary-label">库存总值</text>
           </view>
           <view class="summary-divider"></view>
@@ -59,8 +59,8 @@
             <text class="rank-spec">{{ item.spec }}</text>
           </view>
           <view class="rank-data">
-            <text class="rank-qty">{{ item.qty }}件</text>
-            <text class="rank-value">¥{{ item.value }}</text>
+            <text class="rank-qty">{{ fmtQty(item.qty) }}件</text>
+            <text class="rank-value">¥{{ fmtMoney(item.value) }}</text>
           </view>
         </view>
       </view>
@@ -81,7 +81,7 @@
           </view>
           <view class="detail-right">
             <text class="detail-qty" :class="item.type === 'in' ? 'qty-in' : 'qty-out'">
-              {{ item.type === 'in' ? '+' : '-' }}{{ item.qty }}
+              {{ item.type === 'in' ? '+' : '-' }}{{ fmtQty(item.qty) }}
             </text>
             <text class="detail-date">{{ item.date }}</text>
           </view>
@@ -94,6 +94,9 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
+function fmtQty(value: any): string { return formatQuantityNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
@@ -113,7 +116,7 @@ const { errors, validate, clearError } = useFormValidation(filterForm, filterRul
 
 const summary = ref<any>({
   totalQty: 0,
-  totalValue: '0.00',
+  totalValue: 0,
   warningCount: 0,
 })
 
@@ -170,7 +173,7 @@ async function loadReportData() {
     ])
     summary.value = {
       totalQty: summaryData.totalQty,
-      totalValue: summaryData.totalValue.toFixed(2),
+      totalValue: summaryData.totalValue,
       warningCount: summaryData.warningCount,
     }
     trendList.value = trendData

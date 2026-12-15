@@ -206,7 +206,6 @@
                     </view>
                 </view>
                 <view class="tag-field tag-field--remark">
-                    <text class="f-label tag-field-label">备注</text>
                     <textarea
                         v-if="editMode"
                         class="tag-remark-input"
@@ -330,6 +329,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { get, put, post } from '@/api/request'
 import { memberLevelApi, type MemberLevel } from '@/api/modules/member-levels'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 import DocPage, { type DocRow } from '@/components/DocPage.vue'
 import { usePermissionGate } from '@/composables/usePermissionGate'
 
@@ -499,8 +499,7 @@ function openDoc() {
 }
 
 function fmt(n: number): string {
-  const v = Number(n || 0)
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoneyNumber(n, businessSettingsState)
 }
 
 function goRecharge() {
@@ -854,6 +853,7 @@ async function loadLevels() {
 }
 
 onLoad((query: any) => {
+  void loadBusinessSettings()
   if (query?.new === '1') {
     // 新增模式（对齐原稿 openNew）：详情页直接以可编辑空表单呈现，无弹窗
     isNew.value = true
@@ -1126,7 +1126,7 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .f-label--compact {
   width: auto;
   flex-shrink: 0;
-  font-size: $zx-font-body;
+  font-size: $zx-info-label-font;
 }
 
 .fs-value {
@@ -1136,7 +1136,8 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   align-items: center;
   justify-content: flex-end;
   gap: 6rpx;
-  font-size: $zx-font-body;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
 }
 
@@ -1156,6 +1157,20 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
   height: 44rpx;
   background: $uni-border-color-light;
   flex-shrink: 0;
+}
+
+.f-inp {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: 60rpx;
+  box-sizing: border-box;
+  padding: 0 20rpx;
+  border-radius: $uni-border-radius-sm;
+  background: $uni-bg-color-page;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  text-align: right;
 }
 
 .f-inp--compact {
@@ -1304,7 +1319,8 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .f-row--static { align-items: center; }
 .f-label {
   width: 164rpx;
-  font-size: $zx-font-body;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
   color: $uni-gray-500;
   flex-shrink: 0;
   padding-top: 1rpx;
@@ -1313,7 +1329,8 @@ setInterval(() => { try { syncToRouteMember() } catch { /* 轮询兜底：路由
 .f-value {
   flex: 1;
   min-width: 0;
-  font-size: $zx-font-body;
+  font-size: $zx-info-name-font;
+  font-weight: $zx-info-weight;
   color: $uni-text-color;
   text-align: right;
 }

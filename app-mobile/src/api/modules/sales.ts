@@ -10,6 +10,9 @@ export interface SaleItem {
   /** 后端明细快照：规格（如 "500ml 瓶装"） */
   skuSpec?: string
   price?: number
+  /** 客户类型对应价格快照（批发/零售），切换客户时按客户性质重算销售价 */
+  retailPrice?: number
+  wholesalePrice?: number
   /** 进货价/成本价快照，用于售价低于进货价提示 */
   costPrice?: number | null
   /** 下单时商品可用库存快照，用于负库存销售限制 */
@@ -34,7 +37,7 @@ export interface SaleItem {
   mainUnit?: string
   mainFactor?: number
   inputFactor?: number
-  units?: Array<{ name: string; baseFactor: number; price?: number; isBase?: boolean }>
+  units?: Array<{ name: string; baseFactor: number; price?: number; retailPrice?: number; wholesalePrice?: number; isBase?: boolean }>
   specs?: string
   /** 后端明细快照：行备注 */
   remark?: string

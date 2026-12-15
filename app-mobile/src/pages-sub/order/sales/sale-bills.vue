@@ -71,7 +71,7 @@
             </view>
             <view class="info-row">
               <text class="info-label">总金额</text>
-              <text class="info-value info-value--price">¥{{ item.totalAmount }}</text>
+              <text class="info-value info-value--price">¥{{ fmtMoney(item.totalAmount) }}</text>
             </view>
             <view class="info-row" v-if="item.paymentMethod">
               <text class="info-label">支付方式</text>
@@ -104,6 +104,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'

@@ -47,7 +47,7 @@
                 </view>
 
                 <view class="fs-stock">
-                    <view class="fs-stock-head"><text>已售 {{ item.soldCount }} / {{ item.totalStock }}</text><text>限购 {{ item.limitPerUser }} 件</text></view>
+                    <view class="fs-stock-head"><text>已售 {{ fmtQty(item.soldCount) }} / {{ fmtQty(item.totalStock) }}</text><text>限购 {{ fmtQty(item.limitPerUser) }} 件</text></view>
                     <view class="fs-stock-track"><view class="fs-stock-fill" :style="{ width: soldPercent(item) + '%' }"></view></view>
                 </view>
 
@@ -171,7 +171,7 @@
                                     <text class="fs-preview-price">¥{{ money(previewItem.flashPrice) }}</text>
                                     <text class="fs-preview-origin">¥{{ money(previewItem.originalPrice) }}</text>
                                 </view>
-                                <text class="fs-preview-meta">库存 {{ previewItem.totalStock }} · 限购 {{ previewItem.limitPerUser }} 件</text>
+                                <text class="fs-preview-meta">库存 {{ fmtQty(previewItem.totalStock) }} · 限购 {{ fmtQty(previewItem.limitPerUser) }} 件</text>
                             </view>
                         </view>
                         <view class="fs-preview-time">投放时间：{{ formatTime(previewItem.startTime) }} ~ {{ formatTime(previewItem.endTime) }}</view>
@@ -216,7 +216,7 @@
                 </view>
                 <scroll-view class="fs-product-list" scroll-y>
                     <view class="fs-product-item" v-for="p in products" :key="p.skuId" @tap="chooseProduct(p)">
-                        <view class="fs-product-info"><text class="fs-product-name">{{ p.name }}</text><text class="fs-product-meta">库存 {{ p.stock }} 件</text></view>
+                        <view class="fs-product-info"><text class="fs-product-name">{{ p.name }}</text><text class="fs-product-meta">库存 {{ fmtQty(p.stock) }} 件</text></view>
                         <text class="fs-product-price">¥{{ money(p.retailPrice || p.price) }}</text>
                     </view>
                     <view class="fs-product-empty" v-if="products.length === 0">未找到商品</view>
@@ -229,6 +229,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { flashSaleApi, type FlashSaleActivity, type FlashSalePayload } from '@/api/modules/flash-sale'
 import { productsApi, type ProductInfo } from '@/api/modules/products'
@@ -291,14 +292,15 @@ const verificationRows = computed<VerificationRow[]>(() => {
   const isLive = miniappIds.value.has(item.id)
   return [
     { key: 'channel', title: '投放渠道', status: isLive ? '已投放' : '未投放', tone: isLive ? 'success' : 'warn', desc: isLive ? '活动已进入小程序商城 C 端列表。' : '活动尚未进入小程序商城 C 端列表，请启用并检查活动时间。' },
-    { key: 'config', title: '活动配置', status: '通过', tone: 'success', desc: '秒杀价、原价、库存、限购与活动时间均来自真实活动配置。', metrics: [{ label: '秒杀价', value: `¥${money(item.flashPrice)}` }, { label: '原价', value: `¥${money(item.originalPrice)}` }, { label: '限购', value: `${item.limitPerUser} 件` }] },
-    { key: 'effect', title: '销售效果', status: sold > 0 ? '有成交' : '待观察', tone: sold > 0 ? 'success' : 'warn', desc: sold > 0 ? '活动已有真实成交，可继续观察转化率。' : '当前暂无成交数据，建议检查投放位置与活动价吸引力。', metrics: [{ label: '已售', value: `${sold}` }, { label: '库存', value: `${stock}` }, { label: '售罄率', value: rate }] },
+    { key: 'config', title: '活动配置', status: '通过', tone: 'success', desc: '秒杀价、原价、库存、限购与活动时间均来自真实活动配置。', metrics: [{ label: '秒杀价', value: `¥${money(item.flashPrice)}` }, { label: '原价', value: `¥${money(item.originalPrice)}` }, { label: '限购', value: `${fmtQty(item.limitPerUser)} 件` }] },
+    { key: 'effect', title: '销售效果', status: sold > 0 ? '有成交' : '待观察', tone: sold > 0 ? 'success' : 'warn', desc: sold > 0 ? '活动已有真实成交，可继续观察转化率。' : '当前暂无成交数据，建议检查投放位置与活动价吸引力。', metrics: [{ label: '已售', value: `${fmtQty(sold)}` }, { label: '库存', value: `${fmtQty(stock)}` }, { label: '售罄率', value: rate }] },
     { key: 'time', title: '投放时效', status: item.status === 'ACTIVE' ? '进行中' : statusLabel(item.status), tone: item.status === 'ACTIVE' ? 'success' : 'muted', desc: `投放时间：${formatTime(item.startTime)} ~ ${formatTime(item.endTime)}` },
   ]
 })
 
 function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
-function money(v:number|string|null|undefined){ const n=Number(v||0); return Number.isFinite(n)?n.toFixed(2):'0.00' }
+function money(v:number|string|null|undefined){ return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v:any){ return formatQuantityNumber(v, businessSettingsState) }
 function statusLabel(s:string){ const map:Record<string,string>={DRAFT:'草稿',ACTIVE:'进行中',PAUSED:'已暂停',ENDED:'已结束',SOLD_OUT:'已售罄'}; return map[s]||s||'未知' }
 function productLabel(item:FlashSaleActivity){ return item.productName || '未命名商品' }
 function formatTime(v?:string){ return v ? String(v).replace('T',' ').slice(0,16) : '暂无' }

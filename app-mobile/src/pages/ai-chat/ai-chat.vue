@@ -21,12 +21,11 @@
     <!-- 消息列表 -->
     <scroll-view
       class="chat-body"
-      :style="chatBodyStyle"
       scroll-y
       :scroll-into-view="scrollIntoView"
       :scroll-with-animation="true"
     >
-      <view class="chat-list">
+      <view class="chat-list" :style="chatListStyle">
         <!-- 欢迎语 + 快捷示例 -->
         <view v-if="messages.length === 0" class="msg-row msg-row--ai">
           <view class="avatar avatar--ai">AI</view>
@@ -772,7 +771,8 @@ const footerBottomStyle = computed(() => {
   return { bottom: `calc(${footerBaseBottomPx}px + env(safe-area-inset-bottom))` }
 })
 // 键盘弹出时消息列表底部预留键盘 + 输入栏高度，避免最后一条消息被输入栏/键盘遮住
-const chatBodyStyle = computed(() => {
+// 注意：底部留白必须放在滚动内容 .chat-list 上，不能放在 scroll-view 自身，否则会压缩对话可视区
+const chatListStyle = computed(() => {
   if (keyboardHeight.value > 0) {
     return { paddingBottom: `${keyboardHeight.value + uni.upx2px(220)}px` }
   }
@@ -1710,13 +1710,14 @@ onUnmounted(() => {
 /* ====================== 消息列表 ====================== */
 .chat-body {
   flex: 1;
+  height: 0;
   overflow: hidden;
   padding-top: calc(120rpx + var(--safe-top));
-  padding-bottom: calc(530rpx + env(safe-area-inset-bottom));
+  padding-bottom: 0;
 }
 
 .chat-list {
-  padding: 24rpx 24rpx 32rpx;
+  padding: 24rpx 24rpx calc(530rpx + env(safe-area-inset-bottom));
 }
 
 .msg-row {

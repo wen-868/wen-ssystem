@@ -27,7 +27,7 @@
           <view class="info-grid">
             <view class="info-item">
               <text class="info-label">数量</text>
-              <text class="info-value">{{ detail.quantity }} {{ detail.unit }}</text>
+              <text class="info-value">{{ fmtQty(detail.quantity) }} {{ detail.unit }}</text>
             </view>
             <view class="info-item">
               <text class="info-label">状态</text>
@@ -74,8 +74,8 @@
                   <text class="record-time">{{ record.time }}</text>
                 </view>
                 <view class="record-detail">
-                  <text class="record-quantity" :class="record.type === 'in' ? 'quantity-in' : 'quantity-out'">{{ record.type === 'in' ? '+' : '-' }}{{ record.quantity }}</text>
-                  <text class="record-remaining">剩余 {{ record.remaining }}</text>
+                  <text class="record-quantity" :class="record.type === 'in' ? 'quantity-in' : 'quantity-out'">{{ record.type === 'in' ? '+' : '-' }}{{ fmtQty(record.quantity) }}</text>
+                  <text class="record-remaining">剩余 {{ fmtQty(record.remaining) }}</text>
                 </view>
               </view>
             </view>
@@ -91,6 +91,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { batchApi, type BatchDetail } from '@/api/modules/batches'
+import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 const detail = ref<BatchDetail | null>(null)
 const loading = ref(false)

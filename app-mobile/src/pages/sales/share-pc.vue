@@ -54,7 +54,7 @@
           </view>
           <view class="pc-kv-item">
             <text class="pc-kv-key">商品</text>
-            <text class="pc-kv-value">{{ doc.items.length }} 种 / {{ doc.pieces }} 件</text>
+            <text class="pc-kv-value">{{ doc.items.length }} 种 / {{ fmtQty(doc.pieces) }} 件</text>
           </view>
         </view>
         <view class="pc-amount">
@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
 import { computed, ref } from 'vue'
 import { loadSharePreview, type SharePreviewPayload } from '@/utils/share-preview'
 
@@ -89,7 +90,10 @@ const statusText = ref('')
 const statusClass = computed(() => (statusText.value ? 'pc-status--warn' : ''))
 
 function money(value: number): string {
-  return `¥${Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return '¥' + formatMoneyNumber(value, businessSettingsState)
+}
+function fmtQty(value: any): string {
+  return formatQuantityNumber(value, businessSettingsState)
 }
 
 function onInput(e: any) {
@@ -184,6 +188,7 @@ function goBack() {
 
 .pc-body {
   flex: 1;
+  height: 0;
   min-height: 0;
   padding: 20rpx 24rpx;
   box-sizing: border-box;

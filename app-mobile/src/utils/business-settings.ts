@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { sysConfigApi } from '@/api/modules/sys-config'
 
 /** 业务规则配置 key（与系统设置页一一对应） */
@@ -11,6 +12,17 @@ export const BUSINESS_SETTING_KEYS = {
 let cache: Record<string, string> | null = null
 let loading: Promise<Record<string, string>> | null = null
 const STORAGE_KEY = ['zx', 'business', 'settings', 'v1'].join('_')
+
+/** 全站共享的响应式业务配置（设置页修改后各页面立即按新规则重算） */
+export const businessSettingsState = reactive<Record<string, string>>({})
+
+function syncBusinessSettingsState(values: Record<string, string> | null | undefined) {
+  const next = values || {}
+  for (const key of Object.keys(businessSettingsState)) {
+    if (!(key in next)) delete businessSettingsState[key]
+  }
+  Object.assign(businessSettingsState, next)
+}
 
 function readLocalCache(): Record<string, string> {
   try {
@@ -40,14 +52,18 @@ export async function loadBusinessSettings(force = false): Promise<Record<string
       rows.forEach((row) => {
         if (row?.configKey) map[row.configKey] = row.configValue ?? ''
       })
-      // 接口无配置时使用本机上次保存值，避免开发/离线环境丢失设置
-      const merged = Object.keys(map).length > 0 ? map : readLocalCache()
+      // 后端未配置某些键时保留本机已保存值，避免接口缺项/离线时全局设置回退失效
+      const local = readLocalCache()
+      const merged = { ...local, ...map }
       cache = merged
+      syncBusinessSettingsState(merged)
       writeLocalCache(merged)
       return merged
     })
     .catch(() => {
-      cache = {}
+      // 网络失败保留本机上次保存值，不把已生效的小数位等业务规则清空
+      cache = { ...readLocalCache(), ...(cache || {}) }
+      syncBusinessSettingsState(cache)
       return cache
     })
     .finally(() => {
@@ -58,12 +74,14 @@ export async function loadBusinessSettings(force = false): Promise<Record<string
 
 export function clearBusinessSettingsCache() {
   cache = null
+  syncBusinessSettingsState({})
   try { uni.removeStorageSync(STORAGE_KEY) } catch { /* ignore */ }
 }
 
 /** 设置页保存成功后同步内存缓存，后续页面立即按新规则执行 */
 export function mergeBusinessSettingsCache(values: Record<string, string>) {
-  cache = { ...(cache || readLocalCache()), ...values }
+  cache = { ...(cache || readLocalCache()), ...readLocalCache(), ...businessSettingsState, ...values }
+  syncBusinessSettingsState(cache)
   writeLocalCache(cache)
 }
 
@@ -77,26 +95,120 @@ export function isSettingOn(
   return value === '1' || value === 'true'
 }
 
+/** 自适应小数位：按数值本身显示，自动去掉末尾 0 */
+export const ADAPTIVE_DECIMAL_PLACES = 'auto'
+export type DecimalMode = 'auto' | number
+
+function clampPlaces(n: number, fallback: number): number {
+  if (!Number.isFinite(n)) return fallback
+  return Math.max(0, Math.min(6, Math.round(n)))
+}
+
+/** 读取小数位模式：'auto' 自适应，或 0-6 固定小数位 */
+export function decimalModeSetting(
+  settings: Record<string, string>,
+  key: string,
+  fallback: number | 'auto' = 2,
+): DecimalMode {
+  const raw = String(settings?.[key] ?? '').trim().toLowerCase()
+  if (raw === ADAPTIVE_DECIMAL_PLACES || raw === '自适应') return 'auto'
+  if (!raw) return fallback
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return fallback
+  return clampPlaces(value, typeof fallback === 'number' ? fallback : 2)
+}
+
 export function decimalPlacesSetting(
   settings: Record<string, string>,
   key: string,
   fallback = 0,
 ): number {
-  const value = Number(settings[key])
-  if (!Number.isFinite(value)) return fallback
-  return Math.max(0, Math.min(4, Math.round(value)))
+  const mode = decimalModeSetting(settings, key, fallback)
+  return mode === 'auto' ? fallback : mode
 }
 
 export function formatByDecimalPlaces(value: number | string | null | undefined, places: number): string {
   const n = Number(value ?? 0)
-  return (Number.isFinite(n) ? n : 0).toFixed(Math.max(0, Math.min(4, places)))
+  return (Number.isFinite(n) ? n : 0).toFixed(Math.max(0, Math.min(6, places)))
 }
 
-/** 金额展示：设置值作为最大小数位，自动去掉末尾 0 */
+function toFiniteNumber(value: number | string | null | undefined): number {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) ? n : 0
+}
+
+function formatNumberWithMode(value: number | string | null | undefined, mode: DecimalMode, grouping: boolean): string {
+  const raw = toFiniteNumber(value)
+  if (mode === 'auto') {
+    const rounded = Number(raw.toFixed(6))
+    return (Object.is(rounded, -0) ? 0 : rounded).toLocaleString('zh-CN', {
+      useGrouping: grouping,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 6,
+    })
+  }
+  const places = clampPlaces(mode, 2)
+  const safe = Object.is(raw, -0) ? 0 : raw
+  return safe.toLocaleString('zh-CN', {
+    useGrouping: grouping,
+    minimumFractionDigits: places,
+    maximumFractionDigits: places,
+  })
+}
+
+/** 价格数值格式化：固定小数位按设置显示；自适应自动去尾零（千分位） */
+export function formatPriceNumber(
+  value: number | string | null | undefined,
+  settings: Record<string, string> = businessSettingsState,
+  fallback = 2,
+): string {
+  const mode = decimalModeSetting(settings, BUSINESS_SETTING_KEYS.priceDecimalPlaces, fallback)
+  return formatNumberWithMode(value, mode, true)
+}
+
+/** 金额数值格式化（与 formatPriceNumber 同义，供业务页统一调用） */
+export function formatMoneyNumber(
+  value: number | string | null | undefined,
+  settings: Record<string, string> = businessSettingsState,
+  fallback = 2,
+): string {
+  return formatPriceNumber(value, settings, fallback)
+}
+
+/** 价格展示带 ¥ 符号 */
+export function formatPriceWithSymbol(
+  value: number | string | null | undefined,
+  settings: Record<string, string> = businessSettingsState,
+  fallback = 2,
+): string {
+  return '¥' + formatPriceNumber(value, settings, fallback)
+}
+
+/** 价格输入框文本（不带千分位） */
+export function formatPriceInput(
+  value: number | string | null | undefined,
+  settings: Record<string, string> = businessSettingsState,
+  fallback = 2,
+): string {
+  const mode = decimalModeSetting(settings, BUSINESS_SETTING_KEYS.priceDecimalPlaces, fallback)
+  return formatNumberWithMode(value, mode, false)
+}
+
+/** 数量数值格式化：固定小数位或自适应 */
+export function formatQuantityNumber(
+  value: number | string | null | undefined,
+  settings: Record<string, string> = businessSettingsState,
+  fallback = 0,
+): string {
+  const mode = decimalModeSetting(settings, BUSINESS_SETTING_KEYS.quantityDecimalPlaces, fallback)
+  return formatNumberWithMode(value, mode, false)
+}
+
+/** 金额展示：设置值作为最大小数位，自动去掉末尾 0（兼容旧调用） */
 export function formatPriceAuto(value: number | string | null | undefined, places: number): string {
   const n = Number(value ?? 0)
   return (Number.isFinite(n) ? n : 0).toLocaleString('zh-CN', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: Math.max(0, Math.min(4, places)),
+    maximumFractionDigits: Math.max(0, Math.min(6, places)),
   })
 }

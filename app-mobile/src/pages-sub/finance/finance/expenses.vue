@@ -150,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { expenseApi, expenseTypeName, type Expense, type ExpenseSummary } from '@/api/modules/expenses'
 import { usePermissionGate } from '@/composables/usePermissionGate'
@@ -192,7 +193,7 @@ const rejectReason = ref('')
 const currentExpenseNo = ref('')
 
 function formatMoney(value: number | string): string {
-  return Number(value || 0).toFixed(2)
+  return formatMoneyNumber(value, businessSettingsState)
 }
 
 function formatDate(value?: string): string {

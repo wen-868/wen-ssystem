@@ -48,14 +48,27 @@ ${url}` : text
   // #ifdef APP-PLUS
   if (handled) return
   const invokeShare = () => {
-    const plus = (globalThis as any).plus
+    if (typeof (uni as any)?.shareWithSystem === 'function') {
+      (uni as any).shareWithSystem({
+        type: 'text',
+        summary: shareBody,
+        href: url || '',
+        success: () => {},
+        fail: (err: any) => {
+          console.warn('[share] uni.shareWithSystem 失败', err?.errMsg || err?.message || err)
+          fallbackCopy('调起分享失败，链接已复制')
+        },
+      })
+      return
+    }
+    const plus = (globalThis as any).plus || (typeof window !== 'undefined' ? (window as any).plus : null)
     if (!plus?.share?.sendWithSystem) {
       console.warn('[share] plus.share 不可用，请确认 manifest.json 的 app-plus.modules 已声明 Share 模块')
       fallbackCopy('链接已复制，请粘贴到微信发送')
       return
     }
     plus.share.sendWithSystem(
-      { type: 'text', title, content: shareBody },
+      { type: 'text', content: shareBody, href: url || '' },
       () => {},
       (err: any) => {
         console.warn('[share] sendWithSystem 失败', err?.code, err?.message)
@@ -63,10 +76,16 @@ ${url}` : text
       }
     )
   }
-  if ((globalThis as any).plus) {
+  const plus = (globalThis as any).plus || (typeof window !== 'undefined' ? (window as any).plus : null)
+  if (plus) {
     invokeShare()
   } else {
-    document.addEventListener('plusready', invokeShare, { once: true })
+    try {
+      document.addEventListener('plusready', invokeShare, { once: true })
+      setTimeout(() => { if (!handled) invokeShare() }, 600)
+    } catch {
+      fallbackCopy('链接已复制，请粘贴到微信发送')
+    }
   }
   return
   // #endif

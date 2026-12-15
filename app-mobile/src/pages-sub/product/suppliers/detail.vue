@@ -170,11 +170,10 @@
         <text class="bank-pending-tip" v-if="!hasBank">暂未添加结算银行卡</text>
       </view>
 
-      <!-- 备注（供应商无独立标签字段，分类已移除） -->
+      <!-- 备注（供应商无独立标签字段） -->
       <view class="pd-group">
         <view class="pd-gtitle"><view class="gt-bar"></view><text>备注</text></view>
         <view class="tag-field tag-field--remark">
-          <text class="f-label tag-field-label">备注</text>
           <textarea
             v-if="showEdit"
             class="tag-remark-input"
@@ -250,6 +249,7 @@
 import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { supplierApi, type Supplier } from '@/api/modules/suppliers'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 import { purchaseApi } from '@/api/modules/purchase'
 import { purchaseReturnApi } from '@/api/modules/returns'
 import DocPage, { type DocRow } from '@/components/DocPage.vue'
@@ -354,6 +354,7 @@ function onSupplyTypePick(e: any) {
   if (!showEdit.value) return
   editForm.supplyType = SUP_CATS[Number(e.detail.value)] || ''
 }
+
 const settlementType = computed(() => (showEdit.value ? editForm.settlementType : detail.value?.settlementType) || '')
 const settlementLabel = computed(() => {
   const hit = settleDisplayOptions.value.find((opt) => opt.value === settlementType.value)
@@ -414,8 +415,7 @@ const taxRateText = computed(() => {
 })
 
 function fmt(n: number): string {
-  const v = Number(n || 0)
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoneyNumber(n, businessSettingsState)
 }
 
 function formatDate(d: string | null | undefined): string {
@@ -549,7 +549,6 @@ async function submitEdit() {
         name: editForm.name.trim(),
         shortName: editForm.shortName.trim() || undefined,
         supplyType: editForm.supplyType.trim() || undefined,
-        // 修复：此前硬编码 undefined，导致用户在「分类」chips 中的选择被静默丢弃
         contactPerson: editForm.contactPerson.trim() || undefined,
         contactMobile: editForm.contactMobile.trim() || undefined,
         settlementType: editForm.settlementType,
@@ -565,6 +564,7 @@ async function submitEdit() {
     await supplierApi.update(supplierId.value, {
       name: editForm.name.trim(),
       shortName: editForm.shortName.trim() || undefined,
+      supplyType: editForm.supplyType.trim() || undefined,
       contactPerson: editForm.contactPerson.trim() || undefined,
       contactMobile: editForm.contactMobile.trim() || undefined,
       settlementType: editForm.settlementType,
@@ -658,6 +658,7 @@ async function loadReturns() {
 }
 
 onLoad((query: any) => {
+  void loadBusinessSettings()
   if (query?.id === 'new') {
     // 新增供应商（对齐原稿 openNew）：详情页承接空表单，直接进入编辑态，保存走 POST
     isNewSupplier.value = true
@@ -917,7 +918,7 @@ onLoad((query: any) => {
   word-break: break-all;
 }
 .chips-row { align-items: center; }
-.chip-chip-label { width: 176rpx; flex-shrink: 0; font-size: $zx-font-body; }
+.chip-chip-label { width: 176rpx; flex-shrink: 0; font-size: $zx-info-label-font; font-weight: $zx-info-weight; color: $uni-gray-500; line-height: 1.2; }
 .chips-row .chip { padding: 8rpx 18rpx; font-size: $zx-font-caption; line-height: 1.2; }
 
 .f-row picker {

@@ -67,7 +67,7 @@
       <view class="summary-card">
         <view class="summary-row">
           <view class="summary-item">
-            <text class="summary-value">¥{{ summary.totalSales }}</text>
+            <text class="summary-value">¥{{ fmtMoney(summary.totalSales) }}</text>
             <text class="summary-label">销售总额</text>
           </view>
           <view class="summary-divider"></view>
@@ -83,12 +83,12 @@
         </view>
         <view class="summary-row summary-row--second">
           <view class="summary-item">
-            <text class="summary-value summary-value--profit">¥{{ summary.profit }}</text>
+            <text class="summary-value summary-value--profit">¥{{ fmtMoney(summary.profit) }}</text>
             <text class="summary-label">毛利润</text>
           </view>
           <view class="summary-divider"></view>
           <view class="summary-item">
-            <text class="summary-value">¥{{ summary.avgPrice }}</text>
+            <text class="summary-value">¥{{ fmtMoney(summary.avgPrice) }}</text>
             <text class="summary-label">客单价</text>
           </view>
           <view class="summary-divider"></view>
@@ -131,7 +131,7 @@
             </view>
           </view>
           <view class="category-data">
-            <text class="category-amount">¥{{ item.amount }}</text>
+            <text class="category-amount">¥{{ fmtMoney(item.amount) }}</text>
             <text class="category-percent">{{ item.percent }}%</text>
           </view>
         </view>
@@ -151,7 +151,7 @@
             <text class="rank-name">{{ item.name }}</text>
             <text class="rank-spec" v-if="item.spec">{{ item.spec }}</text>
           </view>
-          <text class="rank-val">¥{{ item.salesAmount }}</text>
+          <text class="rank-val">¥{{ fmtMoney(item.salesAmount) }}</text>
         </view>
       </view>
       <view class="chart-placeholder chart-placeholder--small" v-else>
@@ -172,6 +172,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { computed, ref, reactive, onMounted } from 'vue'
@@ -242,11 +244,11 @@ const storeOptions = ref<any[]>([])
 const staffOptions = ref<any[]>([])
 
 const summary = ref<any>({
-  totalSales: '0.00',
+  totalSales: 0,
   orderCount: 0,
   itemCount: 0,
-  profit: '0.00',
-  avgPrice: '0.00',
+  profit: 0,
+  avgPrice: 0,
   customerCount: 0,
 })
 
@@ -389,11 +391,11 @@ async function loadReportData() {
       })
     ])
     summary.value = {
-      totalSales: summaryData.totalSales.toFixed(2),
+      totalSales: summaryData.totalSales,
       orderCount: summaryData.orderCount,
       itemCount: summaryData.itemCount,
-      profit: summaryData.profit.toFixed(2),
-      avgPrice: summaryData.avgPrice.toFixed(2),
+      profit: summaryData.profit,
+      avgPrice: summaryData.avgPrice,
       customerCount: summaryData.customerCount,
     }
     trendList.value = Array.isArray(trendData) ? trendData : []

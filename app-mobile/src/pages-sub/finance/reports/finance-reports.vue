@@ -159,6 +159,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
@@ -192,8 +193,7 @@ const cashFlowDetailVisible = ref(false)
 const cashFlowDetailLoading = ref(false)
 
 function formatMoney(value: number | string): string {
-  const num = Number(value ?? 0)
-  return (Number.isFinite(num) ? num : 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoneyNumber(value, businessSettingsState)
 }
 
 function onStartDateChange(e: any) {

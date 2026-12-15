@@ -25,8 +25,8 @@
           <text class="product-name">{{ activity.productName }}</text>
           <view class="price-row">
             <text class="seckill-price-symbol">¥</text>
-            <text class="seckill-price">{{ activity.seckillPrice }}</text>
-            <text class="original-price">¥{{ activity.originalPrice }}</text>
+            <text class="seckill-price">{{ money(activity.seckillPrice) }}</text>
+            <text class="original-price">¥{{ money(activity.originalPrice) }}</text>
             <view class="discount-tag">
               <text>{{ discountPercent }}折</text>
             </view>
@@ -34,15 +34,15 @@
           <view class="stock-row">
             <view class="stock-item">
               <text class="stock-label">秒杀库存</text>
-              <text class="stock-value">{{ activity.seckillStock }}件</text>
+              <text class="stock-value">{{ fmtQty(activity.seckillStock) }}件</text>
             </view>
             <view class="stock-item">
               <text class="stock-label">剩余库存</text>
-              <text class="stock-value highlight">{{ activity.availableStock }}件</text>
+              <text class="stock-value highlight">{{ fmtQty(activity.availableStock) }}件</text>
             </view>
             <view class="stock-item">
               <text class="stock-label">每人限购</text>
-              <text class="stock-value">{{ activity.limitPerUser }}件</text>
+              <text class="stock-value">{{ fmtQty(activity.limitPerUser) }}件</text>
             </view>
           </view>
         </view>
@@ -57,7 +57,7 @@
         <view class="progress-bar">
           <view class="progress-fill" :style="{ width: soldPercent + '%' }"></view>
         </view>
-        <text class="progress-text">已售{{ activity.seckillStock - activity.availableStock }}件，剩余{{ activity.availableStock }}件</text>
+        <text class="progress-text">已售{{ fmtQty(activity.seckillStock - activity.availableStock) }}件，剩余{{ fmtQty(activity.availableStock) }}件</text>
       </view>
 
       <!-- 活动时间 -->
@@ -91,7 +91,7 @@
           </view>
           <view class="rule-item">
             <text class="rule-dot">·</text>
-            <text class="rule-text">每人限购{{ activity.limitPerUser }}件，超出部分按原价购买</text>
+            <text class="rule-text">每人限购{{ fmtQty(activity.limitPerUser) }}件，超出部分按原价购买</text>
           </view>
           <view class="rule-item">
             <text class="rule-dot">·</text>
@@ -121,11 +121,11 @@
           </view>
           <view class="detail-row">
             <text class="detail-label">原价</text>
-            <text class="detail-value">¥{{ activity.originalPrice }}</text>
+            <text class="detail-value">¥{{ money(activity.originalPrice) }}</text>
           </view>
           <view class="detail-row">
             <text class="detail-label">秒杀价</text>
-            <text class="detail-value highlight">¥{{ activity.seckillPrice }}</text>
+            <text class="detail-value highlight">¥{{ money(activity.seckillPrice) }}</text>
           </view>
         </view>
       </view>
@@ -133,7 +133,7 @@
       <view class="seckill-order-inline" v-if="seckillOrder">
         <text class="seckill-order-title">下单成功，待支付</text>
         <text class="seckill-order-line">订单号：{{ seckillOrder.orderNo }}</text>
-        <text class="seckill-order-line">金额：¥{{ seckillOrder.totalAmount }}</text>
+        <text class="seckill-order-line">金额：¥{{ money(seckillOrder.totalAmount) }}</text>
         <view class="seckill-order-actions">
           <button class="seckill-order-btn primary" @tap="paySeckillOrder">已支付</button>
           <button class="seckill-order-btn" @tap="cancelSeckillOrder">取消订单</button>
@@ -152,7 +152,7 @@
         <view class="quantity-btn" @tap="decreaseQty">
           <text>-</text>
         </view>
-        <text class="quantity-value">{{ quantity }}</text>
+        <text class="quantity-value">{{ fmtQty(quantity) }}</text>
         <view class="quantity-btn" @tap="increaseQty">
           <text>+</text>
         </view>
@@ -175,6 +175,9 @@
 
 <script setup lang="ts">
 import pageHeader from '@/components/page-header/page-header.vue'
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function money(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 function goBack() {
   uni.navigateBack()

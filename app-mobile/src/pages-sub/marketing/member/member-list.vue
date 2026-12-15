@@ -2,9 +2,7 @@
   <view class="member-list-page">
     <page-header title="会员管理" @back="goBack">
       <template #right>
-        <view class="hd-add" @tap="openNew">
-          <text class="hd-add-text">新增</text>
-        </view>
+        <header-add-button @click="openNew" />
       </template>
     </page-header>
 
@@ -121,6 +119,8 @@ import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { get } from '@/api/request'
 import { memberLevelApi, type MemberLevel } from '@/api/modules/member-levels'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
+import HeaderAddButton from '@/components/header-add-button/header-add-button.vue'
 
 interface MemberRow {
   id: number
@@ -183,8 +183,7 @@ function typeName(m: MemberRow): string {
   return isWholesale(m) ? '批发客户' : '零售客户'
 }
 function fmt(n: number): string {
-  const v = Number(n) || 0
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoneyNumber(n, businessSettingsState)
 }
 
 const filtered = computed(() => {
@@ -263,7 +262,7 @@ function onLoadMore() {
   }
 }
 
-onMounted(() => { loadLevels(); load(true) })
+onMounted(() => { void loadBusinessSettings(); loadLevels(); load(true) })
 // 从详情/新增返回时刷新列表（新增/编辑保存后数据可能已变化）
 onShow(() => {
   if (page.value > 1 || list.value.length > 0) load(true)
@@ -278,8 +277,6 @@ onShow(() => {
   background: transparent;display: flex;
   flex-direction: column;
 }
-.hd-add { padding: 8rpx 20rpx; }
-.hd-add-text { font-size: $zx-font-body; color: $uni-color-primary; font-weight: 600; }
 
 /* 类型 Tab */
 .top-tabs {

@@ -42,15 +42,15 @@
       </view>
       <view class="stats-grid" v-else>
         <view class="stats-card stats-card--primary">
-          <text class="stats-value">¥{{ summary.totalSales }}</text>
+          <text class="stats-value">¥{{ fmtMoney(summary.totalSales) }}</text>
           <text class="stats-label">营业额</text>
         </view>
         <view class="stats-card">
-          <text class="stats-value">¥{{ summary.profit }}</text>
+          <text class="stats-value">¥{{ fmtMoney(summary.profit) }}</text>
           <text class="stats-label">毛利</text>
         </view>
         <view class="stats-card">
-          <text class="stats-value">¥{{ summary.avgPrice }}</text>
+          <text class="stats-value">¥{{ fmtMoney(summary.avgPrice) }}</text>
           <text class="stats-label">客单价</text>
         </view>
         <view class="stats-card">
@@ -117,8 +117,8 @@
             <text class="rank-spec">{{ item.spec }}</text>
           </view>
           <view class="rank-data">
-            <text class="rank-sales">¥{{ item.salesAmount }}</text>
-            <text class="rank-qty">{{ item.soldQty }}件</text>
+            <text class="rank-sales">¥{{ fmtMoney(item.salesAmount) }}</text>
+            <text class="rank-qty">{{ fmtQty(item.soldQty) }}件</text>
           </view>
         </view>
       </view>
@@ -129,6 +129,9 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
+function fmtQty(value: any): string { return formatQuantityNumber(value, businessSettingsState) }
 import { ref, reactive, onMounted } from 'vue'
 import { reportsApi, type SalesRankItem } from '@/api/modules/reports'
 
@@ -146,11 +149,11 @@ const quickDates = [
 const activeQuickDate = ref('month')
 
 const summary = ref<any>({
-  totalSales: '0.00',
+  totalSales: 0,
   orderCount: 0,
   customerCount: 0,
-  profit: '0.00',
-  avgPrice: '0.00',
+  profit: 0,
+  avgPrice: 0,
   repurchaseRate: '0%',
   salesGrowth: 0,
 })
@@ -228,9 +231,9 @@ function goBack() {
 
 function formatShort(amount: number): string {
   const num = Number(amount ?? 0)
-  if (num >= 10000) return (num / 10000).toFixed(1) + '万'
-  if (num >= 1000) return (num / 1000).toFixed(1) + 'k'
-  return String(Math.round(num))
+  if (num >= 10000) return formatMoneyNumber(num / 10000, businessSettingsState) + '万'
+  if (num >= 1000) return formatMoneyNumber(num / 1000, businessSettingsState) + 'k'
+  return formatMoneyNumber(num, businessSettingsState)
 }
 
 function trendBarHeight(amount: number): string {
@@ -253,11 +256,11 @@ async function loadReportData() {
       reportsApi.getSalesTrend({ granularity: 'day' }).catch(() => []),
     ])
     summary.value = {
-      totalSales: salesSummary.totalSales?.toFixed?.(2) ?? Number(salesSummary.totalSales).toFixed(2),
+      totalSales: salesSummary.totalSales,
       orderCount: salesSummary.orderCount ?? 0,
       customerCount: salesSummary.customerCount ?? 0,
-      profit: salesSummary.profit?.toFixed?.(2) ?? Number(salesSummary.profit).toFixed(2),
-      avgPrice: salesSummary.avgPrice?.toFixed?.(2) ?? Number(salesSummary.avgPrice ?? 0).toFixed(2),
+      profit: salesSummary.profit,
+      avgPrice: salesSummary.avgPrice ?? 0,
       repurchaseRate: (salesSummary as any).repurchaseRate != null ? (salesSummary as any).repurchaseRate + '%' : '0%',
       salesGrowth: salesSummary.salesGrowth ?? 0,
     }

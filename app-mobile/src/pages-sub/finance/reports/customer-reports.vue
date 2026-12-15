@@ -29,12 +29,12 @@
           </view>
           <view class="summary-divider"></view>
           <view class="summary-item">
-            <text class="summary-value">¥{{ summary.totalSales }}</text>
+            <text class="summary-value">¥{{ fmtMoney(summary.totalSales) }}</text>
             <text class="summary-label">客户消费</text>
           </view>
           <view class="summary-divider"></view>
           <view class="summary-item">
-            <text class="summary-value">¥{{ summary.avgOrder }}</text>
+            <text class="summary-value">¥{{ fmtMoney(summary.avgOrder) }}</text>
             <text class="summary-label">平均客单价</text>
           </view>
         </view>
@@ -79,7 +79,7 @@
             <text class="customer-level" :class="'level-tag-' + item.level" v-if="item.levelName">{{ item.levelName }}</text>
           </view>
           <view class="customer-data">
-            <text class="customer-amount">¥{{ item.amount }}</text>
+            <text class="customer-amount">¥{{ fmtMoney(item.amount) }}</text>
             <text class="customer-order">{{ item.orderCount }}单</text>
           </view>
         </view>
@@ -92,6 +92,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
@@ -111,8 +113,8 @@ const { errors, validate, clearError } = useFormValidation(filterForm, filterRul
 
 const summary = ref<any>({
   totalCustomer: 0,
-  totalSales: '0.00',
-  avgOrder: '0.00',
+  totalSales: 0,
+  avgOrder: 0,
 })
 
 const levelList = ref<CustomerLevelDistribution[]>([])
@@ -146,7 +148,7 @@ async function loadCustomerRanking(pageSize: number) {
     name: item.customerName,
     level: '',
     levelName: '',
-    amount: item.totalAmount.toFixed(2),
+    amount: item.totalAmount,
     orderCount: item.orderCount,
   }))
 }
@@ -165,8 +167,8 @@ async function loadReportData() {
     ])
     summary.value = {
       totalCustomer: salesData.customerCount,
-      totalSales: salesData.totalSales.toFixed(2),
-      avgOrder: salesData.avgPrice.toFixed(2),
+      totalSales: salesData.totalSales,
+      avgOrder: salesData.avgPrice,
     }
     levelList.value = categoryData
     await loadCustomerRanking(showAllCustomers.value ? 1000 : 20)

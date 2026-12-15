@@ -149,7 +149,7 @@ describe('GAP-1 · 对账详情 SQL 修复回归锁（F3F1 修复不得再脱落
 
   it('对账弹层金额格式化保持 F3F1 修复（Number 转换防 TypeError 回归）', () => {
     const src = read('src/pages-sub/finance/reconciliation/reconciliation.vue')
-    expect(src).toContain('Number(val || 0).toFixed(2)')
+    expect(src).toContain('formatMoneyNumber(val, businessSettingsState)')
   })
 
   it('对账卡片点击必须接通详情弹层（GAP-1 的用户可见入口）', () => {

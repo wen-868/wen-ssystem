@@ -52,7 +52,7 @@
           </view>
           <view class="info-row">
             <text class="info-label">退款金额</text>
-            <text class="info-value info-value--refund">¥{{ Number(item.refundAmount || 0).toFixed(2) }}</text>
+            <text class="info-value info-value--refund">¥{{ fmtPriceMoney(item.refundAmount || 0) }}</text>
           </view>
           <view class="info-row">
             <text class="info-label">申请原因</text>
@@ -98,6 +98,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'

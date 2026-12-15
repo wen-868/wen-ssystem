@@ -20,6 +20,7 @@
  *     且只有实算摘要与下发摘要一致后才会走到安装（semver 闸已保证只装严格更高的版本）。
  */
 import { API_BASE_H5, API_BASE_NATIVE } from '../config/env'
+import { APP_VERSION } from '../config/version'
 import { request, buildSecureHeaders } from '../api/request'
 import {
   dataUrlToBytes,
@@ -28,8 +29,8 @@ import {
   type UpdateDecision,
 } from '../config/update-security'
 
-// 与 app-mobile/package.json 同步，发版时更新（APP 端实际以 plus.runtime.version 为准）
-const H5_LOCAL_VERSION = "1.0.2"
+// 版本唯一来源：config/version.ts（发版时与 manifest/package 一并通过漂移测试校验；APP 端实际以 plus.runtime.version 为准）
+const H5_LOCAL_VERSION = APP_VERSION
 
 /**
  * 后端 `/app/version/app_mobile` 下发的最新版本对象。
@@ -160,29 +161,85 @@ function readPackageBytes(tempFilePath: string, onBytes: (bytes: Uint8Array | nu
   if (!handled) onBytes(null)
 }
 
+/**
+ * 确保交给 plus.runtime.install 的文件带 `.wgt` 扩展名。
+ * uni.downloadFile 在 App 端的临时文件名可能不带原始后缀，而 HTML5+ 只按扩展名识别 wgt 安装包；
+ * 因此无 `.wgt` 后缀时复制到 `_doc/` 下重新命名为 `.wgt` 再安装。
+ */
+function prepareWgtInstallPath(tempFilePath: string, onReady: (path: string | null) => void): void {
+  let handled = false
+  // #ifdef APP-PLUS
+  handled = true
+  try {
+    plus.io.resolveLocalFileSystemURL(
+      tempFilePath,
+      (entry: any) => {
+        plus.io.resolveLocalFileSystemURL(
+          '_doc/',
+          (docDir: any) => {
+            const fileName = `zhixiang-update-${Date.now()}.wgt`
+            entry.copyTo(
+              docDir,
+              fileName,
+              (copied: any) => {
+                try {
+                  const localUrl = typeof copied.toLocalURL === 'function' ? copied.toLocalURL() : copied.toURL()
+                  onReady(localUrl || `_doc/${fileName}`)
+                } catch {
+                  onReady(`_doc/${fileName}`)
+                }
+              },
+              () => onReady(null)
+            )
+          },
+          () => onReady(null)
+        )
+      },
+      () => onReady(null)
+    )
+  } catch {
+    onReady(null)
+  }
+  // #endif
+  if (!handled) onReady(null)
+}
+
 /** 只有通过 `verifyPackageBytes`（实算摘要与下发摘要一致）后才会走到这里 */
 function installVerifiedWgt(tempFilePath: string): void {
   let handled = false
   // #ifdef APP-PLUS
   handled = true
-  plus.runtime.install(
-    tempFilePath,
-    // 未验包不再直装：本函数只在校验通过后被调用；force 关闭，同版本/降级包由运行时直接拒装
-    { force: false },
-    () => {
+  prepareWgtInstallPath(tempFilePath, (installPath) => {
+    if (!installPath) {
       uni.hideLoading()
-      uni.showToast({ title: '新版本已安装，正在重启', icon: 'none' })
-      setTimeout(() => {
-        try {
-          plus.runtime.restart()
-        } catch { /* 忽略重启失败 */ }
-      }, 800)
-    },
-    (err: any) => {
-      uni.hideLoading()
-      uni.showToast({ title: '安装未完成，请稍后重试', icon: 'none' })
+      uni.showToast({ title: '更新文件准备失败，请稍后重试', icon: 'none' })
+      return
     }
-  )
+    let finalPath = installPath
+    try {
+      const absolutePath = plus.io.convertLocalFileSystemURL(installPath)
+      if (absolutePath) finalPath = absolutePath
+    } catch { /* 保留原始本地 URL */ }
+    plus.runtime.install(
+      finalPath,
+      // 未验包不再直装：本函数只在校验通过后被调用；force 关闭，同版本/降级包由运行时直接拒装
+      { force: false },
+      () => {
+        uni.hideLoading()
+        uni.showToast({ title: '新版本已安装，正在重启', icon: 'none' })
+        setTimeout(() => {
+          try {
+            plus.runtime.restart()
+          } catch { /* 忽略重启失败 */ }
+        }, 800)
+      },
+      (err: any) => {
+        uni.hideLoading()
+        const code = err?.code != null ? String(err.code) : ''
+        uni.showToast({ title: code ? `安装未完成（${code}），请稍后重试` : '安装未完成，请稍后重试', icon: 'none' })
+      }
+    )
+  })
   // #endif
   if (!handled) {
     uni.hideLoading()

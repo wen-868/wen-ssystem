@@ -72,7 +72,7 @@
       <view class="sp-card">
         <view class="sp-card-head">
           <text class="sp-card-title">商品明细</text>
-          <text class="sp-card-sub">共 {{ doc.items.length }} 种 / {{ doc.pieces }} 件</text>
+          <text class="sp-card-sub">共 {{ doc.items.length }} 种 / {{ fmtQty(doc.pieces) }} 件</text>
         </view>
         <view class="sp-table-head">
           <text class="sp-table-name">商品名称</text>
@@ -85,7 +85,7 @@
               <text class="sp-item-name">{{ item.name }}</text>
               <text v-if="item.spec && !item.name.includes(item.spec)" class="sp-item-spec">{{ item.spec }}</text>
             </view>
-            <text class="sp-item-qty">{{ money(item.price) }} × {{ item.quantity }} {{ item.unit || '件' }}</text>
+            <text class="sp-item-qty">{{ money(item.price) }} × {{ fmtQty(item.quantity) }} {{ item.unit || '件' }}</text>
             <text class="sp-item-amount">{{ money(item.amount) }}</text>
           </view>
           <view
@@ -163,6 +163,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { decodeSharePreviewToken, loadSharePreview, toChineseAmount, type SharePreviewPayload } from '@/utils/share-preview'
 import { sysConfigApi } from '@/api/modules/sys-config'
 import BackButton from '@/components/back-button.vue'
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber, loadBusinessSettings } from '@/utils/business-settings'
 
 const doc = ref<SharePreviewPayload | null>(null)
 const expandedTraces = ref<Record<number, boolean>>({})
@@ -275,14 +276,17 @@ async function measureProductNames() {
   wrappedNames.value = next
 }
 
-onMounted(() => { measureProductNames() })
+onMounted(() => { void loadBusinessSettings(); measureProductNames() })
 watch(doc, () => { measureProductNames() }, { deep: true })
 
 const chinesePayable = computed(() => toChineseAmount(doc.value?.payable || 0))
 
 
 function money(value: number): string {
-  return `¥${Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return '¥' + formatMoneyNumber(value, businessSettingsState)
+}
+function fmtQty(value: any): string {
+  return formatQuantityNumber(value, businessSettingsState)
 }
 
 function pending(message: string) {
@@ -332,6 +336,7 @@ function goBack() {
 
 .sp-scroll {
   flex: 1;
+  height: 0;
   min-height: 0;
 }
 

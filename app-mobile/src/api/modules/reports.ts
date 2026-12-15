@@ -462,7 +462,7 @@ const reportsApi = {
     dateStart?: string
     dateEnd?: string
   }): Promise<{
-    summary: { totalAmount: string; orderCount: number; supplierCount: number }
+    summary: { totalAmount: number; orderCount: number; supplierCount: number }
     supplierList: any[]
     detailList: any[]
   }> {
@@ -485,7 +485,7 @@ const reportsApi = {
     const orderRows = orderRes?.list ?? []
     return {
       summary: {
-        totalAmount: Number(summaryData.goodsAmount ?? summaryData.totalAmount ?? summaryData.payableAmount ?? 0).toFixed(2),
+        totalAmount: Number(summaryData.goodsAmount ?? summaryData.totalAmount ?? summaryData.payableAmount ?? 0),
         orderCount: Number(summaryData.orderCount ?? orderRes?.total ?? 0),
         supplierCount: allSupplierRows.length,
       },
@@ -495,7 +495,7 @@ const reportsApi = {
           id: Number(r.supplierId ?? r.supplier_id ?? idx + 1),
           name: String(r.supplierName ?? r.supplier_name ?? '--'),
           category: `${Number(r.orderCount ?? r.order_count ?? 0)} 笔采购`,
-          amount: amount.toFixed(2),
+          amount,
           ratio: supplierTotal > 0 ? Number(((amount / supplierTotal) * 100).toFixed(1)) : 0,
         }
       }),
@@ -503,7 +503,7 @@ const reportsApi = {
         id: o.id ?? idx + 1,
         orderNo: o.orderNo ?? '',
         supplierName: o.supplierName ?? '--',
-        amount: Number(o.totalAmount ?? o.payableAmount ?? 0).toFixed(2),
+        amount: Number(o.totalAmount ?? o.payableAmount ?? 0),
         date: String(o.orderDate ?? o.createdAt ?? '').slice(0, 10),
       })),
     }

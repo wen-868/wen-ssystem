@@ -42,8 +42,8 @@
                 <view class="cp-card-left" :class="'cp-card-left--' + item.type">
                     <text class="cp-amount" v-if="item.type === 'discount'">{{ discountText(item.amount) }}<text class="cp-symbol">折</text></text>
                     <text class="cp-amount cp-amount--text" v-else-if="item.type === 'shipping'">包邮</text>
-                    <text class="cp-amount" v-else><text class="cp-symbol">¥</text>{{ item.amount }}</text>
-                    <text class="cp-condition">{{ item.minAmount > 0 ? '满' + item.minAmount + '可用' : '无门槛' }}</text>
+                    <text class="cp-amount" v-else><text class="cp-symbol">¥</text>{{ money(item.amount) }}</text>
+                    <text class="cp-condition">{{ item.minAmount > 0 ? '满' + money(item.minAmount) + '可用' : '无门槛' }}</text>
                 </view>
                 <view class="cp-card-right">
                     <view class="cp-card-head">
@@ -87,9 +87,9 @@
                             </template>
                             <text class="cp-preview-value" v-else-if="previewItem.type === 'shipping'">包邮</text>
                             <template v-else>
-                                <text class="cp-preview-symbol">¥</text><text class="cp-preview-value">{{ previewItem.amount }}</text>
+                                <text class="cp-preview-symbol">¥</text><text class="cp-preview-value">{{ money(previewItem.amount) }}</text>
                             </template>
-                            <text class="cp-preview-cond">{{ previewItem.minAmount > 0 ? '满' + previewItem.minAmount + '可用' : '无门槛' }}</text>
+                            <text class="cp-preview-cond">{{ previewItem.minAmount > 0 ? '满' + money(previewItem.minAmount) + '可用' : '无门槛' }}</text>
                         </view>
                         <view class="cp-preview-right">
                             <text class="cp-preview-name">{{ previewItem.name || '未命名优惠券' }}</text>
@@ -125,6 +125,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { couponsApi, type CouponTemplate } from '@/api/modules/coupons'
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function money(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 
 function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
 function goCreate(){ uni.navigateTo({url:'/pages-sub/marketing/marketing/create-coupon'}) }
@@ -158,7 +160,7 @@ function discountText(v: number | string): string {
 function valueText(item: CouponTemplate): string {
   if (item.type === 'discount') return `${discountText(item.amount)}折`
   if (item.type === 'shipping') return '包邮'
-  return `¥${item.amount}`
+  return `¥${money(item.amount)}`
 }
 
 interface VerificationRow { key: string; title: string; status: string; tone: string; desc: string; metrics?: Array<{ label: string; value: string }> }
@@ -171,7 +173,7 @@ const verificationRows = computed<VerificationRow[]>(() => {
   const useRate = issued > 0 ? `${Math.round((used / issued) * 100)}%` : '0%'
   return [
     { key:'channel', title:'投放渠道', status:inMiniapp?'已投放':'未投放', tone:inMiniapp?'success':'warn', desc:inMiniapp?'券模板已进入小程序商城可用券列表。':'券模板未进入 C 端可用券列表，请启用并检查有效期。' },
-    { key:'config', title:'券配置', status:'通过', tone:'success', desc:'名称、类型、面额/折扣、门槛、有效期均来自真实券模板。', metrics:[{label:'面额/值',value:valueText(item)},{label:'门槛',value:item.minAmount>0?`满${item.minAmount}`:'无门槛'},{label:'范围',value:scopeLabel(item.scopeType)}] },
+    { key:'config', title:'券配置', status:'通过', tone:'success', desc:'名称、类型、面额/折扣、门槛、有效期均来自真实券模板。', metrics:[{label:'面额/值',value:valueText(item)},{label:'门槛',value:item.minAmount>0?`满${money(item.minAmount)}`:'无门槛'},{label:'范围',value:scopeLabel(item.scopeType)}] },
     { key:'effect', title:'领取与使用', status:used>0?'有核销':issued>0?'已领取':'待领取', tone:used>0?'success':issued>0?'warn':'muted', desc:used>0?'已有真实使用记录。':issued>0?'已有领取，暂未产生核销，可继续观察。':'当前暂无领取记录。', metrics:[{label:'已领取',value:String(issued)},{label:'已使用',value:String(used)},{label:'使用率',value:useRate}] },
     { key:'time', title:'投放时效', status:statusText(item.status), tone:item.status==='ongoing'?'success':'muted', desc:item.validityPeriod||'有效期未设置' },
   ]

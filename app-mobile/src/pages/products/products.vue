@@ -3,9 +3,7 @@
     <!-- 顶部标题栏（子页面复用：选择商品模式带返回） -->
     <page-header :title="selectionMode ? '选择商品' : '商品'" :show-back="selectionMode" @back="onBack">
       <template #right>
-        <view class="hd-add" @tap="goCreate">
-          <image class="hd-add-icon" src="/static/icons/ic/plus.svg" mode="aspectFit" />
-        </view>
+        <header-add-button @click="goCreate" />
       </template>
     </page-header>
     <!-- 搜索栏（UI1.2：铃铛并入搜索栏） -->
@@ -134,10 +132,15 @@
               <text class="product-name">{{ item.name }}</text>
               <text class="product-spec">{{ item.specs || '标准规格' }}</text>
               <view class="product-meta">
-                <text class="price-tag price-tag--ws">批 ¥{{ fmtPrice(item.wholesalePrice ?? item.price ?? 0) }}</text>
-                <text class="price-tag price-tag--rt">零 ¥{{ fmtPrice(item.retailPrice ?? item.price ?? 0) }}</text>
+                <template v-if="selectionMode">
+                  <text class="price-tag" :class="isWholesaleCustomer ? 'price-tag--ws' : 'price-tag--rt'">{{ customerPriceLabel }} ¥{{ fmtPrice(priceForCustomer(item)) }}</text>
+                </template>
+                <template v-else>
+                  <text class="price-tag price-tag--ws">批 ¥{{ fmtPrice(item.wholesalePrice ?? item.price ?? 0) }}</text>
+                  <text class="price-tag price-tag--rt">零 ¥{{ fmtPrice(item.retailPrice ?? item.price ?? 0) }}</text>
+                </template>
                 <text class="product-stock" :class="stockClass(item.stock)">
-                  库 {{ item.stock }}
+                  库 {{ fmtQty(item.stock) }}
                 </text>
               </view>
             </view>
@@ -166,11 +169,11 @@
           <view class="select-picked-row" v-for="item in pickedItems" :key="item.product.id">
             <view class="select-picked-info">
               <text class="select-picked-name">{{ item.product.name }}</text>
-              <text class="select-picked-price">¥{{ fmtPrice(item.product.wholesalePrice ?? item.product.price ?? 0) }}</text>
+              <text class="select-picked-price">¥{{ fmtPrice(priceForCustomer(item.product)) }}</text>
             </view>
             <view class="select-picked-qty">
               <text class="select-picked-step" @tap.stop="changePick(item.product, -1)">−</text>
-              <text class="select-picked-num">{{ item.qty }}</text>
+              <text class="select-picked-num">{{ fmtQty(item.qty) }}</text>
               <text class="select-picked-step" @tap.stop="changePick(item.product, 1)">+</text>
             </view>
           </view>
@@ -179,7 +182,7 @@
       <view class="select-footer-row">
         <view class="select-summary" @tap="togglePickedPanel">
           <view class="select-summary-text">
-            <text class="select-summary-main">{{ pickedKinds }} 种 · {{ pickedQty }} 件</text>
+            <text class="select-summary-main">{{ pickedKinds }} 种 · {{ fmtQty(pickedQty) }} 件</text>
             <text class="select-summary-sub">共 ¥{{ fmtPrice(pickedAmount) }}</text>
           </view>
           <image
@@ -204,16 +207,17 @@ import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { productsApi, type ProductInfo, type CategoryInfo } from '@/api/modules/products'
 import AppTabBar from '@/components/app-tab-bar.vue'
+import HeaderAddButton from '@/components/header-add-button/header-add-button.vue'
 // S3-230 入口权限门：批量改价入口按码显隐（注册表 goods-batch-price-submit）
 import { usePermissionGate } from '@/composables/usePermissionGate'
 import {
-  BUSINESS_SETTING_KEYS,
-  decimalPlacesSetting,
-  formatPriceAuto,
+  businessSettingsState,
+  formatPriceNumber,
+  formatQuantityNumber,
   loadBusinessSettings,
 } from '@/utils/business-settings'
 
-const props = withDefaults(defineProps<{ selectionMode?: boolean }>(), { selectionMode: false })
+const props = withDefaults(defineProps<{ selectionMode?: boolean; customerType?: string }>(), { selectionMode: false, customerType: 'RETAIL' })
 const emit = defineEmits<{
   select: [items: Array<{ product: ProductInfo; qty: number }>]
   back: []
@@ -265,11 +269,28 @@ const page = ref(1)
 const pageSize = 20
 const noMore = ref(false)
 const totalCount = ref(0)
-const businessSettings = ref<Record<string, string>>({})
-const priceDecimalPlaces = computed(() => decimalPlacesSetting(businessSettings.value, BUSINESS_SETTING_KEYS.priceDecimalPlaces, 2))
+const businessSettings = businessSettingsState
 
 function fmtPrice(value: number | string | null | undefined): string {
-  return formatPriceAuto(value, priceDecimalPlaces.value)
+  return formatPriceNumber(value, businessSettings)
+}
+function fmtQty(value: number | string | null | undefined): string {
+  return formatQuantityNumber(value, businessSettings)
+}
+const isWholesaleCustomer = computed(() => String(props.customerType || '').toUpperCase().includes('WHOLESALE'))
+const customerPriceLabel = computed(() => (isWholesaleCustomer.value ? '批' : '零'))
+function priceForCustomer(product: ProductInfo): number {
+  const fallback = Number(product.price || 0)
+  if (isWholesaleCustomer.value) {
+    const wp = product.wholesalePrice
+    if (wp != null && Number.isFinite(Number(wp))) return Number(wp)
+    const rp = product.retailPrice
+    if (rp != null && Number.isFinite(Number(rp))) return Number(rp)
+    return fallback
+  }
+  const rp = product.retailPrice
+  if (rp != null && Number.isFinite(Number(rp))) return Number(rp)
+  return fallback
 }
 
 const picks = reactive<Record<number, number>>({})
@@ -304,7 +325,7 @@ const pickedItems = computed(() => productList.value
 const pickedKinds = computed(() => pickedItems.value.length)
 const pickedQty = computed(() => pickedItems.value.reduce((sum, item) => sum + item.qty, 0))
 const pickedAmount = computed(() => pickedItems.value.reduce(
-  (sum, item) => sum + Number(item.product.wholesalePrice ?? item.product.price ?? 0) * item.qty,
+  (sum, item) => sum + priceForCustomer(item.product) * item.qty,
   0,
 ))
 
@@ -552,9 +573,7 @@ let pageMounted = false
 
 onMounted(() => {
   pageMounted = true
-  loadBusinessSettings().then((settings) => {
-    businessSettings.value = settings
-  })
+  void loadBusinessSettings()
   loadCategories()
   loadProducts()
 })
@@ -578,27 +597,6 @@ onShow(() => {
 .search-bar {
   padding: 20rpx 28rpx;
   background: transparent;
-}
-
-/* 标题栏右上角 + 号新增商品：40px 热区圆形主色按钮 */
-.hd-add {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: none;
-}
-
-.hd-add:active {
-  transform: scale(0.9);
-}
-
-.hd-add-icon {
-  width: 36rpx;
-  height: 36rpx;
 }
 
 .search-input-wrap {
@@ -788,7 +786,7 @@ onShow(() => {
   flex-direction: column;
   height: 100%;
   /* 底部留白=悬浮胶囊高度+下缘偏移（124rpx+20rpx+2×safe-area），列表滚到胶囊顶即止，其下不留灰底条 */
-  padding: $uni-spacing-base $uni-spacing-base calc(148rpx + 2 * env(safe-area-inset-bottom));
+  padding: 0 $uni-spacing-base calc(148rpx + 2 * env(safe-area-inset-bottom));
 }
 
 /* ─── 操作卡：建议核价 / 批量调价 / 价格异常 ─── */
@@ -1049,7 +1047,8 @@ onShow(() => {
 
 /* 选择商品模式：复用商品列表，仅增加选择操作 */
 .products-page--select .prod-main {
-  /* 选择模式下底部是悬浮操作层，不再保留商品页底部空白条 */
+  /* 选择模式没有操作行，保留顶部间距；底部是悬浮操作层，不再保留商品页底部空白条 */
+  padding-top: $uni-spacing-base;
   padding-bottom: 0;
 }
 

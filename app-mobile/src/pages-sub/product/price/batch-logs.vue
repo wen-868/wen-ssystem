@@ -20,11 +20,11 @@
           </view>
           <view class="log-info-row" v-if="item.totalIncrease > 0">
             <text class="info-label">上调金额</text>
-            <text class="info-value info-value--up">+{{ Number(item.totalIncrease).toFixed(2) }}</text>
+            <text class="info-value info-value--up">+{{ formatMoneyNumber(item.totalIncrease, businessSettingsState) }}</text>
           </view>
           <view class="log-info-row" v-if="item.totalDecrease > 0">
             <text class="info-label">下调金额</text>
-            <text class="info-value info-value--down">-{{ Number(item.totalDecrease).toFixed(2) }}</text>
+            <text class="info-value info-value--down">-{{ formatMoneyNumber(item.totalDecrease, businessSettingsState) }}</text>
           </view>
           <view class="log-info-row" v-if="item.reason">
             <text class="info-label">备注</text>
@@ -48,6 +48,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
 function goBack(){ uni.navigateBack() }
 
 import { ref, onMounted } from 'vue'

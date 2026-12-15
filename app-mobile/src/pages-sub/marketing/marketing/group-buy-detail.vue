@@ -14,8 +14,8 @@
           <text class="product-name">{{ activity.name }}</text>
           <view class="price-row">
             <text class="group-price-symbol">¥</text>
-            <text class="group-price">{{ activity.groupPrice }}</text>
-            <text class="original-price">¥{{ activity.originalPrice }}</text>
+            <text class="group-price">{{ money(activity.groupPrice) }}</text>
+            <text class="original-price">¥{{ money(activity.originalPrice) }}</text>
           </view>
           <view class="group-stats">
             <view class="stat-item">
@@ -24,12 +24,12 @@
             </view>
             <view class="stat-divider"></view>
             <view class="stat-item">
-              <text class="stat-value">{{ activity.soldCount }}</text>
+              <text class="stat-value">{{ fmtQty(activity.soldCount) }}</text>
               <text class="stat-label">已团人数</text>
             </view>
             <view class="stat-divider"></view>
             <view class="stat-item">
-              <text class="stat-value">{{ activity.totalStock - activity.soldCount }}</text>
+              <text class="stat-value">{{ fmtQty(activity.totalStock - activity.soldCount) }}</text>
               <text class="stat-label">剩余库存</text>
             </view>
           </view>
@@ -141,6 +141,9 @@
 
 <script setup lang="ts">
 import pageHeader from '@/components/page-header/page-header.vue'
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function money(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 function goBack() {
   uni.navigateBack()

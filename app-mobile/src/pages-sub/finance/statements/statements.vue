@@ -135,6 +135,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 import { computed, onMounted, ref } from 'vue'
 import { statementApi, type Statement } from '@/api/modules/statements'
 import { usePermissionGate } from '@/composables/usePermissionGate'
@@ -175,7 +176,7 @@ const totalSales = computed(() => list.value.reduce((sum, item) => sum + item.to
 const totalPayments = computed(() => list.value.reduce((sum, item) => sum + item.totalPayments, 0))
 
 function formatMoney(value: number | string): string {
-  return Number(value || 0).toFixed(2)
+  return formatMoneyNumber(value, businessSettingsState)
 }
 
 function formatDate(value?: string): string {

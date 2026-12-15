@@ -55,7 +55,7 @@
         <view class="item-body">
           <view class="item-info">
             <text class="info-label">系统数量</text>
-            <text class="info-value">{{ item.systemQty }}{{ item.unit || '' }}</text>
+            <text class="info-value">{{ fmtQty(item.systemQty) }}{{ item.unit || '' }}</text>
           </view>
           <view class="item-info" v-if="check?.status === 'IN_PROGRESS' || check?.status === 'COMPLETED'">
             <text class="info-label">实际数量</text>
@@ -67,14 +67,14 @@
               placeholder="输入"
               @blur="calcDiff(item)"
             />
-            <text class="info-value" v-else>{{ item.actualQty ?? '暂无' }}{{ item.unit || '' }}</text>
+            <text class="info-value" v-else>{{ item.actualQty != null ? fmtQty(item.actualQty) : '暂无' }}{{ item.unit || '' }}</text>
           </view>
           <view class="item-info" v-if="check?.status === 'IN_PROGRESS' || check?.status === 'COMPLETED'">
             <text class="info-label">差异</text>
             <text
               class="info-value"
               :class="{ 'text-danger': getDiff(item) < 0, 'text-success': getDiff(item) > 0 }"
-            >{{ getDiff(item) }}</text>
+            >{{ fmtQty(getDiff(item)) }}</text>
           </view>
         </view>
 
@@ -112,6 +112,8 @@ function goBack(){ uni.navigateBack() }
 import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { stockCheckApi, type StockCheck, type StockCheckItem } from '@/api/modules/stock-check'
+import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 const check = ref<StockCheck | null>(null)
 const items = ref<StockCheckItem[]>([])

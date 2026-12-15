@@ -100,7 +100,7 @@
           <view class="batch-stock">
             <text class="batch-stock-label">可用数量</text>
             <view class="batch-stock-value-wrap">
-              <text class="batch-stock-value">{{ item.quantity }}</text>
+              <text class="batch-stock-value">{{ fmtQty(item.quantity) }}</text>
               <text class="batch-stock-unit" v-if="item.unit">{{ item.unit }}</text>
             </view>
           </view>
@@ -148,6 +148,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import pageHeader from '@/components/page-header/page-header.vue'
 import { batchApi, type BatchItem } from '@/api/modules/batches'
+import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 type BatchStatus = 'valid' | 'expiring' | 'expired'
 type BatchFilter = 'all' | BatchStatus

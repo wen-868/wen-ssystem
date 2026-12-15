@@ -168,6 +168,7 @@ import { receiptApi } from '@/api/modules/receipts'
 import { paymentNewApi } from '@/api/modules/finance'
 import { resolveRecoveryEntry, type RecoveryEntry } from '@/utils/order-recovery-entry'
 import BackButton from '@/components/back-button.vue'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 
 /** 列表统一条目：历史单据 + 即时零售平台单 */
 interface OrderListItem extends BillHistoryItem {
@@ -681,7 +682,7 @@ function isRedAmount(o: OrderListItem): boolean {
 
 /** 金额千分位（原稿 fmt：¥ + 两位小数） */
 function fmtAmount(n: number): string {
-  return (Number(n) || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoneyNumber(n, businessSettingsState)
 }
 
 function formatTime(dateStr: string): string {
@@ -765,6 +766,7 @@ function onDocClickForFilter(e: any) {
 }
 
 onMounted(() => {
+  void loadBusinessSettings()
   try {
     itemSize.value = uni.upx2px(210)
   } catch (err) {

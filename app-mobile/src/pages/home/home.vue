@@ -268,6 +268,7 @@ import { salesApi } from '@/api/modules/sales'
 import { productsApi } from '@/api/modules/products'
 import AppTabBar from '@/components/app-tab-bar.vue'
 import { AnimatedNumber } from '@/motion'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 import { COLOR_PRIMARY, COLOR_WHITE, COLOR_BLACK_03 } from '@/constants/colors'
 import { useLongPressSort } from '@/composables/useLongPressSort'
 import { buildTodoRows, type TodoRow } from '@/utils/todo-events'
@@ -408,9 +409,9 @@ const chartMeta = computed(() => {
   }
 })
 
-/** 千分位整数金额：12,680（数据卡主数字/订单金额） */
+/** 金额展示：按全局价格小数位设置 */
 function formatFull(amount: number): string {
-  return Math.round(amount || 0).toLocaleString()
+  return formatMoneyNumber(amount, businessSettingsState)
 }
 
 // #ifndef H5
@@ -506,7 +507,9 @@ watch(trendList, () => {
 /** 中文缩写金额：≥1万用「万」（图表数值标签，spec13 一致性） */
 function formatCn(amount: number): string {
   const v = amount || 0
-  return v >= 10000 ? (v / 10000).toFixed(2) + '万' : Math.round(v).toLocaleString()
+  return v >= 10000
+    ? formatMoneyNumber(v / 10000, businessSettingsState) + '万'
+    : formatMoneyNumber(v, businessSettingsState)
 }
 
 function barHeight(amount: number): string {
@@ -713,6 +716,7 @@ async function onRefresh() {
 }
 
 onMounted(() => {
+  void loadBusinessSettings()
   loadData()
 })
 </script>

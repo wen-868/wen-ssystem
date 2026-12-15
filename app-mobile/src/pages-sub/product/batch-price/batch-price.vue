@@ -203,7 +203,7 @@
             <view class="pi-info">
               <text class="pi-name">{{ p.name }}</text>
             </view>
-            <text class="pi-stock">{{ p.stock }}{{ p.unit }}</text>
+            <text class="pi-stock">{{ fmtQty(p.stock) }}{{ p.unit }}</text>
             <view class="pi-exp" :class="{ 'pi-exp--on': !!expanded[p.id] }" @tap.stop="toggleExp(p.id)">
               <text class="pi-exp-arrow">▾</text>
             </view>
@@ -339,6 +339,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 import { ref, reactive, computed, onMounted } from 'vue'
 import pageHeader from '@/components/page-header/page-header.vue'
 // S3-230 入口权限门：「确认调价」按钮按码显隐（PUT /admin/products/:skuId/price，注册表 goods-batch-price-submit）
@@ -438,7 +440,7 @@ function num(v: unknown): number {
   return isFinite(n) ? n : 0
 }
 function fmt2(n: number): string {
-  return (Number(n) || 0).toFixed(2)
+  return formatMoneyNumber(n, businessSettingsState)
 }
 /** 抹零：向下舍去零头（非四舍五入） */
 function roundVal(v: number, mode: string): number {

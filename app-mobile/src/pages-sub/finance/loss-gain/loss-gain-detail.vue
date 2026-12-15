@@ -53,18 +53,18 @@
         <view class="goods-body">
           <view class="goods-info">
             <text class="goods-info-label">数量</text>
-            <text class="goods-info-value">{{ item.quantity }}{{ item.unit || '' }}</text>
+            <text class="goods-info-value">{{ fmtQty(item.quantity) }}{{ item.unit || '' }}</text>
           </view>
           <view class="goods-info" v-if="item.costPrice != null">
             <text class="goods-info-label">成本价</text>
-            <text class="goods-info-value">¥{{ item.costPrice.toFixed(2) }}</text>
+            <text class="goods-info-value">¥{{ fmtPriceMoney(item.costPrice) }}</text>
           </view>
           <view class="goods-info" v-if="item.subtotalAmount != null">
             <text class="goods-info-label">小计</text>
             <text
               class="goods-info-value"
               :class="order.type === 'LOSS' ? 'text-danger' : 'text-success'"
-            >¥{{ item.subtotalAmount.toFixed(2) }}</text>
+            >¥{{ fmtPriceMoney(item.subtotalAmount) }}</text>
           </view>
         </view>
       </view>
@@ -113,14 +113,14 @@
     <view class="total-card" v-if="order">
       <view class="total-row">
         <text class="total-label">商品总数</text>
-        <text class="total-value">{{ order.totalQty }} 件</text>
+        <text class="total-value">{{ fmtQty(order.totalQty) }} 件</text>
       </view>
       <view class="total-row total-row--main">
         <text class="total-label">{{ order.type === 'GAIN' ? '报溢总金额' : '报损总金额' }}</text>
         <text
           class="total-amount"
           :class="order.type === 'LOSS' ? 'text-danger' : 'text-success'"
-        >¥{{ order.totalAmount.toFixed(2) }}</text>
+        >¥{{ fmtPriceMoney(order.totalAmount) }}</text>
       </view>
     </view>
 
@@ -152,6 +152,9 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref } from 'vue'

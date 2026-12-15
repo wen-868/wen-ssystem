@@ -94,6 +94,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 import { ref, computed, onMounted } from 'vue'
 import { financeApi, type IncomeStats, type ExpenseStats, type ProfitStats, type IncomeTrendItem, type ExpenseTrendItem, type CategoryExpense } from '@/api/modules/finance'
 
@@ -142,9 +143,9 @@ const currentTrend = computed(() => {
 
 function formatAmount(amount: number): string {
   if (amount >= 10000) {
-    return (amount / 10000).toFixed(1) + '万'
+    return formatMoneyNumber(amount / 10000, businessSettingsState) + '万'
   }
-  return amount.toFixed(2)
+  return formatMoneyNumber(amount, businessSettingsState)
 }
 
 function formatDate(date: string): string {

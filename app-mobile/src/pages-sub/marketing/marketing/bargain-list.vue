@@ -48,7 +48,7 @@
                 <view class="bg-price-row">
                     <view class="bg-price-cell"><text class="bg-price-label">底价</text><text class="bg-price">¥{{ money(item.minPrice) }}</text></view>
                     <view class="bg-price-cell"><text class="bg-price-label">原价</text><text class="bg-origin">¥{{ money(item.originalPrice) }}</text></view>
-                    <view class="bg-price-cell"><text class="bg-price-label">已砍</text><text class="bg-sold">{{ item.soldCount }} 件</text></view>
+                    <view class="bg-price-cell"><text class="bg-price-label">已砍</text><text class="bg-sold">{{ fmtQty(item.soldCount) }} 件</text></view>
                 </view>
 
                 <view class="bg-stock">
@@ -136,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
 import { computed, onMounted, ref } from 'vue'
 import { communityMarketingApi, type BargainActivity, type ParticipationRecordListResult } from '@/api/modules/community-marketing'
 import { productsApi } from '@/api/modules/products'
@@ -183,13 +184,14 @@ const verificationRows = computed<VerificationRow[]>(() => {
   return [
     { key: 'channel', title: '投放渠道', status: '未确认', tone: 'warn', desc: '暂无法确认小程序商城的实际展示情况。' },
     { key: 'config', title: '活动配置', status: '通过', tone: 'success', desc: '底价、原价、砍价刀数与单刀金额均来自真实活动配置。', metrics: [{ label: '底价', value: `¥${money(item.minPrice)}` }, { label: '原价', value: `¥${money(item.originalPrice)}` }, { label: '刀数', value: `${item.bargainTimes}` }] },
-    { key: 'effect', title: '参与效果', status: records > 0 ? '有参与' : '待观察', tone: records > 0 ? 'success' : 'muted', desc: records > 0 ? '已读取到真实砍价参与记录。' : '当前暂无砍价参与记录。', metrics: [{ label: '参与记录', value: `${records}` }, { label: '已售', value: `${item.soldCount}` }, { label: '库存', value: `${item.totalStock}` }] },
+    { key: 'effect', title: '参与效果', status: records > 0 ? '有参与' : '待观察', tone: records > 0 ? 'success' : 'muted', desc: records > 0 ? '已读取到真实砍价参与记录。' : '当前暂无砍价参与记录。', metrics: [{ label: '参与记录', value: `${records}` }, { label: '已售', value: `${fmtQty(item.soldCount)}` }, { label: '库存', value: `${fmtQty(item.totalStock)}` }] },
     { key: 'time', title: '活动时效', status: item.status === 'ACTIVE' ? '进行中' : statusLabel(item.status), tone: item.status === 'ACTIVE' ? 'success' : 'muted', desc: `活动时间：${formatTime(item.startTime)} ~ ${formatTime(item.endTime)}；${item.timeLimitHours} 小时内完成。` },
   ]
 })
 
 function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
-function money(v:number|string|null|undefined){ const n=Number(v||0); return Number.isFinite(n)?n.toFixed(2):'0.00' }
+function money(v:number|string|null|undefined){ return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v:any){ return formatQuantityNumber(v, businessSettingsState) }
 function statusLabel(s:string){ const map:Record<string,string>={DRAFT:'未开始',ACTIVE:'进行中',ENDED:'已结束'}; return map[s]||s||'未知' }
 function productLabel(item:BargainActivity){ return productNames.value.get(item.skuId) || '未命名商品' }
 function formatTime(v?:string){ return v ? String(v).replace('T',' ').slice(0,16) : '暂无' }

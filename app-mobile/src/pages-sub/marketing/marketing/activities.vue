@@ -153,7 +153,7 @@
                             <text class="ma-preview-hero-sub">{{ previewItem.rulesText }}</text>
                         </view>
                         <view class="ma-preview-rules">
-                            <view class="ma-preview-rule" v-for="(rule, index) in previewItem.rules" :key="index"><text>规则 {{ index + 1 }}</text><text>满 {{ rule.minAmount }} 减 {{ rule.reduceAmount }}</text></view>
+                            <view class="ma-preview-rule" v-for="(rule, index) in previewItem.rules" :key="index"><text>规则 {{ index + 1 }}</text><text>满 {{ money(rule.minAmount) }} 减 {{ money(rule.reduceAmount) }}</text></view>
                         </view>
                         <view class="ma-preview-meta">适用范围：{{ scopeLabel(previewItem.applicableScope) }} · 优先级 {{ previewItem.priority }} · {{ previewItem.stackable ? '可叠加' : '不可叠加' }}</view>
                         <view class="ma-preview-time">投放时间：{{ formatDate(previewItem.startTime) }} ~ {{ formatDate(previewItem.endTime) }}</view>
@@ -192,6 +192,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { activityApi, type Activity, type ActivityPayload, type ActivityRule } from '@/api/modules/marketing-activities'
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function money(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 import { usePermissionGate } from '@/composables/usePermissionGate'
 
 const { buttonGate } = usePermissionGate()
@@ -250,7 +252,7 @@ const verificationRows = computed<VerificationRow[]>(() => {
   return [
     { key: 'channel', title: '投放渠道', status: inMiniapp ? '已投放' : '未投放', tone: inMiniapp ? 'success' : 'warn', desc: inMiniapp ? '活动已进入小程序商城 C 端可用满减列表。' : '活动尚未进入 C 端列表，请启用并检查活动时间。' },
     { key: 'config', title: '活动配置', status: '通过', tone: 'success', desc: '满减规则、适用范围、优先级、叠加与时间均来自真实活动配置。', metrics: [{ label: '规则数', value: `${rules.length}` }, { label: '范围', value: scopeLabel(item.applicableScope) }, { label: '优先级', value: `${item.priority}` }] },
-    { key: 'effect', title: '优惠力度', status: rules.length > 0 ? '已配置' : '待配置', tone: rules.length > 0 ? 'success' : 'warn', desc: rules.length > 0 ? `当前配置 ${rules.length} 条满减规则，最大优惠 ¥${Math.max(0, ...rules.map(r => Number(r.reduceAmount || 0)))}。` : '尚未配置满减规则，需补充后再验收。', metrics: rules.map((r, i) => ({ label: `规则 ${i + 1}`, value: `满${r.minAmount}减${r.reduceAmount}` })) },
+    { key: 'effect', title: '优惠力度', status: rules.length > 0 ? '已配置' : '待配置', tone: rules.length > 0 ? 'success' : 'warn', desc: rules.length > 0 ? `当前配置 ${rules.length} 条满减规则，最大优惠 ¥${money(Math.max(0, ...rules.map(r => Number(r.reduceAmount || 0))))}。` : '尚未配置满减规则，需补充后再验收。', metrics: rules.map((r, i) => ({ label: `规则 ${i + 1}`, value: `满${money(r.minAmount)}减${money(r.reduceAmount)}` })) },
     { key: 'time', title: '投放时效', status: statusText(item.status), tone: item.status === 'active' ? 'success' : 'muted', desc: `投放时间：${formatDate(item.startTime)} ~ ${formatDate(item.endTime)}` },
   ]
 })

@@ -59,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 function goBack() { uni.navigateBack() }
 
 import { ref, computed } from 'vue'
@@ -79,7 +80,7 @@ const statusClass = computed(() => {
 })
 
 function formatAmount(amount: number): string {
-  return Number(amount || 0).toFixed(2)
+  return formatMoneyNumber(amount, businessSettingsState)
 }
 
 function formatDate(date?: string): string {

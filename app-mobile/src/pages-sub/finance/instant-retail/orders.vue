@@ -69,14 +69,14 @@
                 <text class="goods-name">{{ goods.name }}</text>
               </view>
               <view class="goods-price-wrap">
-                <text class="goods-price">¥{{ goods.price }}</text>
-                <text class="goods-qty">x{{ goods.qty }}</text>
+                <text class="goods-price">¥{{ fmtPriceMoney(goods.price) }}</text>
+                <text class="goods-qty">x{{ fmtQty(goods.qty) }}</text>
               </view>
             </view>
           </view>
           <view class="order-summary">
-            <text class="summary-text">共{{ totalQty(item) }}件商品</text>
-            <text class="summary-total">实付 <text class="total-price">¥{{ Number(item.totalAmount || 0).toFixed(2) }}</text></text>
+            <text class="summary-text">共{{ fmtQty(totalQty(item)) }}件商品</text>
+            <text class="summary-total">实付 <text class="total-price">¥{{ fmtPriceMoney(item.totalAmount || 0) }}</text></text>
           </view>
         </view>
         <view class="card-footer" v-if="item.customerName || item.customerPhone || item.address">
@@ -88,7 +88,7 @@
         </view>
         <view class="order-detail-inline" v-if="detailNo === item.orderNo">
           <text class="detail-line">平台：{{ item.platformText || item.platform }}</text>
-          <text class="detail-line">金额：¥{{ Number(item.totalAmount || 0).toFixed(2) }}</text>
+          <text class="detail-line">金额：¥{{ fmtPriceMoney(item.totalAmount || 0) }}</text>
           <text class="detail-line">收件人：{{ item.customerName || '—' }} {{ item.customerPhone || '' }}</text>
           <text class="detail-line">地址：{{ item.address || '—' }}</text>
           <text class="detail-line" v-if="item.remark">备注：{{ item.remark }}</text>
@@ -126,6 +126,9 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, computed, onMounted } from 'vue'

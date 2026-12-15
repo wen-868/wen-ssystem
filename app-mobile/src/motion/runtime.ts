@@ -1,5 +1,6 @@
 import { MOTION_DURATION, MOTION_EASE, MOTION_THEME } from './tokens'
 import { applyMotionTheme } from './theme'
+import { buildAppViewRuntimeScript, installViewDomRuntime } from '../utils/view-dom-runtime'
 
 const RIPPLE_SELECTOR = '.btn-primary, button, uni-button, [class$="-save-btn"], [class$="-action--primary"], [class$="-add"], [class$="-btn"]'
 
@@ -76,7 +77,9 @@ function navigateWithReveal(
   if (options?.noTransition) {
     const { noTransition: _skip, ...rest } = options
     void _skip
-    return native(rest)
+    const result = native(rest)
+    if (APP_NATIVE_ANIMATION) scheduleViewRuntime()
+    return result
   }
   if (
     !H5_NAV_TRANSITION ||
@@ -85,7 +88,9 @@ function navigateWithReveal(
     typeof document === 'undefined' ||
     navigationBusy
   ) {
-    return native(options)
+    const result = native(options)
+    if (APP_NATIVE_ANIMATION) scheduleViewRuntime()
+    return result
   }
   const x = origin?.x ?? lastPointer.x ?? window.innerWidth / 2
   const y = origin?.y ?? lastPointer.y ?? window.innerHeight / 2
@@ -309,6 +314,34 @@ function navigateBackWithTransition(options: any, native: (options?: any) => any
     cleanup()
   }
 }
+function scheduleViewRuntime(delay = MOTION_DURATION.enter + 80) {
+  if (typeof setTimeout !== 'function') return
+  setTimeout(() => installPageViewRuntime(), delay)
+}
+
+/** 为当前页面 WebView 安装视图层交互运行时（不重放入场动画，避免页面转场后跳闪） */
+export function installPageViewRuntime() {
+  // #ifdef APP-PLUS
+  try {
+    const plus = (globalThis as any).plus || (typeof window !== 'undefined' ? (window as any).plus : null)
+    if (plus?.webview) {
+      let wv: any = null
+      try {
+        const pages = getCurrentPages()
+        const current = pages[pages.length - 1] as any
+        wv = current && typeof current.$getAppWebview === 'function' ? current.$getAppWebview() : null
+      } catch { /* ignore */ }
+      if (!wv && typeof plus.webview.getTopWebview === 'function') wv = plus.webview.getTopWebview()
+      if (!wv && typeof plus.webview.currentWebview === 'function') wv = plus.webview.currentWebview()
+      if (wv && typeof wv.evalJS === 'function') wv.evalJS(buildAppViewRuntimeScript())
+    }
+  } catch {
+    /* App 视图层注入失败时由全局样式兜底 */
+  }
+  // #endif
+  if (typeof document !== 'undefined') installViewDomRuntime(document)
+}
+
 function installNavigationTransition() {
   if (navigationPatched || typeof uni === 'undefined') return
   navigationPatched = true
@@ -360,15 +393,17 @@ let globalMotionInitialized = false
  */
 export function initGlobalMotion() {
   if (globalMotionInitialized) return
-  if (typeof document === 'undefined') return
   globalMotionInitialized = true
   applyMotionTheme()
+  // 导航转场不依赖 DOM，App 逻辑层同样必须挂载
+  installNavigationTransition()
+  if (typeof document === 'undefined') return
   initPointerTracking()
   // 部分 Android WebView / iOS WKWebView 仅在存在 touch 监听时才触发 :active 按压态
   document.addEventListener('touchstart', () => {}, { passive: true })
-  installNavigationTransition()
   initRipple()
   initSheetDrag()
+  installViewDomRuntime(document)
   // 侧滑返回手势仅在 H5 启用；App 端交给系统返回手势，避免非被动 touchmove 拦截导致滚动卡死
   // #ifdef H5
   initEdgeSwipeBack()
@@ -487,7 +522,7 @@ function activePageBody(): HTMLElement | null {
 
 const ENTRANCE_KEYFRAMES = new Set(['zxPageIn', 'zxCardIn', 'zxFadeUp'])
 
-/** 转场结束后立即把当前页面的入场动画推进到终态，避免转场完再播放一遍 */
+/** 转场结束后立即把当前页面的入场动画推进到终态，避免转场完再播放一遍造成跳闪 */
 function finishPageEntranceAnimations() {
   const body = activePageBody()
   if (!body) return
@@ -600,6 +635,7 @@ export function revealFromElement(path: string, event?: Event, originSelector?: 
   if (!path) return
   if (!H5_NAV_TRANSITION || typeof document === 'undefined') {
     nativeNavigateTo(withAppPageMotion({ url: path }, 'forward'))
+    if (APP_NATIVE_ANIMATION) scheduleViewRuntime()
     return
   }
   const anyEvent = event as Event & { detail?: { x?: number; y?: number }; touches?: Array<{ clientX?: number; clientY?: number }> }

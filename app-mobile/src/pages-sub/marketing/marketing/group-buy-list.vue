@@ -47,7 +47,7 @@
                 </view>
 
                 <view class="gb-stock">
-                    <view class="gb-stock-head"><text>已售 {{ item.soldCount }} / {{ item.totalStock }}</text><text>{{ item.minGroupSize }}~{{ item.maxGroupSize }} 人成团 · {{ item.timeLimitHours }}h</text></view>
+                    <view class="gb-stock-head"><text>已售 {{ fmtQty(item.soldCount) }} / {{ fmtQty(item.totalStock) }}</text><text>{{ item.minGroupSize }}~{{ item.maxGroupSize }} 人成团 · {{ item.timeLimitHours }}h</text></view>
                     <view class="gb-stock-track"><view class="gb-stock-fill" :style="{ width: soldPercent(item) + '%' }"></view></view>
                 </view>
 
@@ -183,7 +183,7 @@
                                 <text class="gb-preview-meta">{{ previewItem.minGroupSize }}~{{ previewItem.maxGroupSize }} 人成团 · {{ previewItem.timeLimitHours }}h 内成团</text>
                             </view>
                         </view>
-                        <view class="gb-preview-stock">库存 {{ previewItem.totalStock }} · 已售 {{ previewItem.soldCount }}</view>
+                        <view class="gb-preview-stock">库存 {{ fmtQty(previewItem.totalStock) }} · 已售 {{ fmtQty(previewItem.soldCount) }}</view>
                         <view class="gb-preview-time">投放时间：{{ formatTime(previewItem.startTime) }} ~ {{ formatTime(previewItem.endTime) }}</view>
                         <view class="gb-preview-status" :class="{ 'gb-preview-status--on': miniappIds.has(previewItem.id) }">
                             {{ miniappIds.has(previewItem.id) ? 'C 端已可见' : '当前未投放，启用且在活动时间内可见' }}
@@ -226,7 +226,7 @@
                 </view>
                 <scroll-view class="gb-product-list" scroll-y>
                     <view class="gb-product-item" v-for="p in products" :key="p.skuId" @tap="chooseProduct(p)">
-                        <view class="gb-product-info"><text class="gb-product-name">{{ p.name }}</text><text class="gb-product-meta">库存 {{ p.stock }} 件</text></view>
+                        <view class="gb-product-info"><text class="gb-product-name">{{ p.name }}</text><text class="gb-product-meta">库存 {{ fmtQty(p.stock) }} 件</text></view>
                         <text class="gb-product-price">¥{{ money(p.retailPrice || p.price) }}</text>
                     </view>
                     <view class="gb-product-empty" v-if="products.length === 0">未找到商品</view>
@@ -239,6 +239,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { communityMarketingApi, type GroupBuyActivity, type GroupBuyPayload } from '@/api/modules/community-marketing'
 import { productsApi, type ProductInfo } from '@/api/modules/products'
@@ -302,13 +303,14 @@ const verificationRows = computed<VerificationRow[]>(() => {
   return [
     { key: 'channel', title: '投放渠道', status: inMiniapp ? '已投放' : '未投放', tone: inMiniapp ? 'success' : 'warn', desc: inMiniapp ? '活动已进入小程序商城 C 端拼团列表。' : '活动尚未进入 C 端列表，请启用并检查活动时间。' },
     { key: 'config', title: '活动配置', status: '通过', tone: 'success', desc: '拼团价、原价、成团人数与成团时限均来自真实活动配置。', metrics: [{ label: '拼团价', value: `¥${money(item.groupPrice)}` }, { label: '原价', value: `¥${money(item.originalPrice)}` }, { label: '成团', value: `${item.minGroupSize}~${item.maxGroupSize}人` }] },
-    { key: 'effect', title: '成团与库存', status: sold > 0 ? '有成交' : '待观察', tone: sold > 0 ? 'success' : 'warn', desc: sold > 0 ? '活动已有真实参与记录，可继续观察成团率。' : '当前暂无参与记录，建议检查投放位置与拼团价吸引力。', metrics: [{ label: '已售', value: `${sold}` }, { label: '库存', value: `${stock}` }, { label: '售罄率', value: rate }] },
+    { key: 'effect', title: '成团与库存', status: sold > 0 ? '有成交' : '待观察', tone: sold > 0 ? 'success' : 'warn', desc: sold > 0 ? '活动已有真实参与记录，可继续观察成团率。' : '当前暂无参与记录，建议检查投放位置与拼团价吸引力。', metrics: [{ label: '已售', value: `${fmtQty(sold)}` }, { label: '库存', value: `${fmtQty(stock)}` }, { label: '售罄率', value: rate }] },
     { key: 'time', title: '投放时效', status: item.status === 'ACTIVE' ? '进行中' : statusLabel(item.status), tone: item.status === 'ACTIVE' ? 'success' : 'muted', desc: `投放时间：${formatTime(item.startTime)} ~ ${formatTime(item.endTime)}；成团时限 ${item.timeLimitHours} 小时。` },
   ]
 })
 
 function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
-function money(v:number|string|null|undefined){ const n=Number(v||0); return Number.isFinite(n)?n.toFixed(2):'0.00' }
+function money(v:number|string|null|undefined){ return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v:any){ return formatQuantityNumber(v, businessSettingsState) }
 function statusLabel(s:string){ const map:Record<string,string>={DRAFT:'草稿',ACTIVE:'进行中',PAUSED:'已暂停',ENDED:'已结束'}; return map[s]||s||'未知' }
 function productLabel(item:GroupBuyActivity){ return item.productName || productNames.value.get(item.skuId) || '未命名商品' }
 function formatTime(v?:string){ return v ? String(v).replace('T',' ').slice(0,16) : '暂无' }

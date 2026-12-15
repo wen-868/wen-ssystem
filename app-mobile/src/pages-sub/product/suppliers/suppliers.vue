@@ -2,9 +2,7 @@
   <view class="suppliers-page">
     <page-header title="供应商管理" @back="goBack">
       <template #right>
-        <view class="hd-add" @tap="openCreate">
-          <text class="hd-add-text">+ 新增</text>
-        </view>
+        <header-add-button @click="openCreate" />
       </template>
     </page-header>
 
@@ -101,7 +99,7 @@
     <view class="empty-state" v-else>
       <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
       <text class="empty-text">{{ list.length ? '没有符合条件的供应商' : '暂无供应商数据' }}</text>
-      <text class="empty-hint" v-if="!list.length">点右上角「+ 新增」创建第一家供应商</text>
+      <text class="empty-hint" v-if="!list.length">点右上角「+」创建第一家供应商</text>
     </view>
 
     <view class="safe-bottom"></view>
@@ -114,6 +112,8 @@ function goBack(){ uni.navigateBack() }
 import { ref, reactive, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { supplierApi, type Supplier } from '@/api/modules/suppliers'
+import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
+import HeaderAddButton from '@/components/header-add-button/header-add-button.vue'
 
 const formRef = ref<any>(null)
 const searchForm = reactive({ keyword: '' })
@@ -136,8 +136,7 @@ const payableSum = computed(() => list.value.reduce((sum, s) => sum + Number(s.u
 const payableLabel = computed(() => (hasAgg.value ? `¥${fmtMoney(payableSum.value)}` : '暂无数据'))
 
 function fmtMoney(n: number): string {
-  const v = Number(n) || 0
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatMoneyNumber(n, businessSettingsState)
 }
 function purchaseText(item: Supplier): string {
   return item.totalPurchase !== undefined ? `¥${fmtMoney(item.totalPurchase || 0)}` : '暂无数据'
@@ -223,7 +222,7 @@ async function loadSuppliers() {
   }
 }
 
-onMounted(() => { loadSuppliers() })
+onMounted(() => { void loadBusinessSettings(); loadSuppliers() })
 // 新增/编辑保存后返回时刷新列表；loading 守卫防止与 onMounted 首载并发重叠
 onShow(() => { if (list.value.length > 0) loadSuppliers() })
 </script>
@@ -351,9 +350,6 @@ onShow(() => { if (list.value.length > 0) loadSuppliers() })
 .empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
 .empty-hint { font-size: $zx-font-caption; color: $uni-gray-300; margin-top: 8rpx; }
 
-/* 头部新增入口（对齐原稿：右上角 + 新增） */
-.hd-add { padding: 8rpx 20rpx; }
-.hd-add-text { font-size: $zx-font-body; color: $uni-color-primary; font-weight: 600; }
 
 /* 标签行 */
 .sc-tags { display: flex; gap: 10rpx; flex-wrap: wrap; margin-top: 10rpx; }

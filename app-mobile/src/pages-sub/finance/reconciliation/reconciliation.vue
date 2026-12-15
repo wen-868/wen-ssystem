@@ -111,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 function goBack(){ uni.navigateBack() }
 
 import { ref, computed } from 'vue'
@@ -145,9 +146,7 @@ const detailData = ref<ReconciliationDetail | null>(null)
 const currentPartyId = ref(0)
 
 function formatMoney(val: number | string): string {
-  // 详情接口的 decimal 字段以字符串回传（如 "500.00"）⇒ 必须显式转数字再 toFixed，
-  // 否则 (val || 0).toFixed 抛 TypeError（对账详情此前被后端 500 掩盖，数据通了才暴露）
-  return '¥' + Number(val || 0).toFixed(2)
+  return '¥' + formatMoneyNumber(val, businessSettingsState)
 }
 
 function getKey(item: any): number {

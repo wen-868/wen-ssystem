@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { receiptApi } from '@/api/modules/receipts'
 import { usePermissionGate } from '@/composables/usePermissionGate'
@@ -207,7 +208,7 @@ function goDetail(item: ReceiptRow) {
 }
 
 function formatMoney(value: number): string {
-  return Math.abs(Number(value || 0)).toFixed(2)
+  return formatMoneyNumber(Math.abs(Number(value || 0)), businessSettingsState)
 }
 
 function formatTime(value?: string): string {

@@ -69,7 +69,7 @@
           </view>
         </view>
         <view class="link-body">
-          <text class="link-amount">金额：¥{{ link.amount }}</text>
+          <text class="link-amount">金额：¥{{ fmtMoney(link.amount) }}</text>
           <text class="link-bill">关联订单：{{ link.billNo }}</text>
         </view>
         <view class="link-actions" v-if="link.status === 'active'">
@@ -84,6 +84,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'

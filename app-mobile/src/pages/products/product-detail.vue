@@ -171,10 +171,10 @@
                     <view class="rt-row" v-for="(u, i) in units" :key="i" v-show="i > 0">
                         <text class="rt-name">{{ u.unitName }}</text>
                         <view class="rt-eq">
-                            <input class="rt-in" type="digit" :disabled="!editable" :value="abValue(i, 'a')" placeholder="1" @input="onSubRatio(i, 'a', $event)" @blur="onSubRatioBlur(i, 'a', $event)" />
+                            <input class="rt-in" type="digit" :disabled="!editable" :value="abValue(i, 'a')" placeholder="1" @focus="onSubRatioFocus(i, 'a')" @input="onSubRatio(i, 'a', $event)" @blur="onSubRatioBlur(i, 'a', $event)" />
                             <text class="rt-bu">{{ units[i - 1]?.unitName }}</text>
                             <text class="rt-eqsign">=</text>
-                            <input class="rt-in" type="digit" :disabled="!editable" :value="abValue(i, 'b')" placeholder="1" @input="onSubRatio(i, 'b', $event)" @blur="onSubRatioBlur(i, 'b', $event)" />
+                            <input class="rt-in" type="digit" :disabled="!editable" :value="abValue(i, 'b')" placeholder="1" @focus="onSubRatioFocus(i, 'b')" @input="onSubRatio(i, 'b', $event)" @blur="onSubRatioBlur(i, 'b', $event)" />
                             <text class="rt-bu">{{ u.unitName }}</text>
                         </view>
                         <view class="rt-bcw">
@@ -220,6 +220,7 @@
                                         type="digit"
                                         placeholder="0.00"
                                         placeholder-class="f-ph"
+                                        @focus="onPriceFocus(row.key)"
                                         @input="onPriceInput(row.key, $event)"
                                     />
                                     <text v-else>{{ priceForm[row.key] || '—' }}</text>
@@ -232,6 +233,7 @@
                                         class="pt-input"
                                         :value="unitCellDisplay(si, row.key)"
                                         type="digit"
+                                        @focus="onUnitCellFocus(si, row.key)"
                                         @input="onUnitCellInput(si, row.key, $event)"
                                     />
                                     <text v-else>{{ unitCellDisplay(si, row.key) || '—' }}</text>
@@ -265,6 +267,7 @@
                             :value="String(warningThreshold)"
                             placeholder="0"
                             placeholder-class="f-ph"
+                            @focus="onWarningFocus"
                             @input="onWarningThreshold"
                         />
                         <text v-else class="f-value f-value--mono">{{ warningThreshold }}</text>
@@ -498,8 +501,17 @@ import {
 } from '@/api/modules/products'
 import { categoriesApi, type CategoryInfo } from '@/api/modules/categories'
 import { formatBaseQuantity, normalizeBaseFactor } from '@zhixiang/calc'
+import { businessSettingsState, formatPriceInput, formatPriceNumber, loadBusinessSettings } from '@/utils/business-settings'
 import { PRODUCT_DETAIL_THUMB_COLORS } from '@/constants/colors'
 import { SYSTEM_PRICE_TYPES, type SystemPriceKey } from '@/constants/price-types'
+
+const businessSettings = businessSettingsState
+function fmtPrice(value: number | string | null | undefined): string {
+  return formatPriceNumber(value, businessSettings)
+}
+function fmtPriceInput(value: number | string | null | undefined): string {
+  return formatPriceInput(value, businessSettings)
+}
 
 const spuId = ref(0)
 const editable = ref(false)
@@ -699,6 +711,11 @@ const priceForm = reactive<Record<SystemPriceKey, string>>({
   miniappPrice: '',
 })
 
+function onPriceFocus(key: string) {
+  if (!editable.value) return
+  if (String((priceForm as any)[key] ?? '') !== '0') (priceForm as any)[key] = '0'
+}
+
 function onPriceInput(key: string, e: any) {
   (priceForm as any)[key] = e.detail.value || ''
   markField('price:' + key)
@@ -721,7 +738,7 @@ function syncUnitPricesFrom(key: string, v: string) {
   for (let i = 1; i < units.value.length; i++) {
     const f = unitFactor(i)
     if (!f) continue
-    const nv = (Math.round((base / f) * 100) / 100).toFixed(2)
+    const nv = fmtPriceInput(base / f)
     if (!unitPriceForm.value[i]) unitPriceForm.value[i] = {}
     unitPriceForm.value[i][key] = nv
     if (!unitPriceEdits[i]) unitPriceEdits[i] = {}
@@ -773,14 +790,14 @@ const marginText = computed(() => {
   const cost = Number(priceForm.costPrice)
   const retail = Number(priceForm.retailPrice)
   if (!isFinite(cost) || !(retail > 0)) return '—'
-  return `¥${(retail - cost).toFixed(2)} · ${((retail - cost) / retail * 100).toFixed(1)}%`
+  return `¥${fmtPrice(retail - cost)} · ${((retail - cost) / retail * 100).toFixed(1)}%`
 })
 
 // 按成本价计算的库存金额：成本价无权限时为 null，如实显示 ¥—（不造假）
 const stockAmount = computed(() => {
   const cp = sku.value ? Number(sku.value.costPrice) : NaN
   if (!(cp > 0)) return '¥—'
-  return '¥' + (stock.value * cp).toFixed(2)
+  return '¥' + fmtPrice(stock.value * cp)
 })
 
 // 缩略图：有主图显示主图；无主图显示首字母 + 名称哈希取色（原稿 NEW_COLORS 取色）
@@ -828,6 +845,11 @@ function toggleRecommend() {
   if (!editable.value) { needEdit(); return }
   form.isRecommend = !form.isRecommend
   markField('isRecommend')
+}
+
+function onWarningFocus() {
+  if (!editable.value) return
+  if (warningThreshold.value !== 0) warningThreshold.value = 0
 }
 
 function onWarningThreshold(e: any) {
@@ -904,6 +926,8 @@ async function loadDetail(id: number, silent = false) {
   if (loading.value) return
   loading.value = true
   try {
+    // 先取全局小数位设置，保证价格输入框/展示按当前设置格式化
+    await loadBusinessSettings()
     const d = await getProductDetail(id)
     original.value = d
     applyDetail(d)
@@ -925,7 +949,7 @@ function resetDirty() {
 function toPriceFormValue(v: unknown): string {
   if (v === null || v === undefined || v === '') return ''
   const n = Number(v)
-  return Number.isFinite(n) ? n.toFixed(2) : ''
+  return Number.isFinite(n) ? fmtPriceInput(n) : ''
 }
 
 function applyDetail(d: ProductDetail) {
@@ -1004,10 +1028,10 @@ function applyDetail(d: ProductDetail) {
   units.value.forEach((u, i) => {
     if (i > 0) {
       upf[i] = {
-        retailPrice: u.retailPrice != null && u.retailPrice !== '' ? Number(u.retailPrice).toFixed(2) : '',
-        wholesalePrice: u.wholesalePrice != null && u.wholesalePrice !== '' ? Number(u.wholesalePrice).toFixed(2) : '',
-        miniappPrice: u.miniappPrice != null && u.miniappPrice !== '' ? Number(u.miniappPrice).toFixed(2) : '',
-        storePrice: u.storePrice != null && u.storePrice !== '' ? Number(u.storePrice).toFixed(2) : '',
+        retailPrice: u.retailPrice != null && u.retailPrice !== '' ? fmtPriceInput(u.retailPrice) : '',
+        wholesalePrice: u.wholesalePrice != null && u.wholesalePrice !== '' ? fmtPriceInput(u.wholesalePrice) : '',
+        miniappPrice: u.miniappPrice != null && u.miniappPrice !== '' ? fmtPriceInput(u.miniappPrice) : '',
+        storePrice: u.storePrice != null && u.storePrice !== '' ? fmtPriceInput(u.storePrice) : '',
       }
     }
   })
@@ -1490,6 +1514,14 @@ function recalcUnitRatios() {
 }
 
 /** 双向比值输入：a/b 任一改动 → ratio = b/a 落到后端契约，并重算第 i 级及其后代的辅单位价格 */
+/** 聚焦归零（真机逻辑层兜底：与 H5 全局数字输入交互一致） */
+function onSubRatioFocus(i: number, side: 'a' | 'b') {
+  if (!editable.value) return
+  const u = units.value[i] as any
+  if (!u) return
+  if (String(u[side] ?? '') !== '0') u[side] = '0'
+}
+
 function onSubRatio(i: number, side: 'a' | 'b', e: any) {
   if (!editable.value) return
   const u = units.value[i] as any
@@ -1508,7 +1540,7 @@ function onSubRatio(i: number, side: 'a' | 'b', e: any) {
     UNIT_PRICE_KEYS.forEach((k) => {
       const base = Number(priceForm[k as keyof typeof priceForm])
       if (priceForm[k as keyof typeof priceForm] === '' || !isFinite(base)) return
-      const nv = (Math.round((base / f) * 100) / 100).toFixed(2)
+      const nv = fmtPriceInput(base / f)
       if (!unitPriceForm.value[j]) unitPriceForm.value[j] = {}
       unitPriceForm.value[j][k] = nv
       if (!unitPriceEdits[j]) unitPriceEdits[j] = {}
@@ -1549,9 +1581,20 @@ function unitCellDisplay(si: number, key: string): string {
     const base = parseFloat(priceForm.costPrice)
     const f = unitFactor(si + 1)
     if (!isFinite(base) || !f) return ''
-    return (Math.round((base / f) * 100) / 100).toFixed(2)
+    return fmtPriceInput(base / f)
   }
   return unitPriceForm.value[si + 1]?.[key] ?? ''
+}
+
+function onUnitCellFocus(si: number, key: string) {
+  if (!editable.value) return
+  if (key === 'costPrice') {
+    unitCostManual.value[si + 1] = '0'
+    return
+  }
+  const i = si + 1
+  if (!unitPriceForm.value[i]) unitPriceForm.value[i] = {}
+  if (String(unitPriceForm.value[i][key] ?? '') !== '0') unitPriceForm.value[i][key] = '0'
 }
 
 function onUnitCellInput(si: number, key: string, e: any) {
@@ -1568,7 +1611,7 @@ function onUnitCostInput(si: number, e: any) {
   const val = parseFloat(v)
   if (!isFinite(val)) return
   const f = unitFactor(i) || 1
-  ;(priceForm as any).costPrice = (Math.round((val * f) * 100) / 100).toFixed(2)
+  ;(priceForm as any).costPrice = fmtPriceInput(val * f)
   markField('price:costPrice')
   Object.keys(unitCostManual.value).forEach(k => {
     if (Number(k) !== i) delete unitCostManual.value[Number(k)]
@@ -1589,7 +1632,7 @@ function onUnitPrice(i: number, key: string, e: any) {
   const fEdit = unitFactor(i) || 1
   const base = Math.round((val * fEdit) * 100) / 100
   // 反推并回写基础单位价
-  priceForm[key as keyof typeof priceForm] = base.toFixed(2)
+  priceForm[key as keyof typeof priceForm] = fmtPriceInput(base)
   markField('price:' + key)
   if (key === 'costPrice') return // 单位级无成本价字段，成本价不联动辅单位
   // 重算其余各辅单位（跳过正在编辑的第 i 行，避免覆盖输入串）
@@ -1597,7 +1640,7 @@ function onUnitPrice(i: number, key: string, e: any) {
     if (j === i) continue
     const f = unitFactor(j)
     if (!f) continue
-    const nv = (Math.round((base / f) * 100) / 100).toFixed(2)
+    const nv = fmtPriceInput(base / f)
     if (!unitPriceForm.value[j]) unitPriceForm.value[j] = {}
     unitPriceForm.value[j][key] = nv
     if (!unitPriceEdits[j]) unitPriceEdits[j] = {}
@@ -1645,7 +1688,7 @@ function addUnitByName(name: string) {
   const pf: Record<string, string> = {}
   UNIT_PRICE_KEYS.forEach((k) => {
     const base = Number(priceForm[k as keyof typeof priceForm])
-    pf[k] = isFinite(base) && prevFactor ? (Math.round((base / prevFactor) * 100) / 100).toFixed(2) : ''
+    pf[k] = isFinite(base) && prevFactor ? fmtPriceInput(base / prevFactor) : ''
   })
   units.value.push({ id: 0, unitName: nm, ratio: 1, barcode: '', isBase: 0, a: 1, b: 1 } as any)
   recalcUnitRatios()
@@ -1720,6 +1763,7 @@ function reindexAfterRemove(removedIdx: number) {
 }
 
 onLoad((options: any) => {
+  void loadBusinessSettings()
   const raw = options?.id
   const id = raw ? Number(raw) : 0
   // R96-06 诊断：明确带了 id 却解析不出有效数字时（如 id=undefined/NaN），
@@ -2399,11 +2443,12 @@ onHide(() => closeScanner())
 .rt-in {
   width: 80rpx;
   flex-shrink: 0;
-  height: 68rpx;
-  border-radius: 16rpx;
-  background: $uni-gray-50;
-  padding: 0 12rpx;
-  font-size: $zx-font-body;
+  height: 56rpx;
+  border-radius: 12rpx;
+  background: $uni-bg-color-page;
+  border: 1rpx solid $uni-border-color;
+  padding: 0 8rpx;
+  font-size: $zx-font-caption;
   font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
   color: $uni-text-color;

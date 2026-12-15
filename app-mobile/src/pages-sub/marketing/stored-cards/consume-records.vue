@@ -18,7 +18,7 @@
           </view>
         </view>
         <view class="record-amount">
-          <text class="amount-value">-¥{{ item.amount.toFixed(2) }}</text>
+          <text class="amount-value">-¥{{ fmtPriceMoney(item.amount) }}</text>
         </view>
       </view>
     </scroll-view>
@@ -33,6 +33,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 import { ref, onMounted } from 'vue'
 import { storedCardApi, type ConsumeRecord } from '@/api/modules/stored-cards'
 

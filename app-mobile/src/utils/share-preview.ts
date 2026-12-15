@@ -78,7 +78,8 @@ const SHARE_PREVIEW_TTL_MS = 2 * 60 * 60 * 1000
 
 export function saveSharePreview(payload: SharePreviewPayload): void {
   try {
-    uni.setStorageSync(SHARE_PREVIEW_STORAGE_KEY, payload)
+    // 统一存 JSON 字符串，兼容 App / 小程序 / H5 各端 storage 对对象的序列化差异
+    uni.setStorageSync(SHARE_PREVIEW_STORAGE_KEY, JSON.stringify(payload))
   } catch {
     // 本机存储失败不阻断打开预览；预览页会读取失败并提示重新打开
   }
@@ -87,11 +88,14 @@ export function saveSharePreview(payload: SharePreviewPayload): void {
 export function loadSharePreview(): SharePreviewPayload | null {
   try {
     const raw = uni.getStorageSync(SHARE_PREVIEW_STORAGE_KEY)
-    if (!raw || typeof raw !== 'object') return null
-    const data = raw as SharePreviewPayload
+    let data: any = raw
+    if (typeof raw === 'string') {
+      data = JSON.parse(raw)
+    }
+    if (!data || typeof data !== 'object') return null
     if (!Array.isArray(data.items) || !data.title) return null
     if (typeof data.createdAt === 'number' && Date.now() - data.createdAt > SHARE_PREVIEW_TTL_MS) return null
-    return data
+    return data as SharePreviewPayload
   } catch {
     return null
   }

@@ -15,16 +15,16 @@
           <view class="price-row">
             <view class="price-main">
               <text class="price-label">底价</text>
-              <text class="price-min">¥{{ activity.minPrice }}</text>
+              <text class="price-min">¥{{ money(activity.minPrice) }}</text>
             </view>
             <view class="price-sub">
               <text class="price-label">原价</text>
-              <text class="price-original">¥{{ activity.originalPrice }}</text>
+              <text class="price-original">¥{{ money(activity.originalPrice) }}</text>
             </view>
           </view>
           <view class="bargain-stats">
             <view class="stat-item">
-              <text class="stat-value">{{ activity.totalStock - activity.soldCount }}</text>
+              <text class="stat-value">{{ fmtQty(activity.totalStock - activity.soldCount) }}</text>
               <text class="stat-label">剩余库存</text>
             </view>
             <view class="stat-divider"></view>
@@ -50,7 +50,7 @@
         <view class="bargain-progress-card">
           <view class="progress-header">
             <text class="progress-label">当前价</text>
-            <text class="progress-price">¥{{ myBargain.currentPrice }}</text>
+            <text class="progress-price">¥{{ money(myBargain.currentPrice) }}</text>
           </view>
           <view class="progress-bar-wrap">
             <view class="progress-bar">
@@ -60,8 +60,8 @@
               ></view>
             </view>
             <view class="progress-info">
-              <text class="progress-start">¥{{ activity.originalPrice }}</text>
-              <text class="progress-end">¥{{ activity.minPrice }}</text>
+              <text class="progress-start">¥{{ money(activity.originalPrice) }}</text>
+              <text class="progress-end">¥{{ money(activity.minPrice) }}</text>
             </view>
           </view>
           <view class="progress-count">
@@ -86,7 +86,7 @@
           </view>
           <view class="rule-item">
             <text class="rule-dot">·</text>
-            <text class="rule-text">每位好友只能帮砍一次，砍价金额随机（¥{{ activity.helpMinAmount }}-¥{{ activity.helpMaxAmount }}）</text>
+            <text class="rule-text">每位好友只能帮砍一次，砍价金额随机（¥{{ money(activity.helpMinAmount) }}-¥{{ money(activity.helpMaxAmount) }}）</text>
           </view>
           <view class="rule-item">
             <text class="rule-dot">·</text>
@@ -190,6 +190,9 @@
 
 <script setup lang="ts">
 import pageHeader from '@/components/page-header/page-header.vue'
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function money(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 function goBack() {
   uni.navigateBack()

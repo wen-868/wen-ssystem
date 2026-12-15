@@ -28,11 +28,11 @@
         <view class="card-body">
           <view class="info-row">
             <text class="info-label">零售价</text>
-            <text class="info-value">¥{{ (item.price || 0).toFixed(2) }}</text>
+            <text class="info-value">¥{{ fmtPriceMoney(item.price || 0) }}</text>
           </view>
           <view class="info-row">
             <text class="info-label">库存</text>
-            <text class="info-value">{{ item.stock }}</text>
+            <text class="info-value">{{ fmtQty(item.stock) }}</text>
           </view>
         </view>
         <view class="card-actions">
@@ -86,6 +86,9 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
+function fmtPriceMoney(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, computed } from 'vue'

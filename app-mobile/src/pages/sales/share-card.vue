@@ -20,7 +20,7 @@
                 <view class="cp-card-text">
                   <text class="cp-card-title">{{ cardTitle1 }}</text>
                   <text class="cp-card-title">{{ cardTitle2 }}</text>
-                  <text class="cp-card-desc">共 {{ pieces }} 件商品</text>
+                  <text class="cp-card-desc">共 {{ fmtQty(pieces) }} 件商品</text>
                   <text class="cp-card-desc cp-card-desc--amount">合计金额 {{ money(payable) }}</text>
                 </view>
                 <view class="cp-thumb">
@@ -72,7 +72,7 @@
         </view>
         <text class="cp-cover-slogan">{{ settings.slogan }}</text>
         <view class="cp-cover-foot">
-          <text>{{ doc?.items.length || 0 }} 种商品 共 {{ pieces }} 件</text>
+          <text>{{ doc?.items.length || 0 }} 种商品 共 {{ fmtQty(pieces) }} 件</text>
           <text class="cp-cover-amount">{{ money(payable) }}</text>
         </view>
       </view>
@@ -145,8 +145,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { shareText } from '@/utils/share-action'
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber, loadBusinessSettings } from '@/utils/business-settings'
 import { buildSharePreviewLink, loadSharePreview, type SharePreviewPayload } from '@/utils/share-preview'
 import BackButton from '@/components/back-button.vue'
 import {
@@ -158,6 +159,7 @@ import {
 
 const doc = ref<SharePreviewPayload | null>(loadSharePreview())
 const settings = reactive<ShareCardSettings>(loadShareCard())
+onMounted(() => { void loadBusinessSettings() })
 
 const pieces = computed(() => doc.value?.pieces || 0)
 const payable = computed(() => Number(doc.value?.payable || 0))
@@ -177,7 +179,10 @@ const productLetters = computed(() => {
 })
 
 function money(value: number): string {
-  return `¥${Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return '¥' + formatMoneyNumber(value, businessSettingsState)
+}
+function fmtQty(value: any): string {
+  return formatQuantityNumber(value, businessSettingsState)
 }
 
 function setTemplate(tpl: ShareCardTemplate) {
@@ -201,7 +206,7 @@ function shareNow() {
   const text = [
     cardTitle1.value,
     cardTitle2.value,
-    `共 ${pieces.value} 件商品`,
+    `共 ${fmtQty(pieces.value)} 件商品`,
     `合计金额 ${money(payable.value)}`,
   ].join('\n')
   shareText({ title: `${cardTitle1.value} ${cardTitle2.value}`, text, url: buildSharePreviewLink(doc.value) })
@@ -248,6 +253,7 @@ function goBack() {
 
 .cp-scroll {
   flex: 1;
+  height: 0;
   min-height: 0;
   padding: 20rpx 24rpx;
   box-sizing: border-box;

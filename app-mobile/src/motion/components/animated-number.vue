@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { MOTION_DURATION } from '../tokens'
+import { businessSettingsState, formatPriceNumber } from '@/utils/business-settings'
 
 const props = withDefaults(defineProps<{
   value?: number | string
@@ -24,9 +25,11 @@ let timer: ReturnType<typeof setInterval> | null = null
 
 function format(value: number): string {
   const v = Number.isFinite(value) ? value : 0
+  const isMoney = props.prefix === '¥'
   if (props.compact && Math.abs(v) >= 10000) {
-    return (v / 10000).toFixed(2) + '万'
+    return (isMoney ? formatPriceNumber(v / 10000, businessSettingsState) : String(Math.round(v / 10000))) + '万'
   }
+  if (isMoney) return formatPriceNumber(v, businessSettingsState)
   return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
@@ -62,6 +65,10 @@ function animate(to: number, from: number) {
 }
 
 watch(() => Number(props.value) || 0, (value) => animate(value, current))
+watch(
+  () => [businessSettingsState.price_decimal_places, businessSettingsState.quantity_decimal_places, props.prefix, props.compact],
+  () => { display.value = format(current) },
+)
 onMounted(() => {
   current = 0
   display.value = format(0)

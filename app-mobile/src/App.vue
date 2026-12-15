@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app'
 import { checkAppUpdate } from '@/utils/update'
-import { initGlobalMotion } from '@/motion'
+import { initGlobalMotion, installPageViewRuntime } from '@/motion'
 import { initGlobalNumberInput } from '@/utils/number-input'
+import { loadBusinessSettings } from '@/utils/business-settings'
 import { useUserStore } from '@/stores/user'
 import { applyUITheme } from '@/theme'
 // #ifdef H5
@@ -29,11 +30,30 @@ onLaunch(() => {
   // 主题中心：统一下发字号、卡片、按钮、输入框、导航等组件变量
   applyUITheme()
   // 启动检查更新（有新版本及时提示；客户分享页不打断查看）
-  if (!publicShare) checkAppUpdate()
+  // App 端等自定义启动页动画播放后再弹更新提示，避免更新弹窗压在启动页上
+  if (!publicShare) {
+    // #ifdef APP-PLUS
+    setTimeout(() => {
+      if (!publicShare) checkAppUpdate()
+    }, 6500)
+    // #endif
+    // #ifndef APP-PLUS
+    checkAppUpdate()
+    // #endif
+  }
+  // #ifdef APP-PLUS
+  // 兜底：登录页 onReady 未触发时也必须关闭原生启动界面，避免卡在启动页
+  setTimeout(() => {
+    try {
+      plus.navigator.closeSplashscreen()
+    } catch { /* ignore */ }
+  }, 1500)
+  // #endif
   // #ifndef MP-WEIXIN
   initGlobalMotion()
   // 数字输入统一交互：聚焦归零 + 前导零归一
   initGlobalNumberInput()
+  setTimeout(() => installPageViewRuntime(), 360)
   // #endif
   // #ifdef H5
   // 选择器统一交互：点选项直接上屏，点空白取消
@@ -67,6 +87,8 @@ onLaunch(() => {
     return
   }
   if (publicShare) return
+  // 启动即加载全局业务规则（小数位 / 负库存销售等），各页共用响应式状态
+  void loadBusinessSettings()
   // S3-161：本地已有 token ⇒ 恢复用户态（拉 /me 重建 user/initialized）。
   // 缺口补齐：stores/user.ts 的 init() 此前定义了但全仓无人调用，
   // 导致「有 token 却停在登录页/首页拿不到用户信息」。
@@ -78,6 +100,9 @@ onLaunch(() => {
 })
 
 onShow(() => {
+  // #ifndef MP-WEIXIN
+  setTimeout(() => installPageViewRuntime(), 80)
+  // #endif
 })
 
 onHide(() => {
@@ -352,6 +377,7 @@ uni-page-body .fr-arrow {
 /* #ifdef APP-PLUS */
 page {
   --safe-top: var(--status-bar-height);
+  background-color: #f2f1ff;
 }
 /* #endif */
 

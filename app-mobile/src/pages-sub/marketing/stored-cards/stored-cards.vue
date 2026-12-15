@@ -168,6 +168,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 import { computed, reactive, ref } from 'vue'
 import {
   storedCardApi,
@@ -201,7 +202,7 @@ const totalRecharge = computed(() => cards.value.reduce((sum, item) => sum + Num
 const totalConsume = computed(() => cards.value.reduce((sum, item) => sum + Number(item.totalConsume || 0), 0))
 
 function formatMoney(value: number): string {
-  return Number(value || 0).toFixed(2)
+  return formatMoneyNumber(value, businessSettingsState)
 }
 
 function formatNumber(value: number | string | undefined): string {

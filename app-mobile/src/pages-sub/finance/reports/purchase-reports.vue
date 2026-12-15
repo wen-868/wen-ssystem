@@ -24,7 +24,7 @@
       <view class="summary-card">
         <view class="summary-row">
           <view class="summary-item">
-            <text class="summary-value">¥{{ summary.totalAmount }}</text>
+            <text class="summary-value">¥{{ fmtMoney(summary.totalAmount) }}</text>
             <text class="summary-label">采购总额</text>
           </view>
           <view class="summary-divider"></view>
@@ -59,7 +59,7 @@
             <text class="supplier-category">{{ item.category }}</text>
           </view>
           <view class="supplier-data">
-            <text class="supplier-amount">¥{{ item.amount }}</text>
+            <text class="supplier-amount">¥{{ fmtMoney(item.amount) }}</text>
             <text class="supplier-ratio">{{ item.ratio }}%</text>
           </view>
         </view>
@@ -78,7 +78,7 @@
             <text class="detail-supplier">{{ item.supplierName }}</text>
           </view>
           <view class="detail-right">
-            <text class="detail-amount">¥{{ item.amount }}</text>
+            <text class="detail-amount">¥{{ fmtMoney(item.amount) }}</text>
             <text class="detail-date">{{ item.date }}</text>
           </view>
         </view>
@@ -90,6 +90,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'
@@ -108,7 +110,7 @@ const filterRules: Rules = {
 const { errors, validate, clearError } = useFormValidation(filterForm, filterRules)
 
 const summary = ref<any>({
-  totalAmount: '0.00',
+  totalAmount: 0,
   orderCount: 0,
   supplierCount: 0,
 })
@@ -137,12 +139,12 @@ async function loadReportData() {
       dateStart: filterForm.startDate,
       dateEnd: filterForm.endDate,
     })
-    summary.value = res?.summary || { totalAmount: '0.00', orderCount: 0, supplierCount: 0 }
+    summary.value = res?.summary || { totalAmount: 0, orderCount: 0, supplierCount: 0 }
     supplierList.value = res?.supplierList || []
     detailList.value = res?.detailList || []
   } catch (err) {
     console.error('加载采购报表失败:', err)
-    summary.value = { totalAmount: '0.00', orderCount: 0, supplierCount: 0 }
+    summary.value = { totalAmount: 0, orderCount: 0, supplierCount: 0 }
     supplierList.value = []
     detailList.value = []
   }

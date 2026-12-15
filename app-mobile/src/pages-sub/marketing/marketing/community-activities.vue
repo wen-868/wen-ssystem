@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber, formatQuantityNumber } from '@/utils/business-settings'
 import { computed, onMounted, ref } from 'vue'
 import { communityMarketingApi, type GroupBuyActivity, type BargainActivity, type SeckillActivity } from '@/api/modules/community-marketing'
 
@@ -184,7 +185,7 @@ function categoryCount(type: string){ return type === 'all' ? total.value : allI
 function getTypeLabel(type: string){ const map:Record<string,string>={group_buy:'拼团',bargain:'砍价',seckill:'秒杀'}; return map[type]||'活动' }
 function getStatusLabel(status: string){ const map:Record<string,string>={DRAFT:'未开始',ACTIVE:'进行中',PAUSED:'已暂停',ENDED:'已结束'}; return map[status]||status }
 function formatDate(v:string){ return v ? String(v).replace('T',' ').substring(0,10) : '暂无' }
-function money(v:number|string|null|undefined){ const n=Number(v||0); return Number.isFinite(n)?n.toFixed(2):'0.00' }
+function money(v:number|string|null|undefined){ return formatMoneyNumber(v, businessSettingsState) }
 function goBack(){ const p=getCurrentPages(); p.length>1?uni.navigateBack():uni.reLaunch({url:'/pages/functions/functions'}) }
 function onSearch(){}
 function clearSearch(){ keyword.value='' }

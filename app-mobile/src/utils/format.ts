@@ -13,6 +13,8 @@
  */
 
 /** 金额入参：兼容后端 DECIMAL 下发的全部形态（number / 数字字符串 / null / undefined） */
+import { businessSettingsState, formatPriceInput } from './business-settings'
+
 export type NumericInput = number | string | null | undefined
 
 /**
@@ -44,12 +46,12 @@ export function toNum(value: NumericInput): number | null {
 }
 
 /**
- * 金额显示格式化：有效值输出两位小数（0 → `'0.00'`），无效值统一输出 `'—'`。
- * 不携带货币符号——`¥` 前缀属于页面模板的展示层，由各页面自行拼接。
+ * 金额显示格式化：有效值按全局价格小数位设置格式化（默认两位，0 → `'0.00'`），
+ * 无效值统一输出 `'—'`。不携带货币符号——`¥` 前缀由页面模板自行拼接。
  */
 export function fmtAmount(value: NumericInput): string {
   const n = toNum(value)
-  return n === null ? '—' : n.toFixed(2)
+  return n === null ? '—' : formatPriceInput(n, businessSettingsState)
 }
 
 /**

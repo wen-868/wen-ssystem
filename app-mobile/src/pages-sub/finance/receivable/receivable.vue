@@ -224,6 +224,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { receivableApi } from '@/api/modules/receivable'
@@ -311,7 +312,7 @@ const canSettle = computed(() => {
 })
 
 function formatMoney(value: number): string {
-  return Math.abs(Number(value || 0)).toFixed(2)
+  return formatMoneyNumber(Math.abs(Number(value || 0)), businessSettingsState)
 }
 
 function partyName(item: ArItem): string {

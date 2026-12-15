@@ -56,13 +56,13 @@
             <text class="sw-category" v-if="item.categoryName">{{ item.categoryName }}</text>
           </view>
           <text class="sw-badge" :class="item.stock <= 0 ? 'sw-badge--danger' : 'sw-badge--warn'">
-            {{ item.stock <= 0 ? '已缺货' : (item.shortage > 0 ? `缺 ${item.shortage}${item.unit || ''}` : '低库存') }}
+            {{ item.stock <= 0 ? '已缺货' : (item.shortage > 0 ? `缺 ${fmtQty(item.shortage)}${item.unit || ''}` : '低库存') }}
           </text>
         </view>
 
         <view class="sw-progress-head">
           <text class="sw-progress-label">库存水位</text>
-          <text class="sw-progress-value">{{ item.stock }}{{ item.unit || '' }} / {{ item.safetyStock }}{{ item.unit || '' }}</text>
+          <text class="sw-progress-value">{{ fmtQty(item.stock) }}{{ item.unit || '' }} / {{ fmtQty(item.safetyStock) }}{{ item.unit || '' }}</text>
         </view>
         <view class="sw-progress-track">
           <view
@@ -75,15 +75,15 @@
         <view class="sw-stats">
           <view class="sw-stat">
             <text class="sw-stat-label">当前库存</text>
-            <text class="sw-stat-value" :class="{ 'sw-stat-value--danger': item.stock <= item.safetyStock }">{{ item.stock }}{{ item.unit || '' }}</text>
+            <text class="sw-stat-value" :class="{ 'sw-stat-value--danger': item.stock <= item.safetyStock }">{{ fmtQty(item.stock) }}{{ item.unit || '' }}</text>
           </view>
           <view class="sw-stat">
             <text class="sw-stat-label">安全库存</text>
-            <text class="sw-stat-value">{{ item.safetyStock }}{{ item.unit || '' }}</text>
+            <text class="sw-stat-value">{{ fmtQty(item.safetyStock) }}{{ item.unit || '' }}</text>
           </view>
           <view class="sw-stat">
             <text class="sw-stat-label">建议补货</text>
-            <text class="sw-stat-value sw-stat-value--primary">{{ item.suggestQty || item.shortage || Math.max(item.safetyStock - item.stock, 0) }}{{ item.unit || '' }}</text>
+            <text class="sw-stat-value sw-stat-value--primary">{{ fmtQty(item.suggestQty || item.shortage || Math.max(item.safetyStock - item.stock, 0)) }}{{ item.unit || '' }}</text>
           </view>
         </view>
         </view>
@@ -153,6 +153,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { stockWarningApi, type StockWarningItem, type WarningConfig } from '@/api/modules/stock-warning'
+import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 function goBack() {
   const pages = getCurrentPages()

@@ -1,9 +1,9 @@
 import type { App, Directive } from 'vue'
 import AnimatedNumber from './components/animated-number.vue'
 import { motionDirectives } from './directives'
-import { initGlobalMotion, revealFromElement } from './runtime'
+import { initGlobalMotion, installPageViewRuntime, revealFromElement } from './runtime'
 
-export { AnimatedNumber, initGlobalMotion, revealFromElement }
+export { AnimatedNumber, initGlobalMotion, installPageViewRuntime, revealFromElement }
 export { MOTION_DURATION, MOTION_EASE, MOTION_THEME } from './tokens'
 export { MOTION_EFFECTS, MOTION_SURFACE, applyMotionTheme } from './theme'
 export {

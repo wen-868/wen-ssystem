@@ -133,7 +133,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, nextTick } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onReady, onShow, onUnload } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { useFormValidation, type Rules } from '@/composables/useFormValidation'
 import { authApi, DEMO_ACCOUNT, DEMO_PASSWORD } from '@/api/modules/auth'
@@ -164,15 +164,28 @@ function onStartupMessage(event: any) {
   // #endif
 }
 
+let startupHomeTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearStartupHomeTimer() {
+  if (startupHomeTimer) {
+    clearTimeout(startupHomeTimer)
+    startupHomeTimer = null
+  }
+}
+
 // 已登录（如跳转失败后刷新/重新显示本页）时自动进入系统
 onLoad((options?: any) => {
   // #ifdef APP-PLUS
-  if (userStore.isLoggedIn) {
-    goHome()
-    return
-  }
   const logout = String(options?.logout || '') === '1'
+  // 启动动画统一走自定义启动页（已有登录态也先播放启动页，再进入首页）
   appStartupUrl.value = `/static/zxql-startup-login.html?app=1&api=${encodeURIComponent(API_BASE_NATIVE)}${logout ? '&logout=1' : ''}`
+  if (userStore.isLoggedIn && !logout) {
+    clearStartupHomeTimer()
+    startupHomeTimer = setTimeout(() => {
+      startupHomeTimer = null
+      if (userStore.isLoggedIn) goHome()
+    }, 5600)
+  }
   if (appStartupUrl.value) return
   // #endif
   // #ifdef H5
@@ -188,6 +201,21 @@ onLoad((options?: any) => {
   else if (rememberMe.value && loginForm.username && loginForm.password) autoLogin()
 })
 
+
+onReady(() => {
+  // #ifdef APP-PLUS
+  // 关闭原生启动界面，直接展示自定义启动页（先让页面背景铺底，避免白屏闪一下）
+  setTimeout(() => {
+    try {
+      plus.navigator.closeSplashscreen()
+    } catch { /* 启动界面已关闭或非 App 环境忽略 */ }
+  }, 30)
+  // #endif
+})
+
+onUnload(() => {
+  clearStartupHomeTimer()
+})
 
 /** 已记住账号口令时直接自动登录，用户无需再次输入 */
 async function autoLogin() {

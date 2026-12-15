@@ -33,7 +33,7 @@
               <text class="points-value">{{ item.points }}</text>
             </view>
             <view class="item-stock">
-              <text>库存: {{ item.stock }}</text>
+              <text>库存: {{ fmtQty(item.stock) }}</text>
             </view>
           </view>
         </view>
@@ -54,6 +54,8 @@
 
 <script setup lang="ts">
 import pageHeader from '@/components/page-header/page-header.vue'
+import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
 function goBack() {
   uni.navigateBack()

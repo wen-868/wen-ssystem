@@ -62,7 +62,7 @@
           </view>
           <view class="info-row">
             <text class="info-label">调拨金额</text>
-            <text class="info-value info-amount">¥{{ item.amountText }}</text>
+            <text class="info-value info-amount">¥{{ fmtMoney(item.amount) }}</text>
           </view>
           <view class="info-row" v-if="item.expectedDate">
             <text class="info-label">期望到货</text>
@@ -113,6 +113,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, computed } from 'vue'
@@ -161,7 +163,7 @@ interface CardItem {
   fromStore: string
   toStore: string
   itemCount: number
-  amountText: string
+  amount: number
   expectedDate: string
   createTime: string
   status: TransferStatus
@@ -189,11 +191,6 @@ function fmtDate(v: string | null): string {
   return String(v).slice(0, 16).replace('T', ' ')
 }
 
-function fmtAmount(v: number | string): string {
-  const n = Number(v ?? 0)
-  return n % 1 === 0 ? String(n) : n.toFixed(2)
-}
-
 function mapRow(r: TransferOrderRow): CardItem {
   return {
     id: r.id,
@@ -201,7 +198,7 @@ function mapRow(r: TransferOrderRow): CardItem {
     fromStore: r.from_store_name || `门店#${r.from_store_id}`,
     toStore: r.to_store_name || `门店#${r.to_store_id}`,
     itemCount: Number(r.total_items ?? 0),
-    amountText: fmtAmount(r.total_amount),
+    amount: Number(r.total_amount ?? 0),
     expectedDate: r.expected_date ? String(r.expected_date).slice(0, 10) : '',
     createTime: fmtDate(r.created_at),
     status: r.status,

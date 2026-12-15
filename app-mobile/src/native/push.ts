@@ -31,6 +31,7 @@
  */
 
 import { post } from '@/api/request'
+import { APP_VERSION } from '@/config/version'
 import { getUser, getTenant } from '@/api/storage'
 // S3-230 入口权限门：深链目标页的写码判定（注册表 config/permission-gates.ts）
 import { codesOfEntry, hasPermissionCodes } from '@/config/permission-gates'
@@ -130,8 +131,6 @@ function pushTargetAllowed(url: string): boolean {
     return hasPermissionCodes(getUser()?.permissions, codesOfEntry(gateId))
 }
 
-/** App 版本号（与 manifest.json versionName 对齐） */
-const APP_VERSION = '1.0.2'
 
 /** 推送接收回调列表（支持多监听器） */
 const pushReceivedCallbacks: Array<(payload: PushPayload) => void> = []

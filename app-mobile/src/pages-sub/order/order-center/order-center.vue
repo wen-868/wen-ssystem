@@ -53,7 +53,7 @@
 </view>
 <view class="order-info">
   <text class="info-label">订单金额</text>
-  <view class="info-value info-value--price"><text>¥{{ item.totalAmount }}</text></view>
+  <view class="info-value info-value--price"><text>¥{{ fmtMoney(item.totalAmount) }}</text></view>
 </view>
 <view class="order-info" v-if="item.channel">
   <text class="info-label">渠道</text>
@@ -87,6 +87,8 @@
 </template>
 
 <script setup lang="ts">
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }
 function goBack(){ uni.navigateBack() }
 
 import { ref, reactive, onMounted } from 'vue'

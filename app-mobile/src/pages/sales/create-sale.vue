@@ -105,9 +105,9 @@
             </view>
         </picker>
 
-        <!-- 单据表单容器 -->
+        <!-- 单据表单容器：整页滚动，触屏任意位置均可上下滑动 -->
         <view class="sale-form-scroll">
-            <scroll-view class="sale-form" :class="{ 'sale-form--locked': formLocked, 'sale-form--picking': isSalePickingStage }" scroll-y>
+            <view class="sale-form" :class="{ 'sale-form--locked': formLocked, 'sale-form--picking': isSalePickingStage }">
                 <!-- 退货：关联原单（原稿 link-box）+ 退货原因 + 退货仓库 -->
                 <view class="form-section" v-if="isReturnDoc">
                     <view class="link-box">
@@ -173,20 +173,6 @@
                     </view>
                 </view>
 
-                <!-- 供应商（进货单：真实供应商接口，非客户） -->
-                <view class="form-section" v-if="docConfig.showSupplier">
-                    <view class="section-title">供应商</view>
-                    <picker
-                        class="qc-cell"
-                        mode="selector"
-                        :range="supplierOptions"
-                        range-key="name"
-                        @change="onSupplierChange"
-                    >
-                        <view class="qc-val">{{ supplierLabel }} <text class="qc-chev">▾</text></view>
-                    </picker>
-                </view>
-
                 <!-- 门店统一由顶部蓝渐变「当前门店」卡承担（原稿 store-card），不再单列表单块 -->
 
                 <!-- 收款方式（收款单）：对齐 HTML .chip 胶囊选择 -->
@@ -204,8 +190,27 @@
                         </view>
                     </view>
                 </view>
-                <!-- 客户 / 配送方式 / 日期（原稿 form-row 图标行列表） -->
-                <view class="form-section" v-if="docConfig.showCustomer || docConfig.showDelivery || docConfig.showOrderDate">
+                <!-- 客户 / 供应商 / 配送方式 / 日期（原稿 form-row 图标行列表，统一表单样式） -->
+                <view class="form-section" v-if="docConfig.showCustomer || docConfig.showSupplier || docConfig.showDelivery || docConfig.showOrderDate">
+                    <view class="form-row" v-if="docConfig.showSupplier">
+                        <view class="fr-ico">
+                            <image class="fr-ico-img" src="/static/icons/ic/users-blue.svg" mode="aspectFit" />
+                        </view>
+                        <view class="fr-body">
+                            <text class="fr-label">供应商</text>
+                            <text class="fr-value" :class="{ 'fr-value--placeholder': selectedSupplierId == null }">{{ supplierLabel }}</text>
+                        </view>
+                        <text class="fr-arrow">›</text>
+                        <picker
+                            class="form-row-picker"
+                            mode="selector"
+                            :range="supplierOptions"
+                            range-key="name"
+                            @change="onSupplierChange"
+                        >
+                            <view class="form-row-cover"></view>
+                        </picker>
+                    </view>
                     <view class="form-row" v-if="docConfig.showCustomer" @tap="openCustomerPicker">
                         <view class="fr-ico">
                             <image class="fr-ico-img" src="/static/icons/ic/users-blue.svg" mode="aspectFit" />
@@ -369,36 +374,40 @@
                             </view>
                             <!-- 追溯码（原稿 prod-trace：仅商品启用追溯码时显示；开单阶段不录入，拣货阶段录入） -->
                             <view class="prod-trace" v-if="item.traceEnabled && showTraceEntry" @tap="onTraceRowTap(item, index)">
-                                <image class="pt-ico" src="/static/icons/trace-gray.svg" mode="aspectFit" />
-                                <text class="pt-label">追溯码</text>
-                                <view class="trace-codes-wrap" v-if="(item.traceCodes || []).length">
-                                    <view class="trace-codes zx-collapse" :class="{ 'trace-codes--collapsed': !isTraceExpanded(item, index), 'is-collapsed': !isTraceExpanded(item, index) }">
-                                        <view class="trace-chip" v-for="(tc, tcIdx) in item.traceCodes" :key="tc">
-                                            <text class="trace-chip-text">{{ tc }}</text>
-                                            <text class="trace-x" @tap.stop="removeTrace(index, tcIdx)">×</text>
+                                <view class="prod-trace-head">
+                                    <image class="pt-ico" src="/static/icons/trace-gray.svg" mode="aspectFit" />
+                                    <text class="pt-label">追溯码</text>
+                                    <view class="trace-codes-wrap" v-if="(item.traceCodes || []).length">
+                                        <view class="trace-codes zx-collapse" :class="{ 'trace-codes--collapsed': !isTraceExpanded(item, index), 'is-collapsed': !isTraceExpanded(item, index) }">
+                                            <view class="trace-chip" v-for="(tc, tcIdx) in item.traceCodes" :key="tc">
+                                                <text class="trace-chip-text">{{ tc }}</text>
+                                                <text class="trace-x" @tap.stop="removeTrace(index, tcIdx)">×</text>
+                                            </view>
+                                        </view>
+                                        <view
+                                            v-if="(item.traceCodes || []).length > 1"
+                                            class="trace-toggle"
+                                            @tap.stop="toggleTraceCodes(item, index)"
+                                        >
+                                            <text class="trace-toggle-arrow" :class="{ 'trace-toggle-arrow--open': isTraceExpanded(item, index) }">⌄</text>
                                         </view>
                                     </view>
-                                    <view
-                                        v-if="(item.traceCodes || []).length > 1"
-                                        class="trace-toggle"
-                                        @tap.stop="toggleTraceCodes(item, index)"
-                                    >
-                                        <text class="trace-toggle-arrow" :class="{ 'trace-toggle-arrow--open': isTraceExpanded(item, index) }">⌄</text>
-                                    </view>
                                 </view>
-                                <input
-                                    class="trace-input"
-                                    :value="item.draftTrace || ''"
-                                    type="text"
-                                    placeholder="录入 / 扫描追溯码，回车确认"
-                                    placeholder-class="trace-placeholder"
-                                    @input="onTraceInput(index, $event)"
-                                    @confirm="commitTrace(index)"
-                                    @blur="commitTrace(index)"
-                                />
-                                <view class="trace-scan" @tap.stop="handleScanTrace(index)">
-                                    <image class="trace-scan-img" src="/static/icons/ic/scan.svg" mode="aspectFit" />
-                                    <text>扫码</text>
+                                <view class="prod-trace-entry">
+                                    <input
+                                        class="trace-input"
+                                        :value="item.draftTrace || ''"
+                                        type="text"
+                                        placeholder="录入 / 扫描追溯码，回车确认"
+                                        placeholder-class="trace-placeholder"
+                                        @input="onTraceInput(index, $event)"
+                                        @confirm="commitTrace(index)"
+                                        @blur="commitTrace(index)"
+                                    />
+                                    <view class="trace-scan" @tap.stop="handleScanTrace(index)">
+                                        <image class="trace-scan-img" src="/static/icons/ic/scan.svg" mode="aspectFit" />
+                                        <text>扫码</text>
+                                    </view>
                                 </view>
                             </view>
                         </view>
@@ -665,7 +674,7 @@
                 </view>
 
                 <view class="safe-bottom"></view>
-            </scroll-view>
+            </view>
         </view>
 
         <!-- 底部提交（原稿 action-bar 悬浮按钮组：保存 secondary / 转单 primary 带箭头 / 分享 tertiary；输入聚焦时隐藏） -->
@@ -884,8 +893,10 @@ import {
 } from '@zhixiang/calc'
 import {
   BUSINESS_SETTING_KEYS,
-  decimalPlacesSetting,
-  formatByDecimalPlaces,
+  businessSettingsState,
+  formatMoneyNumber,
+  formatPriceNumber,
+  formatQuantityNumber,
   isSettingOn,
   loadBusinessSettings,
 } from '@/utils/business-settings'
@@ -1098,7 +1109,8 @@ const groupFlow = computed<{ kind: 'sale' | 'purchase'; steps: FlowStep[]; stage
 })
 const isSalePickingStage = computed(() => groupFlow.value?.kind === 'sale' && groupFlow.value.stage === 1)
 const isSaleFlowLocked = computed(() => groupFlow.value?.kind === 'sale' && (groupFlow.value.stage === 1 || groupFlow.value.stage === 2))
-const formLocked = computed(() => isSaved.value || isSaleFlowLocked.value)
+const isPurchaseReviewStage = computed(() => groupFlow.value?.kind === 'purchase' && groupFlow.value.stage === 1)
+const formLocked = computed(() => isSaved.value || isSaleFlowLocked.value || isPurchaseReviewStage.value)
 
 function onFlowStepTap(index: number) {
   const flow = groupFlow.value
@@ -1537,6 +1549,28 @@ const visibleActions = computed(() => {
       })
     }
   }
+  if (flow?.kind === 'purchase') {
+    if (docKey.value === 'pur_order' && flow.stage === 0) {
+      // 采购开单完成：提交给仓管验收，商品/供应商数据全部保留
+      return actions.map((act) => act.label === '转入库单'
+        ? { ...act, label: '转验收', handler: handoffPurchaseToReview, needsSaved: false }
+        : act)
+    }
+    if (docKey.value === 'pur_order' && flow.stage === 1) {
+      // 验收阶段：单据只读；保存改为退回，转入库单改为确认验收
+      return actions.map((act) => {
+        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevPurchaseStage }
+        if (act.label === '转入库单') return { ...act, label: '确认验收', handler: () => convertDoc('pur_inbound'), loadingText: '验收入库中...', needsSaved: false }
+        return act
+      })
+    }
+    if (docKey.value === 'pur_inbound' && flow.stage === 2) {
+      return actions.map((act) => {
+        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevPurchaseStage }
+        return act
+      })
+    }
+  }
   return actions
 })
 
@@ -1547,24 +1581,22 @@ const showBatchNoField = computed(() => saleItems.some((item) => !!item.batchOn)
 const showExpiryField = computed(() => saleItems.some((item) => !!item.shelfLifeOn))
 // 开单阶段不录追溯码：仅在拣货录入/后续阶段展示追溯码入口
 const showTraceEntry = computed(() => docKey.value !== 'sale_order' && docKey.value !== 'pur_order')
-const businessSettings = ref<Record<string, string>>({})
-const allowNegativeStock = computed(() => isSettingOn(businessSettings.value, BUSINESS_SETTING_KEYS.allowNegativeStockSale, false))
-const priceBelowCostWarning = computed(() => isSettingOn(businessSettings.value, BUSINESS_SETTING_KEYS.priceBelowCostWarning, true))
-const quantityDecimalPlaces = computed(() => decimalPlacesSetting(businessSettings.value, BUSINESS_SETTING_KEYS.quantityDecimalPlaces, 0))
-const priceDecimalPlaces = computed(() => decimalPlacesSetting(businessSettings.value, BUSINESS_SETTING_KEYS.priceDecimalPlaces, 2))
+const businessSettings = businessSettingsState
+const allowNegativeStock = computed(() => isSettingOn(businessSettings, BUSINESS_SETTING_KEYS.allowNegativeStockSale, false))
+const priceBelowCostWarning = computed(() => isSettingOn(businessSettings, BUSINESS_SETTING_KEYS.priceBelowCostWarning, true))
 
 function formatQuantity(value: number | string | null | undefined): string {
-  return formatByDecimalPlaces(value, quantityDecimalPlaces.value)
+  return formatQuantityNumber(value, businessSettings)
 }
 
 function formatStock(value: number | string | null | undefined): string {
-  return formatByDecimalPlaces(value, quantityDecimalPlaces.value)
+  return formatQuantityNumber(value, businessSettings)
 }
 
 function belowCostMessage(item: SaleItem): string {
   if (docMain.value !== 'sale' || !priceBelowCostWarning.value) return ''
   const cost = Number(item.costPrice ?? 0)
-  if (cost > 0 && Number(item.price ?? 0) < cost) return `售价低于进货价 ¥${cost.toFixed(2)}`
+  if (cost > 0 && Number(item.price ?? 0) < cost) return `售价低于进货价 ¥${formatPriceNumber(cost, businessSettings)}`
   return ''
 }
 const expandedTraceRows = reactive<Record<string, boolean>>({})
@@ -1584,6 +1616,26 @@ function onTraceRowTap(item: SaleItem, index: number) {
 }
 const remark = ref('')
 const selectedCustomer = ref<CustomerInfo | null>(null)
+
+/** 客户性质对应价格档：批发客户带批发价，零售客户/散客带零售价 */
+const customerPriceLevel = computed<'WHOLESALE' | 'RETAIL'>(() => {
+  if (docMain.value === 'purchase') return 'RETAIL'
+  const type = String(selectedCustomer.value?.type || '').trim().toUpperCase()
+  return type.includes('WHOLESALE') || type.includes('批发') ? 'WHOLESALE' : 'RETAIL'
+})
+function productPricePair(product: ProductInfo): { retail: number; wholesale: number } {
+  const fallback = Number(product.price || 0)
+  const retailRaw = product.retailPrice
+  const wholesaleRaw = product.wholesalePrice
+  const retail = retailRaw != null && Number.isFinite(Number(retailRaw)) ? Number(retailRaw) : fallback
+  const wholesale = wholesaleRaw != null && Number.isFinite(Number(wholesaleRaw)) ? Number(wholesaleRaw) : retail
+  return { retail, wholesale }
+}
+function productPriceForCustomer(product: ProductInfo, level: 'WHOLESALE' | 'RETAIL' = customerPriceLevel.value): number {
+  if (docMain.value === 'purchase') return Number(product.price || 0)
+  const pair = productPricePair(product)
+  return level === 'WHOLESALE' ? pair.wholesale : pair.retail
+}
 
 // 配送方式 / 日期（订单）
 const deliveryOptions = ['送货上门', '到店自提', '物流配送']
@@ -1785,7 +1837,7 @@ async function loadSourceBills() {
       // 采购退货/付款：关联原单为真实采购订单
       const res = await purchaseApi.getOrderList({ page: 1, pageSize: 20 })
       sourceBills.value = (res.list || []).map((o) => ({
-        label: `${o.orderNo} ¥${Number(o.totalAmount ?? 0).toFixed(2)}`,
+        label: `${o.orderNo} ¥${formatPriceNumber(o.totalAmount ?? 0, businessSettings)}`,
         billNo: o.orderNo,
         customerName: o.supplierName || '',
         totalAmount: Number(o.totalAmount ?? 0),
@@ -1796,7 +1848,7 @@ async function loadSourceBills() {
       const result = await salesApi.list({ page: 1, pageSize: 20 })
       const list = result.list || []
       sourceBills.value = list.map((b: any) => ({
-        label: `${b.billNo} ¥${Number(b.totalAmount ?? 0).toFixed(2)}`,
+        label: `${b.billNo} ¥${formatPriceNumber(b.totalAmount ?? 0, businessSettings)}`,
         billNo: b.billNo,
         customerName: b.customerName || '',
         totalAmount: Number(b.totalAmount ?? 0),
@@ -1979,13 +2031,9 @@ function onDiscountChange(e: any) {
 }
 const receivable = computed(() => Math.max(0, totalAmount.value - discount.value))
 
-// 金额展示（小数点位数由系统设置上限控制，自动去掉末尾 0）
+// 金额展示：统一按全局价格小数位设置（固定位数 / 自适应去尾零）
 function fmt(n: number | string | null | undefined): string {
-  const places = priceDecimalPlaces.value
-  return '¥' + Number(n || 0).toLocaleString('zh-CN', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: places,
-  })
+  return '¥' + formatMoneyNumber(n, businessSettings)
 }
 
 // ========== 金额汇总计算（对齐原稿 calcTotals，按单据类型分列） ==========
@@ -2100,6 +2148,32 @@ async function loadMoreCustomers() {
   await loadCustomers()
 }
 
+/** 客户性质变化后，已添加商品按新价格档（批发价/零售价）重新带出 */
+function repriceSaleItemsForCustomer() {
+  if (docMain.value === 'purchase') return
+  const level = customerPriceLevel.value
+  for (const item of saleItems) {
+    const hasPair = item.retailPrice != null || item.wholesalePrice != null || (item.units || []).some((u) => u.retailPrice != null || u.wholesalePrice != null)
+    if (!hasPair) continue
+    const mainName = itemMainUnit(item)
+    const options = itemUnitOptions(item).map((u) => {
+      const activeRaw = level === 'WHOLESALE' ? (u.wholesalePrice ?? u.retailPrice) : (u.retailPrice ?? u.wholesalePrice)
+      return activeRaw != null && Number.isFinite(Number(activeRaw)) ? { ...u, price: Number(activeRaw) } : { ...u }
+    })
+    const pairPrice = level === 'WHOLESALE' ? item.wholesalePrice : item.retailPrice
+    const mainDef = options.find((u) => u.name === mainName)
+    let nextMainPrice = mainDef?.price ?? pairPrice ?? item.price ?? 0
+    if (mainDef && pairPrice != null && Number.isFinite(Number(pairPrice))) {
+      nextMainPrice = Number(pairPrice)
+      mainDef.price = nextMainPrice
+    }
+    item.units = options
+    item.price = nextMainPrice
+    item.unitPrice = nextMainPrice
+    syncItemUnit(item)
+  }
+}
+
 function selectCustomer(customer: CustomerInfo) {
   selectedCustomer.value = customer
   // 收款单需要 customerId 提交给后端（createReceipt 必填）
@@ -2107,6 +2181,7 @@ function selectCustomer(customer: CustomerInfo) {
     receiptCustomerId.value = customer.id ?? null
     receiptCustomerName.value = customer.name || ''
   }
+  repriceSaleItemsForCustomer()
   showCustomerPicker.value = false
 }
 
@@ -2128,7 +2203,7 @@ function openProductPicker() {
   }
   uni.$on('zx-products-picked', productPickHandler)
   uni.navigateTo({
-    url: '/pages/products/product-select',
+    url: `/pages/products/product-select?customerType=${encodeURIComponent(customerPriceLevel.value)}`,
     fail: (e: any) => {
       uni.$off('zx-products-picked', productPickHandler!)
       productPickHandler = null
@@ -2163,20 +2238,36 @@ interface ProductUnitOption {
   baseFactor: number
   /** 当前单位单价（仅展示/兼容，开单价格固定使用主单位价） */
   price: number
+  /** 当前单位的零售/批发价快照，切换客户性质时重算 */
+  retailPrice?: number
+  wholesalePrice?: number
   /** 是否基准单位（最小计算单位） */
   isBase: boolean
 }
 interface ProductUnitChain { mainUnit: string; units: ProductUnitOption[] }
 
-function toUnitOptions(units: UnitDefinition[], basePrice: number, mainName: string, mainPrice: number): ProductUnitOption[] {
+function toUnitOptions(
+  units: UnitDefinition[],
+  basePrice: number,
+  mainName: string,
+  mainPrice: number,
+  priceByUnit?: Map<string, { retailPrice?: number; wholesalePrice?: number }>,
+): ProductUnitOption[] {
+  const level = customerPriceLevel.value
   const mainFactor = units.find((u) => u.name === mainName)?.baseFactor || 1
   return units.map((u) => {
     const isMain = u.name === mainName
+    const pair = priceByUnit?.get(u.name)
     const fallbackUnitPrice = roundMoney(Number(mainPrice || 0) * (u.baseFactor || 1) / mainFactor)
+    const activeRawPrice = level === 'WHOLESALE' ? pair?.wholesalePrice ?? pair?.retailPrice : pair?.retailPrice ?? pair?.wholesalePrice
     return {
       name: u.name,
       baseFactor: u.baseFactor,
-      price: isMain ? mainPrice : (u.price != null && u.price > 0 ? Number(u.price) : fallbackUnitPrice),
+      price: isMain
+        ? mainPrice
+        : (activeRawPrice != null && activeRawPrice > 0 ? Number(activeRawPrice) : (u.price != null && u.price > 0 ? Number(u.price) : fallbackUnitPrice)),
+      retailPrice: pair?.retailPrice,
+      wholesalePrice: pair?.wholesalePrice,
       isBase: !!u.isBase,
     }
   })
@@ -2186,18 +2277,23 @@ function toUnitOptions(units: UnitDefinition[], basePrice: number, mainName: str
 async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUnitChain> {
   const fallbackMain = product.baseUnit || product.unit || ''
   const rawUnits: any[] = []
+  const level = customerPriceLevel.value
   try {
     const detail: any = await productsApi.detail(product.spuId)
     const skuList: any[] = Array.isArray(detail?.skus) ? detail.skus : []
     const sku = skuList.find((s: any) => Number(s.id ?? s.skuId) === Number(product.skuId)) || skuList[0]
     const detailUnits: any[] = Array.isArray(sku?.units) ? sku.units : []
     for (const u of detailUnits) {
+      const retailPrice = u.retailPrice != null && u.retailPrice !== '' && Number.isFinite(Number(u.retailPrice)) ? Number(u.retailPrice) : undefined
+      const wholesalePrice = u.wholesalePrice != null && u.wholesalePrice !== '' && Number.isFinite(Number(u.wholesalePrice)) ? Number(u.wholesalePrice) : undefined
       rawUnits.push({
         name: String(u.unitName || u.unit_name || '').trim(),
         ratio: Number(u.ratio),
         isBase: Number(u.isBase ?? u.is_base ?? 0) === 1,
         isMain: Number(u.isMain ?? u.isDefaultInput ?? u.is_default_input ?? 0) === 1,
-        price: u.retailPrice != null ? Number(u.retailPrice) : undefined,
+        price: level === 'WHOLESALE' ? (wholesalePrice ?? retailPrice) : (retailPrice ?? wholesalePrice),
+        retailPrice,
+        wholesalePrice,
       })
     }
   } catch {
@@ -2207,7 +2303,7 @@ async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUni
   const boxFactor = normalizeBaseFactor(product.boxRatio)
   const mainNameFromRows = rawUnits.find((u) => u.isBase)?.name || fallbackMain
   if (rawUnits.length === 0) {
-    if (mainNameFromRows) rawUnits.push({ name: mainNameFromRows, ratio: 1, isBase: true, price: Number(product.price || 0) })
+    if (mainNameFromRows) rawUnits.push({ name: mainNameFromRows, ratio: 1, isBase: true, price: productPriceForCustomer(product) })
   } else if (!rawUnits.some((u) => u.isBase)) {
     const idx = rawUnits.findIndex((u) => u.name === mainNameFromRows)
     if (idx >= 0) rawUnits[idx].isBase = true
@@ -2217,15 +2313,19 @@ async function resolveProductUnitChain(product: ProductInfo): Promise<ProductUni
   if (rawUnits.length <= 1 && product.boxUnit && !rawUnits.some((u) => u.name === product.boxUnit)) {
     rawUnits.push({ name: product.boxUnit, ratio: boxFactor, isBase: false })
   }
+  const priceByUnit = new Map<string, { retailPrice?: number; wholesalePrice?: number }>()
+  rawUnits.forEach((u) => {
+    priceByUnit.set(u.name, { retailPrice: u.retailPrice, wholesalePrice: u.wholesalePrice })
+  })
   const normalized = normalizeUnitChain(rawUnits)
   const mainCandidate = (product as any).mainUnit || (product as any).defaultUnit || (product as any).defaultInputUnit || product.unit || product.baseUnit || normalized.find((u) => u.isBase)?.name
   const main = resolveMainUnit(normalized, mainCandidate) || normalized[0]
   const mainName = main?.name || mainNameFromRows || ''
   const mainRawPrice = normalized.find((u) => u.name === mainName)?.price
-  const basePrice = Number(product.price || 0)
+  const basePrice = productPriceForCustomer(product)
   // 商品 SKU 价格即主单位价（主单位可为任意单位）；单位表有主单位价时优先使用
   const mainPrice = mainRawPrice != null && mainRawPrice > 0 ? Number(mainRawPrice) : basePrice
-  const units = toUnitOptions(normalized, basePrice, mainName, mainPrice)
+  const units = toUnitOptions(normalized, basePrice, mainName, mainPrice, priceByUnit)
   return { mainUnit: mainName, units }
 }
 function itemUnitOptions(item: SaleItem): ProductUnitOption[] {
@@ -2391,18 +2491,27 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
   const traceEnabled = Number(product.traceEnabled ?? 0) === 1
   const safeQty = Math.max(1, Number(qty) || 1)
   const fallbackMain = product.baseUnit || product.unit || ''
-  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, baseFactor: 1, price: Number(product.price || 0), isBase: true }]
+  const pricePair = productPricePair(product)
+  const customerPrice = productPriceForCustomer(product)
+  const fallbackUnits: ProductUnitOption[] = [{ name: fallbackMain, baseFactor: 1, price: customerPrice, retailPrice: pricePair.retail, wholesalePrice: pricePair.wholesale, isBase: true }]
   if (product.boxUnit && product.boxUnit !== fallbackMain) {
     const boxFactor = normalizeBaseFactor(product.boxRatio)
-    fallbackUnits.push({ name: product.boxUnit, baseFactor: boxFactor, price: roundMoney(Number(product.price || 0) * boxFactor), isBase: false })
+    fallbackUnits.push({
+      name: product.boxUnit,
+      baseFactor: boxFactor,
+      price: roundMoney(customerPrice * boxFactor),
+      retailPrice: roundMoney(pricePair.retail * boxFactor),
+      wholesalePrice: roundMoney(pricePair.wholesale * boxFactor),
+      isBase: false,
+    })
   }
   const unitChain = chain || { mainUnit: fallbackMain, units: fallbackUnits }
   const mainUnit = unitChain.mainUnit || fallbackMain
   const mainUnitDef = unitChain.units.find((u) => u.name === mainUnit)
   const mainFactor = mainUnitDef?.baseFactor || 1
   const unitOptions = unitChain.units.length ? unitChain.units : fallbackUnits
-  // 主单位价直接取商品当前 SKU 报价（主单位可为任意自定义单位）
-  const mainPrice = mainUnitDef?.price && mainUnitDef.price > 0 ? mainUnitDef.price : Number(product.price || 0)
+  // 主单位价按客户性质取批发价/零售价（主单位可为任意自定义单位）
+  const mainPrice = mainUnitDef?.price && mainUnitDef.price > 0 ? mainUnitDef.price : customerPrice
   // 检查是否已添加
   const existingIndex = saleItems.findIndex(item => item.productId === product.id)
   if (existingIndex >= 0) {
@@ -2429,21 +2538,24 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
     uni.showToast({ title: warning || '已添加', icon: 'none' })
     return true
   }
-  // 默认按主单位添加；库存不足一个主单位时自动落到最小单位，避免用户无法先加入再切换辅单位销售
+  // 默认按主单位添加；仅在「销售单 + 未允许负库存」时按库存拦截/降级到最小单位。
+  // 采购类单据入库会增加库存，永不校验库存；允许负库存销售时销售开单也不拦截。
   let initialUnit = mainUnit
   let initialQty = safeQty
-  const stockLimit = stockAvailable(product.stock)
-  if (!isQuantityWithinStock(initialQty, stockLimit, mainFactor)) {
-    const smallestUnit = unitOptions
-      .slice()
-      .sort((a, b) => (a.baseFactor || 1) - (b.baseFactor || 1))[0]
-    if (smallestUnit && smallestUnit.name !== mainUnit && isQuantityWithinStock(1, stockLimit, smallestUnit.baseFactor)) {
-      initialUnit = smallestUnit.name
-      const maxSmall = calcMaxSellableQuantity(stockLimit, smallestUnit.baseFactor)
-      initialQty = Math.max(1, Math.min(safeQty, maxSmall))
-    } else {
-      canSellQty(safeQty, mainUnit, product.stock, mainFactor)
-      return false
+  if (docMain.value === 'sale' && !allowNegativeStock.value) {
+    const stockLimit = stockAvailable(product.stock)
+    if (!isQuantityWithinStock(initialQty, stockLimit, mainFactor)) {
+      const smallestUnit = unitOptions
+        .slice()
+        .sort((a, b) => (a.baseFactor || 1) - (b.baseFactor || 1))[0]
+      if (smallestUnit && smallestUnit.name !== mainUnit && isQuantityWithinStock(1, stockLimit, smallestUnit.baseFactor)) {
+        initialUnit = smallestUnit.name
+        const maxSmall = calcMaxSellableQuantity(stockLimit, smallestUnit.baseFactor)
+        initialQty = Math.max(1, Math.min(safeQty, maxSmall))
+      } else {
+        canSellQty(safeQty, mainUnit, product.stock, mainFactor)
+        return false
+      }
     }
   }
   // 新增：默认单位为主单位（价格单位），库存不足时使用最小单位
@@ -2452,6 +2564,8 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
     skuId: product.skuId ? Number(product.skuId) : undefined,
     productName: product.name,
     price: mainPrice,
+    retailPrice: pricePair.retail,
+    wholesalePrice: pricePair.wholesale,
     costPrice: product.costPrice ?? null,
     stock: product.stock,
     quantity: initialQty,
@@ -2755,6 +2869,37 @@ onShareAppMessage(() => ({
 }))
 // #endif
 
+/** 采购开单完成：保留商品/供应商信息，提交仓管验收 */
+function handoffPurchaseToReview() {
+  if (saleItems.length === 0) {
+    uni.showToast({ title: '请先添加商品', icon: 'none' })
+    return
+  }
+  docMain.value = 'purchase'
+  docSub.value = '采购订单'
+  swipeOpenIndex.value = -1
+  flowStageManual.value = 1
+  isSaved.value = false
+  uni.showToast({ title: '已提交采购单，等待验收', icon: 'none' })
+}
+
+/** 采购退回上一级：验收退回采购开单，入库退回验收 */
+function returnToPrevPurchaseStage() {
+  const flow = groupFlow.value
+  if (!flow || flow.kind !== 'purchase') return
+  docMain.value = 'purchase'
+  docSub.value = '采购订单'
+  isSaved.value = false
+  swipeOpenIndex.value = -1
+  if (flow.stage === 2) {
+    flowStageManual.value = 1
+    uni.showToast({ title: '已退回验收', icon: 'none' })
+    return
+  }
+  flowStageManual.value = 0
+  uni.showToast({ title: '已退回采购开单', icon: 'none' })
+}
+
 /** 开单完成：保留商品/客户信息，转交仓库进入拣货录入 */
 function handoffToWarehouse() {
   if (saleItems.length === 0) {
@@ -2939,10 +3084,32 @@ async function submitPurchaseIn(): Promise<void> {
 }
 
 // ---------- 转单（原稿 convertDoc）：先真实创建当前单据，成功后切换到目标单据 ----------
-function switchToDoc(main: 'sale' | 'purchase', sub: string) {
+function switchToDoc(main: 'sale' | 'purchase', sub: string, preserveBusinessData = false) {
+  const snapshot = preserveBusinessData
+    ? {
+        items: JSON.parse(JSON.stringify(saleItems)) as SaleItem[],
+        supplierId: selectedSupplierId.value,
+        storeId: selectedStoreId.value,
+        remark: remark.value,
+        taxIncluded: taxIncluded.value,
+        taxRate: taxRate.value,
+        orderDate: orderDate.value,
+        deliveryMethod: deliveryMethod.value,
+      }
+    : null
   docMain.value = main
   docSub.value = sub
   resetDoc()
+  if (snapshot) {
+    selectedSupplierId.value = snapshot.supplierId
+    selectedStoreId.value = snapshot.storeId
+    remark.value = snapshot.remark
+    taxIncluded.value = snapshot.taxIncluded
+    taxRate.value = snapshot.taxRate
+    orderDate.value = snapshot.orderDate
+    deliveryMethod.value = snapshot.deliveryMethod
+    saleItems.splice(0, saleItems.length, ...snapshot.items)
+  }
 }
 async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment') {
   const from = docKey.value
@@ -2997,7 +3164,7 @@ async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment'
         })),
         remark: remark.value || '',
       } as any)
-      switchToDoc('purchase', '采购入库')
+      switchToDoc('purchase', '采购入库', true)
       uni.showToast({ title: '采购订单已创建，已转入库单', icon: 'none' })
     } else if (from === 'pur_inbound' && target === 'pur_payment') {
       // 入库单 → 付款单：真实提交入库；跨分组时跳到收付款独立页
@@ -3482,9 +3649,7 @@ function confirmSaleOrder() {
 }
 
 onMounted(() => {
-  loadBusinessSettings().then((settings) => {
-    businessSettings.value = settings
-  })
+  void loadBusinessSettings()
   // 独立单据页由 doc 属性固定类型，不再读取 URL 参数或允许切换
   if (!props.standalone) {
     // URL 直达单据类型（?doc=pur_inbound 等）：兼容旧入口
@@ -3551,7 +3716,8 @@ function onDocFocus(e: FocusEvent) {
   --dur-4: 380ms;
 
   min-height: 100vh;
-  background: transparent;display: flex;
+  background: transparent;
+  display: flex;
   flex-direction: column;
 }
 
@@ -3868,11 +4034,9 @@ function onDocFocus(e: FocusEvent) {
 
 .sale-form-scroll {
   flex: 1;
-  min-height: 0;
 }
 
 .sale-form {
-  flex: 1;
   padding-bottom: 160rpx;
 }
 
@@ -4035,6 +4199,7 @@ function onDocFocus(e: FocusEvent) {
   display: flex;
   flex-direction: row;
   align-items: center;
+  justify-content: space-between;
   gap: 16rpx;
 }
 
@@ -4047,10 +4212,12 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .sc-name {
+  flex: 1;
   min-width: 0;
   font-size: $zx-info-name-font;
   font-weight: $zx-info-weight;
   color: $uni-gray-0;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4582,10 +4749,11 @@ function onDocFocus(e: FocusEvent) {
   box-sizing: border-box;
   overflow: hidden;
   display: flex;
-  align-items: center;
-  gap: 16rpx;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12rpx;
   margin-top: 18rpx;
-  padding: 14rpx 20rpx;
+  padding: 16rpx 20rpx;
   background: $uni-gray-50;
   border-top: 1rpx solid $uni-gray-100;
   border-bottom: 1rpx solid $uni-gray-100;
@@ -4594,15 +4762,34 @@ function onDocFocus(e: FocusEvent) {
   border-radius: 16rpx 0 0 16rpx;
 }
 
+.prod-trace-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.prod-trace-head .pt-ico {
+  margin-top: 4rpx;
+}
+
+.prod-trace-entry {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  min-width: 0;
+}
+
 
 .sale-form--locked .prod-trace {
   background: transparent;
   border: none;
   pointer-events: auto;
 }
-.sale-form--locked .prod-trace .trace-input,
-.sale-form--locked .prod-trace .trace-scan {
-  pointer-events: none;
+.sale-form--picking .prod-trace .trace-input,
+.sale-form--picking .prod-trace .trace-scan,
+.sale-form--picking .prod-trace .trace-x {
+  pointer-events: auto;
 }
 .pt-ico {
   width: 30rpx;
@@ -4662,7 +4849,9 @@ function onDocFocus(e: FocusEvent) {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  max-width: 300rpx;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 6rpx 16rpx;
   background: $uni-color-primary-soft;
   color: $uni-color-primary;
@@ -4670,6 +4859,8 @@ function onDocFocus(e: FocusEvent) {
 }
 
 .trace-chip-text {
+  display: block;
+  min-width: 0;
   font-size: $zx-font-caption;
   font-weight: 600;
   font-family: 'SF Mono', 'Fira Code', monospace;
@@ -4686,10 +4877,16 @@ function onDocFocus(e: FocusEvent) {
 
 .trace-input {
   flex: 1;
-  min-width: 180rpx;
+  width: auto;
+  min-width: 0;
+  height: 56rpx;
+  padding: 0 16rpx;
+  box-sizing: border-box;
+  border-radius: 12rpx;
+  border: 1rpx solid $uni-border-color;
+  background: $uni-bg-color;
   font-size: $zx-font-caption;
   font-family: 'SF Mono', 'Fira Code', monospace;
-  background: transparent;
   color: $uni-gray-700;
   font-weight: 600;
 }

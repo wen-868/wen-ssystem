@@ -96,14 +96,14 @@
             <view class="stock-cell">
               <text class="stock-label">当前库存</text>
               <view class="stock-value-wrap">
-                <text class="stock-value" :class="getStockClass(item)">{{ item.stock }}</text>
+                <text class="stock-value" :class="getStockClass(item)">{{ fmtQty(item.stock) }}</text>
                 <text class="stock-unit" v-if="item.unit">{{ item.unit }}</text>
               </view>
             </view>
             <view class="stock-cell">
               <text class="stock-label">安全库存</text>
               <view class="stock-value-wrap">
-                <text class="stock-value stock-value--safe">{{ item.safetyStock }}</text>
+                <text class="stock-value stock-value--safe">{{ fmtQty(item.safetyStock) }}</text>
                 <text class="stock-unit" v-if="item.unit">{{ item.unit }}</text>
               </view>
             </view>
@@ -134,6 +134,8 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { inventoryApi, type InventoryItem } from '@/api/modules/inventory'
+import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 import { useFormValidation, type Rules } from '@/composables/useFormValidation'
 
 // 搜索表单三件套：ref + :model + :rules

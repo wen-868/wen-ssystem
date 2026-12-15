@@ -124,7 +124,7 @@
                 </view>
                 <view class="result-row">
                     <text class="result-label">优惠金额</text>
-                    <text class="result-value result-amount">¥{{ result.data.discountAmount }}</text>
+                    <text class="result-value result-amount">¥{{ money(result.data.discountAmount) }}</text>
                 </view>
                 <view class="result-row" v-if="result.data.userName">
                     <text class="result-label">顾客</text>
@@ -145,6 +145,8 @@
 <script setup lang="ts">
 import { scanCode } from '@/native/scan'
 import pageHeader from '@/components/page-header/page-header.vue'
+import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
+function money(v: any): string { return formatMoneyNumber(v, businessSettingsState) }
 
 function goBack() {
   const pages = getCurrentPages()
