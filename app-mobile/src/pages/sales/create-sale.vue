@@ -2160,8 +2160,8 @@ function canSellQty(nextQty: number, unit?: string, fallbackStock?: number | nul
   if (docMain.value !== 'sale' || allowNegativeStock.value) return true
   const limit = stockAvailable(fallbackStock)
   const f = factor > 0 ? factor : 1
-  if (limit == null || nextQty / f <= limit + 1e-9) return true
-  const maxQty = Math.floor(limit * f + 1e-9)
+  if (limit == null || nextQty * f <= limit + 1e-9) return true
+  const maxQty = Math.floor(limit / f + 1e-9)
   uni.showToast({ title: `库存不足，最多可售 ${formatStock(maxQty)}${unit || ''}`, icon: 'none' })
   return false
 }
@@ -2235,7 +2235,7 @@ function isBoxUnitActive(item: SaleItem): boolean {
 function syncItemUnit(item: SaleItem) {
   const qty = Number(item.quantity || 0)
   const factor = itemCurrentUnitFactor(item)
-  const mainQty = factor > 0 ? qty / factor : qty
+  const mainQty = qty * factor
   item.totalBottleQty = +mainQty.toFixed(6)
   item.boxQty = 0
   item.bottleQty = +mainQty.toFixed(6)
@@ -2258,7 +2258,7 @@ function toggleItemUnit(index: number) {
 function saleSubmitItem(item: SaleItem): SaleItem {
   const qty = Number(item.quantity || 0)
   const factor = itemCurrentUnitFactor(item)
-  const mainQty = factor > 0 ? qty / factor : qty
+  const mainQty = qty * factor
   return {
     ...item,
     boxQty: 0,
