@@ -131,7 +131,7 @@ function pushTargetAllowed(url: string): boolean {
 }
 
 /** App 版本号（与 manifest.json versionName 对齐） */
-const APP_VERSION = '1.0.0'
+const APP_VERSION = '1.0.1'
 
 /** 推送接收回调列表（支持多监听器） */
 const pushReceivedCallbacks: Array<(payload: PushPayload) => void> = []

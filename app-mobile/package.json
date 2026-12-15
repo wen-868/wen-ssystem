@@ -1,6 +1,6 @@
 {
   "name": "zhixiang-app-mobile",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "智享全链管理系统 - 移动端APP（uni-app混合方案）",
   "scripts": {
     "dev:app": "uni -p app",
