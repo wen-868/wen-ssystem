@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 vi.mock('../src/api/modules/sys-config', () => ({
@@ -194,6 +194,24 @@ describe('全局业务规则：小数位 / 负库存 / 客户价格', () => {
     const push = read('../src/native/push.ts')
     expect(push).toContain("import { APP_VERSION } from '@/config/version'")
     expect(push).not.toContain("const APP_VERSION = '1.0.2'")
+  })
+
+  it('HBuilderX 根 manifest 与 src manifest 同步，图标路径在项目根可解析', () => {
+    const rootManifest = JSON.parse(read('../manifest.json'))
+    const srcManifest = JSON.parse(read('../src/manifest.json'))
+    expect(rootManifest).toEqual(srcManifest)
+
+    const icons = rootManifest['app-plus'].distribute.icons
+    const collect = (node: any): string[] => {
+      if (typeof node === 'string') return [node]
+      if (!node || typeof node !== 'object') return []
+      return Object.values(node).flatMap(collect)
+    }
+    const iconPaths = collect(icons)
+    expect(iconPaths.length).toBeGreaterThanOrEqual(8)
+    for (const rel of new Set(iconPaths)) {
+      expect(existsSync(fileURLToPath(new URL(`../${rel}`, import.meta.url))), rel).toBe(true)
+    }
   })
 
   it('采购开单流转按 采购单→验收→入库 分步推进，转换时保留商品与供应商', () => {
