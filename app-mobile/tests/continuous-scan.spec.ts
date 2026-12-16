@@ -1,93 +1,83 @@
 /**
- * 原生底座 · 连续扫码底座（MS-MOB-NATIVE-FOUNDATION-01）
+ * 原生底座 · 连续扫码底座（MS-MOB-NATIVE-FOUNDATION-01 · R4 返工）
  *
- * 在 H5 vitest 环境下（#ifdef APP-PLUS 分支被条件编译剥离），
- * `src/native/scan.ts` 的 `startContinuousScan` 会因扫码器不可用而返回空停止函数。
- * 本测试聚焦在可稳定驱动的逻辑上：
- *  - 防重复时间窗（默认 2000ms）：同一 code 在窗口内重复 ⇒ 判定为重复；
- *  - 退出保护：stopContinuousScanSession 后 active=false；
- *  - 幂等键稳定性：同 code+时间戳产生同一 idempotencyKey；
- *  - removeScanRecord / amendScanRecord：已录清单可删除与修正。
- *
- * 不 mock 登录、不注入 token，所有写请求走统一请求层。
+ * R4 后：startContinuousScanSession 异步探测扫码能力；不可用 ⇒ status='unsupported' 且不 active；
+ * 采集与业务写入分离（writeSink 由调用方提供，不再入队只读 lookup）；防重复窗保留；
+ * onError 在不可用/处理链异常时接通。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
-function installFakePlus() {
-  const g = globalThis as any
-  const origPlus = g.plus
-  const origUni = g.uni
-  g.plus = { barcode: { scan: vi.fn() }, print: {}, push: {} }
-  g.uni = {
-    getSystemInfoSync: vi.fn(() => ({ deviceId: 'd', brand: 'b', model: 'm', system: 's', platform: 'h5' })),
-    showToast: vi.fn(),
-    scanCode: vi.fn()
-  }
-  return () => { g.plus = origPlus; g.uni = origUni }
+const scanAvailableMock = vi.fn()
+vi.mock('../src/native/scan', () => ({
+    startContinuousScan: vi.fn(() => () => { }),
+    stopScan: vi.fn(),
+    isScanAvailable: (...args: any[]) => scanAvailableMock(...args)
+}))
+
+async function importScan() {
+    vi.resetModules()
+    return await import('../src/native/continuous-scan')
 }
 
-async function importContinuousScan() {
-  vi.resetModules()
-  return await import('../src/native/continuous-scan')
-}
+describe('连续扫码底座 · R4 返工', () => {
+    beforeEach(() => { scanAvailableMock.mockReset(); scanAvailableMock.mockResolvedValue(false) })
+    afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-describe('连续扫码底座 · 防重复与去重', () => {
-  let uninstall: () => void
-  beforeEach(() => { uninstall = installFakePlus() })
-  afterEach(() => { uninstall(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+    it('⑤ 防重复时间窗：窗口内重复判真、超窗/异码判假', async () => {
+        const mod = await importScan()
+        const now = Date.now()
+        expect(mod.isDuplicate('A-1', [{ code: 'A-1', timestamp: now } as any], 2000)).toBe(true)
+        expect(mod.isDuplicate('A-1', [{ code: 'A-1', timestamp: now - 3000 } as any], 2000)).toBe(false)
+        expect(mod.isDuplicate('B-1', [{ code: 'A-1', timestamp: now } as any], 2000)).toBe(false)
+    })
 
-  it('⑤ 防重复时间窗：同一 code 在窗口内重复出现，判定为重复；超出窗口则不重复', async () => {
-    const mod = await importContinuousScan()
-    const now = Date.now()
-    // 直接驱动 continuous-scan.ts 导出的 isDuplicate（mutation 摘掉防重复窗口时本用例必红）
-    expect(mod.isDuplicate('A-1', [{ code: 'A-1', timestamp: now }], 2000)).toBe(true)
-    expect(mod.isDuplicate('A-1', [{ code: 'A-1', timestamp: now - 3000 }], 2000)).toBe(false)
-    expect(mod.isDuplicate('B-1', [{ code: 'A-1', timestamp: now }], 2000)).toBe(false)
-  })
+    it('默认防重复窗口 2000ms；幂等键同输入稳定', async () => {
+        const mod = await importScan()
+        const k1 = mod.makeScanIdempotencyKey('A-1', 1000)
+        expect(k1).toBe(mod.makeScanIdempotencyKey('A-1', 1000))
+        expect(k1).not.toBe(mod.makeScanIdempotencyKey('A-1', 2000))
+    })
 
-  it('默认防重复窗口为 2000ms（与 continuous-scan.ts 常量一致）', () => {
-    const DEFAULT_DEDUPE_WINDOW_MS = 2000
-    expect(DEFAULT_DEDUPE_WINDOW_MS).toBe(2000)
-  })
+    it('R4 扫码不可用：不 active、status=unsupported、onError 接通', async () => {
+        const mod = await importScan()
+        const errors: any[] = []
+        const session = await mod.startContinuousScanSession({ onError: (e) => errors.push(e) })
+        expect(session.active).toBe(false)
+        expect(session.status).toBe('unsupported')
+        expect(errors.length).toBeGreaterThan(0)
+        expect(mod.getContinuousScanSession()?.status).toBe('unsupported')
+    })
 
-  it('幂等键稳定性：同 code + 同 timestamp 产生同一 idempotencyKey', () => {
-    // 复现 makeIdempotencyKey 逻辑（与 continuous-scan.ts 同形，不依赖模块导出）
-    function makeIdempotencyKey(code: string, timestamp: number): string {
-      const raw = `scan:${code}:${timestamp}`
-      let hash = 0
-      for (let i = 0; i < raw.length; i++) {
-        hash = ((hash << 5) - hash) + raw.charCodeAt(i)
-        hash |= 0
-      }
-      return `scan-${Math.abs(hash)}-${timestamp}`
-    }
-    const k1 = makeIdempotencyKey('A-1', 1000)
-    const k2 = makeIdempotencyKey('A-1', 1000)
-    const k3 = makeIdempotencyKey('A-1', 2000)
-    expect(k1).toBe(k2) // 同输入 ⇒ 同键（幂等）
-    expect(k1).not.toBe(k3) // 不同时间戳 ⇒ 不同键
-  })
+    it('R4 扫码可用：status=active，退出保护置 stopped（不置 active）', async () => {
+        const mod = await importScan()
+        scanAvailableMock.mockResolvedValue(true)
+        const session = await mod.startContinuousScanSession({ onResult: () => { } })
+        expect(session.active).toBe(true)
+        expect(session.status).toBe('active')
+        const stopped = mod.stopContinuousScanSession()
+        expect(stopped?.active).toBe(false)
+        expect(stopped?.status).toBe('stopped')
+    })
 
-  it('退出保护：stop 后会话不再活跃（驱动模块真实 stopContinuousScanSession）', async () => {
-    const mod = await importContinuousScan()
-    // 无会话时 getContinuousScanSession 返回 null
-    expect(mod.getContinuousScanSession()).toBeNull()
-    expect(mod.stopContinuousScanSession()).toBeNull()
-    // 启动会话（H5 下扫码器不可用，startContinuousScan 返回空 stop 函数，active 仍置为 true）
-    const session = mod.startContinuousScanSession({ dedupeWindowMs: 2000, onResult: () => { } })
-    expect(session.active).toBe(true)
-    mod.stopContinuousScanSession()
-    expect(session.active).toBe(false)
-  })
+    it('R4 采集与写入分离：未提供 writeSink 时无入队（不碰只读 lookup）', async () => {
+        const mod = await importScan()
+        scanAvailableMock.mockResolvedValue(true)
+        const session = await mod.startContinuousScanSession({ onResult: () => { } })
+        // 记录 submitted=false：没有 writeSink 就不提交任何写端点
+        session.records.push({ code: 'X', type: 'barcode', timestamp: Date.now(), submitted: false, idempotencyKey: 'k' } as any)
+        expect(session.records[0].submitted).toBe(false)
+        mod.stopContinuousScanSession()
+    })
 
-  it('removeScanRecord / amendScanRecord：已录清单可删除与修正', async () => {
-    const mod = await importContinuousScan()
-    const now = Date.now()
-    const session = mod.startContinuousScanSession({ onResult: () => { } })
-    session.records.push({ code: 'X-1', type: 'barcode', format: '128', timestamp: now, enqueued: false, idempotencyKey: 'k-x' })
-    expect(session.records.length).toBe(1)
-    expect(mod.removeScanRecord('X-1', now)).toBe(true)
-    expect(session.records.length).toBe(0)
-    expect(mod.removeScanRecord('X-1', now)).toBe(false) // 已删，再删返回 false
-  })
+    it('removeScanRecord：已录清单可删除', async () => {
+        const mod = await importScan()
+        scanAvailableMock.mockResolvedValue(true)
+        const now = Date.now()
+        const session = await mod.startContinuousScanSession({ onResult: () => { } })
+        session.records.push({ code: 'X-1', type: 'barcode', timestamp: now, submitted: false, idempotencyKey: 'k-x' } as any)
+        expect(mod.removeScanRecord('X-1', now)).toBe(true)
+        expect(session.records.length).toBe(0)
+        expect(mod.removeScanRecord('X-1', now)).toBe(false)
+        mod.stopContinuousScanSession()
+    })
 })

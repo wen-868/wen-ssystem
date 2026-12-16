@@ -1,16 +1,15 @@
 /**
- * 原生底座 · 离线队列（MS-MOB-NATIVE-FOUNDATION-01）
+ * 原生底座 · 离线队列（MS-MOB-NATIVE-FOUNDATION-01 · R5 返工）
  *
- * 职责（原生层统一管理，不改业务逻辑，不碰后端）：
- *  - 扫录/写入结果本地入队（幂等键 X-Idempotency-Key 稳定，每次重试传同一 key）；
- *  - 联网后幂等提交（flush，复用请求层 `executeQueuedWrite`）；
- *  - 冲突（409）→ 标记 conflict，等待用户刷新确认，不自动重试；
- *  - 失败重试（退避 + max-attempts），失败后标记 failed，由人工兜底；
- *  - 断网/恢复/重复提交行为可复现，幂等键稳定；
- *  - 不 mock 登录、不注入 token，所有写请求真实走统一请求层。
+ * R5 返工口径（凌舟门2驳回项）：
+ *  - 并发 flush 串行锁：两次并发 flush（网络恢复 + 页面重试同时触发）不得对同一
+ *    idempotencyKey 双发；后到者直接跳过（返回 []），由调用方下次重试。
+ *  - X-Idempotency-Key 边界如实记录：request-bridge 只写头，后端目前无通用幂等中间件校验该头，
+ *    「本地不双发」≠「服务端幂等已成立」，见 idempotencyContract()。
+ *  - 持久化口径修正：队列走 uni.setStorageSync **明文落盘**（原注释误称"加密敏感存储"），
+ *    因此 payload 严禁含 token/口令/客户敏感字段；调用方入队前必须脱敏（见 assertNoSensitivePayload）。
  *
- * 持久化：使用 src/api/storage.ts 的加密敏感存储读写；队列条目本身不含敏感 key，
- * 仅保留幂等键、URL、方法、负载（业务数据由调用方脱敏后再入队）。
+ * 职责：幂等入队、联网后提交、冲突/失败重试、健康摘要；不 mock 登录、不注入 token。
  */
 import { nativeFail, nativeOk, type NativeResult } from './contracts'
 import { executeQueuedWrite } from './request-bridge'
@@ -43,12 +42,58 @@ export interface OfflineQueueItem {
     status: 'pending' | 'retry' | 'conflict' | 'failed' | 'done'
 }
 
-/** 队列持久化 Key（加密敏感存储；此 Key 非 5 个敏感 key，走普通明文键即可，保留此处只为统一调用面） */
+/** 队列持久化 Key（明文落盘：payload 不得含敏感信息，见文件头 R5 口径） */
 const QUEUE_STORAGE_KEY = 'native_offline_queue'
 
 /** 内存队列（模块加载时从持久化恢复） */
 let queue: OfflineQueueItem[] = []
 let loaded = false
+/** R5：flush 串行锁，防止并发双发 */
+let flushing = false
+
+/** 敏感 payload 键名（明文落盘前拒绝，防止误把敏感字段写进队列） */
+const SENSITIVE_PAYLOAD_KEYS = /^(token|access[_-]?token|passw(?:or)?d|pwd|secret|authorization|bearer|api[_-]?key|csrf|id[_-]?card|mobile|phone)$/i
+
+/** R5：浅层校验 payload 不含量敏感键；含则拒绝入队（fail-closed） */
+export function assertNoSensitivePayload(payload: unknown): NativeResult<void> {
+    if (payload === null || typeof payload !== 'object') return nativeOk(undefined)
+    if (Array.isArray(payload)) {
+        for (const v of payload) {
+            const r = assertNoSensitivePayload(v)
+            if (!r.ok) return r
+        }
+        return nativeOk(undefined)
+    }
+    for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
+        if (SENSITIVE_PAYLOAD_KEYS.test(k)) {
+            return nativeFail({
+                kind: 'validation',
+                message: `离线队列 payload 不得含敏感字段「${k}」（队列明文落盘，请先脱敏）`,
+                retryable: false,
+                code: 'sensitive-payload'
+            })
+        }
+        if (v && typeof v === 'object') {
+            const r = assertNoSensitivePayload(v)
+            if (!r.ok) return r
+        }
+    }
+    return nativeOk(undefined)
+}
+
+/** R5：X-Idempotency-Key 后端契约边界（如实声明，不把本地不双发冒充服务端幂等已验证） */
+export function idempotencyContract(): {
+    header: string
+    serverVerified: boolean
+    note: string
+} {
+    return {
+        header: 'X-Idempotency-Key',
+        serverVerified: false,
+        note: 'request-bridge 每次写请求带同一幂等键；后端当前无通用幂等中间件校验该头，' +
+            '本地串行锁只保证本端不双发，服务端幂等须由业务端点自行验证（未验证前不得视为端到端幂等）'
+    }
+}
 
 function ensureLoaded(): void {
     if (loaded) return
@@ -80,6 +125,9 @@ function persist(): void {
 export function enqueue(item: Omit<OfflineQueueItem, 'attempts' | 'status'> & {
     maxAttempts?: number
 }): NativeResult<OfflineQueueItem> {
+    // R5：明文落盘前拒绝敏感 payload（fail-closed）
+    const payloadCheck = assertNoSensitivePayload(item.payload)
+    if (!payloadCheck.ok) return nativeFail(payloadCheck.failure!)
     ensureLoaded()
     const now = Date.now()
     const entry: OfflineQueueItem = {
@@ -153,53 +201,65 @@ export function pendingCount(): number {
  * - conflict（409）：标记 conflict，保留条目，等待用户确认；
  * - permanent（401/403/400/422）：标记 failed，不再自动重试；
  * - retry（网络/超时/5xx）：attempts++，未达 maxAttempts 标记 retry，达则 failed。
+ * R5：并发 flush 串行锁 —— 已有 in-flight flush 时本次直接返回空数组（不双发）。
  * 返回每条条目的执行结果，供调用方做页面反馈。
  */
 export async function flush(): Promise<Array<{ idempotencyKey: string; outcome: OfflineQueueExecutorOutcome }>> {
     ensureLoaded()
-    const results: Array<{ idempotencyKey: string; outcome: OfflineQueueExecutorOutcome }> = []
-    const snapshot = [...queue]
+    if (flushing) return [] // R5：并发保护，后到者跳过，由调用方下次重试
+    flushing = true
+    try {
+        const results: Array<{ idempotencyKey: string; outcome: OfflineQueueExecutorOutcome }> = []
+        const snapshot = [...queue]
 
-    for (const item of snapshot) {
-        if (item.status !== 'pending' && item.status !== 'retry') continue
+        for (const item of snapshot) {
+            if (item.status !== 'pending' && item.status !== 'retry') continue
 
-        const outcome = await executeQueuedWrite(item)
-        results.push({ idempotencyKey: item.idempotencyKey, outcome })
+            const outcome = await executeQueuedWrite(item)
+            results.push({ idempotencyKey: item.idempotencyKey, outcome })
 
-        const current = queue.find((q) => q.idempotencyKey === item.idempotencyKey)
-        if (!current) continue // 被并发移除
+            const current = queue.find((q) => q.idempotencyKey === item.idempotencyKey)
+            if (!current) continue
 
-        switch (outcome.status) {
-            case 'ok':
-                current.status = 'done'
-                queue = queue.filter((q) => q.idempotencyKey !== item.idempotencyKey)
-                break
-            case 'conflict':
-                current.status = 'conflict'
-                current.lastError = outcome.message ?? '数据已被其他操作修改，请刷新后确认'
-                current.code = outcome.code
-                break
-            case 'permanent':
-                current.status = 'failed'
-                current.lastError = outcome.message ?? '请求被服务端拒绝，需人工处理'
-                current.code = outcome.code
-                break
-            case 'retry':
-                current.attempts = (current.attempts ?? 0) + 1
-                if (current.attempts >= current.maxAttempts) {
+            switch (outcome.status) {
+                case 'ok':
+                    current.status = 'done'
+                    queue = queue.filter((q) => q.idempotencyKey !== item.idempotencyKey)
+                    break
+                case 'conflict':
+                    current.status = 'conflict'
+                    current.lastError = outcome.message ?? '数据已被其他操作修改，请刷新后确认'
+                    current.code = outcome.code
+                    break
+                case 'permanent':
                     current.status = 'failed'
-                    current.lastError = outcome.message ?? '已达最大重试次数，请人工兜底'
+                    current.lastError = outcome.message ?? '请求被服务端拒绝，需人工处理'
                     current.code = outcome.code
-                } else {
-                    current.status = 'retry'
-                    current.lastError = outcome.message
-                    current.code = outcome.code
-                }
-                break
+                    break
+                case 'retry':
+                    current.attempts = (current.attempts ?? 0) + 1
+                    if (current.attempts >= current.maxAttempts) {
+                        current.status = 'failed'
+                        current.lastError = outcome.message ?? '已达最大重试次数，请人工兜底'
+                        current.code = outcome.code
+                    } else {
+                        current.status = 'retry'
+                        current.lastError = outcome.message
+                        current.code = outcome.code
+                    }
+                    break
+            }
         }
+        persist()
+        return results
+    } finally {
+        flushing = false // R5：无论成功/异常都释放锁，避免死锁
     }
-    persist()
-    return results
+}
+
+/** R5：供测试/页面读取当前是否有 in-flight flush */
+export function isFlushing(): boolean {
+    return flushing
 }
 
 /** 离线队列健康摘要（用于设备诊断/证据） */

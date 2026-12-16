@@ -1,69 +1,62 @@
 /**
- * 原生底座 · 连续扫码底座（MS-MOB-NATIVE-FOUNDATION-01）
+ * 原生底座 · 连续扫码底座（MS-MOB-NATIVE-FOUNDATION-01 · R4 返工）
  *
- * 在 `src/native/scan.ts` 的 `startContinuousScan` 之上，强化为可复用原生能力：
- *  - 常驻取景：扫中一个码后立即继续扫描，取景框不清屏、不关闭；
- *  - 防重复时间窗：同一条码在设定时间窗内重复出现不重复入账（默认 2000ms）；
- *  - 反馈：识别成功短震动 + 提示音 + 扫描框闪绿（由页面层按平台能力实现，此处只提供回调）；
- *  - 离线入队：扫码结果先入离线队列，联网后幂等提交（与 src/native/offline-queue.ts 联动）；
- *  - 退出保护：明确"完成/退出"按钮，避免误触返回丢失已录数据（由页面层控制，此处提供 isActive/stop）；
- *  - 失败不中断：单次识别失败不打断连续扫码。
+ * R4 返工口径（凌舟门2驳回项）：
+ *  - 不再把扫码结果默认入队到只读查询端点 `/api/admin/library/lookup`（SCAN=查询，不写调取流水，
+ *    且 flush 会丢弃返回结果）。扫码采集与业务写入入队分离：
+ *    · 采集层：本模块只负责连续取景、防重复、记录、反馈与退出保护；
+ *    · 写入层：由调用方通过 `writeSink` 提供真实幂等写端点与 payload，本模块不臆造端点。
+ *  - `onError` 必须接通：底层 startContinuousScan 单次失败本就重试，本模块在自身
+ *    处理链（防重复/写入）出错时调用 onError；底层扫码失败由 writeSink 之外的 onScanFailure 透传。
+ *  - 扫码器不可用时（H5/无插件）不标记 active=true，暴露 status='unsupported'/'unavailable'。
  *
- * 本文件不直接操作 DOM/相机，只管理扫码状态、防重复窗口与入队；页面层负责渲染取景框与反馈。
+ * 保留：常驻取景、2000ms 防重复时间窗、稳定幂等键、退出保护、记录删除/修正。
  */
-import { startContinuousScan as baseStartContinuousScan, stopScan as baseStopScan, type ScanResult } from './scan'
-import { enqueue, type OfflineQueueItem } from './offline-queue'
+import { startContinuousScan as baseStartContinuousScan, stopScan as baseStopScan, isScanAvailable, type ScanResult } from './scan'
+import { nativeFail, nativeOk, type NativeResult } from './contracts'
 
 /** 连续扫码会话状态 */
 export interface ContinuousScanSession {
-    /** 会话是否正在扫描中 */
     active: boolean
-    /** 已录清单（去重后，按扫码时间倒序） */
+    /** 会话状态：active 仅在真实取景时置位；不可用时不 active */
+    status: 'active' | 'unsupported' | 'unavailable' | 'stopped'
     records: ScanRecord[]
-    /** 防重复窗口（毫秒），默认 2000 */
     dedupeWindowMs: number
 }
 
-/** 已录单条扫码记录 */
+/** 已录扫码记录（采集层产物，不含业务写入语义） */
 export interface ScanRecord {
-    /** 扫码内容 */
     code: string
-    /** 扫码类型 */
     type: 'barcode' | 'qrcode' | 'trace_code'
-    /** 条码格式 */
     format?: string
-    /** 扫码时间戳 */
     timestamp: number
-    /** 本条是否已入离线队列（用于联网后幂等提交） */
-    enqueued: boolean
-    /** 幂等键（与扫码结果绑定，同一条码+同一会话稳定） */
+    /** 本条是否已交给调用方 writeSink（业务写入由调用方负责） */
+    submitted: boolean
     idempotencyKey: string
 }
 
+/** 业务写入回调：由调用方提供真实幂等写端点与 payload，返回 NativeResult */
+export type ScanWriteSink = (record: ScanRecord) => NativeResult<unknown> | Promise<NativeResult<unknown>>
+
 /** 连续扫码选项 */
 export interface ContinuousScanOptions {
-    /** 防重复时间窗（毫秒），默认 2000 */
     dedupeWindowMs?: number
-    /** 单次扫码间隔（毫秒），透传给底层，默认 1000 */
     intervalMs?: number
-    /** 扫码框标题 */
     title?: string
-    /** 扫码类型过滤 */
     types?: Array<'barcode' | 'qrcode' | 'all'>
-    /** 每次扫码成功的回调（页面层用于渲染结果区与反馈） */
     onResult?: (record: ScanRecord) => void
-    /** 识别失败的回调（不中断连续扫码） */
+    /** 处理链异常（防重复/写入回调抛错）反馈，接通到页面 toast */
     onError?: (err: unknown) => void
+    /** 业务写入端点：可选；未提供则只采集不写入（绝不臆造只读查询端点） */
+    writeSink?: ScanWriteSink
 }
 
-/** 当前会话（单例：同一时间只允许一个连续扫码会话） */
 let session: ContinuousScanSession | null = null
 let stopFn: (() => void) | null = null
-
 const DEFAULT_DEDUPE_WINDOW_MS = 2000
 
-/** 为扫码结果生成稳定幂等键（会话内同一条码+时间戳，跨会话会变，由业务页在持久化前自行稳定化） */
-function makeIdempotencyKey(code: string, timestamp: number): string {
+/** 稳定幂等键（同 code + 同 timestamp 恒定；供调用方 writeSink 构造真实幂等写） */
+export function makeScanIdempotencyKey(code: string, timestamp: number): string {
     const raw = `scan:${code}:${timestamp}`
     let hash = 0
     for (let i = 0; i < raw.length; i++) {
@@ -73,89 +66,90 @@ function makeIdempotencyKey(code: string, timestamp: number): string {
     return `scan-${Math.abs(hash)}-${timestamp}`
 }
 
-/** 防重复判定：同一 code 在 dedupeWindowMs 内已录 ⇒ 重复（导出供测试与 mutation 反测驱动） */
+/** 防重复判定（导出供测试与 mutation 反测驱动） */
 export function isDuplicate(code: string, records: ScanRecord[], windowMs: number): boolean {
     const now = Date.now()
-    return records.some(
-        (r) => r.code === code && now - r.timestamp <= windowMs
-    )
+    return records.some((r) => r.code === code && now - r.timestamp <= windowMs)
 }
 
-/** 启动连续扫码会话。已有会话时直接返回当前会话（幂等）。 */
-export function startContinuousScanSession(options: ContinuousScanOptions = {}): ContinuousScanSession {
-    const dedupeWindowMs = options.dedupeWindowMs ?? DEFAULT_DEDUPE_WINDOW_MS
-
+/**
+ * 启动连续扫码会话（异步：先真实探测扫码能力，不可用不 active）。
+ * 已有 active 会话时幂等返回当前会话。
+ */
+export async function startContinuousScanSession(options: ContinuousScanOptions = {}): Promise<ContinuousScanSession> {
     if (session && session.active) {
-        session.dedupeWindowMs = dedupeWindowMs
+        session.dedupeWindowMs = options.dedupeWindowMs ?? session.dedupeWindowMs
         return session
     }
 
-    session = { active: true, records: [], dedupeWindowMs }
+    const dedupeWindowMs = options.dedupeWindowMs ?? DEFAULT_DEDUPE_WINDOW_MS
+    const available = await isScanAvailable()
+    if (!available) {
+        // 不可用：不启动底层取景，不置 active，暴露不可用状态
+        session = { active: false, status: 'unsupported', records: [], dedupeWindowMs }
+        options.onError?.(new Error('扫码能力不可用（H5/插件未加载/相机权限未授予）'))
+        return session
+    }
 
-    const onResult = (result: ScanResult) => {
+    session = { active: true, status: 'active', records: [], dedupeWindowMs }
+
+    const onResult = async (result: ScanResult) => {
         if (!session) return
-        const now = Date.now()
-        if (isDuplicate(result.code, session.records, session.dedupeWindowMs)) {
-            // 防重复：同一时间窗内重复码不重复入账，不回调页面
-            return
-        }
-        const idempotencyKey = makeIdempotencyKey(result.code, now)
-        const record: ScanRecord = {
-            code: result.code,
-            type: result.type,
-            format: result.format,
-            timestamp: now,
-            enqueued: false,
-            idempotencyKey
-        }
-        session.records.unshift(record)
+        try {
+            const now = Date.now()
+            if (isDuplicate(result.code, session.records, session.dedupeWindowMs)) return
+            const record: ScanRecord = {
+                code: result.code,
+                type: result.type,
+                format: result.format,
+                timestamp: now,
+                submitted: false,
+                idempotencyKey: makeScanIdempotencyKey(result.code, now)
+            }
+            session.records.unshift(record)
 
-        // 离线入队：写入动作先入本地队列，联网后由业务页调用 offline-queue.flush() 幂等提交
-        const enqueueResult = enqueue({
-            idempotencyKey: record.idempotencyKey,
-            url: '/api/admin/library/lookup', // 扫码查询端点（只读查询，幂等安全）；业务页按实际端点替换
-            method: 'POST',
-            payload: { code: record.code, type: record.type, format: record.format },
-            enqueuedAt: now,
-            maxAttempts: 5
-        })
-        record.enqueued = enqueueResult.ok
-
-        options.onResult?.(record)
+            // 业务写入：仅当调用方提供真实 writeSink 时调用；绝不入队到只读查询端点
+            if (options.writeSink) {
+                try {
+                    const r = await options.writeSink(record)
+                    record.submitted = r.ok
+                    if (!r.ok) options.onError?.(new Error(r.failure?.message || '业务写入失败'))
+                } catch (err) {
+                    options.onError?.(err)
+                }
+            }
+            options.onResult?.(record)
+        } catch (err) {
+            // 处理链异常接通 onError，不静默吞掉
+            options.onError?.(err)
+        }
     }
 
-    const onError = (err: unknown) => {
-        options.onError?.(err)
-        // 单次失败不中断：底层 startContinuousScan 自身已在失败后继续下一次
-    }
-
-    stopFn = baseStartContinuousScan(onResult, {
+    stopFn = baseStartContinuousScan((r) => { void onResult(r) }, {
         continuous: true,
         interval: options.intervalMs ?? 1000,
         types: options.types,
         title: options.title
-    }) as () => void
+    })
 
     return session
 }
 
-/** 停止当前连续扫码会话（退出保护：调用方应先确认用户已点击"完成/退出"再调用） */
+/** 停止会话（退出保护：调用方应先确认用户已点「完成/退出」再调用） */
 export function stopContinuousScanSession(): ContinuousScanSession | null {
     if (stopFn) {
         try { stopFn() } catch { /* 忽略 */ }
         stopFn = null
     }
     baseStopScan()
-    if (session) session.active = false
+    if (session) { session.active = false; session.status = 'stopped' }
     return session
 }
 
-/** 获取当前会话快照（无会话时返回空） */
 export function getContinuousScanSession(): ContinuousScanSession | null {
     return session ? { ...session, records: [...session.records] } : null
 }
 
-/** 从已录清单中删除单条记录（页面层“删除单条”调用） */
 export function removeScanRecord(code: string, timestamp: number): boolean {
     if (!session) return false
     const before = session.records.length
@@ -163,7 +157,6 @@ export function removeScanRecord(code: string, timestamp: number): boolean {
     return session.records.length !== before
 }
 
-/** 修正单条记录数量/备注（页面层“纠正数量”调用；幂等键不变，保证联网后不重复提交） */
 export function amendScanRecord(code: string, timestamp: number, patch: Partial<Pick<ScanRecord, 'format'>>): boolean {
     if (!session) return false
     const record = session.records.find((r) => r.code === code && r.timestamp === timestamp)
@@ -171,4 +164,3 @@ export function amendScanRecord(code: string, timestamp: number, patch: Partial<
     Object.assign(record, patch)
     return true
 }
-

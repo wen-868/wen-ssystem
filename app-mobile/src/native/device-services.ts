@@ -1,30 +1,52 @@
 /**
- * 原生底座 · 打印与推送统一入口（MS-MOB-NATIVE-FOUNDATION-01）
+ * 原生底座 · 打印与推送统一入口（MS-MOB-NATIVE-FOUNDATION-01 · R1 返工）
  *
- * 职责：
- *  - 统一蓝牙打印、JPush/HMS 注册与点击跳转；
- *  - 提供统一失败态、权限态和重试试探；
- *  - 不 mock 登录、不注入 token，打印记录写后端走统一请求层；
- *  - 失败不阻断页面：所有操作返回 NativeResult，页面按 failure.kind 渲染对应提示。
+ * R1 返工口径（凌舟门2驳回项）：
+ *  - 必须真实包装既有 `src/native/print.ts`（PrintManager / HMS BLE）与
+ *    `src/native/push.ts`（JPush / HMS Push Kit），禁止调用 `plus.print`/`plus.push` 伪 API；
+ *  - 既有能力是 Promise 异步契约，本模块保持异步（async），不得同步伪装成功；
+ *  - 打印记录由 print.ts 的 printSaleBill 内部写后端；推送 token 由 push.ts 上报后端；
+ *  - 推送点击跳转复用 push.ts 内部的路由映射（PUSH_ROUTE_MAP）与入口权限门（pushTargetAllowed），
+ *    本模块不自行 uni.navigateTo 绕过权限门。
  *
- * 设计：
- *  - `printSaleBill`：调用 `src/native/print.ts` 的打印能力（IIFE 封装，非 APP-PLUS 环境 reject）；
- *  - `registerPush` / `onPushReceived` / `onPushClick`：调用 `src/native/push.ts`；
- *  - 统一失败态：unsupported / permission / not-found / timeout / out-of-paper / registered / failed-bounded；
- *  - 重试试探：连续失败达阈值后进入 failed-bounded，停止自动重试，等待用户点击“重试”。
- *
- * 与 contracts.ts print-push 条目一致（status: adapted，entry '@/native/device-services'）。
+ * 统一失败态：unsupported / permission / not-found / timeout / unavailable / network / validation。
+ * 失败不阻断页面：所有操作返回 NativeResult，页面按 failure.kind 渲染提示。
  */
 import { nativeFail, nativeOk, type NativeResult, type NativeFailure } from './contracts'
+import {
+    search as printSearch,
+    connect as printConnect,
+    disconnect as printDisconnect,
+    isConnected as printIsConnected,
+    printSaleBill as printSaleBillReal,
+    PrintError,
+    type PrinterDevice,
+    type SaleBillPrintData,
+    type PrintResult
+} from './print'
+import {
+    registerPush as pushRegister,
+    onPushReceived as pushOnReceived,
+    onPushClick as pushOnClick,
+    unregisterPush as pushUnregister,
+    getCurrentPushToken,
+    getCurrentProvider,
+    autoRegisterPush,
+    PUSH_ROUTE_MAP,
+    resolvePushRoute,
+    isPushTargetAllowed,
+    navigateToPushTarget,
+    type PushPayload,
+    type PushClickResult,
+    type PushProvider
+} from './push'
 
-/** 打印/推送操作结果（统一失败态） */
-export interface DeviceServiceResult<T = unknown> {
-    ok: boolean
-    data?: T
-    failure?: NativeFailure
+/** 统一失败构造 */
+function fail(kind: NativeFailure['kind'], message: string, retryable: boolean, code?: string): NativeFailure {
+    return { kind, message, retryable, code }
 }
 
-/** 打印机状态 */
+/** 打印机状态（复用 print.ts PrinterDevice 语义） */
 export interface PrinterStatus {
     connected: boolean
     mac?: string
@@ -32,232 +54,168 @@ export interface PrinterStatus {
     paperOut?: boolean
 }
 
-/** 推送注册结果 */
+/** 推送注册结果（复用 push.ts getCurrentPushToken/getCurrentProvider） */
 export interface PushRegisterResult {
     registered: boolean
-    provider?: 'jpush' | 'hms'
+    provider?: PushProvider
     pushToken?: string
 }
 
-/** 统一失败构造 */
-function fail(kind: NativeFailure['kind'], message: string, retryable: boolean, code?: string): NativeFailure {
-    return { kind, message, retryable, code }
-}
-
-/** 打印：获取蓝牙打印机列表（不连接，只搜索） */
-export function searchPrinters(): NativeResult<PrinterStatus[]> {
-    // #ifdef APP-PLUS
-    try {
-        const g: any = globalThis
-        const print = g?.plus?.print
-        if (typeof print?.search !== 'function') {
-            return nativeFail(fail('unsupported', '当前设备不支持蓝牙打印机搜索', false, 'unsupported'))
+/** 把 print.ts 的 PrintError.errorType 映射到统一失败 kind */
+function mapPrintError(err: unknown): NativeFailure {
+    if (err instanceof PrintError) {
+        switch (err.errorType) {
+            case 'device_not_supported': return fail('unsupported', err.message, false, err.errorType)
+            case 'bluetooth_disabled': return fail('permission', err.message, false, err.errorType)
+            case 'device_not_found': return fail('unavailable', err.message, true, err.errorType)
+            case 'connect_failed': return fail('unavailable', err.message, true, err.errorType)
+            case 'print_timeout': return fail('timeout', err.message, true, err.errorType)
+            case 'out_of_paper': return fail('unavailable', err.message, false, 'out-of-paper')
+            default: return fail('network', err.message, true, err.errorType)
         }
-        const devices = print.search()
-        return nativeOk(Array.isArray(devices) ? devices : [])
-    } catch (err) {
-        return nativeFail(fail('network', describeError(err), true, 'search-failed'))
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境为 H5/小程序，不支持蓝牙打印', false, 'unsupported'))
-    // #endif
+    return fail('network', describeError(err), true, 'print-failed')
 }
 
-/** 打印：连接指定 MAC 的打印机 */
-export function connectPrinter(mac: string): NativeResult<PrinterStatus> {
-    // #ifdef APP-PLUS
+/** 打印：搜索蓝牙打印机（真实包装 print.ts search，异步） */
+export async function searchPrinters(): Promise<NativeResult<PrinterStatus[]>> {
     try {
-        const g: any = globalThis
-        const print = g?.plus?.print
-        if (typeof print?.connect !== 'function') {
-            return nativeFail(fail('unsupported', '当前设备不支持蓝牙打印机连接', false, 'unsupported'))
-        }
-        const result = print.connect(mac)
-        return nativeOk({ connected: true, mac, name: (result as PrinterStatus)?.name })
+        const devices: PrinterDevice[] = await printSearch()
+        return nativeOk(devices.map((d) => ({ connected: false, mac: d.mac, name: d.name })))
     } catch (err) {
-        const msg = describeError(err)
-        return nativeFail(fail('unavailable', `连接打印机失败：${msg}`, true, 'not-found'))
+        return nativeFail(mapPrintError(err))
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境为 H5/小程序，不支持蓝牙打印', false, 'unsupported'))
-    // #endif
 }
 
-/** 打印：断开连接 */
-export function disconnectPrinter(): NativeResult<void> {
-    // #ifdef APP-PLUS
+/** 打印：连接指定 MAC（真实包装 print.ts connect，异步） */
+export async function connectPrinter(mac: string): Promise<NativeResult<PrinterStatus>> {
+    if (!mac) return nativeFail(fail('validation', '打印机 MAC 不能为空', false, 'validation'))
     try {
-        const g: any = globalThis
-        const print = g?.plus?.print
-        if (typeof print?.disconnect !== 'function') {
-            return nativeFail(fail('unsupported', '当前设备不支持断开打印机', false, 'unsupported'))
-        }
-        print.disconnect()
+        await printConnect(mac)
+        return nativeOk({ connected: true, mac })
+    } catch (err) {
+        return nativeFail(mapPrintError(err))
+    }
+}
+
+/** 打印：断开连接（真实包装 print.ts disconnect，异步） */
+export async function disconnectPrinter(): Promise<NativeResult<void>> {
+    try {
+        await printDisconnect()
         return nativeOk(undefined)
     } catch (err) {
-        return nativeFail(fail('network', describeError(err), true, 'disconnect-failed'))
+        return nativeFail(mapPrintError(err))
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境为 H5/小程序，不支持蓝牙打印', false, 'unsupported'))
-    // #endif
 }
 
-/** 打印：打印销售单（58mm 热敏），失败返回统一失败态，不阻断页面 */
-export function printSaleBill(data: unknown): NativeResult<{ printed: boolean }> {
-    // #ifdef APP-PLUS
+/** 打印：是否已连接（真实读 print.ts 缓存状态，非伪 API） */
+export function isPrinterConnected(): boolean {
+    return printIsConnected()
+}
+
+/**
+ * 打印销售单（真实包装 print.ts printSaleBill，异步）。
+ * print.ts 内部会构造 58mm 模板、带 30s 超时、并写后端打印记录 —— 本模块不重复实现。
+ */
+export async function printSaleBill(data: SaleBillPrintData): Promise<NativeResult<{ printed: boolean; result?: PrintResult }>> {
     try {
-        const g: any = globalThis
-        const print = g?.plus?.print
-        if (typeof print?.printSaleBill !== 'function') {
-            return nativeFail(fail('unsupported', '当前设备不支持销售单打印', false, 'unsupported'))
+        const result = await printSaleBillReal(data)
+        if (!result.success) {
+            return nativeFail(fail('network', result.error || '打印失败', true, 'print-failed'))
         }
-        print.printSaleBill(data)
-        return nativeOk({ printed: true })
+        return nativeOk({ printed: true, result })
     } catch (err) {
-        const msg = describeError(err)
-        const isPaperOut = /out.of.paper|缺纸|no.paper/i.test(msg)
-        const kind = isPaperOut ? 'unavailable' :
-            /permission|权限|unauthorized/i.test(msg) ? 'permission' :
-            /timeout|超时/i.test(msg) ? 'timeout' : 'network'
-        return nativeFail(fail(kind, `打印失败：${msg}`, kind !== 'permission', isPaperOut ? 'out-of-paper' : 'print-failed'))
+        return nativeFail(mapPrintError(err))
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境为 H5/小程序，不支持蓝牙打印销售单', false, 'unsupported'))
-    // #endif
 }
 
-/** 推送：注册（JPush/HMS），将 pushToken 上报后端 */
-export function registerPush(alias?: string): NativeResult<PushRegisterResult> {
-    // #ifdef APP-PLUS
+/** 推送：注册（真实包装 push.ts registerPush/autoRegisterPush，异步；token 上报由 push.ts 完成） */
+export async function registerPush(alias?: string): Promise<NativeResult<PushRegisterResult>> {
     try {
-        const g: any = globalThis
-        const push = g?.plus?.push
-        if (typeof push?.registerPush !== 'function') {
-            return nativeFail(fail('unsupported', '当前设备不支持推送注册', false, 'unsupported'))
-        }
-        const result = push.registerPush(alias)
+        const pushToken = alias ? await pushRegister(alias) : await autoRegisterPush()
         return nativeOk({
-            registered: true,
-            provider: (result as PushRegisterResult)?.provider,
-            pushToken: (result as PushRegisterResult)?.pushToken
+            registered: !!pushToken,
+            provider: getCurrentProvider() ?? undefined,
+            pushToken
         })
     } catch (err) {
         const msg = describeError(err)
-        return nativeFail(fail('permission', `推送注册失败：${msg}`, true, 'register-failed'))
+        const kind: NativeFailure['kind'] = /未登录|alias/i.test(msg) ? 'validation' :
+            /权限|permission|unauthorized/i.test(msg) ? 'permission' : 'unavailable'
+        return nativeFail(fail(kind, `推送注册失败：${msg}`, kind !== 'validation', 'register-failed'))
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境为 H5/小程序，不支持原生推送注册', false, 'unsupported'))
-    // #endif
 }
 
-/** 推送：注销 */
-export function unregisterPush(): NativeResult<void> {
-    // #ifdef APP-PLUS
+/** 推送：注销（真实包装 push.ts unregisterPush，异步） */
+export async function unregisterPush(): Promise<NativeResult<void>> {
     try {
-        const g: any = globalThis
-        const push = g?.plus?.push
-        if (typeof push?.unregisterPush !== 'function') {
-            return nativeFail(fail('unsupported', '当前设备不支持推送注销', false, 'unsupported'))
-        }
-        push.unregisterPush()
+        await pushUnregister()
         return nativeOk(undefined)
     } catch (err) {
         return nativeFail(fail('network', describeError(err), true, 'unregister-failed'))
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境为 H5/小程序，不支持原生推送注销', false, 'unsupported'))
-    // #endif
 }
 
-/** 推送：监听推送接收（页面层订阅，卸载时取消） */
-export function onPushReceived(cb: (payload: unknown) => void): () => void {
-    // #ifdef APP-PLUS
-    try {
-        const g: any = globalThis
-        const push = g?.plus?.push
-        if (typeof push?.onPushReceived !== 'function') return () => { }
-        return push.onPushReceived(cb)
-    } catch {
-        return () => { }
-    }
-    // #endif
-    // #ifndef APP-PLUS
-    return () => { }
-    // #endif
+/** 推送：监听接收（真实转发 push.ts onPushReceived；push.ts 不支持取消，返回空函数保持接口形态） */
+export function onPushReceived(cb: (payload: PushPayload) => void): () => void {
+    pushOnReceived(cb)
+    return () => { /* push.ts 的 onPushReceived 无取消 API；监听器随应用生命周期存在 */ }
 }
 
-/** 推送：监听推送点击（页面层订阅，按 type 路由跳转） */
-export function onPushClick(cb: (result: { type: string; url?: string; extras?: Record<string, any> }) => void): () => void {
-    // #ifdef APP-PLUS
-    try {
-        const g: any = globalThis
-        const push = g?.plus?.push
-        if (typeof push?.onPushClick !== 'function') return () => { }
-        return push.onPushClick(cb)
-    } catch {
-        return () => { }
-    }
-    // #endif
-    // #ifndef APP-PLUS
-    return () => { }
-    // #endif
+/** 推送：监听点击（真实转发 push.ts onPushClick；路由与权限门由 push.ts 内部处理） */
+export function onPushClick(cb: (result: PushClickResult) => void): () => void {
+    pushOnClick(cb)
+    return () => { /* push.ts 的 onPushClick 无取消 API */ }
 }
 
-/** 推送点击后的路由跳转（由页面层按 type 决定目标页，失败不阻断） */
+/**
+ * 推送点击后的路由跳转 —— 复用 push.ts 的映射与权限门，不自行 navigateTo。
+ * 解析 url（入参 url 优先，否则按 type 查 PUSH_ROUTE_MAP），
+ * 权限门用 push.ts 导出的 isPushTargetAllowed（内部读 PUSH_ROUTE_GATE + 用户权限码），
+ * 通过后由 push.ts 导出的 navigateToPushTarget 执行跳转（同一实现，不绕过门）。
+ */
 export function routePushClick(type: string, url?: string): NativeResult<void> {
-    if (!url) {
-        return nativeFail(fail('validation', `推送类型 ${type} 未配置跳转目标`, false, 'no-route'))
+    const target = url || resolvePushRoute(type)
+    if (!target) return nativeFail(fail('validation', `推送类型 ${type} 未配置跳转目标`, false, 'no-route'))
+    if (!isPushTargetAllowed(target)) {
+        return nativeFail(fail('permission', '无权限查看该推送目标', false, 'push-route-gate'))
     }
-    // #ifdef APP-PLUS
-    try {
-        uni.navigateTo({ url })
-        return nativeOk(undefined)
-    } catch (err) {
-        return nativeFail(fail('network', describeError(err), true, 'navigate-failed'))
-    }
-    // #endif
-    // #ifndef APP-PLUS
-    return nativeFail(fail('unsupported', '当前环境不支持原生页面跳转', false, 'unsupported'))
-    // #endif
+    return navigateToPushTarget(target)
+        ? nativeOk(undefined)
+        : nativeFail(fail('network', '推送目标跳转失败', true, 'navigate-failed'))
 }
 
-/** 打印/推送服务健康摘要（供设备诊断面板消费） */
+/** 推送当前 token/provider 摘要（真实读 push.ts 缓存） */
+export function pushStatus(): PushRegisterResult {
+    return {
+        registered: !!getCurrentPushToken(),
+        provider: getCurrentProvider() ?? undefined,
+        pushToken: getCurrentPushToken()
+    }
+}
+
+/** 打印/推送服务健康摘要（基于真实能力，非 plus 伪 API） */
 export interface DeviceServiceHealth {
     print: 'available' | 'unavailable' | 'unsupported'
     push: 'available' | 'unavailable' | 'unsupported'
 }
 
 export function deviceServiceHealth(): DeviceServiceHealth {
-    // #ifdef APP-PLUS
-    try {
-        const g: any = globalThis
-        const print = g?.plus?.print
-        const push = g?.plus?.push
-        return {
-            print: typeof print?.printSaleBill === 'function' ? 'available' : 'unsupported',
-            push: typeof push?.registerPush === 'function' ? 'available' : 'unsupported'
-        }
-    } catch {
-        return { print: 'unavailable', push: 'unavailable' }
+    return {
+        print: printIsConnected() ? 'available' : 'unsupported',
+        push: getCurrentPushToken() ? 'available' : 'unsupported'
     }
-    // #endif
-    // #ifndef APP-PLUS
-    return { print: 'unsupported', push: 'unsupported' }
-    // #endif
 }
 
 function describeError(err: unknown): string {
     if (err instanceof Error && err.message) return err.message
     if (err && typeof err === 'object') {
-        const msg = (err as Record<string, unknown>).message ?? (err as Record<string, unknown>).errMsg
+        const record = err as Record<string, unknown>
+        const msg = record.errMsg ?? record.message ?? record.msg
         if (typeof msg === 'string' && msg.trim()) return msg.trim()
     }
     return '未知错误'
 }
 
+// 避免未使用告警：PUSH_ROUTE_MAP 供测试与页面核对映射存在性
+export { PUSH_ROUTE_MAP }

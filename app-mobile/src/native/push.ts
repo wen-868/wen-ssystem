@@ -131,6 +131,35 @@ function pushTargetAllowed(url: string): boolean {
     return hasPermissionCodes(getUser()?.permissions, codesOfEntry(gateId))
 }
 
+/**
+ * R1 返工：供原生底座 device-services 复用的推送路由契约（与上面内部实现同源）。
+ * - resolvePushRoute：按推送 type 解析跳转 url（PUSH_ROUTE_MAP）；
+ * - isPushTargetAllowed：复用同一入口权限门（PUSH_ROUTE_GATE + 用户权限码），
+ *   让底座包装层不必自行 navigateTo 绕过门；
+ * - navigateToPushTarget：唯一执行跳转的入口，先过门再 navigateTo，失败不抛。
+ */
+export function resolvePushRoute(type?: string): string | undefined {
+    return type ? PUSH_ROUTE_MAP[type as PushMessageType] : undefined
+}
+
+export function isPushTargetAllowed(url: string): boolean {
+    return pushTargetAllowed(url)
+}
+
+export function navigateToPushTarget(url: string): boolean {
+    if (!pushTargetAllowed(url)) {
+        uni.showToast({ title: '无权限查看该功能', icon: 'none' })
+        return false
+    }
+    try {
+        uni.navigateTo({ url })
+        return true
+    } catch (e) {
+        console.error('[push] 路由跳转失败:', e)
+        return false
+    }
+}
+
 
 /** 推送接收回调列表（支持多监听器） */
 const pushReceivedCallbacks: Array<(payload: PushPayload) => void> = []

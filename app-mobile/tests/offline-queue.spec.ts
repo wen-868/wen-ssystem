@@ -208,4 +208,52 @@ describe('离线队列 · flush 与重复提交防护', () => {
     expect(mod.listQueue()[0].code).toBe('409')
     expect(mod.pendingCount()).toBe(0) // conflict 不计入 pending
   })
+
+  // ———————— R5 返工新增 ————————
+  it('R5 并发 flush 串行锁：两次并发 flush 不得对同一条目双发', async () => {
+    vi.resetModules()
+    vi.stubGlobal('uni', makeUni(storage) as any)
+    const mod = await import('../src/native/offline-queue')
+    mod.enqueue({ idempotencyKey: 'k-concurrent', url: '/api/a', method: 'POST', payload: {} })
+    const exec = await import('../src/native/request-bridge')
+    // 第一条执行器挂起，制造 in-flight 窗口
+    let release: (v: any) => void = () => { }
+    const gate = new Promise((r) => { release = r })
+    const spy = vi.spyOn(exec, 'executeQueuedWrite').mockImplementation(async () => {
+      await gate
+      return { status: 'ok' }
+    })
+    const first = mod.flush() // 启动但被 gate 挂起
+    await new Promise((r) => setTimeout(r, 10))
+    expect(mod.isFlushing()).toBe(true)
+    const second = await mod.flush() // 并发第二次 ⇒ 应被锁跳过
+    expect(second.length).toBe(0)
+    expect(spy).toHaveBeenCalledTimes(1) // 只有一次真实执行 ⇒ 无双发
+    release(undefined)
+    const firstResults = await first
+    expect(firstResults.length).toBe(1)
+    expect(mod.isFlushing()).toBe(false)
+    expect(mod.listQueue().length).toBe(0)
+    spy.mockRestore()
+  })
+
+  it('R5 敏感 payload 拒绝：token/口令/csrf 字段明文落盘前 fail-closed', async () => {
+    const mod = await importOfflineQueue(storage)
+    expect(mod.assertNoSensitivePayload({ token: 'x' }).ok).toBe(false)
+    expect(mod.assertNoSensitivePayload({ password: 'x' }).ok).toBe(false)
+    expect(mod.assertNoSensitivePayload({ nested: { csrf: 'x' } }).ok).toBe(false)
+    expect(mod.assertNoSensitivePayload({ billNo: 'XS1', amount: 1 }).ok).toBe(true)
+    const r = mod.enqueue({ idempotencyKey: 'k-sensitive', url: '/api/a', method: 'POST', payload: { token: 'x' } })
+    expect(r.ok).toBe(false)
+    expect((r as any).failure.code).toBe('sensitive-payload')
+    expect(mod.listQueue().length).toBe(0) // 未入队
+  })
+
+  it('R5 幂等头契约边界：serverVerified=false（本地不双发 ≠ 服务端幂等已验证）', async () => {
+    const mod = await importOfflineQueue(storage)
+    const contract = mod.idempotencyContract()
+    expect(contract.header).toBe('X-Idempotency-Key')
+    expect(contract.serverVerified).toBe(false)
+    expect(contract.note).toContain('服务端幂等')
+  })
 })
