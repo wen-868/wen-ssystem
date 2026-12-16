@@ -14,6 +14,7 @@ const userStore = read('../src/stores/user.ts')
 const indexHtml = read('../index.html')
 const register = read('../src/pages/register/register.vue')
 const docPage = read('../src/components/DocPage.vue')
+const sharePreview = read('../src/pages/sales/share-preview.vue')
 
 describe('原生启动登录壳层（MOB-NATIVE-STARTUP-LOGIN-01）', () => {
   it('① 启动 3.8 秒常量与 logout=1 跳过启动动画', () => {
@@ -82,5 +83,9 @@ describe('原生启动登录壳层（MOB-NATIVE-STARTUP-LOGIN-01）', () => {
     expect(indexHtml).toContain('__ZX_INITIAL_HASH__')
     expect(docPage).toContain('isPublicShare')
     expect(docPage).toContain('share-(?:preview|card|pc)')
+    // B1 返工：share-preview.vue 匿名态不得触发需登录的 sys-config 请求
+    expect(sharePreview).toContain('function hasAuthToken')
+    expect(sharePreview).toContain('if (!hasAuthToken()) return')
+    expect(sharePreview).toContain('if (hasAuthToken()) void loadBusinessSettings()')
   })
 })

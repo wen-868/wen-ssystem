@@ -227,9 +227,18 @@ onLoad((options: any) => {
   doc.value = loadSharePreview()
 })
 
+function hasAuthToken(): boolean {
+  try {
+    return Boolean(uni.getStorageSync('merchant_token'))
+  } catch {
+    return false
+  }
+}
+
 onMounted(async () => {
-  // 客户通过分享链接打开时无需登录，不请求需要鉴权的公司配置接口
-  if (publicShare.value) return
+  // 客户通过分享链接打开时无需登录，不请求需要鉴权的公司配置接口；
+  // 只有已登录商户继续加载公司信息（匿名态绝不触发 sys-config，避免 401 被全局重定向到登录页）
+  if (!hasAuthToken()) return
   try {
     const info = await sysConfigApi.getTenantInfo()
     if (info) {
@@ -276,7 +285,11 @@ async function measureProductNames() {
   wrappedNames.value = next
 }
 
-onMounted(() => { void loadBusinessSettings(); measureProductNames() })
+onMounted(() => {
+  // 匿名分享页不加载需登录的业务配置；已登录商户保持原有加载行为
+  if (hasAuthToken()) void loadBusinessSettings()
+  measureProductNames()
+})
 watch(doc, () => { measureProductNames() }, { deep: true })
 
 const chinesePayable = computed(() => toChineseAmount(doc.value?.payable || 0))
