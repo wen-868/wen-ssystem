@@ -183,7 +183,7 @@ function writesTo(table: string) {
 
 /**
  * 按 INSERT 的**列名列表**解析出"列名 → 参数下标"，避免"按下标猜列"（SQL 列序一改就漂移）。
- * 规则：VALUES 里每个元素的 `?`（含 `CAST(? AS JSON)`）占一个参数；SQL 字面量（`0` / `NULL` / 字符串）不占参数。
+ * 规则：VALUES 里每个元素的 `?` 占一个参数；SQL 字面量（`0` / `NULL` / 字符串）不占参数。
  * 例：`t_product_spu` 的 `(…, category_id, brand_id, brand, unit, …)` + `VALUES (?, ?, 0, NULL, ?, ?, …)`
  *     ⇒ category_id / brand_id 不占参数，brand = params[2]、unit = params[3]。
  */
@@ -369,7 +369,7 @@ describe("library-copy.service · copyLibrarySpus（T3）", () => {
       if (sql.includes("FROM t_library_spu") && sql.includes("status = 'APPROVED'")) {
         return sources;
       }
-      if (sql.includes("FROM t_library_brand WHERE id IN (?)")) {
+      if (sql.includes("FROM t_library_brand WHERE id IN (")) {
         return brandRows;
       }
       if (sql.includes("FROM t_library_sku")) {

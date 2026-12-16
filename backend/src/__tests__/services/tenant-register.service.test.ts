@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   sendSms: vi.fn(),
   resolveAttributionTarget: vi.fn(),
   writeTenantAttribution: vi.fn(),
+  syncApprovedLibraryProductsToTenant: vi.fn(),
 }));
 
 // S3-150-F1：判定"插入 t_tenant 本表"。表名后必须紧跟 `(`，
@@ -41,6 +42,10 @@ vi.mock("../../services/platform/platform-tenant-attribution.service", () => ({
   writeTenantAttribution: mocks.writeTenantAttribution,
 }));
 
+vi.mock("../../services/admin/library-copy.service", () => ({
+  syncApprovedLibraryProductsToTenant: mocks.syncApprovedLibraryProductsToTenant,
+}));
+
 vi.mock("../../services/sms.service", () => ({
   verifySmsCode: vi.fn().mockResolvedValue(undefined),
   isSmsVerifyEnabled: mocks.isSmsVerifyEnabled,
@@ -69,6 +74,11 @@ describe("tenant-register.service", () => {
     // S3-144：默认未携带邀请码/代理商（官网自注册，不写归因）
     mocks.resolveAttributionTarget.mockResolvedValue(null);
     mocks.writeTenantAttribution.mockResolvedValue({ id: 1 });
+    mocks.syncApprovedLibraryProductsToTenant.mockResolvedValue({
+      total: 2,
+      created: 2,
+      skipped: 0,
+    });
   });
 
   describe("applyTenantRegister（注册即开通）", () => {
@@ -171,6 +181,23 @@ describe("tenant-register.service", () => {
       const applicationCall = calls.find((c) => c.sql.includes("INSERT INTO t_tenant_register_application"));
       expect(applicationCall).toBeTruthy();
       expect(applicationCall!.sql).toContain("'APPROVED'");
+      // 注册即开通也在同一事务内同步已审核商品库商品
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledTimes(1);
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          tenantId: result.tenantId,
+          operatorId: null,
+          operatorName: "租户开通初始化",
+        })
+      );
+    });
+
+    it("商品同步失败时注册整单失败（不吞错，交给事务回滚）", async () => {
+      mocks.queryOne.mockResolvedValue(null);
+      mocks.syncApprovedLibraryProductsToTenant.mockRejectedValueOnce(new Error("商品同步失败"));
+      await expect(applyTenantRegister(validInput)).rejects.toThrow("商品同步失败");
+      expect(mocks.transaction).toHaveBeenCalledTimes(1);
     });
 
     it("S3-144：带推广码/代理商注册时随申请落库并用于归因（camelCase 也受理）", async () => {
@@ -262,6 +289,10 @@ describe("tenant-register.service", () => {
       expect(sqlCalls.some((s) => s.includes("INSERT INTO t_price_level"))).toBe(true);
       expect(sqlCalls.some((s) => s.includes("INSERT INTO t_payment_method"))).toBe(true);
       expect(sqlCalls.some((s) => s.includes("UPDATE t_tenant_register_application"))).toBe(true);
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ operatorId: 99, operatorName: "租户开通初始化" })
+      );
       // 未携带邀请码/代理商 ⇒ 官网自注册，不写归因
       expect(mocks.writeTenantAttribution).not.toHaveBeenCalled();
 

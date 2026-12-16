@@ -348,8 +348,8 @@ async function copyOneLibrarySpu(options: CopyOneOptions): Promise<CopyOutcome> 
   const [spuResult] = await connExecute<ResultSetHeader>(
     conn,
     `INSERT INTO t_product_spu (spu_code, name, category_id, brand_id, brand, unit, specs,
-     main_image, image_urls, description, detail, status, tenant_id)
-     VALUES (?, ?, 0, NULL, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?)`,
+     main_image, image_urls, sale_channels, description, detail, status, tenant_id)
+     VALUES (?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       makeBizNo("SPU"),
       source.name,
@@ -358,6 +358,8 @@ async function copyOneLibrarySpu(options: CopyOneOptions): Promise<CopyOutcome> 
       source.specs ?? null,
       source.mainImage ?? null,
       imageUrlsParam(source.imageUrls),
+      // t_product_spu.sale_channels 为 NOT NULL 且本库无默认值；与种子口径一致默认双渠道
+      JSON.stringify(["MINIAPP", "STORE"]),
       source.description ?? null,
       source.detail ?? null,
       COPIED_SPU_STATUS,
@@ -656,10 +658,13 @@ export async function syncApprovedLibraryProductsToTenant(
   ];
   const brandMap = new Map<number, string>();
   if (brandIds.length > 0) {
+    // mysql2 execute（connQuery 底层）不会展开数组参数，IN (?) 传数组会报
+    // "Incorrect arguments to mysqld_stmt_execute"；展开为与 brandIds 等长的占位符。
+    const brandPlaceholders = brandIds.map(() => "?").join(", ");
     const brands = await connQuery<BrandNameRow[]>(
       conn,
-      `SELECT id, name FROM t_library_brand WHERE id IN (?)`,
-      [brandIds]
+      `SELECT id, name FROM t_library_brand WHERE id IN (${brandPlaceholders})`,
+      brandIds
     );
     for (const brand of brands) brandMap.set(Number(brand.id), brand.name);
   }

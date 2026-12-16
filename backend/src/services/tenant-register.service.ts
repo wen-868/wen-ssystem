@@ -20,6 +20,7 @@ import {
   provisionTenantRbac,
   type SqlRunner,
 } from "./platform/tenant-rbac-provision.service";
+import { syncApprovedLibraryProductsToTenant } from "./admin/library-copy.service";
 
 export interface TenantRegisterInput {
   // 与前端注册表单字段一致（snake_case）
@@ -269,6 +270,18 @@ async function provisionTenantInTransaction(
             (?, '微信支付', 'WECHAT', 'ACTIVE'),
             (?, '支付宝', 'ALIPAY', 'ACTIVE')`,
     [tenantId, tenantId, tenantId]
+  );
+
+  // 6) 商品库已审核商品随租户开通一次性落到租户初始态。
+  //    客户无需二次录入；对应映射同事务保留，客户后续删除不会触发自动补回。
+  const productSync = await syncApprovedLibraryProductsToTenant(conn, {
+    tenantId,
+    operatorId: reviewerId,
+    operatorName: "租户开通初始化",
+  });
+  logger.info(
+    `[租户开通] 默认商品同步 tenantId=${tenantId} total=${productSync.total} ` +
+    `created=${productSync.created} skipped=${productSync.skipped}`
   );
 
   return { tenantId, tenantCode, tenantSource };
