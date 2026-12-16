@@ -91,7 +91,17 @@ function statusClass(t?: DocRow['statusType']): string {
 function formatMoney(n: number): string {
   return '¥' + formatMoneyNumber(n, businessSettingsState)
 }
-onMounted(() => { void loadBusinessSettings() })
+onMounted(() => {
+  // 公开分享页允许匿名直达：不请求需要登录态的业务设置接口，避免 401 触发登录拦截
+  let isPublicShare = false
+  // #ifdef H5
+  try {
+    const initialHash = (window as any).__ZX_INITIAL_HASH__ || ''
+    isPublicShare = /pages\/sales\/share-(?:preview|card|pc)(?:[?#\s]|$)/.test(`${window.location.hash || ''} ${initialHash}`)
+  } catch { isPublicShare = false }
+  // #endif
+  if (!isPublicShare) void loadBusinessSettings()
+})
 </script>
 
 <style lang="scss" scoped>

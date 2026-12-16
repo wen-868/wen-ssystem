@@ -78,10 +78,12 @@ describe('GAP-2 · 登录失败反馈（request 层豁免 + 登录页展示位�
     expect(loginBranch).not.toContain('removeStorageSync')
   })
 
-  it('login.vue 存在表单内错误展示位且 catch 写入 errorMsg', () => {
+  it('login.vue 存在字段错误展示位且登录 catch 写入错误提示', () => {
     const src = read('src/pages/login/login.vue')
-    expect(src).toContain('v-if="errorMsg"')
-    expect(src).toMatch(/errorMsg\.value = err\?\.message \|\| '登录失败，请重试'/)
+    expect(src).toContain('id="accountError"')
+    expect(src).toContain('id="regAccountError"')
+    expect(src).toContain("toast(err?.message || '登录失败，请重试', '✕')")
+    expect(src).toContain('setError(accWrap,')
   })
 })
 

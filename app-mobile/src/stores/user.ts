@@ -128,18 +128,8 @@ export const useUserStore = defineStore('user', () => {
     clearSavedCredentials()
     // ③ 勾选态复位为默认（勾选）并落盘
     setRememberMe(true)
-    // #ifdef H5
-    // H5 直接回启动登录页，并标记 logout=1：跳过启动动画，直接展示登录表单
-    window.location.replace('/static/zxql-startup-login.html?logout=1')
-    // #endif
-    // #ifdef APP-PLUS
+    // 三端统一：退出回原生启动登录页（logout=1 跳过启动动画，直接展示登录表单）
     ;(uni as any).reLaunch({ url: '/pages/login/login?logout=1', noTransition: true })
-    // #endif
-    // #ifndef H5
-    // #ifndef APP-PLUS
-    ;(uni as any).reLaunch({ url: '/pages/login/login', noTransition: true })
-    // #endif
-    // #endif
   }
 
   return {

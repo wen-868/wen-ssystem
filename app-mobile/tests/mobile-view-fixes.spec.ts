@@ -55,12 +55,13 @@ describe('真机 UI 修复回归门', () => {
     expect(page).toMatch(/\.rt-in\s*\{[\s\S]*?background:\s*\$uni-bg-color-page;/)
   })
 
-  it('真机启动页走自定义 HTML，原生启动界面手动关闭，更新包复制为 .wgt 后安装', () => {
+  it('原生启动登录页为 uni-app 壳层（3800ms 启动/logout=1 跳过/原生启动界面手动关闭），更新包复制为 .wgt 后安装', () => {
     const login = read('../src/pages/login/login.vue')
-    expect(login).toContain('appStartupUrl.value = `/static/zxql-startup-login.html?app=1')
+    expect(login).toContain('SPLASH_MS = 3800')
     expect(login).toContain('closeSplashscreen')
     expect(login).toContain('onReady(')
-    expect(login).toContain('if (userStore.isLoggedIn && !logout)')
+    expect(login).toContain("logoutMode = hasParam('logout')")
+    expect(login).not.toContain('zxql-startup-login.html')
     const update = read('../src/utils/update.ts')
     expect(update).toContain('function prepareWgtInstallPath')
     expect(update).toContain('zhixiang-update-${Date.now()}.wgt')

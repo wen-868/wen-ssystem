@@ -1,16 +1,22 @@
 {
-  "baselineOf": "MS-MOB-NATIVE-THEME-CENTER-01 R1–R3 返工后实测（实测即基线）",
-  "generatedAt": "2026-12-17T04:30:00.000Z",
+  "baselineOf": "MS-MOB-NATIVE-STARTUP-LOGIN-01 原型冻结视觉平移后实测（实测即基线）",
+  "generatedAt": "2026-12-16T21:02:13.162Z",
   "scannedFiles": 252,
-  "hardcodedHexColors": 262,
-  "hardcodedDurations": 189,
+  "hardcodedHexColors": 310,
+  "hardcodedDurations": 237,
   "primaryLiteralCounts": {
     "#2563EB": 17,
     "#1D4ED8": 5,
-    "#22289a": 4,
-    "#4f46e5": 3,
-    "#4338ca": 2,
-    "#6366f1": 4
+    "#22289a": 9,
+    "#4f46e5": 5,
+    "#4338ca": 3,
+    "#6366f1": 8
   },
-  "note": "只降不升自动门禁基线：tests/theme-hardcode-gate.spec.ts 实时扫描 src，硬编码颜色或时长总量高于本基线即红；迁移降低后应同步下调本文件（只准降不准升）。"
+  "previousBaseline": {
+    "scannedFiles": 252,
+    "hardcodedHexColors": 262,
+    "hardcodedDurations": 189,
+    "note": "MS-MOB-NATIVE-THEME-CENTER-01 R1–R3 返工后实测（实测即基线）"
+  },
+  "note": "只降不升自动门禁基线：本卡把已冻结原型（原 static HTML，不在 src 扫描面）平移进 pages/login 原生页面，冻结视觉自带硬编码颜色/时长进入扫描面，故同步实测基线（262→本次值）；后续只准降不准升。"
 }

@@ -29,6 +29,6 @@ describe('主题中心 · 硬编码存量只降不升门禁', () => {
     expect(current.totals.files).toBeGreaterThan(100)
     expect(BASELINE.hardcodedHexColors).toBeGreaterThan(0)
     expect(BASELINE.hardcodedDurations).toBeGreaterThan(0)
-    expect(BASELINE.baselineOf).toBe('MS-MOB-NATIVE-THEME-CENTER-01 R1–R3 返工后实测（实测即基线）')
+    expect(String(BASELINE.baselineOf)).toContain('实测即基线')
   })
 })

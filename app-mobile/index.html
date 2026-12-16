@@ -15,27 +15,8 @@
   </head>
   <body>
     <script>
-      // 启动页统一：无登录态时先进入原型启动登录页，避免旧登录页闪屏与无谓的应用初始化
-      (function () {
-        try {
-          var tok = "";
-          var legacy = localStorage.getItem("merchant_token");
-          if (legacy) {
-            try { tok = JSON.parse(legacy); } catch (e) { tok = legacy; }
-          }
-          if (!tok) {
-            var raw = localStorage.getItem("enc_merchant_token");
-            if (raw && raw.indexOf("b64:") === 0) {
-              try { tok = JSON.parse(atob(raw.slice(4))); } catch (e) { tok = ""; }
-            }
-          }
-          if (tok) return;
-          if (location.pathname.indexOf("zxql-startup-login") > -1) return;
-          // 客户分享单据落地页允许匿名访问
-          if ((location.hash || "").indexOf("pages/sales/share-preview") > -1) return;
-          location.replace("/static/zxql-startup-login.html");
-        } catch (e) {}
-      })();
+      // 记录初始 hash：uni-app 路由启动可能先归一化 hash，公开分享页需据此保持匿名直达
+      window.__ZX_INITIAL_HASH__ = window.location.hash || "";
     </script>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>

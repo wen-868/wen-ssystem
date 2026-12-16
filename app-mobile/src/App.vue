@@ -17,7 +17,9 @@ function isPublicShareRoute(): boolean {
   let publicShare = false
   // #ifdef H5
   try {
-    publicShare = /pages\/sales\/share-preview(?:[?#]|$)/.test(window.location.hash || '')
+    const initialHash = (window as any).__ZX_INITIAL_HASH__ || ''
+    const hash = `${window.location.hash || ''} ${initialHash}`
+    publicShare = /pages\/sales\/share-preview(?:[?#\s]|$)/.test(hash)
   } catch {
     publicShare = false
   }
@@ -75,15 +77,8 @@ onLaunch(() => {
   if (!token) {
     // 客户分享落地页允许匿名访问，不能把客户送到商家登录页
     if (publicShare) return
-    // #ifdef H5
-    // H5 端统一使用原型启动登录页（成品稿：启动动画 + 自动登录 + 注册）
-    // 直接替换为静态页，避免旧登录页一闪而过
-    window.location.replace('/static/zxql-startup-login.html')
-    // #endif
-    // #ifndef H5
-    // App / 小程序未登录时跳转原生登录页
+    // 三端统一：未登录进入原生启动登录页（uni-app Vue 页面，非静态 HTML）
     uni.reLaunch({ url: '/pages/login/login' })
-    // #endif
     return
   }
   if (publicShare) return

@@ -509,6 +509,6 @@ describe('QODER-29 MO-26 · 源码不含明文凭据日志（静态兜底，配�
     // 真实代码里绝不允许出现 console.*(... password=%s ... loginForm.password) 的明文取值形态
     expect(codeLines).not.toMatch(/console\.\w+\([^)]*\bpassword\s*=\s*%s[^)]*\.password\s*\)/i)
     // 反面对照（非空断言证明）：允许的长度脱敏形态确实存在于代码行
-    expect(codeLines).toMatch(/passwordLen=%d[^)]*\.password\.length/)
+    expect(codeLines).toMatch(/accountLen=%d[^)]*DEMO_ACCOUNT\.length[^)]*DEMO_PASSWORD\.length/)
   })
 })

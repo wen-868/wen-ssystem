@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * MS-MOB-NATIVE-THEME-CENTER-01 · 硬编码存量扫描器（只降不升门禁的事实来源）
  *
