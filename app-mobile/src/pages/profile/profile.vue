@@ -1,130 +1,137 @@
 <template>
-  <scroll-view class="profile-page" scroll-y>
-    <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
-    <page-header title="我的" :show-back="false" />
-    <!-- 账号卡：整卡可点，进入账号设置 -->
-    <view class="prof-card prof-card--account" @tap="openAccountSettings">
-      <view class="prof-account-body">
-        <view class="prof-avatar">
-          <image v-if="userStore.user?.avatar" class="avatar-img" :src="userStore.user.avatar" mode="aspectFill" />
-          <view v-else class="avatar-placeholder">
-            <text class="avatar-text">{{ initialChar }}</text>
-          </view>
+    <scroll-view class="profile-page" scroll-y>
+        <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
+        <page-header title="我的" :show-back="false" />
+        <view class="prof-state" v-if="profileLoading">
+            <text class="prof-state-text">加载中…</text>
         </view>
-        <view class="prof-info">
-          <text class="prof-name">{{ accountLineName }}</text>
-          <text class="prof-store">{{ accountLineSub }}</text>
+        <view class="prof-state prof-state--error" v-else-if="profileLoadError">
+            <text class="prof-state-text">{{ profileErrorText }}</text>
+            <text class="prof-state-retry" @tap="retryProfile">重试</text>
         </view>
-        <view class="prof-status" :class="{ 'prof-status--closed': !isOpenNow }">
-          <text class="prof-status-dot"></text>
-          <text class="prof-status-text">{{ businessStatusText }}</text>
+        <!-- 账号卡：整卡可点，进入账号设置 -->
+        <view class="prof-card prof-card--account" @tap="openAccountSettings">
+            <view class="prof-account-body">
+                <view class="prof-avatar">
+                    <image v-if="userStore.user?.avatar" class="avatar-img" :src="userStore.user.avatar" mode="aspectFill" />
+                    <view v-else class="avatar-placeholder">
+                        <text class="avatar-text">{{ initialChar }}</text>
+                    </view>
+                </view>
+                <view class="prof-info">
+                    <text class="prof-name">{{ accountLineName }}</text>
+                    <text class="prof-store">{{ accountLineSub }}</text>
+                </view>
+                <view class="prof-status" :class="{ 'prof-status--closed': !isOpenNow }">
+                    <text class="prof-status-dot"></text>
+                    <text class="prof-status-text">{{ businessStatusText }}</text>
+                </view>
+            </view>
         </view>
-      </view>
-    </view>
 
-    <!-- 快捷入口 -->
-    <view class="prof-shortcuts">
-      <view class="prof-sc-item" v-for="item in shortcuts" :key="item.label" @tap="goto(item.path)">
-        <view class="ps-ico" :style="{ background: item.bg }">
-          <image v-if="item.icon.startsWith('/static')" class="ps-ico-img" :src="item.icon" mode="aspectFit" />
-          <text v-else class="ps-ico-text">{{ item.icon }}</text>
+        <!-- 快捷入口 -->
+        <view class="prof-shortcuts">
+            <view class="prof-sc-item" v-for="item in shortcuts" :key="item.label" @tap="goto(item.path)">
+                <view class="ps-ico" :style="{ background: item.bg }">
+                    <image v-if="item.icon.startsWith('/static')" class="ps-ico-img" :src="item.icon" mode="aspectFit" />
+                    <text v-else class="ps-ico-text">{{ item.icon }}</text>
+                </view>
+                <text class="ps-label">{{ item.label }}</text>
+            </view>
         </view>
-        <text class="ps-label">{{ item.label }}</text>
-      </view>
-    </view>
 
-    <!-- 门店管理 -->
-    <view class="prof-section">
-      <text class="prof-section-title">门店管理</text>
-      <view class="prof-list">
-        <view class="list-item" @tap="navigateTo('/pages-sub/admin/stores/stores')">
-          <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-store.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">企业信息</text>
-          </view>
-          <text class="li-arrow">›</text>
+        <!-- 门店管理 -->
+        <view class="prof-section">
+            <text class="prof-section-title">门店管理</text>
+            <view class="prof-list">
+                <view class="list-item" @tap="navigateTo('/pages-sub/admin/stores/stores')">
+                    <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-store.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">企业信息</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <!-- S3-230 入口权限门：员工管理写调用面（POST/PUT /api/admin/staff*），码 system:user:create|edit -->
+                <view class="list-item" v-if="canEntry('staff-entry')" @tap="navigateTo('/pages-sub/admin/admin/employees')">
+                    <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-staff.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">员工管理</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <!-- S3-230 入口权限门：岗位管理写调用面（/api/admin/system/roles*），码 system:role:create|edit -->
+                <view class="list-item" v-if="canEntry('role-entry')" @tap="navigateTo('/pages-sub/admin/roles/roles')">
+                    <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-staff.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">岗位管理</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <view class="list-item" @tap="showBusinessHours">
+                    <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-clock.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">营业时间</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+            </view>
         </view>
-        <!-- S3-230 入口权限门：员工管理写调用面（POST/PUT /api/admin/staff*），码 system:user:create|edit -->
-        <view class="list-item" v-if="canEntry('staff-entry')" @tap="navigateTo('/pages-sub/admin/admin/employees')">
-          <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-staff.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">员工管理</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-        <!-- S3-230 入口权限门：岗位管理写调用面（/api/admin/system/roles*），码 system:role:create|edit -->
-        <view class="list-item" v-if="canEntry('role-entry')" @tap="navigateTo('/pages-sub/admin/roles/roles')">
-          <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-staff.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">岗位管理</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-        <view class="list-item" @tap="showBusinessHours">
-          <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-clock.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">营业时间</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-      </view>
-    </view>
 
-    <!-- 系统 -->
-    <view class="prof-section">
-      <text class="prof-section-title">系统</text>
-      <view class="prof-list">
-        <view class="list-item" @tap="navigateTo('/pages-sub/admin/settings/settings')">
-          <view class="li-ico li-ico--blue"><image class="li-ico-img" src="/static/icons/prf-setting.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">系统设置</text>
-          </view>
-          <text class="li-arrow">›</text>
+        <!-- 系统 -->
+        <view class="prof-section">
+            <text class="prof-section-title">系统</text>
+            <view class="prof-list">
+                <view class="list-item" @tap="navigateTo('/pages-sub/admin/settings/settings')">
+                    <view class="li-ico li-ico--blue"><image class="li-ico-img" src="/static/icons/prf-setting.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">系统设置</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <view class="list-item" @tap="navigateTo('/pages/notifications/notifications')">
+                    <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-consume.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">消息推送</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <view class="list-item" @tap="showCustomerService">
+                    <view class="li-ico li-ico--blue"><image class="li-ico-img" src="/static/icons/prf-service.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">客服帮助</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <view class="list-item" @tap="openAiSettings">
+                    <view class="li-ico li-ico--ai"><text class="li-ico-text ai">AI</text></view>
+                    <view class="li-body">
+                        <text class="li-title">AI 设置</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+                <view class="list-item" @tap="showAbout">
+                    <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-close.svg" mode="aspectFit" /></view>
+                    <view class="li-body">
+                        <text class="li-title">关于</text>
+                    </view>
+                    <text class="li-arrow">›</text>
+                </view>
+            </view>
         </view>
-        <view class="list-item" @tap="navigateTo('/pages/notifications/notifications')">
-          <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-consume.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">消息推送</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-        <view class="list-item" @tap="showCustomerService">
-          <view class="li-ico li-ico--blue"><image class="li-ico-img" src="/static/icons/prf-service.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">客服帮助</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-        <view class="list-item" @tap="openAiSettings">
-          <view class="li-ico li-ico--ai"><text class="li-ico-text ai">AI</text></view>
-          <view class="li-body">
-            <text class="li-title">AI 设置</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-        <view class="list-item" @tap="showAbout">
-          <view class="li-ico li-ico--dark"><image class="li-ico-img" src="/static/icons/prf-close.svg" mode="aspectFit" /></view>
-          <view class="li-body">
-            <text class="li-title">关于</text>
-          </view>
-          <text class="li-arrow">›</text>
-        </view>
-      </view>
-    </view>
 
-    <!-- 退出登录：行内二次确认，不弹系统确认框 -->
-    <view class="logout-section">
-      <view class="logout-btn" @tap="handleLogout">
-        <text class="logout-text">{{ logoutConfirmVisible ? '确认退出' : '退出登录' }}</text>
-      </view>
-      <view v-if="logoutConfirmVisible" class="logout-confirm" @tap.stop>
-        <text class="logout-confirm-text">将同时清除本机记住的账号密码，下次需重新输入。再点一次确认退出。</text>
-      </view>
-    </view>
+        <!-- 退出登录：行内二次确认，不弹系统确认框 -->
+        <view class="logout-section">
+            <view class="logout-btn" @tap="handleLogout">
+                <text class="logout-text">{{ logoutConfirmVisible ? '确认退出' : '退出登录' }}</text>
+            </view>
+            <view v-if="logoutConfirmVisible" class="logout-confirm" @tap.stop>
+                <text class="logout-confirm-text">将同时清除本机记住的账号密码，下次需重新输入。再点一次确认退出。</text>
+            </view>
+        </view>
 
-    <view class="safe-bottom"></view>
-    <app-tab-bar :current="'profile'" />
-  </scroll-view>
+        <view class="safe-bottom"></view>
+        <app-tab-bar :current="'profile'" />
+    </scroll-view>
 </template>
 
 <script setup lang="ts">
@@ -208,6 +215,17 @@ const shortcuts = computed<ProfileShortcut[]>(() =>
 
 /** 真实数据：门店营业时间 / 租户联系方式 / 应用版本 */
 const businessHours = ref('')
+const profileLoading = ref(false)
+const profileLoadError = ref('')
+const profileErrorText = computed(() => {
+  const msg = String(profileLoadError.value || '')
+  if (/403|无权限|权限不足/i.test(msg)) return '无权限读取门店信息，请联系管理员授权'
+  if (/超时|timeout/i.test(msg)) return '门店信息加载超时，请重试'
+  return msg || '门店信息加载失败，请重试'
+})
+function retryProfile() {
+  void loadProfileExtras()
+}
 
 /** 解析营业时间文本 → [开始分钟数, 结束分钟数]；兼容 09:00-22:00 / 9:00~22:00 / 09:00 至 22:00 */
 function parseBusinessHours(text: string): [number, number] | null {
@@ -233,15 +251,22 @@ const businessStatusText = computed(() => {
   return isOpenNow.value ? '营业中' : '休息中'
 })
 async function loadProfileExtras() {
+  profileLoading.value = true
+  profileLoadError.value = ''
+  let firstErr = ''
   try {
     const [config, tenant] = await Promise.all([
-      retailShopApi.get().catch(() => null),
-      sysConfigApi.getTenantInfo().catch(() => null),
+      retailShopApi.get().catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
+      sysConfigApi.getTenantInfo().catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
     ])
     businessHours.value = config?.businessHours || ''
     companyName.value = tenant?.companyName || tenant?.companyShortName || ''
-  } catch {
+    if (firstErr) profileLoadError.value = firstErr
+  } catch (err) {
     businessHours.value = ''
+    profileLoadError.value = (err as Error)?.message || '门店信息加载失败，请重试'
+  } finally {
+    profileLoading.value = false
   }
 }
 
@@ -310,6 +335,32 @@ onShow(() => {
 }
 
 /* 账号管理卡（原稿用户卡升级：标题 + 账号信息 + 设置入口） */
+.prof-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $uni-spacing-sm;
+  margin: 0 $uni-spacing-base 16rpx;
+  padding: 16rpx 24rpx;
+  background: $uni-bg-color;
+  border: 1rpx solid $zx-black-30;
+  border-radius: $uni-border-radius-base;
+}
+
+.prof-state-text {
+  flex: 1;
+  font-size: $zx-font-caption;
+  color: $uni-text-color-grey;
+  line-height: 1.4;
+}
+
+.prof-state-retry {
+  flex-shrink: 0;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-color-primary;
+}
+
 .prof-card {
   margin: $uni-spacing-base $uni-spacing-base 0;
   background: $uni-bg-color;

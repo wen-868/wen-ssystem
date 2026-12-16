@@ -1,258 +1,264 @@
 <template>
-  <scroll-view
-    class="home-page"
-    :scroll-y="!isSorting"
-    :refresher-enabled="!isSorting"
-    :refresher-triggered="refresherTriggered"
-    @refresherrefresh="onRefresh"
-    @touchmove="onPageTouchMove"
-  >
-    <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
-    <page-header title="首页" :show-back="false" />
-    <!-- 搜索栏（扫码/消息两入口，40px 热区） -->
-    <view class="search-bar" @tap="navigateTo('/pages/products/products')">
-      <image class="search-bar-icon" src="/static/icons/sc-search.svg" mode="aspectFit" />
-      <text class="search-bar-placeholder">搜索商品/订单/客户</text>
-      <view class="search-actions">
-        <view class="icon-btn" @tap.stop="onScan">
-          <image class="icon-btn-img" src="/static/icons/hd-scan.svg" mode="aspectFit" />
-        </view>
-        <view class="icon-btn" @tap.stop="navigateTo('/pages/notifications/notifications')">
-          <image class="icon-btn-img" src="/static/icons/hd-bell.svg" mode="aspectFit" />
-          <view class="icon-btn-dot" v-if="unreadCount > 0"></view>
-        </view>
-      </view>
-    </view>
-
-    <view class="home-sections">
-    <!-- 数据卡（今日营业额 / 今日订单 + 环比） -->
-    <view
-      class="home-data"
-      :class="{ 'home-card--dragging': isDragging('data') }"
-      :style="{ order: cardOrder('data') }"
-      data-card-key="data"
-      @touchstart="onCardTouchStart('data', $event)"
-      @mousedown="onCardMouseDown('data', $event)"
-      @touchmove="onCardTouchMove($event)"
-      @touchend="onCardTouchEnd"
-      @touchcancel="onCardTouchEnd"
+    <scroll-view
+        class="home-page"
+        :scroll-y="!isSorting"
+        :refresher-enabled="!isSorting"
+        :refresher-triggered="refresherTriggered"
+        @refresherrefresh="onRefresh"
+        @touchmove="onPageTouchMove"
     >
-      <view class="home-data-top">
-        <view class="home-data-item home-data-item--main">
-          <text class="home-data-label">今日营业额</text>
-          <animated-number class="home-data-val" :value="stats.todaySales" prefix="¥" />
-          <view class="home-data-trend up">
-            <text class="trend-arrow">▲</text>
-            <text class="trend-text">{{ stats.todaySales > 0 ? '实时' : '—' }}</text>
-          </view>
+        <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
+        <page-header title="首页" :show-back="false" />
+        <view class="home-state" v-if="homeLoading">
+            <text class="home-state-text">加载中…</text>
         </view>
-        <view class="home-data-item home-data-item--sub">
-          <text class="home-data-label">今日订单</text>
-          <animated-number class="home-data-val" :value="stats.todayOrders" />
-          <view class="home-data-trend up">
-            <text class="trend-arrow">▲</text>
-            <text class="trend-text">{{ stats.todayOrders }}单</text>
-          </view>
+        <view class="home-state home-state--error" v-else-if="homeLoadError">
+            <text class="home-state-text">{{ homeErrorText }}</text>
+            <text class="home-state-retry" @tap="retryHome">重试</text>
         </view>
-      </view>
-      <view class="home-data-div"></view>
-      <view class="home-data-bot">
-        <view class="db-item">
-          <text class="db-label">本月营业额</text>
-          <animated-number class="db-val" :value="stats.monthSales" prefix="¥" compact />
-        </view>
-        <view class="db-item">
-          <text class="db-label">本月订单</text>
-          <animated-number class="db-val" :value="stats.monthOrders" />
-        </view>
-        <view class="db-item">
-          <text class="db-label">本月毛利</text>
-          <animated-number class="db-val" :value="stats.monthProfit" prefix="¥" compact />
-        </view>
-      </view>
-    </view>
-
-    <!-- 订单进度四宫格（原稿：四色 tint 卡片，无查看全部） -->
-    <view
-      class="home-progress"
-      :class="{ 'home-card--dragging': isDragging('progress') }"
-      :style="{ order: cardOrder('progress') }"
-      data-card-key="progress"
-      @touchstart="onCardTouchStart('progress', $event)"
-      @mousedown="onCardMouseDown('progress', $event)"
-      @touchmove="onCardTouchMove($event)"
-      @touchend="onCardTouchEnd"
-      @touchcancel="onCardTouchEnd"
-    >
-      <view class="section-head">
-        <view class="section-title-wrap">
-          <view class="title-bar-line"></view>
-          <text class="section-title">订单进度</text>
-        </view>
-        <text class="hp-unfinished-more" @tap="navigateTo('/pages/orders/orders')">查看全部 ›</text>
-      </view>
-      <view class="hp-row">
-        <view class="hp-item hp-item--warning" @tap="navigateTo('/pages/orders/orders')">
-          <text class="hp-num">{{ stats.pendingDelivery }}</text>
-          <text class="hp-label">待配送</text>
-        </view>
-        <view class="hp-item hp-item--primary" @tap="navigateTo('/pages/orders/orders')">
-          <text class="hp-num">{{ stats.pendingPickup }}</text>
-          <text class="hp-label">待取货</text>
-        </view>
-        <view class="hp-item hp-item--purple" @tap="navigateTo('/pages/orders/orders')">
-          <text class="hp-num">{{ stats.pendingPayment }}</text>
-          <text class="hp-label">待收款</text>
-        </view>
-        <view class="hp-item hp-item--success" @tap="navigateTo('/pages/orders/orders')">
-          <text class="hp-num">{{ stats.completedToday }}</text>
-          <text class="hp-label">已完成</text>
-        </view>
-      </view>
-      <view class="hp-unfinished">
-        <view class="ho-empty" v-if="recentOrders.length === 0">
-          <text class="ho-empty-text">暂无未完成订单</text>
-          <text class="ho-empty-link" @tap="navigateTo('/pages/orders/orders')">去单据管理 ›</text>
-        </view>
-        <view class="ho-list">
-          <view class="ho-card" v-for="order in recentOrders" :key="order.orderNo" @tap="navigateTo(order.actionPath)">
-            <view class="ho-card-head">
-              <view class="ho-info">
-                <view class="ho-name">
-                  {{ order.customerName }}
-                  <text class="ho-channel">{{ order.channel }}</text>
+        <!-- 搜索栏（扫码/消息两入口，40px 热区） -->
+        <view class="search-bar" @tap="navigateTo('/pages/products/products')">
+            <image class="search-bar-icon" src="/static/icons/sc-search.svg" mode="aspectFit" />
+            <text class="search-bar-placeholder">搜索商品/订单/客户</text>
+            <view class="search-actions">
+                <view class="icon-btn" @tap.stop="onScan">
+                    <image class="icon-btn-img" src="/static/icons/hd-scan.svg" mode="aspectFit" />
                 </view>
-                <view class="ho-meta">{{ order.orderNo }} · {{ order.time }}</view>
-              </view>
-              <view class="ho-summary">
-                <text class="ho-summary-amount">¥{{ formatFull(order.amount) }}</text>
-                <text class="ho-summary-goods">货 {{ order.goodsText }}</text>
-              </view>
-            </view>
-            <view class="ho-progress-row">
-              <view class="ho-steps">
-                <view
-                  class="ho-step"
-                  v-for="(step, idx) in order.steps"
-                  :key="step"
-                  :class="{ 'ho-step--done': idx < order.stage, 'ho-step--current': idx === order.stage }"
-                >
-                  <view
-                    class="ho-step-dot"
-                    :class="{ 'ho-step-dot--done': idx < order.stage, 'ho-step-dot--current': idx === order.stage }"
-                  >
-                    <check-icon v-if="idx < order.stage" class="ho-step-check" />
-                  </view>
-                  <text class="ho-step-label">{{ step }}</text>
+                <view class="icon-btn" @tap.stop="navigateTo('/pages/notifications/notifications')">
+                    <image class="icon-btn-img" src="/static/icons/hd-bell.svg" mode="aspectFit" />
+                    <view class="icon-btn-dot" v-if="unreadCount > 0"></view>
                 </view>
-              </view>
-              <view class="ho-process-btn" @tap.stop="navigateTo(order.actionPath)">去处理 ›</view>
             </view>
-          </view>
         </view>
-      </view>
-    </view>
 
-    <!-- 今日待办（原稿：色点 + 计数行，真实数据：订单状态 + 库存预警） -->
-    <view
-      class="home-todos"
-      :class="{ 'home-card--dragging': isDragging('todos') }"
-      :style="{ order: cardOrder('todos') }"
-      data-card-key="todos"
-      @touchstart="onCardTouchStart('todos', $event)"
-      @mousedown="onCardMouseDown('todos', $event)"
-      @touchmove="onCardTouchMove($event)"
-      @touchend="onCardTouchEnd"
-      @touchcancel="onCardTouchEnd"
-    >
-      <view class="section-head">
-        <view class="section-title-wrap">
-          <view class="title-bar-line"></view>
-          <text class="section-title">今日待办</text>
+        <view class="home-sections">
+            <!-- 数据卡（今日营业额 / 今日订单 + 环比） -->
+            <view
+                class="home-data"
+                :class="{ 'home-card--dragging': isDragging('data') }"
+                :style="{ order: cardOrder('data') }"
+                data-card-key="data"
+                @touchstart="onCardTouchStart('data', $event)"
+                @mousedown="onCardMouseDown('data', $event)"
+                @touchmove="onCardTouchMove($event)"
+                @touchend="onCardTouchEnd"
+                @touchcancel="onCardTouchEnd"
+            >
+                <view class="home-data-top">
+                    <view class="home-data-item home-data-item--main">
+                        <text class="home-data-label">今日营业额</text>
+                        <animated-number class="home-data-val" :value="stats.todaySales" prefix="¥" />
+                        <view class="home-data-trend up">
+                            <text class="trend-arrow">▲</text>
+                            <text class="trend-text">{{ stats.todaySales > 0 ? '实时' : '—' }}</text>
+                        </view>
+                    </view>
+                    <view class="home-data-item home-data-item--sub">
+                        <text class="home-data-label">今日订单</text>
+                        <animated-number class="home-data-val" :value="stats.todayOrders" />
+                        <view class="home-data-trend up">
+                            <text class="trend-arrow">▲</text>
+                            <text class="trend-text">{{ stats.todayOrders }}单</text>
+                        </view>
+                    </view>
+                </view>
+                <view class="home-data-div"></view>
+                <view class="home-data-bot">
+                    <view class="db-item">
+                        <text class="db-label">本月营业额</text>
+                        <animated-number class="db-val" :value="stats.monthSales" prefix="¥" compact />
+                    </view>
+                    <view class="db-item">
+                        <text class="db-label">本月订单</text>
+                        <animated-number class="db-val" :value="stats.monthOrders" />
+                    </view>
+                    <view class="db-item">
+                        <text class="db-label">本月毛利</text>
+                        <animated-number class="db-val" :value="stats.monthProfit" prefix="¥" compact />
+                    </view>
+                </view>
+            </view>
+
+            <!-- 订单进度四宫格（原稿：四色 tint 卡片，无查看全部） -->
+            <view
+                class="home-progress"
+                :class="{ 'home-card--dragging': isDragging('progress') }"
+                :style="{ order: cardOrder('progress') }"
+                data-card-key="progress"
+                @touchstart="onCardTouchStart('progress', $event)"
+                @mousedown="onCardMouseDown('progress', $event)"
+                @touchmove="onCardTouchMove($event)"
+                @touchend="onCardTouchEnd"
+                @touchcancel="onCardTouchEnd"
+            >
+                <view class="section-head">
+                    <view class="section-title-wrap">
+                        <view class="title-bar-line"></view>
+                        <text class="section-title">订单进度</text>
+                    </view>
+                    <text class="hp-unfinished-more" @tap="navigateTo('/pages/orders/orders')">查看全部 ›</text>
+                </view>
+                <view class="hp-row">
+                    <view class="hp-item hp-item--warning" @tap="navigateTo('/pages/orders/orders')">
+                        <text class="hp-num">{{ stats.pendingDelivery }}</text>
+                        <text class="hp-label">待配送</text>
+                    </view>
+                    <view class="hp-item hp-item--primary" @tap="navigateTo('/pages/orders/orders')">
+                        <text class="hp-num">{{ stats.pendingPickup }}</text>
+                        <text class="hp-label">待取货</text>
+                    </view>
+                    <view class="hp-item hp-item--purple" @tap="navigateTo('/pages/orders/orders')">
+                        <text class="hp-num">{{ stats.pendingPayment }}</text>
+                        <text class="hp-label">待收款</text>
+                    </view>
+                    <view class="hp-item hp-item--success" @tap="navigateTo('/pages/orders/orders')">
+                        <text class="hp-num">{{ stats.completedToday }}</text>
+                        <text class="hp-label">已完成</text>
+                    </view>
+                </view>
+                <view class="hp-unfinished">
+                    <view class="ho-empty" v-if="recentOrders.length === 0">
+                        <text class="ho-empty-text">暂无未完成订单</text>
+                        <text class="ho-empty-link" @tap="navigateTo('/pages/orders/orders')">去单据管理 ›</text>
+                    </view>
+                    <view class="ho-list">
+                        <view class="ho-card" v-for="order in recentOrders" :key="order.orderNo" @tap="navigateTo(order.actionPath)">
+                            <view class="ho-card-head">
+                                <view class="ho-info">
+                                    <view class="ho-name">
+                                        {{ order.customerName }}
+                                        <text class="ho-channel">{{ order.channel }}</text>
+                                    </view>
+                                    <view class="ho-meta">{{ order.orderNo }} · {{ order.time }}</view>
+                                </view>
+                                <view class="ho-summary">
+                                    <text class="ho-summary-amount">¥{{ formatFull(order.amount) }}</text>
+                                    <text class="ho-summary-goods">货 {{ order.goodsText }}</text>
+                                </view>
+                            </view>
+                            <view class="ho-progress-row">
+                                <view class="ho-steps">
+                                    <view
+                                        class="ho-step"
+                                        v-for="(step, idx) in order.steps"
+                                        :key="step"
+                                        :class="{ 'ho-step--done': idx < order.stage, 'ho-step--current': idx === order.stage }"
+                                    >
+                                        <view
+                                            class="ho-step-dot"
+                                            :class="{ 'ho-step-dot--done': idx < order.stage, 'ho-step-dot--current': idx === order.stage }"
+                                        >
+                                            <check-icon v-if="idx < order.stage" class="ho-step-check" />
+                                        </view>
+                                        <text class="ho-step-label">{{ step }}</text>
+                                    </view>
+                                </view>
+                                <view class="ho-process-btn" @tap.stop="navigateTo(order.actionPath)">去处理 ›</view>
+                            </view>
+                        </view>
+                    </view>
+                </view>
+            </view>
+
+            <!-- 今日待办（原稿：色点 + 计数行，真实数据：订单状态 + 库存预警） -->
+            <view
+                class="home-todos"
+                :class="{ 'home-card--dragging': isDragging('todos') }"
+                :style="{ order: cardOrder('todos') }"
+                data-card-key="todos"
+                @touchstart="onCardTouchStart('todos', $event)"
+                @mousedown="onCardMouseDown('todos', $event)"
+                @touchmove="onCardTouchMove($event)"
+                @touchend="onCardTouchEnd"
+                @touchcancel="onCardTouchEnd"
+            >
+                <view class="section-head">
+                    <view class="section-title-wrap">
+                        <view class="title-bar-line"></view>
+                        <text class="section-title">今日待办</text>
+                    </view>
+                    <text class="todo-count">{{ todoTotal }}项需处理</text>
+                </view>
+                <view class="todo-list" v-if="todoCards.length > 0">
+                    <view
+                        class="todo-row"
+                        v-for="card in visibleTodoCards"
+                        :key="card.key"
+                        @tap="openTodo(card)"
+                    >
+                        <view class="todo-dot" :style="{ background: card.color }"></view>
+                        <view class="todo-row-info">
+                            <text class="todo-row-title">{{ card.title }}</text>
+                            <text class="todo-row-desc">{{ card.desc }}</text>
+                        </view>
+                        <text class="todo-card-badge" :style="{ color: card.color, background: card.soft }">{{ card.badge }}</text>
+                    </view>
+                </view>
+                <view class="todo-empty" v-else>
+                    <text class="todo-empty-text">今日暂无待办事项</text>
+                </view>
+                <view class="todo-more" v-if="todoCards.length > visibleTodoCards.length" @tap="openAllTodos">
+                    查看剩余 {{ todoCards.length - visibleTodoCards.length }} 项待办 ›
+                </view>
+            </view>
+
+            <!-- 7 日趋势 -->
+            <view
+                class="home-chart"
+                :class="{ 'home-card--dragging': isDragging('chart') }"
+                :style="{ order: cardOrder('chart') }"
+                data-card-key="chart"
+                @touchstart="onCardTouchStart('chart', $event)"
+                @mousedown="onCardMouseDown('chart', $event)"
+                @touchmove="onCardTouchMove($event)"
+                @touchend="onCardTouchEnd"
+                @touchcancel="onCardTouchEnd"
+            >
+                <view class="section-head">
+                    <view class="section-title-wrap">
+                        <view class="title-bar-line"></view>
+                        <text class="section-title">7日趋势</text>
+                    </view>
+                    <text class="chart-daily" v-if="trendList.length > 0">日均 ¥{{ formatFull(averageDaily) }}</text>
+                </view>
+                <view class="chart-wrap" v-if="trendList.length > 0">
+                    <!-- 原稿 drawChart：平滑贝塞尔折线 + 渐变面积 + 三条网格线 + 均值虚线 + 末点脉冲 -->
+                    <!-- #ifdef H5 -->
+                    <svg class="chart-svg" viewBox="0 0 340 140" preserveAspectRatio="none">
+                        <defs>
+                            <linearGradient id="chartArea" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" :stop-color="COLOR_PRIMARY" stop-opacity="0.15" />
+                                <stop offset="50%" :stop-color="COLOR_PRIMARY" stop-opacity="0.05" />
+                                <stop offset="100%" :stop-color="COLOR_PRIMARY" stop-opacity="0" />
+                            </linearGradient>
+                        </defs>
+                        <line v-for="(gy, i) in chartMeta.gridYs" :key="'g' + i" x1="10" :y1="gy" x2="330" :y2="gy" :stroke="COLOR_BLACK_03" stroke-width="1" />
+                        <line x1="10" :y1="chartMeta.avgY" x2="330" :y2="chartMeta.avgY" :stroke="COLOR_PRIMARY" stroke-width="0.8" stroke-dasharray="4,4" opacity="0.15" />
+                        <text :x="330" :y="chartMeta.avgY - 5" text-anchor="end" font-size="11" font-weight="600" :fill="COLOR_PRIMARY" opacity="0.55">均 {{ formatCn(averageDaily) }}</text>
+                        <path :d="chartMeta.area" fill="url(#chartArea)" />
+                        <path :d="chartMeta.line" fill="none" :stroke="COLOR_PRIMARY" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                        <circle v-for="(p, i) in chartMeta.dots" :key="'d' + i" :cx="p.x" :cy="p.y" :r="p.r" :fill="COLOR_WHITE" :stroke="COLOR_PRIMARY" stroke-width="2" />
+                        <circle :cx="chartMeta.lastDot.x" :cy="chartMeta.lastDot.y" r="10" :fill="COLOR_PRIMARY" opacity="0.06" class="chart-pulse" />
+                        <text :x="chartMeta.lastDot.x" :y="chartMeta.lastDot.y - 12" text-anchor="middle" :fill="COLOR_PRIMARY" font-size="10" font-weight="700">{{ formatCn(chartMeta.lastVal) }}</text>
+                    </svg>
+                    <!-- #endif -->
+                    <!-- #ifndef H5 -->
+                    <!-- App/小程序端模板不支持内联 SVG，用 canvas 2d 绘制同款趋势图 -->
+                    <canvas id="trendCanvas" type="2d" class="chart-canvas"></canvas>
+                    <!-- #endif -->
+                </view>
+                <view class="chart-labels" v-if="trendList.length > 0">
+                    <text class="chart-label" v-for="item in trendList" :key="item.date">{{ item.date }}</text>
+                </view>
+                <view class="chart-empty" v-else>
+                    <text class="chart-empty-text">暂无趋势数据</text>
+                </view>
+            </view>
         </view>
-        <text class="todo-count">{{ todoTotal }}项需处理</text>
-      </view>
-      <view class="todo-list" v-if="todoCards.length > 0">
-        <view
-          class="todo-row"
-          v-for="card in visibleTodoCards"
-          :key="card.key"
-          @tap="openTodo(card)"
-        >
-          <view class="todo-dot" :style="{ background: card.color }"></view>
-          <view class="todo-row-info">
-            <text class="todo-row-title">{{ card.title }}</text>
-            <text class="todo-row-desc">{{ card.desc }}</text>
-          </view>
-          <text class="todo-card-badge" :style="{ color: card.color, background: card.soft }">{{ card.badge }}</text>
-        </view>
-      </view>
-      <view class="todo-empty" v-else>
-        <text class="todo-empty-text">今日暂无待办事项</text>
-      </view>
-      <view class="todo-more" v-if="todoCards.length > visibleTodoCards.length" @tap="openAllTodos">
-        查看剩余 {{ todoCards.length - visibleTodoCards.length }} 项待办 ›
-      </view>
-    </view>
 
-    <!-- 7 日趋势 -->
-    <view
-      class="home-chart"
-      :class="{ 'home-card--dragging': isDragging('chart') }"
-      :style="{ order: cardOrder('chart') }"
-      data-card-key="chart"
-      @touchstart="onCardTouchStart('chart', $event)"
-      @mousedown="onCardMouseDown('chart', $event)"
-      @touchmove="onCardTouchMove($event)"
-      @touchend="onCardTouchEnd"
-      @touchcancel="onCardTouchEnd"
-    >
-      <view class="section-head">
-        <view class="section-title-wrap">
-          <view class="title-bar-line"></view>
-          <text class="section-title">7日趋势</text>
-        </view>
-        <text class="chart-daily" v-if="trendList.length > 0">日均 ¥{{ formatFull(averageDaily) }}</text>
-      </view>
-      <view class="chart-wrap" v-if="trendList.length > 0">
-        <!-- 原稿 drawChart：平滑贝塞尔折线 + 渐变面积 + 三条网格线 + 均值虚线 + 末点脉冲 -->
-        <!-- #ifdef H5 -->
-        <svg class="chart-svg" viewBox="0 0 340 140" preserveAspectRatio="none">
-          <defs>
-          <linearGradient id="chartArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" :stop-color="COLOR_PRIMARY" stop-opacity="0.15" />
-            <stop offset="50%" :stop-color="COLOR_PRIMARY" stop-opacity="0.05" />
-            <stop offset="100%" :stop-color="COLOR_PRIMARY" stop-opacity="0" />
-          </linearGradient>
-        </defs>
-        <line v-for="(gy, i) in chartMeta.gridYs" :key="'g' + i" x1="10" :y1="gy" x2="330" :y2="gy" :stroke="COLOR_BLACK_03" stroke-width="1" />
-        <line x1="10" :y1="chartMeta.avgY" x2="330" :y2="chartMeta.avgY" :stroke="COLOR_PRIMARY" stroke-width="0.8" stroke-dasharray="4,4" opacity="0.15" />
-        <text :x="330" :y="chartMeta.avgY - 5" text-anchor="end" font-size="11" font-weight="600" :fill="COLOR_PRIMARY" opacity="0.55">均 {{ formatCn(averageDaily) }}</text>
-        <path :d="chartMeta.area" fill="url(#chartArea)" />
-        <path :d="chartMeta.line" fill="none" :stroke="COLOR_PRIMARY" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-        <circle v-for="(p, i) in chartMeta.dots" :key="'d' + i" :cx="p.x" :cy="p.y" :r="p.r" :fill="COLOR_WHITE" :stroke="COLOR_PRIMARY" stroke-width="2" />
-        <circle :cx="chartMeta.lastDot.x" :cy="chartMeta.lastDot.y" r="10" :fill="COLOR_PRIMARY" opacity="0.06" class="chart-pulse" />
-        <text :x="chartMeta.lastDot.x" :y="chartMeta.lastDot.y - 12" text-anchor="middle" :fill="COLOR_PRIMARY" font-size="10" font-weight="700">{{ formatCn(chartMeta.lastVal) }}</text>
-        </svg>
-        <!-- #endif -->
-        <!-- #ifndef H5 -->
-<!-- App/小程序端模板不支持内联 SVG，用 canvas 2d 绘制同款趋势图 -->
-<canvas id="trendCanvas" type="2d" class="chart-canvas"></canvas>
-        <!-- #endif -->
-      </view>
-      <view class="chart-labels" v-if="trendList.length > 0">
-        <text class="chart-label" v-for="item in trendList" :key="item.date">{{ item.date }}</text>
-      </view>
-      <view class="chart-empty" v-else>
-        <text class="chart-empty-text">暂无趋势数据</text>
-      </view>
-    </view>
-
-    </view>
-
-    <view class="home-bottom-space"></view>
-    <app-tab-bar :current="'home'" />
-  </scroll-view>
+        <view class="home-bottom-space"></view>
+        <app-tab-bar :current="'home'" />
+    </scroll-view>
 </template>
 
 <script setup lang="ts">
@@ -333,6 +339,17 @@ const notificationItems = ref<NotificationItem[]>([])
 const trendList = ref<SalesTrend[]>([])
 const refresherTriggered = ref(false)
 const unreadCount = ref(0)
+const homeLoading = ref(false)
+const homeLoadError = ref('')
+const homeErrorText = computed(() => {
+  const msg = String(homeLoadError.value || '')
+  if (/403|无权限|权限不足/i.test(msg)) return '无权限查看经营数据，请联系管理员授权'
+  if (/超时|timeout/i.test(msg)) return '加载超时，请检查网络后重试'
+  return msg || '加载失败，请重试'
+})
+function retryHome() {
+  void loadData()
+}
 
 
 const todoCards = computed<TodoRow[]>(() => buildTodoRows({
@@ -610,6 +627,8 @@ function formatTrendDate(d: string): string {
 }
 
 async function loadData() {
+  homeLoading.value = true
+  homeLoadError.value = ''
   try {
     const [statsData, trendData, orderResult, saleBillResult, noticeResult, summaryResult, alertResult] = await Promise.all([
       dashboardApi.getStats(),
@@ -697,6 +716,9 @@ async function loadData() {
       .slice(0, 10)
   } catch (err) {
     console.error('加载首页数据失败:', err)
+    homeLoadError.value = (err as Error)?.message || '加载失败，请重试'
+  } finally {
+    homeLoading.value = false
   }
 }
 
@@ -1140,6 +1162,32 @@ uni-scroll-view ::-webkit-scrollbar {
 }
 
 /* 最新订单（原稿尺寸：name 13px / meta 11px mono / amount 15px mono） */
+.home-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $uni-spacing-sm;
+  margin: 0 $uni-spacing-base 16rpx;
+  padding: 16rpx 24rpx;
+  background: $uni-bg-color;
+  border: 1rpx solid $zx-black-30;
+  border-radius: $uni-border-radius-base;
+}
+
+.home-state-text {
+  flex: 1;
+  font-size: $zx-font-caption;
+  color: $uni-text-color-grey;
+  line-height: 1.4;
+}
+
+.home-state-retry {
+  flex-shrink: 0;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-color-primary;
+}
+
 .ho-empty {
   display: flex;
   align-items: center;

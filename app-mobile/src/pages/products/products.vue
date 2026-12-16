@@ -1,203 +1,212 @@
 <template>
-  <view class="products-page" :class="{ 'products-page--select': selectionMode }">
-    <!-- 顶部标题栏（子页面复用：选择商品模式带返回） -->
-    <page-header :title="selectionMode ? '选择商品' : '商品'" :show-back="selectionMode" @back="onBack">
-      <template #right>
-        <header-add-button @click="goCreate" />
-      </template>
-    </page-header>
-    <!-- 搜索栏（UI1.2：铃铛并入搜索栏） -->
-    <view class="search-bar">
-      <view class="search-input-wrap">
-        <image class="search-icon" src="/static/icons/sc-search.svg" mode="aspectFit" />
-        <input
-          class="search-input"
-          v-model="keyword"
-          type="text"
-          placeholder="搜索商品名/条码/品牌"
-          placeholder-class="search-placeholder"
-          @confirm="onSearch"
-        />
-        <image class="search-clear" v-if="keyword" src="/static/icons/sc-clear.svg" mode="aspectFit" @tap="clearSearch" />
-        <view class="icon-btn" @tap.stop="onScan">
-          <view class="icon-btn-svg"></view>
-        </view>
-      </view>
-    </view>
-
-    <!-- 商品主体：左侧分类 + 右侧列表 -->
-    <view class="prod-body">
-      <scroll-view class="prod-side" scroll-y :show-scrollbar="false">
-        <view
-          class="prod-side-item"
-          :class="{ 'prod-side-item--active': activeCategory === 0 }"
-          @tap="switchCategory(0)"
-        >
-          <text class="prod-side-text">全部</text>
-        </view>
-        <view
-          class="prod-side-block"
-          v-for="cat in categoryTree"
-          :key="cat.id"
-        >
-          <view
-            class="prod-side-item"
-            :class="{ 'prod-side-item--active': activeCategory === cat.id }"
-            @tap="switchCategory(cat.id)"
-          >
-            <text class="prod-side-text">{{ cat.name }}</text>
-            <image
-              v-if="cat.children.length > 0"
-              class="cat-arrow"
-              :class="{ 'cat-arrow--open': isCategoryExpanded(cat.id) }"
-              src="/static/icons/ic/chevron-right.svg"
-              mode="aspectFit"
-              @tap.stop="toggleCategory(cat.id)"
-            />
-            <view class="category-offline-dot" v-if="cat.allowOnlineSale === 0"></view>
-          </view>
-          <view class="cat-children" v-if="cat.children.length > 0 && isCategoryExpanded(cat.id)">
-            <view
-              class="prod-side-child"
-              v-for="child in cat.children"
-              :key="child.id"
-              :class="{ 'prod-side-child--active': activeCategory === child.id }"
-              @tap.stop="switchCategory(child.id)"
-            >
-              <text class="prod-side-child-text">{{ child.name }}</text>
-              <view class="category-offline-dot" v-if="child.allowOnlineSale === 0"></view>
+    <view class="products-page" :class="{ 'products-page--select': selectionMode }">
+        <!-- 顶部标题栏（子页面复用：选择商品模式带返回） -->
+        <page-header :title="selectionMode ? '选择商品' : '商品'" :show-back="selectionMode" @back="onBack">
+            <template #right>
+                <header-add-button @click="goCreate" />
+            </template>
+        </page-header>
+        <!-- 搜索栏（UI1.2：铃铛并入搜索栏） -->
+        <view class="search-bar">
+            <view class="search-input-wrap">
+                <image class="search-icon" src="/static/icons/sc-search.svg" mode="aspectFit" />
+                <input
+                    class="search-input"
+                    v-model="keyword"
+                    type="text"
+                    placeholder="搜索商品名/条码/品牌"
+                    placeholder-class="search-placeholder"
+                    @confirm="onSearch"
+                />
+                <image class="search-clear" v-if="keyword" src="/static/icons/sc-clear.svg" mode="aspectFit" @tap="clearSearch" />
+                <view class="icon-btn" @tap.stop="onScan">
+                    <view class="icon-btn-svg"></view>
+                </view>
             </view>
-          </view>
-        </view>
-      </scroll-view>
-
-      <view class="prod-main">
-        <!-- 操作行：建议核价 / 批量调价 / 价格异常（保留原入口） -->
-        <view class="action-row" v-if="!selectionMode">
-          <view class="action-card" @tap="onAction('suggest')">
-            <text class="action-card-title">建议核价</text>
-          </view>
-          <view class="action-card" @tap="onAction('batch')">
-            <text class="action-card-title">批量调价</text>
-          </view>
-          <view class="action-card action-card--danger" @tap="onAction('anomaly')">
-            <text class="action-card-title action-card-title--danger">价格异常</text>
-          </view>
         </view>
 
-        <!-- 商品列表：分页渲染（弃用 virtual-list——其按 itemSize 强制锁高，卡片实际更高时
+        <!-- 商品主体：左侧分类 + 右侧列表 -->
+        <view class="prod-body">
+            <scroll-view class="prod-side" scroll-y :show-scrollbar="false">
+                <view
+                    class="prod-side-item"
+                    :class="{ 'prod-side-item--active': activeCategory === 0 }"
+                    @tap="switchCategory(0)"
+                >
+                    <text class="prod-side-text">全部</text>
+                </view>
+                <view
+                    class="prod-side-block"
+                    v-for="cat in categoryTree"
+                    :key="cat.id"
+                >
+                    <view
+                        class="prod-side-item"
+                        :class="{ 'prod-side-item--active': activeCategory === cat.id }"
+                        @tap="switchCategory(cat.id)"
+                    >
+                        <text class="prod-side-text">{{ cat.name }}</text>
+                        <image
+                            v-if="cat.children.length > 0"
+                            class="cat-arrow"
+                            :class="{ 'cat-arrow--open': isCategoryExpanded(cat.id) }"
+                            src="/static/icons/ic/chevron-right.svg"
+                            mode="aspectFit"
+                            @tap.stop="toggleCategory(cat.id)"
+                        />
+                        <view class="category-offline-dot" v-if="cat.allowOnlineSale === 0"></view>
+                    </view>
+                    <view class="cat-children" v-if="cat.children.length > 0 && isCategoryExpanded(cat.id)">
+                        <view
+                            class="prod-side-child"
+                            v-for="child in cat.children"
+                            :key="child.id"
+                            :class="{ 'prod-side-child--active': activeCategory === child.id }"
+                            @tap.stop="switchCategory(child.id)"
+                        >
+                            <text class="prod-side-child-text">{{ child.name }}</text>
+                            <view class="category-offline-dot" v-if="child.allowOnlineSale === 0"></view>
+                        </view>
+                    </view>
+                </view>
+            </scroll-view>
+
+            <view class="prod-main">
+                <!-- 操作行：建议核价 / 批量调价 / 价格异常（保留原入口） -->
+                <view class="action-row" v-if="!selectionMode">
+                    <view class="action-card" @tap="onAction('suggest')">
+                        <text class="action-card-title">建议核价</text>
+                    </view>
+                    <view class="action-card" @tap="onAction('batch')">
+                        <text class="action-card-title">批量调价</text>
+                    </view>
+                    <view class="action-card action-card--danger" @tap="onAction('anomaly')">
+                        <text class="action-card-title action-card-title--danger">价格异常</text>
+                    </view>
+                </view>
+
+                <!-- 商品列表：分页渲染（弃用 virtual-list——其按 itemSize 强制锁高，卡片实际更高时
              溢出部分被后续 item 透明容器覆盖，导致点击命中错乱"点卡无反应"） -->
-        <scroll-view
-          class="product-scroll"
-          scroll-y
-          :show-scrollbar="false"
-          :refresher-enabled="true"
-          :refresher-triggered="refresherTriggered"
-          @scrolltolower="onLoadMore"
-          @refresherrefresh="onPullDownRefresh"
-        >
-          <view
-            class="product-card"
-            v-for="item in visibleProducts"
-            :key="item.id"
-            :class="{ 'product-card--success': selectionMode && successId === item.id }"
-            @tap="onProductTap(item)"
-          >
-            <view
-              class="select-success-sweep"
-              v-if="selectionMode && successId === item.id"
-              :key="'sweep-' + item.id + '-' + successCount"
-            ></view>
-            <view
-              class="select-success-tip"
-              v-if="selectionMode && successId === item.id"
-              :key="'tip-' + item.id + '-' + successCount"
-            >{{ successTipText }}</view>
-            <view class="product-image-wrap">
-              <image
-                v-if="item.image"
-                class="product-image"
-                :src="item.image"
-                mode="aspectFill"
-                lazy-load
-              />
-              <view v-else class="product-image-placeholder">
-                <text class="placeholder-letter">{{ (item.name || '')[0] }}</text>
-              </view>
-              <view class="offline-tag" v-if="isOfflineProduct(item)">
-                <text class="offline-tag-text">仅线下</text>
-              </view>
-            </view>
-            <view class="product-info">
-              <text class="product-name">{{ item.name }}</text>
-              <text class="product-spec">{{ item.specs || '标准规格' }}</text>
-              <view class="product-meta">
-                <template v-if="selectionMode">
-                  <text class="price-tag" :class="isWholesaleCustomer ? 'price-tag--ws' : 'price-tag--rt'">{{ customerPriceLabel }} ¥{{ fmtPrice(priceForCustomer(item)) }}</text>
-                </template>
-                <template v-else>
-                  <text class="price-tag price-tag--ws">批 ¥{{ fmtPrice(item.wholesalePrice ?? item.price ?? 0) }}</text>
-                  <text class="price-tag price-tag--rt">零 ¥{{ fmtPrice(item.retailPrice ?? item.price ?? 0) }}</text>
-                </template>
-                <text class="product-stock" :class="stockClass(item.stock)">
-                  库 {{ fmtQty(item.stock) }}
-                </text>
-              </view>
-            </view>
-          </view>
+                <scroll-view
+                    class="product-scroll"
+                    scroll-y
+                    :show-scrollbar="false"
+                    :refresher-enabled="true"
+                    :refresher-triggered="refresherTriggered"
+                    @scrolltolower="onLoadMore"
+                    @refresherrefresh="onPullDownRefresh"
+                >
+                    <view
+                        class="product-card"
+                        v-for="item in visibleProducts"
+                        :key="item.id"
+                        :class="{ 'product-card--success': selectionMode && successId === item.id }"
+                        @tap="onProductTap(item)"
+                    >
+                        <view
+                            class="select-success-sweep"
+                            v-if="selectionMode && successId === item.id"
+                            :key="'sweep-' + item.id + '-' + successCount"
+                        ></view>
+                        <view
+                            class="select-success-tip"
+                            v-if="selectionMode && successId === item.id"
+                            :key="'tip-' + item.id + '-' + successCount"
+                        >
+                            {{ successTipText }}
+                        </view>
+                        <view class="product-image-wrap">
+                            <image
+                                v-if="item.image"
+                                class="product-image"
+                                :src="item.image"
+                                mode="aspectFill"
+                                lazy-load
+                            />
+                            <view v-else class="product-image-placeholder">
+                                <text class="placeholder-letter">{{ (item.name || '')[0] }}</text>
+                            </view>
+                            <view class="offline-tag" v-if="isOfflineProduct(item)">
+                                <text class="offline-tag-text">仅线下</text>
+                            </view>
+                        </view>
+                        <view class="product-info">
+                            <text class="product-name">{{ item.name }}</text>
+                            <text class="product-spec">{{ item.specs || '标准规格' }}</text>
+                            <view class="product-meta">
+                                <template v-if="selectionMode">
+                                    <text class="price-tag" :class="isWholesaleCustomer ? 'price-tag--ws' : 'price-tag--rt'">{{ customerPriceLabel }} ¥{{ fmtPrice(priceForCustomer(item)) }}</text>
+                                </template>
+                                <template v-else>
+                                    <text class="price-tag price-tag--ws">批 ¥{{ fmtPrice(item.wholesalePrice ?? item.price ?? 0) }}</text>
+                                    <text class="price-tag price-tag--rt">零 ¥{{ fmtPrice(item.retailPrice ?? item.price ?? 0) }}</text>
+                                </template>
+                                <text class="product-stock" :class="stockClass(item.stock)">
+                                    库 {{ fmtQty(item.stock) }}
+                                </text>
+                            </view>
+                        </view>
+                    </view>
 
-          <view class="load-more" v-if="loadingMore">
-            <text class="load-more-text">加载中...</text>
-          </view>
-          <view class="select-bottom-space" v-if="selectionMode"></view>
-        </scroll-view>
+                    <view class="load-more" v-if="loadingMore">
+                        <text class="load-more-text">加载中...</text>
+                    </view>
+                    <view class="select-bottom-space" v-if="selectionMode"></view>
+                </scroll-view>
 
-        <view class="empty-state" v-if="!loading && visibleProducts.length === 0">
-          <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit"/>
-          <text class="empty-text">暂无商品数据</text>
+                <view class="state-loading" v-if="loading">
+                    <text class="state-loading-text">加载中...</text>
+                </view>
+                <view class="empty-state" v-else-if="loadError">
+                    <text class="empty-text">{{ productErrorText }}</text>
+                    <text class="state-retry" @tap="retryProducts">重试</text>
+                </view>
+                <view class="empty-state" v-else-if="visibleProducts.length === 0">
+                    <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit" />
+                    <text class="empty-text">暂无商品数据</text>
+                </view>
+            </view>
         </view>
-      </view>
+
+        <view class="select-footer" v-if="selectionMode">
+            <view class="select-picked-panel" v-if="pickedPanelVisible && pickedKinds > 0">
+                <view class="select-picked-head">
+                    <text class="select-picked-title">已选商品</text>
+                    <text class="select-picked-close" @tap="pickedPanelVisible = false">×</text>
+                </view>
+                <scroll-view class="select-picked-list" scroll-y>
+                    <view class="select-picked-row" v-for="item in pickedItems" :key="item.product.id">
+                        <view class="select-picked-info">
+                            <text class="select-picked-name">{{ item.product.name }}</text>
+                            <text class="select-picked-price">¥{{ fmtPrice(priceForCustomer(item.product)) }}</text>
+                        </view>
+                        <view class="select-picked-qty">
+                            <text class="select-picked-step" @tap.stop="changePick(item.product, -1)">−</text>
+                            <text class="select-picked-num">{{ fmtQty(item.qty) }}</text>
+                            <text class="select-picked-step" @tap.stop="changePick(item.product, 1)">+</text>
+                        </view>
+                    </view>
+                </scroll-view>
+            </view>
+            <view class="select-footer-row">
+                <view class="select-summary" @tap="togglePickedPanel">
+                    <view class="select-summary-text">
+                        <text class="select-summary-main">{{ pickedKinds }} 种 · {{ fmtQty(pickedQty) }} 件</text>
+                        <text class="select-summary-sub">共 ¥{{ fmtPrice(pickedAmount) }}</text>
+                    </view>
+                    <image
+                        class="select-summary-caret"
+                        :class="{ 'select-summary-caret--open': pickedPanelVisible }"
+                        src="/static/icons/ic/chevron-down.svg"
+                        mode="aspectFit"
+                    />
+                </view>
+                <view class="select-confirm" :class="{ 'select-confirm--disabled': pickedKinds === 0 }" @tap="confirmSelect">选好了</view>
+            </view>
+        </view>
+
+        <app-tab-bar v-if="!selectionMode" :current="'products'" />
     </view>
-
-    <view class="select-footer" v-if="selectionMode">
-      <view class="select-picked-panel" v-if="pickedPanelVisible && pickedKinds > 0">
-        <view class="select-picked-head">
-          <text class="select-picked-title">已选商品</text>
-          <text class="select-picked-close" @tap="pickedPanelVisible = false">×</text>
-        </view>
-        <scroll-view class="select-picked-list" scroll-y>
-          <view class="select-picked-row" v-for="item in pickedItems" :key="item.product.id">
-            <view class="select-picked-info">
-              <text class="select-picked-name">{{ item.product.name }}</text>
-              <text class="select-picked-price">¥{{ fmtPrice(priceForCustomer(item.product)) }}</text>
-            </view>
-            <view class="select-picked-qty">
-              <text class="select-picked-step" @tap.stop="changePick(item.product, -1)">−</text>
-              <text class="select-picked-num">{{ fmtQty(item.qty) }}</text>
-              <text class="select-picked-step" @tap.stop="changePick(item.product, 1)">+</text>
-            </view>
-          </view>
-        </scroll-view>
-      </view>
-      <view class="select-footer-row">
-        <view class="select-summary" @tap="togglePickedPanel">
-          <view class="select-summary-text">
-            <text class="select-summary-main">{{ pickedKinds }} 种 · {{ fmtQty(pickedQty) }} 件</text>
-            <text class="select-summary-sub">共 ¥{{ fmtPrice(pickedAmount) }}</text>
-          </view>
-          <image
-            class="select-summary-caret"
-            :class="{ 'select-summary-caret--open': pickedPanelVisible }"
-            src="/static/icons/ic/chevron-down.svg"
-            mode="aspectFit"
-          />
-        </view>
-        <view class="select-confirm" :class="{ 'select-confirm--disabled': pickedKinds === 0 }" @tap="confirmSelect">选好了</view>
-      </view>
-    </view>
-
-    <app-tab-bar v-if="!selectionMode" :current="'products'" />
-  </view>
 </template>
 
 <script setup lang="ts">
@@ -263,7 +272,19 @@ const visibleProducts = computed(() => {
   return productList.value.filter((item) => Number(item.enabled ?? 1) !== 0 && item.status !== 'OFF')
 })
 const loading = ref(false)
+const loadError = ref('')
 const loadingMore = ref(false)
+const productErrorText = computed(() => {
+  const msg = String(loadError.value || '')
+  if (/403|无权限|权限不足/i.test(msg)) return '无权限查看商品数据，请联系管理员授权'
+  if (/超时|timeout/i.test(msg)) return '加载超时，请检查网络后重试'
+  return msg || '商品加载失败，请重试'
+})
+function retryProducts() {
+  page.value = 1
+  noMore.value = false
+  void loadProducts()
+}
 const refresherTriggered = ref(false)
 const page = ref(1)
 const pageSize = 20
@@ -387,6 +408,7 @@ function stockClass(stock: number): string {
 async function loadProducts() {
   if (loading.value) return
   loading.value = true
+  loadError.value = ''
   try {
     const result = await productsApi.list({
       keyword: keyword.value || undefined,
@@ -399,6 +421,7 @@ async function loadProducts() {
     noMore.value = result.list.length < pageSize
   } catch (err) {
     console.error('加载商品失败:', err)
+    loadError.value = (err as Error)?.message || '商品加载失败，请重试'
   } finally {
     loading.value = false
   }
@@ -1017,6 +1040,24 @@ onShow(() => {
 }
 
 /* 门店状态条 */
+.state-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx 0;
+}
+
+.state-loading-text {
+  font-size: $zx-font-caption;
+  color: $uni-text-color-grey;
+}
+
+.state-retry {
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-color-primary;
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;

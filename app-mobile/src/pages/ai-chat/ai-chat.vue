@@ -1,253 +1,261 @@
 <template>
-  <view
-    class="ai-chat-page"
-    @tap="onPageTap"
-    @touchstart="onTouchStart"
-    @touchend="onTouchEnd"
-  >
-    <!-- 顶部：沉浸式悬浮操作栏（隐藏导航栏） -->
-    <view class="ai-top-bar">
-      <view class="ai-top-icon" @tap="openConversationPanel">
-        <text class="ai-top-icon-text">☰</text>
-      </view>
-      <view class="ai-top-info">
-        <text class="ai-top-title">AI<text class="ai-top-dot">·</text>{{ serviceMode ? '客服助手' : '实时对话' }}</text>
-      </view>
-      <view class="ai-close-btn" @tap="closeAi">
-        <text class="ai-close-icon">✕</text>
-      </view>
-    </view>
-
-    <!-- 消息列表 -->
-    <scroll-view
-      class="chat-body"
-      scroll-y
-      :scroll-into-view="scrollIntoView"
-      :scroll-with-animation="true"
+    <view
+        class="ai-chat-page"
+        @tap="onPageTap"
+        @touchstart="onTouchStart"
+        @touchend="onTouchEnd"
     >
-      <view class="chat-list" :style="chatListStyle">
-        <!-- 欢迎语 + 快捷示例 -->
-        <view v-if="messages.length === 0" class="msg-row msg-row--ai">
-          <view class="avatar avatar--ai">AI</view>
-          <view class="bubble-wrap">
-            <view class="bubble bubble--ai">
-              <text class="bubble-text">{{ welcomeText }}</text>
+        <!-- 顶部：沉浸式悬浮操作栏（隐藏导航栏） -->
+        <view class="ai-top-bar">
+            <view class="ai-top-icon" @tap="openConversationPanel">
+                <text class="ai-top-icon-text">☰</text>
             </view>
-            <view class="welcome-tips">
-              <view class="tip-chip" v-for="tip in welcomeTips" :key="tip" @tap="quickSend(tip)">
-                <text class="tip-chip-text">{{ tip }}</text>
-              </view>
+            <view class="ai-top-info">
+                <text class="ai-top-title">AI<text class="ai-top-dot">·</text>{{ serviceMode ? '客服助手' : '实时对话' }}</text>
             </view>
-          </view>
-        </view>
-
-        <!-- 对话消息 -->
-        <view v-for="msg in messages" :key="msg.id" :id="'msg-' + msg.id">
-          <!-- 用户消息 -->
-          <view v-if="msg.role === 'user'" class="msg-row msg-row--user">
-            <view class="bubble bubble--user">
-              <text class="bubble-text bubble-text--user">{{ msg.content }}</text>
+            <view class="ai-close-btn" @tap="closeAi">
+                <text class="ai-close-icon">✕</text>
             </view>
-          </view>
-
-          <!-- AI 消息 -->
-          <view v-else class="msg-row msg-row--ai">
-            <view class="avatar avatar--ai">AI</view>
-            <view class="bubble-wrap">
-              <view class="bubble bubble--ai">
-                <text class="bubble-text">{{ msg.content }}</text>
-                <view v-if="msg.streaming && !msg.content" class="typing">
-                  <view class="typing-dot" v-for="n in 3" :key="n"></view>
-                </view>
-                                <view v-if="msg.streaming" class="ai-stop-btn" @tap="stopGeneration"><text class="ai-stop-btn-text">■ 停止生成</text></view>
-                <view
-                  v-if="!msg.streaming && msg.content && !msg.preview"
-                  class="ai-speak-btn"
-                  @tap="speakText(msg.content)"
-                >
-                  <text class="ai-speak-btn-text">🔊 播报</text>
-                </view>
-              </view>
-
-              <!-- 工具调用状态 -->
-              <view v-if="msg.currentTool" class="tool-tag">
-                <view class="tool-tag-spin"></view>
-                <text class="tool-tag-text">正在调用工具：{{ msg.currentTool }}</text>
-              </view>
-
-              <!-- 工具执行结果摘要（只读工具或执行完成反馈） -->
-              <view
-                v-if="msg.toolMessage"
-                class="tool-result"
-                :class="msg.toolSuccess ? 'tool-result--ok' : 'tool-result--fail'"
-              >
-                <text class="tool-result-text">{{ msg.toolMessage }}</text>
-              </view>
-
-              <!-- 写操作预览卡片（确认/取消） -->
-              <view v-if="msg.preview" class="preview-card">
-                <view class="preview-header">
-                  <view class="preview-operation-tag">待确认</view>
-                  <text class="preview-operation">{{ msg.preview.operation }}</text>
-                </view>
-                <view class="preview-summary">
-                  <text class="preview-summary-text">{{ msg.preview.summary }}</text>
-                </view>
-                <view v-if="msg.preview.details" class="preview-details">
-                  <template v-for="(value, key) in msg.preview.details" :key="key">
-                    <view v-if="!Array.isArray(value)" class="detail-row">
-                      <text class="detail-key">{{ formatDetailKey(key) }}</text>
-                      <text class="detail-value">{{ formatDetailValue(value) }}</text>
-                    </view>
-                    <view v-else-if="value.length > 0" class="detail-list">
-                      <view class="detail-list-title">{{ formatDetailKey(key) }}</view>
-                      <view
-                        class="detail-list-item"
-                        v-for="(item, idx) in value"
-                        :key="idx"
-                      >
-                        <text class="detail-list-item-text">{{ formatDetailItem(item) }}</text>
-                      </view>
-                    </view>
-                  </template>
-                </view>
-                <view class="preview-actions">
-                  <button
-                    class="preview-btn preview-btn--cancel"
-                    :disabled="msg.pending"
-                    @tap="handleCancel(msg)"
-                  >
-                    取消
-                  </button>
-                  <button
-                    class="preview-btn preview-btn--confirm"
-                    :disabled="msg.pending"
-                    @tap="handleConfirm(msg)"
-                  >
-                    {{ msg.pending ? '处理中…' : '确认执行' }}
-                  </button>
-                </view>
-              </view>
-            </view>
-          </view>
         </view>
-      </view>
-    </scroll-view>
 
-    <!-- 底部输入栏（PC 端结构：两行输入在上，操作行在下） -->
-    <view class="chat-footer" :style="footerBottomStyle">
-      <view v-if="attachmentImage" class="attach-preview">
-        <image class="attach-preview-img" :src="attachmentImage" mode="aspectFill" />
-        <view class="attach-preview-remove" @tap="removeAttachmentImage">
-          <text class="attach-preview-remove-text">✕</text>
-        </view>
-      </view>
-      <view
-        class="chat-input-box"
-        :class="{ 'chat-input-box--expanded': isInputExpanded }"
-        @longpress="onInputBoxLongPress"
-      >
-        <view class="camera-btn" @tap.stop="toggleAttachMenu">
-          <image class="camera-plus-icon" src="/static/icons/ic/plus.svg" mode="aspectFit" />
-        </view>
-        <textarea
-          class="chat-input"
-          :style="{ height: inputHeightPx + 'px' }"
-          v-model="inputText"
-          :placeholder="inputPlaceholder"
-          placeholder-class="chat-input-placeholder"
-          :auto-height="false"
-          :adjust-position="false"
-          :maxlength="1000"
-          :disabled="sending"
-          confirm-type="send"
-          @focus="inputFocused = true"
-          @blur="inputFocused = false"
-          @linechange="onLineChange"
-          @confirm="sendMessage"
-          @keyboardheightchange="onKeyboardHeightChange"
-        ></textarea>
-        <view v-if="showAttachMenu" class="attach-menu" @tap.stop>
-          <view class="attach-menu-item" @tap="pickCamera">
-            <image class="attach-menu-icon" src="/static/icons/ic/camera.svg" mode="aspectFit" />
-            <text class="attach-menu-text">拍照</text>
-          </view>
-          <view class="attach-menu-item" @tap="pickAlbum">
-            <image class="attach-menu-icon" src="/static/icons/ic/image-blue.svg" mode="aspectFit" />
-            <text class="attach-menu-text">照片</text>
-          </view>
-          <view class="attach-menu-item" @tap="pickFile">
-            <image class="attach-menu-icon" src="/static/icons/ic/file.svg" mode="aspectFit" />
-            <text class="attach-menu-text">文件</text>
-          </view>
-        </view>
-        <view
-          class="voice-send-btn"
-          :class="{
-            'voice-send-btn--voice': !inputText.trim(),
-            'voice-send-btn--recording': recording,
-            'voice-send-btn--disabled': sending && !inputText.trim()
-          }"
-          @tap="onVoiceOrSend"
+        <!-- 消息列表 -->
+        <scroll-view
+            class="chat-body"
+            scroll-y
+            :scroll-into-view="scrollIntoView"
+            :scroll-with-animation="true"
         >
-          <image
-            v-if="!inputText.trim()"
-            class="voice-send-btn-img"
-            src="/static/icons/ic/mic.svg"
-            mode="aspectFit"
-          />
-          <image v-else class="voice-send-btn-img" src="/static/icons/ic/send.svg" mode="aspectFit" />
-        </view>
-      </view>
-      <view v-if="recording" class="recording-hint">
-        <view class="recording-dot"></view>
-        <text class="recording-hint-text">录音中 {{ recordingTime }}s，再点一次结束</text>
-      </view>
-    </view>
+            <view class="chat-list" :style="chatListStyle">
+                <!-- 欢迎语 + 快捷示例 -->
+                <view v-if="messages.length === 0" class="msg-row msg-row--ai">
+                    <view class="avatar avatar--ai">AI</view>
+                    <view class="bubble-wrap">
+                        <view class="bubble bubble--ai">
+                            <text class="bubble-text">{{ welcomeText }}</text>
+                        </view>
+                        <view class="welcome-tips">
+                            <view class="tip-chip" v-for="tip in welcomeTips" :key="tip" @tap="quickSend(tip)">
+                                <text class="tip-chip-text">{{ tip }}</text>
+                            </view>
+                        </view>
+                    </view>
+                </view>
 
-    <!-- 多对话选择弹窗（左侧抽屉：会话管理） -->
-    <view v-if="showConversationPanel" class="conv-mask" @tap="showConversationPanel = false">
-      <view class="conv-panel">
-        <view class="conv-panel-head">
-          <view class="conv-head-text">
-            <text class="conv-panel-title">AI 对话</text>
-            <text class="conv-panel-sub">{{ conversations.length }} 个会话</text>
-          </view>
-        </view>
+                <!-- 对话消息 -->
+                <view v-for="msg in messages" :key="msg.id" :id="'msg-' + msg.id">
+                    <!-- 用户消息 -->
+                    <view v-if="msg.role === 'user'" class="msg-row msg-row--user">
+                        <view class="bubble bubble--user">
+                            <text class="bubble-text bubble-text--user">{{ msg.content }}</text>
+                        </view>
+                    </view>
 
-        <view class="conv-new-btn" @tap="newConversation">
-          <text class="conv-new-icon">＋</text>
-          <text class="conv-new-text">新建对话</text>
-        </view>
+                    <!-- AI 消息 -->
+                    <view v-else class="msg-row msg-row--ai">
+                        <view class="avatar avatar--ai">AI</view>
+                        <view class="bubble-wrap">
+                            <view class="bubble bubble--ai">
+                                <text class="bubble-text">{{ msg.content }}</text>
+                                <view v-if="msg.streaming && !msg.content" class="typing">
+                                    <view class="typing-dot" v-for="n in 3" :key="n"></view>
+                                </view>
+                                <view v-if="msg.streaming" class="ai-stop-btn" @tap="stopGeneration"><text class="ai-stop-btn-text">■ 停止生成</text></view>
+                                <view
+                                    v-if="!msg.streaming && msg.content && !msg.preview"
+                                    class="ai-speak-btn"
+                                    @tap="speakText(msg.content)"
+                                >
+                                    <text class="ai-speak-btn-text">🔊 播报</text>
+                                </view>
+                            </view>
 
-        <scroll-view class="conv-list" scroll-y>
-          <view v-if="conversations.length" class="conv-list-label">最近对话</view>
-          <view
-            v-for="c in conversations"
-            :key="c.id"
-            class="conv-item"
-            :class="{ 'conv-item--active': c.id === activeConvoId }"
-            @tap="switchConversation(c.id)"
-          >
-            <view class="conv-item-mark"></view>
-            <view class="conv-item-body">
-              <view class="conv-item-top">
-                <text class="conv-item-title">{{ c.title }}</text>
-                <text class="conv-item-time">{{ formatTime(c.updatedAt) }}</text>
-              </view>
-              <text class="conv-item-preview">{{ conversationPreview(c) }}</text>
+                            <view
+                                v-if="!msg.streaming && msg.toolSuccess === false && msg.toolMessage"
+                                class="ai-retry-btn"
+                                @tap="retryAiMessage(msg)"
+                            >
+                                <text class="ai-retry-btn-text">重试</text>
+                            </view>
+
+                            <!-- 工具调用状态 -->
+                            <view v-if="msg.currentTool" class="tool-tag">
+                                <view class="tool-tag-spin"></view>
+                                <text class="tool-tag-text">正在调用工具：{{ msg.currentTool }}</text>
+                            </view>
+
+                            <!-- 工具执行结果摘要（只读工具或执行完成反馈） -->
+                            <view
+                                v-if="msg.toolMessage"
+                                class="tool-result"
+                                :class="msg.toolSuccess ? 'tool-result--ok' : 'tool-result--fail'"
+                            >
+                                <text class="tool-result-text">{{ msg.toolMessage }}</text>
+                            </view>
+
+                            <!-- 写操作预览卡片（确认/取消） -->
+                            <view v-if="msg.preview" class="preview-card">
+                                <view class="preview-header">
+                                    <view class="preview-operation-tag">待确认</view>
+                                    <text class="preview-operation">{{ msg.preview.operation }}</text>
+                                </view>
+                                <view class="preview-summary">
+                                    <text class="preview-summary-text">{{ msg.preview.summary }}</text>
+                                </view>
+                                <view v-if="msg.preview.details" class="preview-details">
+                                    <template v-for="(value, key) in msg.preview.details" :key="key">
+                                        <view v-if="!Array.isArray(value)" class="detail-row">
+                                            <text class="detail-key">{{ formatDetailKey(key) }}</text>
+                                            <text class="detail-value">{{ formatDetailValue(value) }}</text>
+                                        </view>
+                                        <view v-else-if="value.length > 0" class="detail-list">
+                                            <view class="detail-list-title">{{ formatDetailKey(key) }}</view>
+                                            <view
+                                                class="detail-list-item"
+                                                v-for="(item, idx) in value"
+                                                :key="idx"
+                                            >
+                                                <text class="detail-list-item-text">{{ formatDetailItem(item) }}</text>
+                                            </view>
+                                        </view>
+                                    </template>
+                                </view>
+                                <view class="preview-actions">
+                                    <button
+                                        class="preview-btn preview-btn--cancel"
+                                        :disabled="msg.pending"
+                                        @tap="handleCancel(msg)"
+                                    >
+                                        取消
+                                    </button>
+                                    <button
+                                        class="preview-btn preview-btn--confirm"
+                                        :disabled="msg.pending"
+                                        @tap="handleConfirm(msg)"
+                                    >
+                                        {{ msg.pending ? '处理中…' : '确认执行' }}
+                                    </button>
+                                </view>
+                            </view>
+                        </view>
+                    </view>
+                </view>
             </view>
-          </view>
         </scroll-view>
 
-        <view class="conv-panel-foot">
-          <view class="conv-foot-dot"></view>
-          <text class="conv-foot-text">会话记录仅保存在当前设备</text>
+        <!-- 底部输入栏（PC 端结构：两行输入在上，操作行在下） -->
+        <view class="chat-footer" :style="footerBottomStyle">
+            <view v-if="attachmentImage" class="attach-preview">
+                <image class="attach-preview-img" :src="attachmentImage" mode="aspectFill" />
+                <view class="attach-preview-remove" @tap="removeAttachmentImage">
+                    <text class="attach-preview-remove-text">✕</text>
+                </view>
+            </view>
+            <view
+                class="chat-input-box"
+                :class="{ 'chat-input-box--expanded': isInputExpanded }"
+                @longpress="onInputBoxLongPress"
+            >
+                <view class="camera-btn" @tap.stop="toggleAttachMenu">
+                    <image class="camera-plus-icon" src="/static/icons/ic/plus.svg" mode="aspectFit" />
+                </view>
+                <textarea
+                    class="chat-input"
+                    :style="{ height: inputHeightPx + 'px' }"
+                    v-model="inputText"
+                    :placeholder="inputPlaceholder"
+                    placeholder-class="chat-input-placeholder"
+                    :auto-height="false"
+                    :adjust-position="false"
+                    :maxlength="1000"
+                    :disabled="sending"
+                    confirm-type="send"
+                    @focus="inputFocused = true"
+                    @blur="inputFocused = false"
+                    @linechange="onLineChange"
+                    @confirm="sendMessage"
+                    @keyboardheightchange="onKeyboardHeightChange"
+                ></textarea>
+                <view v-if="showAttachMenu" class="attach-menu" @tap.stop>
+                    <view class="attach-menu-item" @tap="pickCamera">
+                        <image class="attach-menu-icon" src="/static/icons/ic/camera.svg" mode="aspectFit" />
+                        <text class="attach-menu-text">拍照</text>
+                    </view>
+                    <view class="attach-menu-item" @tap="pickAlbum">
+                        <image class="attach-menu-icon" src="/static/icons/ic/image-blue.svg" mode="aspectFit" />
+                        <text class="attach-menu-text">照片</text>
+                    </view>
+                    <view class="attach-menu-item" @tap="pickFile">
+                        <image class="attach-menu-icon" src="/static/icons/ic/file.svg" mode="aspectFit" />
+                        <text class="attach-menu-text">文件</text>
+                    </view>
+                </view>
+                <view
+                    class="voice-send-btn"
+                    :class="{
+                        'voice-send-btn--voice': !inputText.trim(),
+                        'voice-send-btn--recording': recording,
+                        'voice-send-btn--disabled': sending && !inputText.trim()
+                    }"
+                    @tap="onVoiceOrSend"
+                >
+                    <image
+                        v-if="!inputText.trim()"
+                        class="voice-send-btn-img"
+                        src="/static/icons/ic/mic.svg"
+                        mode="aspectFit"
+                    />
+                    <image v-else class="voice-send-btn-img" src="/static/icons/ic/send.svg" mode="aspectFit" />
+                </view>
+            </view>
+            <view v-if="recording" class="recording-hint">
+                <view class="recording-dot"></view>
+                <text class="recording-hint-text">录音中 {{ recordingTime }}s，再点一次结束</text>
+            </view>
         </view>
-      </view>
-    </view>
+
+        <!-- 多对话选择弹窗（左侧抽屉：会话管理） -->
+        <view v-if="showConversationPanel" class="conv-mask" @tap="showConversationPanel = false">
+            <view class="conv-panel">
+                <view class="conv-panel-head">
+                    <view class="conv-head-text">
+                        <text class="conv-panel-title">AI 对话</text>
+                        <text class="conv-panel-sub">{{ conversations.length }} 个会话</text>
+                    </view>
+                </view>
+
+                <view class="conv-new-btn" @tap="newConversation">
+                    <text class="conv-new-icon">＋</text>
+                    <text class="conv-new-text">新建对话</text>
+                </view>
+
+                <scroll-view class="conv-list" scroll-y>
+                    <view v-if="conversations.length" class="conv-list-label">最近对话</view>
+                    <view
+                        v-for="c in conversations"
+                        :key="c.id"
+                        class="conv-item"
+                        :class="{ 'conv-item--active': c.id === activeConvoId }"
+                        @tap="switchConversation(c.id)"
+                    >
+                        <view class="conv-item-mark"></view>
+                        <view class="conv-item-body">
+                            <view class="conv-item-top">
+                                <text class="conv-item-title">{{ c.title }}</text>
+                                <text class="conv-item-time">{{ formatTime(c.updatedAt) }}</text>
+                            </view>
+                            <text class="conv-item-preview">{{ conversationPreview(c) }}</text>
+                        </view>
+                    </view>
+                </scroll-view>
+
+                <view class="conv-panel-foot">
+                    <view class="conv-foot-dot"></view>
+                    <text class="conv-foot-text">会话记录仅保存在当前设备</text>
+                </view>
+            </view>
+        </view>
         <app-tab-bar v-show="keyboardHeight === 0" :current="'ai'" />
-  </view>
+    </view>
 </template>
 
 <script setup lang="ts">
@@ -886,6 +894,22 @@ onShow(() => {
   } catch { /* 读取失败按普通模式 */ }
   serviceMode.value = scene === 'service'
 })
+
+/** 失败消息重试：取该条 AI 消息之前最近一条用户输入，重新走真实发送链路（不 mock 回复） */
+function retryAiMessage(msg: { id: number | string }) {
+  if (sending.value) return
+  const idx = messages.value.findIndex((m) => m.id === msg.id)
+  let prev = ''
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    if (messages.value[i].role === 'user') { prev = messages.value[i].content || ''; break }
+  }
+  if (!prev) {
+    uni.showToast({ title: '请重新输入问题后重试', icon: 'none' })
+    return
+  }
+  inputText.value = prev
+  void sendMessage()
+}
 
 /** 快捷示例一键发送 */
 function quickSend(text: string) {
@@ -1559,6 +1583,22 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+.ai-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8rpx 24rpx;
+  margin-top: 7rpx;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $zx-black-30;
+  background: $uni-bg-color;
+}
+
+.ai-retry-btn-text {
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-color-primary;
+}
 .ai-chat-page {
   display: flex;
   flex-direction: column;
