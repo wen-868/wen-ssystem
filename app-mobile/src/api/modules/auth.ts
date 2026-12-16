@@ -146,8 +146,14 @@ const authApi = {
     return post('/admin/auth/mfa/disable', { code })
   },
 
-  /** 租户注册申请 */
-  register(params: TenantRegisterParams): Promise<{ applicationId: number; message: string }> {
+  /** 租户注册（注册即开通租户，可直接登录） */
+  register(params: TenantRegisterParams): Promise<{
+    applicationId: number
+    tenantId: string
+    adminUsername: string
+    loginReady: boolean
+    message?: string
+  }> {
     return post('/tenant/register', params)
   }
 }
