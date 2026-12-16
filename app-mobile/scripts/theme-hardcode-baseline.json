@@ -1,0 +1,16 @@
+{
+  "baselineOf": "MS-MOB-NATIVE-THEME-CENTER-01 R1–R3 返工后实测（实测即基线）",
+  "generatedAt": "2026-12-17T04:30:00.000Z",
+  "scannedFiles": 252,
+  "hardcodedHexColors": 262,
+  "hardcodedDurations": 189,
+  "primaryLiteralCounts": {
+    "#2563EB": 17,
+    "#1D4ED8": 5,
+    "#22289a": 4,
+    "#4f46e5": 3,
+    "#4338ca": 2,
+    "#6366f1": 4
+  },
+  "note": "只降不升自动门禁基线：tests/theme-hardcode-gate.spec.ts 实时扫描 src，硬编码颜色或时长总量高于本基线即红；迁移降低后应同步下调本文件（只准降不准升）。"
+}

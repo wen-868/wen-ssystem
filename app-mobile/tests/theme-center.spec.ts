@@ -37,6 +37,7 @@ import {
 } from '../src/theme'
 import { MOTION_DURATION, MOTION_EASE } from '../src/motion/tokens'
 import { applyMotionTheme } from '../src/motion/theme'
+import { skeletonAnimationStyle } from '../src/components/zx-skeleton/skeleton-style'
 import {
   COLOR_BRAND_900,
   COLOR_BUSINESS_PRIMARY,
@@ -252,8 +253,10 @@ describe('主题中心 · 真实消费者（防空壳交付）', () => {
 
   it('可复用骨架屏组件与键盘顶起 composable 存在且消费令牌', () => {
     const skel = readSrc('components/zx-skeleton/zx-skeleton.vue')
-    expect(skel).toContain('THEME_SKELETON')
+    expect(skel).toContain('skeletonAnimationStyle')
     expect(skel).toContain('THEME_RADIUS')
+    const helper = readSrc('components/zx-skeleton/skeleton-style.ts')
+    expect(helper).toContain('THEME_SKELETON')
     const kb = readSrc('theme/keyboard-lift.ts')
     expect(kb).toContain('THEME_KEYBOARD_LIFT')
     expect(readSrc('composables/useKeyboardLift.ts')).toContain('createKeyboardLift')
@@ -263,5 +266,63 @@ describe('主题中心 · 真实消费者（防空壳交付）', () => {
     const runtime = readSrc('motion/runtime.ts')
     expect(runtime).toMatch(/\/\/ #ifdef H5\r?\n\s*return true\r?\n\s*\/\/ #endif/)
     expect(runtime).toMatch(/\/\/ #ifndef H5\r?\n\s*return false\r?\n\s*\/\/ #endif/)
+  })
+})
+
+describe('主题中心 · R1/R2 返工：骨架屏阶段互斥与 SCSS 单一令牌', () => {
+  it('R1 骨架屏 settle 阶段互斥：占位 1200ms 微光 / settle 180ms 淡入（不被内联覆盖）', () => {
+    const shimmer = skeletonAnimationStyle(false)
+    expect(shimmer.animationName).toBe('zxShimmerBg')
+    expect(shimmer.animationDuration).toBe('1200ms')
+    expect(shimmer.animationIterationCount).toBe('infinite')
+    const settle = skeletonAnimationStyle(true)
+    expect(settle.animationName).toBe('zxSkeletonSettle')
+    expect(settle.animationDuration).toBe('180ms')
+    expect(settle.animationIterationCount).toBe('1')
+    expect(settle.animationFillMode).toBe('both')
+    expect(settle.animationTimingFunction).toBe(THEME_MOTION.easing.easeOut)
+    // 组件不再无条件写 1200ms 内联 duration（R1 缺陷）
+    const comp = readSrc('components/zx-skeleton/zx-skeleton.vue')
+    expect(comp).toContain('skeletonAnimationStyle(props.settle)')
+    expect(comp).not.toMatch(/animationDuration:\s*`\$\{THEME_SKELETON\.shimmerDuration\}ms`/)
+    expect(comp).toContain("'zx-skeleton-fade': settle")
+  })
+
+  it('R2 uni.scss：规范令牌先定义，旧 $uni-* 兼容名绑定规范令牌（无双源字面量）', () => {
+    const uni = readSrc('uni.scss')
+    expect(uni).toContain('$uni-color-primary: $zx-business-primary;')
+    expect(uni).toContain('$uni-color-primary-hover: $zx-business-primary-hover;')
+    expect(uni).toContain('$uni-color-primary-active: $zx-business-primary-active;')
+    expect(uni).toContain('$uni-color-primary-soft: $zx-business-primary-soft;')
+    expect(uni).toContain('$uni-color-success: $zx-business-color-success;')
+    expect(uni).toContain('$uni-color-warning: $zx-business-color-warning;')
+    expect(uni).toContain('$uni-color-error: $zx-business-color-error;')
+    expect(uni).toContain('$uni-color-info: $zx-business-color-info;')
+    expect(uni).toContain('$uni-gray-900: $zx-business-gray-900;')
+    expect(uni).toContain('$uni-text-color: $zx-surface-text;')
+    expect(uni).toContain('$uni-border-color-focus: $zx-business-primary;')
+    // 不再保持独立同值字面量
+    expect(uni).not.toContain('$uni-color-primary: #2563EB;')
+    expect(uni).not.toContain('$uni-color-success: #3A9D5C;')
+    expect(uni).not.toContain('$uni-color-warning: #C8803A;')
+    expect(uni).not.toContain('$uni-color-error: #C45050;')
+    // 规范令牌定义在兼容别名之前
+    const canonicalIdx = uni.indexOf('$zx-business-primary: #2563EB;')
+    const aliasIdx = uni.indexOf('$uni-color-primary: $zx-business-primary;')
+    expect(canonicalIdx).toBeGreaterThan(-1)
+    expect(aliasIdx).toBeGreaterThan(canonicalIdx)
+  })
+
+  it('R2 真实 SCSS 消费者引用规范令牌（非仅声明不消费）', () => {
+    const uni = readSrc('uni.scss')
+    expect(uni).toMatch(/\.btn-primary\s*\{\s*background:\s*\$zx-business-primary;/)
+    expect(uni).toMatch(/\.btn-primary:active\s*\{\s*background:\s*\$zx-business-primary-active;/)
+    expect(uni).toMatch(/\.btn-primary:hover\s*\{\s*background:\s*\$zx-business-primary-hover;/)
+    expect(uni).toMatch(/\.btn-text\s*\{[^}]*color:\s*\$zx-business-primary;/s)
+    expect(uni).toContain('.status-tag.success { background: $zx-business-color-success-soft; color: $zx-business-color-success; }')
+    expect(uni).toContain('.status-tag.warning { background: $zx-business-color-warning-soft; color: $zx-business-color-warning; }')
+    // 不对等的冻结尺寸显式保留并说明不能别名
+    expect(uni).toContain('冻结尺寸：与设计方案 §4.2 圆角')
+    expect(uni).toContain('$uni-border-radius-base: 32rpx;')
   })
 })

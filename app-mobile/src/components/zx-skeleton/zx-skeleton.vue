@@ -11,7 +11,8 @@
  * 令牌来自主题中心，App/MP 无 CSS 变量时通过内联 style 静态值回退。
  */
 import { computed } from 'vue'
-import { THEME_RADIUS, THEME_SKELETON } from '@/theme/tokens'
+import { THEME_RADIUS } from '@/theme/tokens'
+import { skeletonAnimationStyle } from './skeleton-style'
 
 const props = withDefaults(defineProps<{
   width?: string
@@ -30,7 +31,7 @@ const skeletonStyle = computed(() => ({
   width: props.width,
   height: props.height,
   borderRadius: props.radius,
-  animationDuration: `${THEME_SKELETON.shimmerDuration}ms`,
+  ...skeletonAnimationStyle(props.settle),
 }))
 </script>
 
