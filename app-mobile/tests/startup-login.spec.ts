@@ -16,6 +16,29 @@ const register = read('../src/pages/register/register.vue')
 const docPage = read('../src/components/DocPage.vue')
 const sharePreview = read('../src/pages/sales/share-preview.vue')
 
+/** 返回模板中 id 元素的祖先链（含自身），用于断言 MFA 视图仍位于登录卡片容器内 */
+function ancestorsOfId(html: string, id: string): Array<{ tag: string; id: string; cls: string }> {
+  const template = html.slice(html.indexOf('<template>'), html.indexOf('</template>'))
+  const stack: Array<{ tag: string; id: string; cls: string }> = []
+  const tagRe = /<\/?([a-zA-Z][\w-]*)([^>]*)>/g
+  let m: RegExpExecArray | null
+  while ((m = tagRe.exec(template))) {
+    const raw = m[0]
+    const tag = m[1].toLowerCase()
+    if (raw.startsWith('</')) { if (stack.length) stack.pop(); continue }
+    const attrs = m[2]
+    const node = {
+      tag,
+      id: (attrs.match(/\bid="([^"]+)"/) || [])[1] || '',
+      cls: (attrs.match(/\bclass="([^"]+)"/) || [])[1] || '',
+    }
+    if (node.id === id) return [...stack, node]
+    const selfClosing = /\/>$/.test(raw) || ['input', 'img', 'br', 'hr'].includes(tag)
+    if (!selfClosing) stack.push(node)
+  }
+  return []
+}
+
 describe('原生启动登录壳层（MOB-NATIVE-STARTUP-LOGIN-01）', () => {
   it('① 启动 3.8 秒常量与 logout=1 跳过启动动画', () => {
     expect(login).toContain('const SPLASH_MS = 3800')
@@ -68,6 +91,12 @@ describe('原生启动登录壳层（MOB-NATIVE-STARTUP-LOGIN-01）', () => {
     expect(login).toContain('注册成功，请使用新账号登录')
     expect(login).toContain('adminRealName: acc')
     expect(login).toContain("url: '/pages/home/home'")
+    // R2-B1：MFA 视图必须位于登录卡片容器（login-card-wrap > login-card）内，与登录/注册同一 400px 居中约束
+    const mfaChain = ancestorsOfId(login, 'mfaView')
+    expect(mfaChain.some((n) => n.id === 'loginCardWrap' && n.cls.includes('login-card-wrap'))).toBe(true)
+    expect(mfaChain.some((n) => n.id === 'loginCard' && n.cls.includes('login-card'))).toBe(true)
+    const mfaParent = mfaChain[mfaChain.length - 2]
+    expect(mfaParent?.id).toBe('loginCard')
   })
 
   it('⑥ 三端退出统一回原生登录页 logout=1', () => {

@@ -345,25 +345,31 @@ l-74 -69 1538 2 c1539 3 1539 3 1579 24 116 63 225 256 225 399 0 41 0 41
                             <button class="login-switch-link" id="toLoginBtn" type="button">返回登录</button>
                         </div>
                     </div>
-                </div>
-            </div>
-        </div>
-        <div class="auth-view hidden-view" id="mfaView">
-            <h1 class="login-title">安全验证</h1>
-            <p class="register-subtitle">请输入 6 位动态验证码</p>
-            <div class="login-form">
-                <div class="input-group">
-                    <div class="input-shell">
-                        <input class="input-field has-icon" id="mfaCodeInput" type="tel" inputmode="numeric" maxlength="6" placeholder="6 位动态验证码" autocomplete="one-time-code">
+                    <div class="auth-view hidden-view" id="mfaView">
+                        <h1 class="login-title">安全验证</h1>
+                        <p class="register-subtitle">请输入 6 位动态验证码</p>
+                        <div class="login-form">
+                            <div class="input-group">
+                                <div class="input-shell">
+                                    <input class="input-field has-icon" id="mfaCodeInput" type="tel" inputmode="numeric" maxlength="6" placeholder="6 位动态验证码" autocomplete="one-time-code">
+                                </div>
+                                <div class="input-error" id="mfaError">请输入 6 位动态验证码</div>
+                            </div>
+                            <div class="login-btn-wrap">
+                                <button class="login-btn" id="mfaBtn" type="button">
+                                    <span class="login-btn-text" id="mfaBtnText">验证并进入<span class="btn-arrow">→</span></span>
+                                    <span class="btn-spinner">
+                                    </span>
+                                    <span class="btn-check">
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="register-footer">
+                            <button class="login-switch-link" id="mfaBackBtn" type="button">返回登录</button>
+                        </div>
                     </div>
-                    <div class="input-error" id="mfaError">请输入 6 位动态验证码</div>
                 </div>
-                <div class="login-btn-wrap">
-                    <button class="login-btn" id="mfaBtn" type="button"><span class="login-btn-text" id="mfaBtnText">验证并进入<span class="btn-arrow">→</span></span><span class="btn-spinner"></span><span class="btn-check"></span></button>
-                </div>
-            </div>
-            <div class="register-footer">
-                <button class="login-switch-link" id="mfaBackBtn" type="button">返回登录</button>
             </div>
         </div>
         <div class="toast" id="toast">
