@@ -1,4 +1,5 @@
 import { MOTION_DURATION, MOTION_EASE, MOTION_THEME } from './tokens'
+import { THEME_BUTTON_PRESS, THEME_SKELETON, THEME_SURFACE } from '@/theme/tokens'
 
 /**
  * 主题中心：全站动画 / 过渡 / 交互效果登记表（唯一出处）。
@@ -149,9 +150,9 @@ export const MOTION_EFFECTS = {
 
 export const MOTION_SURFACE = {
   /** 全站页面底布：客户可自定义，页面只引用 CSS 变量 */
-  pageBackdrop: 'rgba(255,255,255,.76)',
+  pageBackdrop: THEME_SURFACE.backdrop,
   /** 全屏子页面/覆盖层的实底，避免半透明叠半透明 */
-  pageBackdropSolid: '#ffffff',
+  pageBackdropSolid: THEME_SURFACE.backdropSolid,
 } as const
 
 /** 把主题中心的值同步到 CSS 变量，styles.scss 与页面直接复用 */
@@ -164,6 +165,8 @@ export function applyMotionTheme(root?: HTMLElement | null) {
   set('--zx-motion-fast', `${MOTION_DURATION.fast}ms`)
   set('--zx-motion-base', `${MOTION_DURATION.base}ms`)
   set('--zx-motion-enter', `${MOTION_DURATION.enter}ms`)
+  set('--zx-motion-fade', `${MOTION_DURATION.fade}ms`)
+  set('--zx-motion-switch', `${MOTION_DURATION.switch}ms`)
   set('--zx-motion-leave', `${MOTION_DURATION.leave}ms`)
   set('--zx-motion-slow', `${MOTION_DURATION.slow}ms`)
   set('--zx-motion-stagger', `${MOTION_EFFECTS.pageEnter.stagger}ms`)
@@ -174,6 +177,11 @@ export function applyMotionTheme(root?: HTMLElement | null) {
   set('--zx-ease-page', MOTION_EASE.page)
   set('--zx-ease-spring', MOTION_EASE.spring)
   set('--zx-ease-spring-soft', MOTION_EASE.springSoft)
+  set('--zx-press-scale', String(THEME_BUTTON_PRESS.scale))
+  set('--zx-press-duration', `${THEME_BUTTON_PRESS.duration}ms`)
+  set('--zx-press-ease', THEME_BUTTON_PRESS.easing)
+  set('--zx-skeleton-shimmer-duration', `${THEME_SKELETON.shimmerDuration}ms`)
+  set('--zx-skeleton-fade-duration', `${THEME_SKELETON.settleFade}ms`)
   set('--zx-nav-reveal-backdrop', MOTION_THEME.navigationBackdrop)
   set('--zx-page-backdrop', MOTION_SURFACE.pageBackdrop)
   set('--zx-page-backdrop-solid', MOTION_SURFACE.pageBackdropSolid)

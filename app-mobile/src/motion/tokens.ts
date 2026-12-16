@@ -1,28 +1,46 @@
 /**
- * 全局动效常量（唯一出处）
+ * 全局动效常量（唯一出处）— MS-MOB-NATIVE-THEME-CENTER-01
  *
+ * 值全部来自主题中心 `@/theme/tokens` 的 THEME_MOTION，不另立第二套时长/缓动。
  * 页面不要自己写动画时长/缓动；统一从这里或 motion.scss 的 CSS token 取。
- * 更换主题时只改这一处 + motion/styles.scss。
+ * 更换主题时只改 tokens.ts（主题中心）+ motion/styles.scss 的同值回退。
  */
+import { THEME_MOTION } from '@/theme/tokens'
+
 export const MOTION_DURATION = {
-  micro: 120,
-  fast: 150,
-  base: 200,
-  enter: 280,
-  leave: 180,
-  slow: 320,
-  drawer: 400,
-  number: 600,
+  /** 微交互（按钮按下、勾选）：120ms */
+  micro: THEME_MOTION.duration.micro,
+  /** 快速反馈：80ms */
+  fast: THEME_MOTION.duration.fast,
+  /** 兼容别名：页面/弹窗悬浮等既有基础时长 */
+  base: THEME_MOTION.duration.base,
+  /** 入场：280ms */
+  enter: THEME_MOTION.duration.enter,
+  /** 淡入淡出：180ms */
+  fade: THEME_MOTION.duration.fade,
+  /** 视图切换：280ms */
+  switch: THEME_MOTION.duration.switch,
+  /** 兼容别名：等于 fade（180ms） */
+  leave: THEME_MOTION.duration.leave,
+  /** 缓慢转场：450ms */
+  slow: THEME_MOTION.duration.slow,
+  drawer: THEME_MOTION.duration.drawer,
+  number: THEME_MOTION.duration.number,
 } as const
 
 export const MOTION_EASE = {
-  out: 'cubic-bezier(.215,.61,.355,1)',
-  enter: 'cubic-bezier(.22,.61,.36,1)',
-  inout: 'cubic-bezier(.645,.045,.355,1)',
-  page: 'cubic-bezier(.32,.72,0,1)',
-  // 兼容旧版 Android WebView：不使用较新的 CSS linear() 缓动，改用等效回弹贝塞尔
-  spring: 'cubic-bezier(.34, 1.56, .64, 1)',
-  springSoft: 'cubic-bezier(.22, 1, .36, 1)',
+  /** 元素位移缓出：cubic-bezier(.16,1,.3,1) */
+  out: THEME_MOTION.easing.easeOut,
+  /** 兼容别名：入场/主推曲线（同 spring） */
+  enter: THEME_MOTION.easing.spring,
+  /** 对称转场缓入缓出：cubic-bezier(.65,0,.35,1) */
+  inout: THEME_MOTION.easing.easeInOut,
+  /** H5 导航扩散转场专用曲线（保留，不破坏现有 H5 导航转场） */
+  page: THEME_MOTION.easing.page,
+  /** 主推弹簧曲线：cubic-bezier(.22,1,.36,1)（快起慢收） */
+  spring: THEME_MOTION.easing.spring,
+  /** 兼容别名：同 spring */
+  springSoft: THEME_MOTION.easing.spring,
 } as const
 
 /**
@@ -34,8 +52,8 @@ export const MOTION_EASE = {
 export const MOTION_THEME = {
   /** 总开关：false 时恢复系统默认瞬时跳转 */
   navigationReveal: true,
-  /** 扩散转场时长 */
-  navigationDuration: MOTION_DURATION.enter,
+  /** 扩散转场时长（视图切换 280ms） */
+  navigationDuration: THEME_MOTION.duration.switch,
   /** 覆盖层底色（新页面出现前的过渡底色） */
   navigationBackdrop: '#f5f5f7',
   /** 没有点击坐标时的兜底扩散中心 */

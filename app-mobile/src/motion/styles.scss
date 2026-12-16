@@ -10,19 +10,28 @@
    页面自带的 scoped 样式优先级更高，页面需要特异动画时仍可单独覆盖。 */
 page,
 :root {
+  /* 与主题中心 src/theme/tokens.ts:THEME_MOTION 同值（tests/theme-center.spec.ts 做一致性校验） */
   --zx-motion-micro: 120ms;
-  --zx-motion-fast: 150ms;
+  --zx-motion-fast: 80ms;
   --zx-motion-base: 200ms;
   --zx-motion-enter: 280ms;
+  --zx-motion-fade: 180ms;
+  --zx-motion-switch: 280ms;
   --zx-motion-leave: 180ms;
-  --zx-motion-slow: 320ms;
+  --zx-motion-slow: 450ms;
   --zx-motion-stagger: 30ms;
-  --zx-ease-out: cubic-bezier(.215, .61, .355, 1);
-  --zx-ease-enter: cubic-bezier(.22, .61, .36, 1);
-  --zx-ease-inout: cubic-bezier(.645, .045, .355, 1);
+  --zx-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --zx-ease-enter: cubic-bezier(.22, 1, .36, 1);
+  --zx-ease-inout: cubic-bezier(.65, 0, .35, 1);
   --zx-ease-page: cubic-bezier(.32, .72, 0, 1);
-  --zx-ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --zx-ease-spring: cubic-bezier(.22, 1, .36, 1);
   --zx-ease-spring-soft: cubic-bezier(.22, 1, .36, 1);
+  /* 按钮按压 / 骨架屏（主题中心令牌，页面不再私写） */
+  --zx-press-scale: .97;
+  --zx-press-duration: 120ms;
+  --zx-press-ease: cubic-bezier(.22, 1, .36, 1);
+  --zx-skeleton-shimmer-duration: 1200ms;
+  --zx-skeleton-fade-duration: 180ms;
 }
 
 @keyframes zxPageIn {
@@ -228,8 +237,8 @@ uni-button,
 [class$="-btn"] {
   position: relative;
   overflow: hidden;
-  transition: transform var(--zx-motion-micro) var(--zx-ease-out),
-    filter var(--zx-motion-micro) var(--zx-ease-out);
+  transition: transform var(--zx-press-duration, var(--zx-motion-micro)) var(--zx-press-ease, var(--zx-ease-spring)),
+    filter var(--zx-press-duration, var(--zx-motion-micro)) var(--zx-ease-out);
 }
 button:active,
 uni-button:active,
@@ -238,7 +247,7 @@ uni-button:active,
 [class$="-action--primary"]:active,
 [class$="-add"]:active,
 [class$="-btn"]:active {
-  transform: scale(.97);
+  transform: scale(var(--zx-press-scale, .97));
 }
 
 /* Tab / 胶囊 / 操作项：轻按反馈，不改变既有选中态配色 */
@@ -407,6 +416,21 @@ textarea:focus,
 @keyframes zxShimmerBg {
   from { background-position: 100% 0; }
   to { background-position: 0 0; }
+}
+/* 骨架屏数据到位后的淡入替换（180ms） */
+@keyframes zxSkeletonSettle {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+/* 骨架屏统一入口（1200ms 循环微光 + 180ms 淡入替换），尺寸由使用处以同尺寸占位块控制 */
+.zx-skeleton {
+  background: linear-gradient(90deg, var(--zx-gray-100, #F0F0F0) 25%, var(--zx-gray-50, #F8F8F8) 50%, var(--zx-gray-100, #F0F0F0) 75%);
+  background-size: 400% 100%;
+  animation: zxShimmerBg var(--zx-skeleton-shimmer-duration, 1200ms) linear infinite;
+  border-radius: var(--zx-radius-small, 16rpx);
+}
+.zx-skeleton-fade {
+  animation: zxSkeletonSettle var(--zx-skeleton-fade-duration, 180ms) var(--zx-ease-out) both;
 }
 @keyframes zxTypingBounce {
   0%, 60%, 100% { transform: translateY(0); opacity: .4; }

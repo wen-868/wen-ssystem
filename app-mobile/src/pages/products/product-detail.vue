@@ -1867,8 +1867,8 @@ onHide(() => closeScanner())
 .skl {
   background: linear-gradient(90deg, $uni-gray-100 25%, $uni-gray-50 50%, $uni-gray-100 75%);
   background-size: 400% 100%;
-  animation: zxShimmerBg 1.4s infinite;
-  border-radius: 16rpx;
+  animation: zxShimmerBg var(--zx-skeleton-shimmer-duration, 1200ms) linear infinite;
+  border-radius: var(--zx-radius-small, 16rpx);
 }
 
 .skl-thumb {
@@ -1894,7 +1894,7 @@ onHide(() => closeScanner())
 
 .content-inner {
   padding: 28rpx 28rpx 200rpx;
-  animation: zxFadeUp 320ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: zxFadeUp var(--zx-skeleton-fade-duration, 180ms) var(--zx-ease-out) both;
 }
 
 /* 只读锁定态（原稿 locked：隐藏操作元素 + 输入只读） */

@@ -183,6 +183,61 @@ $uni-transition-fast: 150ms ease;
 $uni-transition-normal: 200ms ease;
 $uni-transition-slow: 250ms ease-out;
 
+/* ═══════════════════════════════════════════════════════════════
+   主题中心令牌 · SCSS 静态回退（MS-MOB-NATIVE-THEME-CENTER-01）
+   与 src/theme/tokens.ts 同值；App/MP 无 CSS 变量能力时由这些值直接消费。
+   页面只引用主题中心语义令牌，不新增硬编码字面量。
+   ═══════════════════════════════════════════════════════════════ */
+/* 品牌/启动/logo 语义（设计方案 §4.1，区别于业务主色） */
+$zx-brand-900: #22289a;
+$zx-brand-700: #4338ca;
+$zx-brand-600: #4f46e5;
+$zx-brand-500: #6366f1;
+$zx-brand-100: #eef2ff;
+$zx-brand-50: #f0efff;
+/* 业务主色（Atlas Blue，冻结业务交互视觉） */
+$zx-business-primary: #2563EB;
+$zx-business-primary-hover: #3B76F0;
+$zx-business-primary-active: #1D4ED8;
+$zx-business-primary-soft: rgba(37, 99, 235, 0.12);
+$zx-business-gradient: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+/* 设计方案 §4.1 语义色（设计基准） */
+$zx-color-success: #16a34a;
+$zx-color-warning: #f59e0b;
+$zx-color-error: #ef4444;
+$zx-color-info: #3b82f6;
+/* 冻结业务语义色（现有业务页面视觉，等值映射，不批量换色） */
+$zx-business-color-success: #3A9D5C;
+$zx-business-color-warning: #C8803A;
+$zx-business-color-error: #C45050;
+$zx-business-color-info: #2563EB;
+/* 间距 / 圆角 / 阴影（设计方案 §4.2） */
+$zx-space-4: 8rpx;
+$zx-space-8: 16rpx;
+$zx-space-12: 24rpx;
+$zx-space-16: 32rpx;
+$zx-space-24: 48rpx;
+$zx-space-32: 64rpx;
+$zx-space-48: 96rpx;
+$zx-radius-small: 16rpx;
+$zx-radius-medium: 28rpx;
+$zx-radius-large: 40rpx;
+$zx-radius-pill: 999rpx;
+$zx-shadow-light: 0 2rpx 4rpx rgba(34, 40, 154, 0.06);
+$zx-shadow-medium: 0 12rpx 40rpx rgba(34, 40, 154, 0.10);
+/* 按钮按压 / 骨架屏 / 键盘顶起（设计方案 §4.3） */
+$zx-press-scale: 0.97;
+$zx-press-duration: 120ms;
+$zx-press-ease: cubic-bezier(.22, 1, .36, 1);
+$zx-skeleton-shimmer-duration: 1200ms;
+$zx-skeleton-fade-duration: 180ms;
+$zx-kb-clamp-min: 0px;
+$zx-kb-clamp-max: 92px;
+$zx-kb-quantize: 2px;
+$zx-kb-lerp: 0.22;
+$zx-kb-enter-threshold: 40px;
+$zx-kb-exit-threshold: 20px;
+
 .page-container {
   min-height: 100vh;
   background-color: $uni-bg-color-page;
@@ -237,12 +292,12 @@ $uni-transition-slow: 250ms ease-out;
   padding: $uni-spacing-base $uni-spacing-xl;
   font-size: $zx-font-subtitle;
   font-weight: 500;
-  transition: all $uni-transition-fast;
+  transition: transform var(--zx-press-duration, 120ms) var(--zx-press-ease, cubic-bezier(.22, 1, .36, 1)), background-color $uni-transition-fast;
   box-shadow: 0 2rpx 8rpx rgba(91, 106, 191, 0.25);
 }
 .btn-primary:active {
   background: $uni-color-primary-active;
-  transform: scale(0.97);
+  transform: scale(var(--zx-press-scale, 0.97));
 }
 .btn-primary:hover {
   background: $uni-color-primary-hover;

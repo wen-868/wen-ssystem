@@ -2,14 +2,41 @@
  * 移动端颜色常量（R94-02 新增，UI1.2 打磨轮对齐 uni.scss token）
  * 与 uni.scss 中的 token 等值，供 script 侧 / 组件属性使用
  * （canvas、原生 switch color 等无法使用 SCSS 变量的场景）
+ *
+ * MS-MOB-NATIVE-THEME-CENTER-01：值从主题中心 `@/theme/tokens` 派生，
+ * 语义显式分层 —— business（Atlas Blue 业务主色）与 brand（logo/启动语义）区分。
  */
+import {
+  THEME_BRAND,
+  THEME_BUSINESS,
+  THEME_BUSINESS_SEMANTIC,
+  THEME_SEMANTIC,
+  THEME_SURFACE,
+} from '@/theme/tokens'
 
-/* Atlas 品牌色（$uni-color-primary 系） */
-export const COLOR_PRIMARY = '#2563EB'
-export const COLOR_SUCCESS = '#3A9D5C'
-export const COLOR_WARNING = '#C8803A'
-export const COLOR_ERROR = '#C45050'
-export const COLOR_WHITE = '#FFFFFF'               // $uni-bg-color / $uni-text-color-inverse
+/* 业务主色（Atlas Blue，冻结业务交互视觉） */
+export const COLOR_BUSINESS_PRIMARY = THEME_BUSINESS.primary
+export const COLOR_BUSINESS_PRIMARY_ACTIVE = THEME_BUSINESS.primaryActive
+/** 兼容旧名：业务主色（不是品牌 logo 色；品牌色见 COLOR_BRAND_*） */
+export const COLOR_PRIMARY = COLOR_BUSINESS_PRIMARY
+/* 品牌/启动/logo 语义（设计方案 §4.1） */
+export const COLOR_BRAND_900 = THEME_BRAND[900]
+export const COLOR_BRAND_600 = THEME_BRAND[600]
+export const COLOR_BRAND_500 = THEME_BRAND[500]
+export const COLOR_BRAND_100 = THEME_BRAND[100]
+export const COLOR_BRAND_50 = THEME_BRAND[50]
+
+/* 冻结业务语义色（页面既有视觉） */
+export const COLOR_SUCCESS = THEME_BUSINESS_SEMANTIC.success
+export const COLOR_WARNING = THEME_BUSINESS_SEMANTIC.warning
+export const COLOR_ERROR = THEME_BUSINESS_SEMANTIC.error
+/* 设计方案 §4.1 设计基准语义色（主题中心） */
+export const COLOR_SEMANTIC_SUCCESS = THEME_SEMANTIC.success
+export const COLOR_SEMANTIC_WARNING = THEME_SEMANTIC.warning
+export const COLOR_SEMANTIC_ERROR = THEME_SEMANTIC.error
+export const COLOR_SEMANTIC_INFO = THEME_SEMANTIC.info
+
+export const COLOR_WHITE = THEME_SURFACE.inverse               // $uni-bg-color / $uni-text-color-inverse
 export const COLOR_BLACK_03 = 'rgba(0,0,0,0.03)'   // $zx-black-30
 
 /* AI 设计色（与 uni.scss $ai-* 等值） */
