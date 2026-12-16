@@ -10,6 +10,8 @@ export interface SaleItem {
   /** 后端明细快照：规格（如 "500ml 瓶装"） */
   skuSpec?: string
   price?: number
+  /** 手填/改价标记：客户性质切换时不得覆盖手填价格（MS-MOB-NATIVE-ORDER-FLOW-01） */
+  priceEdited?: boolean
   /** 客户类型对应价格快照（批发/零售），切换客户时按客户性质重算销售价 */
   retailPrice?: number
   wholesalePrice?: number

@@ -480,9 +480,10 @@ describe('E · 静态源门', () => {
     expect(STATIC.homeDetailRowId).toBe(0)
   })
 
-  it('E12 销售页加购去重/待选数量/明细 productId 均 SKU 维度', () => {
-    expect(STATIC.saleProductId).toBe(1)
-    expect(STATIC.saleDedupeSku).toBe(1)
+  it('E12 销售页加购去重/待选数量/明细 productId 均 SKU 维度（ORDER-FLOW-01：同商品允许独立多行，不再合并行）', () => {
+    // 两处 productId：库存汇总校验入参 + 新建行；同商品不再 findIndex 合并（多行独立录入）
+    expect(STATIC.saleProductId).toBe(2)
+    expect(STATIC.saleDedupeSku).toBe(0)
     expect(STATIC.saleSkuAssignment).toBe(1)
   })
 

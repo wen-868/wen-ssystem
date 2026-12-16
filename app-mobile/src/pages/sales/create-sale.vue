@@ -326,6 +326,7 @@
                                     <view class="prod-top">
                                         <view class="prod-info">
                                             <text class="prod-name">{{ item.productName }}</text>
+                                            <text class="prod-gift" v-if="isGiftLine(item)">赠送</text>
                                             <text class="prod-spec" v-if="item.specs">{{ item.specs }}</text>
                                         </view>
                                         <text class="prod-sum" :class="{ 'prod-sum--red': docMain === 'purchase' }">{{ fmt(item.total ?? ((item.price ?? 0) * (item.quantity ?? 0))) }}</text>
@@ -407,6 +408,9 @@
                                     <view class="trace-scan" @tap.stop="handleScanTrace(index)">
                                         <image class="trace-scan-img" src="/static/icons/ic/scan.svg" mode="aspectFit" />
                                         <text>扫码</text>
+                                    </view>
+                                    <view class="trace-scan trace-scan--continuous" @tap.stop="handleContinuousScanTrace(index)">
+                                        <text>连续</text>
                                     </view>
                                 </view>
                             </view>
@@ -545,7 +549,7 @@
                             <text class="amount-label">税额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
                         </view>
-<view class="sum-divider"></view>
+                        <view class="sum-divider"></view>
                         <view class="amount-row">
                             <text class="amount-label">定金金额</text>
                             <input class="sf-input sf-input--money" :value="deposit" type="digit" @input="onDepositChange" />
@@ -611,7 +615,7 @@
                             <text class="amount-label">税额</text>
                             <text class="amount-value amount-value--mono">{{ fmt(taxAmount) }}</text>
                         </view>
-                                                <view class="amount-row" v-if="isLogistics">
+                        <view class="amount-row" v-if="isLogistics">
                             <text class="amount-label amount-label--orange">配送费</text>
                             <input class="sf-input sf-input--money sf-input--inline" :value="shipping" type="digit" @input="onShippingChange" />
                         </view>
@@ -850,6 +854,24 @@
 <script setup lang="ts">
 import { printSaleBill } from '@/native/print'
 import { scanCode } from '@/native/scan'
+import {
+  SALE_UI_STEPS,
+  PURCHASE_UI_STEPS,
+  aggregateProductBaseQty,
+  canAddLineWithinStock,
+  confirmMessageForAction,
+  isGiftLine,
+  makeFlowIdempotencyKey,
+  resolveFlowStage,
+  restoreFlowState,
+  saveFlowSnapshot,
+  loadFlowSnapshot,
+  shouldRepriceOnCustomerChange,
+  shouldWarnBelowCost,
+  validateTraceCode,
+} from '@/native/order-flow'
+import { startContinuousScanSession, stopContinuousScanSession } from '@/native/continuous-scan'
+import { enqueue as enqueueOffline, flush as flushOffline, pendingCount as offlinePendingCount } from '@/native/offline-queue'
 import { findProductByBarcode } from '@/utils/barcode-lookup'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick, type ComputedRef } from 'vue'
 // R96-02: 小程序端转发钩子。小程序没有 plus.share，转发只能走右上角菜单，
@@ -1066,35 +1088,22 @@ watch(groupTabs, (tabs) => {
   if (!tabs.some((tab) => tab.key === docKey.value)) selectGroupDoc(tabs[0].key)
 })
 
-/** 四步流转步骤（岗位标签与流程进度） */
+/** 四步流转步骤（统一由 native/order-flow 容器提供；页面不再自行散落阶段定义） */
 interface FlowStep { label: string; role: string }
-const SALES_FLOW_STEPS: FlowStep[] = [
-  { label: '开单', role: '业务员' },
-  { label: '拣货录入', role: '仓管员' },
-  { label: '配送', role: '配送员' },
-  { label: '收款', role: '财务' },
-]
-const PURCHASE_FLOW_STEPS: FlowStep[] = [
-  { label: '采购单', role: '采购员' },
-  { label: '验收', role: '仓管员' },
-  { label: '入库', role: '仓管员' },
-  { label: '付款', role: '财务' },
-]
+const SALES_FLOW_STEPS: FlowStep[] = SALE_UI_STEPS.map((s) => ({ label: s.label, role: s.role }))
+const PURCHASE_FLOW_STEPS: FlowStep[] = PURCHASE_UI_STEPS.map((s) => ({ label: s.label, role: s.role }))
 /** 四步动态流转标签：销售 / 采购分组页用流转进度替代单据切换标签 */
 const flowStageManual = ref<number | null>(null)
 const groupFlow = computed<{ kind: 'sale' | 'purchase'; steps: FlowStep[]; stage: number } | null>(() => {
   const docs = props.groupDocs || []
   if (docs.includes('sale_order') || docs.includes('sale_ticket')) {
-    let stage = 0
-    if (docKey.value === 'sale_ticket') stage = 1
-    else if (docKey.value === 'sale_receipt') stage = 3
-    return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: flowStageManual.value ?? stage }
+    // 流程阶段统一由 native/order-flow 解析（真实状态优先，其次页面手动阶段/单据类型）
+    const flowState = resolveFlowStage({ kind: 'sale', docKey: docKey.value, flowManual: flowStageManual.value })
+    return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: flowState.uiStage }
   }
   if (docs.includes('pur_order') || docs.includes('pur_inbound')) {
-    let stage = 0
-    if (docKey.value === 'pur_inbound') stage = 2
-    else if (docKey.value === 'pur_payment') stage = 3
-    return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: flowStageManual.value ?? stage }
+    const flowState = resolveFlowStage({ kind: 'purchase', docKey: docKey.value, flowManual: flowStageManual.value })
+    return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: flowState.uiStage }
   }
   // 收付款页由销售单/入库单转入时，继续展示四步流转的「收款/付款」步骤
   if (props.sourceBill && (docs.includes('sale_receipt') || docs.includes('pur_payment'))) {
@@ -1595,9 +1604,10 @@ function formatStock(value: number | string | null | undefined): string {
 
 function belowCostMessage(item: SaleItem): string {
   if (docMain.value !== 'sale' || !priceBelowCostWarning.value) return ''
+  // 0 元赠送行不触发低于成本价提示；手填价格不受客户性质切换覆盖（见 repriceSaleItemsForCustomer）
+  if (!shouldWarnBelowCost(item, true)) return ''
   const cost = Number(item.costPrice ?? 0)
-  if (cost > 0 && Number(item.price ?? 0) < cost) return `售价低于进货价 ¥${formatPriceNumber(cost, businessSettings)}`
-  return ''
+  return `售价低于进货价 ¥${formatPriceNumber(cost, businessSettings)}`
 }
 const expandedTraceRows = reactive<Record<string, boolean>>({})
 function traceRowKey(item: SaleItem, index: number): string {
@@ -1958,7 +1968,8 @@ function ensurePurchaseData() {
 function onPriceChange(index: number, e: any) {
   const item = saleItems[index]
   if (!item) return
-  item.price = Number(e.detail.value) || 0
+  item.priceEdited = true
+  item.price = Math.max(0, Number(e.detail.value) || 0)
   syncItemUnit(item)
 }
 function onPriceConfirm(index: number) {
@@ -2153,6 +2164,8 @@ function repriceSaleItemsForCustomer() {
   if (docMain.value === 'purchase') return
   const level = customerPriceLevel.value
   for (const item of saleItems) {
+    // 手填改价 / 0 元赠送行不得因切换客户性质被覆盖
+    if (!shouldRepriceOnCustomerChange(item)) continue
     const hasPair = item.retailPrice != null || item.wholesalePrice != null || (item.units || []).some((u) => u.retailPrice != null || u.wholesalePrice != null)
     if (!hasPair) continue
     const mainName = itemMainUnit(item)
@@ -2220,6 +2233,15 @@ onUnmounted(() => {
 /** 当前商品可用库存快照 */
 function stockAvailable(fallback?: number | null): number | null {
   return fallback == null ? null : Number(fallback)
+}
+
+/** 该行可用于校验的剩余库存 = 商品库存 − 同一商品其它行已占基准数量（拆行不可绕过） */
+function rowStockLimit(index: number, fallback?: number | null): number | null {
+  const limit = stockAvailable(fallback)
+  const item = saleItems[index]
+  if (limit == null || !item) return limit
+  const otherBase = aggregateProductBaseQty(saleItems.filter((_, i) => i !== index), item.productId)
+  return Math.max(0, limit - otherBase)
 }
 
 /** 负库存开关关闭时，阻止销售数量超过可用库存（ratio = 1 当前单位等于多少基础单位） */
@@ -2488,6 +2510,14 @@ function canUseProductInOrder(product: ProductInfo): boolean {
 
 function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: ProductUnitChain): boolean {
   if (!canUseProductInOrder(product)) return false
+  // 追溯码防错单/错行占用：扫码带码添加时先在全部已录入行校验重复
+  if (traceCode) {
+    const traceCheck = validateTraceCode(traceCode, saleItems, -1)
+    if (!traceCheck.ok) {
+      uni.showToast({ title: traceCheck.message, icon: 'none' })
+      return false
+    }
+  }
   const traceEnabled = Number(product.traceEnabled ?? 0) === 1
   const safeQty = Math.max(1, Number(qty) || 1)
   const fallbackMain = product.baseUnit || product.unit || ''
@@ -2512,48 +2542,33 @@ function addProduct(product: ProductInfo, qty = 1, traceCode = '', chain?: Produ
   const unitOptions = unitChain.units.length ? unitChain.units : fallbackUnits
   // 主单位价按客户性质取批发价/零售价（主单位可为任意自定义单位）
   const mainPrice = mainUnitDef?.price && mainUnitDef.price > 0 ? mainUnitDef.price : customerPrice
-  // 检查是否已添加
-  const existingIndex = saleItems.findIndex(item => item.productId === product.id)
-  if (existingIndex >= 0) {
-    // 已存在，数量累加
-    const item = saleItems[existingIndex]!
-    const nextQty = (item.quantity ?? 0) + safeQty
-    const ratio = itemCurrentUnitRatio(item)
-    if (!canSellQty(nextQty, item.unit, item.stock ?? product.stock, ratio)) return false
-    item.quantity = nextQty
-    item.stock = product.stock
-    item.traceEnabled = traceEnabled
-    item.shelfLifeOn = Number(product.shelfLifeOn ?? 1) === 1
-    item.batchOn = Number(product.batchOn ?? 0) === 1
-    if (unitOptions.length > itemUnitOptions(item).length) {
-      item.baseUnit = mainUnit
-      item.units = unitOptions
-    }
-    syncItemUnit(item)
-    if (traceEnabled && traceCode) {
-      if (!Array.isArray(item.traceCodes)) item.traceCodes = []
-      if (!item.traceCodes.includes(traceCode)) item.traceCodes.push(traceCode)
-    }
-    const warning = belowCostMessage(item)
-    uni.showToast({ title: warning || '已添加', icon: 'none' })
-    return true
-  }
+  // 同一商品允许分多行独立录入（不合并行）；库存校验按同商品所有行合计基准数量（拆行不可绕过）
   // 默认按主单位添加；仅在「销售单 + 未允许负库存」时按库存拦截/降级到最小单位。
   // 采购类单据入库会增加库存，永不校验库存；允许负库存销售时销售开单也不拦截。
   let initialUnit = mainUnit
   let initialQty = safeQty
   if (docMain.value === 'sale' && !allowNegativeStock.value) {
     const stockLimit = stockAvailable(product.stock)
-    if (!isQuantityWithinStock(initialQty, stockLimit, mainFactor)) {
+    const existingBase = aggregateProductBaseQty(saleItems, product.id)
+    const remainingLimit = stockLimit == null ? null : Math.max(0, stockLimit - existingBase)
+    const aggCheck = canAddLineWithinStock({
+      kind: 'sale',
+      items: saleItems,
+      productId: product.id,
+      stockLimit,
+      allowNegativeStock: allowNegativeStock.value,
+      addBaseQty: toBaseQuantity(initialQty, mainFactor),
+    })
+    if (!aggCheck.ok) {
       const smallestUnit = unitOptions
         .slice()
         .sort((a, b) => (a.baseFactor || 1) - (b.baseFactor || 1))[0]
-      if (smallestUnit && smallestUnit.name !== mainUnit && isQuantityWithinStock(1, stockLimit, smallestUnit.baseFactor)) {
+      if (smallestUnit && smallestUnit.name !== mainUnit && isQuantityWithinStock(1, remainingLimit, smallestUnit.baseFactor)) {
         initialUnit = smallestUnit.name
-        const maxSmall = calcMaxSellableQuantity(stockLimit, smallestUnit.baseFactor)
+        const maxSmall = calcMaxSellableQuantity(remainingLimit, smallestUnit.baseFactor)
         initialQty = Math.max(1, Math.min(safeQty, maxSmall))
       } else {
-        canSellQty(safeQty, mainUnit, product.stock, mainFactor)
+        canSellQty(safeQty, mainUnit, remainingLimit, mainFactor)
         return false
       }
     }
@@ -2625,7 +2640,7 @@ function decreaseQty(index: number) {
 function increaseQty(index: number) {
   const item = saleItems[index]!
   const nextQty = (item.quantity ?? 0) + 1
-  if (!canSellQty(nextQty, item.unit, item.stock, itemCurrentUnitRatio(item))) return
+  if (!canSellQty(nextQty, item.unit, rowStockLimit(index, item.stock), itemCurrentUnitRatio(item))) return
   item.quantity = nextQty
   syncItemUnit(item)
 }
@@ -2640,7 +2655,7 @@ function onQtyChange(index: number, e: any) {
     qty = Math.max(1, Math.floor(qty))
   }
   if (docMain.value === 'sale' && !allowNegativeStock.value) {
-    const limit = stockAvailable(item.stock)
+    const limit = rowStockLimit(index, item.stock)
     if (!isQuantityWithinStock(qty, limit, inputFactor)) {
       qty = Math.max(1, calcMaxSellableQuantity(limit, inputFactor))
       uni.showToast({ title: `库存不足，最多可售 ${formatStock(qty)}${item.unit || ''}`, icon: 'none' })
@@ -2666,6 +2681,12 @@ function commitTrace(index: number) {
   const item = saleItems[index]!
   const code = (item.draftTrace || '').trim()
   if (!code) { item.draftTrace = ''; return }
+  // 同码防重 + 跨行防错单占用（不再只查当前行）
+  const check = validateTraceCode(code, saleItems, index)
+  if (!check.ok) {
+    uni.showToast({ title: check.message, icon: 'none' })
+    return
+  }
   if (!Array.isArray(item.traceCodes)) item.traceCodes = []
   if (!item.traceCodes.includes(code)) item.traceCodes.push(code)
   item.draftTrace = ''
@@ -2678,6 +2699,11 @@ async function handleScanTrace(index: number) {
     const code = result?.code
     if (!code) return
     const item = saleItems[index]!
+    const check = validateTraceCode(code, saleItems, index)
+    if (!check.ok) {
+      uni.showToast({ title: check.message, icon: 'none' })
+      return
+    }
     if (!Array.isArray(item.traceCodes)) item.traceCodes = []
     if (!item.traceCodes.includes(code)) item.traceCodes.push(code)
     item.draftTrace = ''
@@ -2685,6 +2711,92 @@ async function handleScanTrace(index: number) {
   } catch (err) {
     uni.showToast({ title: (err as Error)?.message || '扫码失败', icon: 'none' })
   }
+}
+
+/**
+ * 连续扫码录码（原生底座 continuous-scan）：常驻取景 + 防重时间窗 + 跨行防重占用；
+ * 采集与业务写入分离，writeSink 只在通过 validateTraceCode 后把追溯码写入当前行。
+ * H5 / 无扫码插件时如实返回 unsupported/unavailable，页面提示不可用，不伪造成功。
+ */
+async function handleContinuousScanTrace(index: number) {
+  try {
+    const session = await startContinuousScanSession({
+      title: '连续扫码追溯码',
+      dedupeWindowMs: 2000,
+      writeSink: (record) => {
+        const item = saleItems[index]
+        if (!item) {
+          const failure = { kind: 'unavailable' as const, message: '目标商品行不存在', retryable: false, code: 'row-missing' }
+          return { ok: false as const, failure }
+        }
+        const check = validateTraceCode(record.code, saleItems, index)
+        if (!check.ok) {
+          uni.showToast({ title: check.message, icon: 'none' })
+          const failure = { kind: 'validation' as const, message: check.message, retryable: false, code: 'trace-duplicate' }
+          return { ok: false as const, failure }
+        }
+        if (!Array.isArray(item.traceCodes)) item.traceCodes = []
+        item.traceCodes.push(record.code)
+        return { ok: true as const, data: { traceCode: record.code } }
+      },
+      onError: (err) => {
+        uni.showToast({ title: (err as Error)?.message || '连续扫码不可用', icon: 'none' })
+      },
+    })
+    if (session.status !== 'active') {
+      uni.showToast({ title: session.status === 'unsupported' ? '当前设备不支持连续扫码（需 App 端扫码插件）' : '连续扫码不可用', icon: 'none' })
+    }
+  } catch (err) {
+    uni.showToast({ title: (err as Error)?.message || '连续扫码启动失败', icon: 'none' })
+  }
+}
+
+/** 离线队列：暂存/提交写操作在离线时入队（幂等键稳定、payload 脱敏），联网后串行 flush */
+function queueOfflineFlowWrite(action: 'createSale' | 'createInStock' | 'createOrder', url: string, payload: Record<string, unknown>): boolean {
+  const key = makeFlowIdempotencyKey({ kind: docMain.value as 'sale' | 'purchase', action, billNo: props.billNo || '', payload })
+  const res = enqueueOffline({
+    idempotencyKey: key,
+    url,
+    method: 'POST',
+    payload,
+    enqueuedAt: Date.now(),
+    maxAttempts: 5,
+  })
+  if (!res.ok) {
+    uni.showToast({ title: res.failure?.message || '离线入队失败', icon: 'none' })
+    return false
+  }
+  uni.showToast({ title: '网络不可用，已离线入队，联网后自动提交', icon: 'none' })
+  return true
+}
+
+async function flushOfflineFlowQueue(): Promise<void> {
+  if (offlinePendingCount() === 0) return
+  const results = await flushOffline()
+  if (results.length === 0) return
+  const okCount = results.filter((r) => r.outcome.status === 'ok').length
+  const failCount = results.length - okCount
+  uni.showToast({ title: failCount > 0 ? `离线队列提交 ${okCount} 成功 / ${failCount} 待处理` : `离线队列已提交 ${okCount} 条`, icon: 'none' })
+}
+
+/** 高风险动作统一确认卡（金额/库存/作废/退款/收款/签收等写动作）；双人复核后端未支持记缺口 */
+function confirmFlowRisk(kind: 'sale' | 'purchase', action: string): Promise<boolean> {
+  const message = confirmMessageForAction(kind, action)
+  if (!message) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '风险确认',
+      content: message,
+      confirmText: '确认继续',
+      cancelText: '取消',
+      success: (res) => resolve(!!res.confirm),
+      fail: () => resolve(false),
+    })
+  })
+}
+
+function onFlowOnline() {
+  void flushOfflineFlowQueue()
 }
 
 function goBack() {
@@ -3040,16 +3152,23 @@ interface CreateReceiptPayload {
 // ========== 各单据提交 ==========
 async function submitOrder() {
   if (saleItems.length === 0) { uni.showToast({ title: '请至少添加一个商品', icon: 'none' }); return }
+  if (!(await confirmFlowRisk('sale', 'createSale'))) return
+  const customer = selectedCustomer.value
+  const payload = {
+    customerId: customer?.id,
+    customerName: customer?.name || '散客',
+    customerMobile: customer?.phone || '',
+    items: saleItems.map(saleSubmitItem),
+    remark: remark.value || undefined,
+  }
+  // 断网时按原生底座离线队列入队（幂等键稳定、payload 脱敏），联网后串行 flush；不假成功
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (queueOfflineFlowWrite('createSale', '/api/store/sale-bills', payload as unknown as Record<string, unknown>)) return
+    return
+  }
   submitting.value = true
   try {
-    const customer = selectedCustomer.value
-    await salesApi.createSale({
-      customerId: customer?.id,
-      customerName: customer?.name || '散客',
-      customerMobile: customer?.phone || '',
-      items: saleItems.map(saleSubmitItem),
-      remark: remark.value || undefined,
-    })
+    await salesApi.createSale(payload)
     uni.showToast({ title: '已转销售单', icon: 'success' })
     setTimeout(() => uni.navigateBack(), 1500)
   } catch (err) {
@@ -3062,6 +3181,7 @@ async function submitPurchaseIn(): Promise<void> {
   if (selectedSupplierId.value == null) { uni.showToast({ title: '请选择供应商', icon: 'none' }); throw new Error('empty') }
   // 后端入库场所为 store_id（门店），无 warehouse 维度 —— 见 purchase-in-stock.service.ts#create
   if (selectedStoreId.value == null) { uni.showToast({ title: '请选择入库门店', icon: 'none' }); throw new Error('empty') }
+  if (!(await confirmFlowRisk('purchase', 'createInStock'))) throw new Error('empty')
   const supplier = supplierOptions.value.find(s => s.id === selectedSupplierId.value)
   const store = storeOptions.value.find(s => s.id === selectedStoreId.value)
   // 严格按后端契约（snake_case）：supplier_id / store_id / items[].sku_id / box_qty / bottle_qty / unit_price
@@ -3184,6 +3304,7 @@ async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment'
 async function submitReceipt() {
   if (receiptCustomerId.value == null) { uni.showToast({ title: '请选择收款客户', icon: 'none' }); return }
   if (receiptAmount.value <= 0) { uni.showToast({ title: '请输入收款金额', icon: 'none' }); return }
+  if (!(await confirmFlowRisk('sale', 'confirmReceipt'))) return
   submitting.value = true
   try {
     // 严格按后端契约（receipt.controller.ts#createReceipt）：customerId / customerName / receiptType / amount / paymentMethod / receivedDate / remark
@@ -3208,6 +3329,7 @@ async function submitReceipt() {
 async function submitPayment() {
   if (selectedSupplierId.value == null) { uni.showToast({ title: '请选择供应商', icon: 'none' }); return }
   if (receiptAmount.value <= 0) { uni.showToast({ title: '请输入付款金额', icon: 'none' }); return }
+  if (!(await confirmFlowRisk('purchase', 'createPayment'))) return
   submitting.value = true
   try {
     // 严格按后端契约（payment-new.controller.ts#createPayment）：supplierId / supplierName / paymentType / amount / paymentMethod / paidDate / remark
@@ -3648,8 +3770,26 @@ function confirmSaleOrder() {
   })()
 }
 
+// 流程快照：页面刷新/重新进入时按真实单据状态优先、本地快照兜底恢复（不把快照当已提交事实）
+watch([groupFlow, docKey, () => props.billNo], () => {
+  const g = groupFlow.value
+  if (!g) return
+  const state = resolveFlowStage({ kind: g.kind, docKey: docKey.value, flowManual: flowStageManual.value })
+  saveFlowSnapshot({ kind: g.kind, docKey: docKey.value, billNo: props.billNo || '', stage: state.stage, uiStage: g.stage })
+})
+
 onMounted(() => {
   void loadBusinessSettings()
+  // 刷新/重新进入恢复：真实后端单据状态优先，其次本地流程快照
+  try {
+    const snap = loadFlowSnapshot()
+    if (snap && snap.kind === docMain.value && snap.docKey === docKey.value) {
+      const restored = restoreFlowState({ kind: snap.kind, docKey: snap.docKey, billNo: props.billNo || '', status: null, snapshot: snap })
+      if (restored.uiStage > 0) flowStageManual.value = restored.uiStage
+    }
+  } catch { /* 快照恢复失败按默认开单阶段 */ }
+  // 断网恢复后串行 flush 离线队列（H5/App 均可用）
+  if (typeof window !== 'undefined') window.addEventListener('online', onFlowOnline)
   // 独立单据页由 doc 属性固定类型，不再读取 URL 参数或允许切换
   if (!props.standalone) {
     // URL 直达单据类型（?doc=pur_inbound 等）：兼容旧入口
@@ -3690,6 +3830,12 @@ onUnmounted(() => {
   document.removeEventListener('focusout', onDocFocus)
 })
 // #endif
+
+// 退出保护：停止连续扫码会话（不把未结束的扫码残留到其他页面）
+onUnmounted(() => {
+  try { stopContinuousScanSession() } catch { /* ignore */ }
+  if (typeof window !== 'undefined') window.removeEventListener('online', onFlowOnline)
+})
 
 // 输入框聚焦态（H5 键盘遮挡处理）
 const keyboardHideBar = ref(false)
@@ -6121,4 +6267,21 @@ function onDocFocus(e: FocusEvent) {
   display: none;
 }
 
+/* 0 元赠送标签 / 连续扫码入口（原生开单流程；只消费既有主题变量） */
+.prod-gift {
+  margin-left: 8rpx;
+  padding: 0 8rpx;
+  border: 1rpx solid $uni-color-primary;
+  border-radius: 8rpx;
+  color: $uni-color-primary;
+  font-size: $zx-font-caption;
+  line-height: 1.4;
+}
+
+.trace-scan--continuous {
+  width: auto;
+  padding: 0 12rpx;
+  border: 1rpx solid $zx-black-30;
+  border-radius: 8rpx;
+}
 </style>
