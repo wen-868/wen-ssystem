@@ -75,6 +75,11 @@ export interface SaleBillInfo {
   businessStatus?: string
   /** 收款状态：UNPAID/PARTIAL/PAID */
   collectionStatus?: string
+  /** 销售单统一履约状态：WAREHOUSE_PENDING/PICKING/DELIVERY_PENDING/DELIVERY_ASSIGNED/DELIVERING/COLLECTION_PENDING/COMPLETED/VOIDED */
+  fulfillmentStatus?: string
+  deliveryPersonId?: number | null
+  deliveryPersonName?: string | null
+  deliveredAt?: string | null
   /** 商品合计 */
   goodsAmount?: number
   /** 整单优惠 */
@@ -122,6 +127,25 @@ export interface SaleBillListResult {
   total: number
   page: number
   pageSize: number
+}
+
+/** 销售单统一履约动作返回（MS-ZF 契约：`/api/store/sale-bills/:billNo/fulfillment/*`） */
+export interface SaleFulfillmentActionResult {
+  billNo: string
+  fulfillmentStatus: string
+  businessStatus?: string
+  collectionStatus?: string
+  idempotent?: boolean
+  notifications?: Array<{ stage: string; recipientId: number; notificationId: number }>
+  deliveryPersonId?: number | null
+  deliveryPersonName?: string | null
+  deliveredAt?: string | null
+}
+
+export interface SaleFulfillmentDetail {
+  bill: Record<string, any>
+  items: Array<Record<string, any>>
+  events?: Array<Record<string, any>>
 }
 
 const salesApi = {
@@ -198,9 +222,50 @@ const salesApi = {
     return (res?.result ?? res) as SaleBillInfo
   },
 
-  async offlinePayment(billNo: string, amount: number, channel: string): Promise<void> {
-    // R94-03：真实接口为 /store/sale-bills/:billNo/offline-payment
-    return post(`/store/sale-bills/${billNo}/offline-payment`, { amount, paymentMethod: channel })
+  async offlinePayment(billNo: string, amount: number, channel: string): Promise<any> {
+    // R94-03：真实接口为 /store/sale-bills/:billNo/offline-payment（收款确认；送达后全额收款置 COMPLETED）
+    return post(`/store/sale-bills/${encodeURIComponent(billNo)}/offline-payment`, { amount, paymentMethod: channel })
+  },
+
+  // ========== 销售单统一履约（契约：/api/store/sale-bills/:billNo/fulfillment/*） ==========
+
+  /** 履约详情 + 事件轨迹（真实状态读回；404 时由页面回退旧销售单详情，不伪造状态） */
+  async getFulfillment(billNo: string): Promise<SaleFulfillmentDetail> {
+    return get<SaleFulfillmentDetail>(`/store/sale-bills/${encodeURIComponent(billNo)}/fulfillment`, undefined, { silent: true })
+  },
+
+  /** 仓库接单/开始拣货：WAREHOUSE_PENDING → PICKING */
+  async receiveFulfillment(billNo: string): Promise<SaleFulfillmentActionResult> {
+    return post(`/store/sale-bills/${encodeURIComponent(billNo)}/fulfillment/receive`, {})
+  },
+
+  /** 拣货完成并录入追溯码：PICKING → DELIVERY_PENDING */
+  async completePicking(
+    billNo: string,
+    traceCodes?: Array<{ itemId?: number; skuId: number; codes: string[] }>,
+  ): Promise<SaleFulfillmentActionResult> {
+    const body: Record<string, any> = {}
+    if (traceCodes && traceCodes.length) body.traceCodes = traceCodes
+    return post(`/store/sale-bills/${encodeURIComponent(billNo)}/fulfillment/picking-complete`, body)
+  },
+
+  /** 配送派单到人：DELIVERY_PENDING → DELIVERY_ASSIGNED */
+  async assignDelivery(
+    billNo: string,
+    deliveryPersonId: number,
+    deliveryRemark?: string,
+  ): Promise<SaleFulfillmentActionResult> {
+    return post(`/store/sale-bills/${encodeURIComponent(billNo)}/fulfillment/assign-delivery`, { deliveryPersonId, deliveryRemark })
+  },
+
+  /** 配送员接单/开始配送：DELIVERY_ASSIGNED → DELIVERING */
+  async startFulfillmentDelivery(billNo: string): Promise<SaleFulfillmentActionResult> {
+    return post(`/store/sale-bills/${encodeURIComponent(billNo)}/fulfillment/start-delivery`, {})
+  },
+
+  /** 完成配送/送达：DELIVERING → COLLECTION_PENDING（已全额收款则 COMPLETED） */
+  async completeFulfillmentDelivery(billNo: string): Promise<SaleFulfillmentActionResult> {
+    return post(`/store/sale-bills/${encodeURIComponent(billNo)}/fulfillment/complete-delivery`, {})
   },
 
   async createCollectionLink(billNo: string, data: {

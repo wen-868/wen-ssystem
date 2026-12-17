@@ -91,6 +91,23 @@
             </view>
         </view>
 
+        <!-- 真实流程状态（全部来自真实接口读回；非本地推断） -->
+        <view class="flow-status" v-if="groupFlow && groupFlow.kind === 'sale' && flowBillNo">
+            <text class="flow-status-text">{{ saleFlowStatusText }}</text>
+            <text class="flow-status-hint" v-if="flowIdempotencyHint">{{ flowIdempotencyHint }}</text>
+        </view>
+        <view class="flow-status" v-if="groupFlow && groupFlow.kind === 'purchase' && purchaseOrderNo">
+            <text class="flow-status-text">{{ purchaseFlowStatusText }}</text>
+        </view>
+        <view class="flow-error" v-if="flowError">
+            <text class="flow-error-text">{{ flowError }}</text>
+            <view class="flow-retry" @tap="retrySaleFlow">重试</view>
+        </view>
+        <view class="flow-error" v-if="purchaseError">
+            <text class="flow-error-text">{{ purchaseError }}</text>
+            <view class="flow-retry" @tap="retryPurchaseFlow">重试</view>
+        </view>
+
         <!-- 当前门店（原稿 store-card：蓝渐变卡） -->
         <picker class="store-card" mode="selector" :range="storeNames" @change="onStoreCardChange">
             <view class="sc-main">
@@ -108,6 +125,18 @@
         <!-- 单据表单容器：整页滚动，触屏任意位置均可上下滑动 -->
         <view class="sale-form-scroll">
             <view class="sale-form" :class="{ 'sale-form--locked': formLocked, 'sale-form--picking': isSalePickingStage }">
+                <!-- 配送派单：配送员来自真实员工列表（不伪造人员） -->
+                <view class="form-section" v-if="groupFlow?.kind === 'sale' && nextSaleAction === 'assignDelivery'">
+                    <view class="form-row">
+                        <view class="fr-body">
+                            <text class="fr-label">配送员</text>
+                        </view>
+                        <text class="fr-value" :class="{ 'fr-value--placeholder': !flowDeliveryPersonName }">{{ deliveryStaffLoading ? '加载配送员...' : (flowDeliveryPersonName || '请选择配送员') }}</text>
+                        <picker class="form-row-picker" mode="selector" :range="deliveryStaffNames" @change="onDeliveryPersonChange">
+                            <view class="form-row-cover"></view>
+                        </picker>
+                    </view>
+                </view>
                 <!-- 退货：关联原单（原稿 link-box）+ 退货原因 + 退货仓库 -->
                 <view class="form-section" v-if="isReturnDoc">
                     <view class="link-box">
@@ -690,7 +719,7 @@
                 :disabled="submitting"
                 @tap="onActionTap(act)"
             >
-                {{ bottomLabel(act) }}
+                {{ submitting && act.loadingText ? act.loadingText : bottomLabel(act) }}
                 <image v-if="act.needsSaved" class="ab-arrow" src="/static/icons/ic/arrow-right-white.svg" mode="aspectFit" />
             </button>
         </view>
@@ -858,17 +887,26 @@ import {
   SALE_UI_STEPS,
   PURCHASE_UI_STEPS,
   aggregateProductBaseQty,
+  buildPickingTraceGroups,
   canAddLineWithinStock,
   confirmMessageForAction,
+  flowActions,
+  flowIdempotencyContract,
+  flowStageLabel,
   isGiftLine,
   makeFlowIdempotencyKey,
+  nextPurchaseFlowAction,
+  nextSaleFlowAction,
   resolveFlowStage,
   restoreFlowState,
+  riskForAction,
   saveFlowSnapshot,
   loadFlowSnapshot,
   shouldRepriceOnCustomerChange,
   shouldWarnBelowCost,
   validateTraceCode,
+  type PurchaseFlowActionKey,
+  type SaleFlowActionKey,
 } from '@/native/order-flow'
 import { startContinuousScanSession, stopContinuousScanSession } from '@/native/continuous-scan'
 import { enqueue as enqueueOffline, flush as flushOffline, pendingCount as offlinePendingCount } from '@/native/offline-queue'
@@ -883,6 +921,7 @@ import { customersApi, type CustomerInfo } from '@/api/modules/customers'
 import { productsApi, type ProductInfo } from '@/api/modules/products'
 import { storeApi } from '@/api/modules/store'
 import { purchaseApi } from '@/api/modules/purchase'
+import { employeeApi } from '@/api/modules/employees'
 import { receiptApi } from '@/api/modules/receipts'
 import { paymentNewApi } from '@/api/modules/finance'
 import BackButton from '@/components/back-button.vue'
@@ -950,6 +989,12 @@ const gatePurchaseIn = buttonGate(['inventory:inbound'])
 const gatePurchaseOrder = buttonGate(['purchase:create'])
 const gatePurchaseOrderUpdate = buttonGate(['purchase:create'])
 const gatePurchaseOrderInStock = buttonGate(['purchase:create'])
+// 销售单统一履约写动作（MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01 路由级权限门）
+const gateFulfillReceive = buttonGate(['sale:fulfillment-receive'])
+const gateFulfillPick = buttonGate(['sale:fulfillment-pick'])
+const gateFulfillDispatch = buttonGate(['sale:fulfillment-dispatch'])
+const gateFulfillDeliver = buttonGate(['sale:fulfillment-deliver'])
+const gatePurchaseApprove = buttonGate(['purchase:approve'])
 
 // ===================================================================
 // 单据框架：四种单据各自独立字段 / 底部动作 / 提交接口
@@ -1094,24 +1139,76 @@ const SALES_FLOW_STEPS: FlowStep[] = SALE_UI_STEPS.map((s) => ({ label: s.label,
 const PURCHASE_FLOW_STEPS: FlowStep[] = PURCHASE_UI_STEPS.map((s) => ({ label: s.label, role: s.role }))
 /** 四步动态流转标签：销售 / 采购分组页用流转进度替代单据切换标签 */
 const flowStageManual = ref<number | null>(null)
+// ---- 真实单据状态（全部由真实接口读回；页面刷新/重进以真实状态为准） ----
+const flowBillNo = ref('')
+const flowFulfillmentStatus = ref('')
+const flowBusinessStatus = ref('')
+const flowCollectionStatus = ref('')
+const flowDeliveredAt = ref('')
+const flowReceivableAmount = ref(0)
+const flowUnreceivedAmount = ref(0)
+const flowDeliveryPersonName = ref('')
+const flowError = ref('')
+const flowLastAction = ref<SaleFlowActionKey | null>(null)
+const purchaseOrderNo = ref('')
+const purchaseOrderStatus = ref('')
+const purchaseWarehouseStatus = ref('')
+const purchasePaymentNo = ref('')
+const purchasePaymentStatus = ref('')
+const purchaseError = ref('')
+const purchaseLastAction = ref<PurchaseFlowActionKey | null>(null)
+const deliveryStaff = ref<Array<{ id: number; name: string; storeId?: number | null }>>([])
+const deliveryStaffNames = computed(() => deliveryStaff.value.map((s) => s.name))
+const deliveryStaffLoading = ref(false)
+const selectedDeliveryPersonId = ref<number | null>(null)
+const flowIdempotencyHint = computed(() => (flowIdempotencyContract().serverVerified ? '' : '服务端通用幂等未验证（X-Idempotency-Key）'))
+
 const groupFlow = computed<{ kind: 'sale' | 'purchase'; steps: FlowStep[]; stage: number } | null>(() => {
   const docs = props.groupDocs || []
   if (docs.includes('sale_order') || docs.includes('sale_ticket')) {
-    // 流程阶段统一由 native/order-flow 解析（真实状态优先，其次页面手动阶段/单据类型）
-    const flowState = resolveFlowStage({ kind: 'sale', docKey: docKey.value, flowManual: flowStageManual.value })
+    // 流程阶段统一由 native/order-flow 解析；没有真实单据状态时只能是开单阶段，不允许按单据 tab 伪造
+    const hasSaleReal = !!(flowFulfillmentStatus.value || flowBusinessStatus.value || flowCollectionStatus.value)
+    const flowState = resolveFlowStage({
+      kind: 'sale',
+      docKey: hasSaleReal ? docKey.value : 'sale_order',
+      flowManual: flowStageManual.value,
+      status: flowBusinessStatus.value || undefined,
+      collectionStatus: flowCollectionStatus.value || undefined,
+      fulfillmentStatus: flowFulfillmentStatus.value || undefined,
+    })
     return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: flowState.uiStage }
   }
   if (docs.includes('pur_order') || docs.includes('pur_inbound')) {
-    const flowState = resolveFlowStage({ kind: 'purchase', docKey: docKey.value, flowManual: flowStageManual.value })
+    const hasPurchaseReal = !!(purchaseOrderStatus.value || purchaseWarehouseStatus.value)
+    const flowState = resolveFlowStage({
+      kind: 'purchase',
+      docKey: hasPurchaseReal ? docKey.value : 'pur_order',
+      flowManual: flowStageManual.value,
+      status: purchaseOrderStatus.value || undefined,
+      warehouseStatus: purchaseWarehouseStatus.value || undefined,
+    })
     return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: flowState.uiStage }
   }
-  // 收付款页由销售单/入库单转入时，继续展示四步流转的「收款/付款」步骤
+  // 收付款页由销售单/入库单转入时，展示由真实单据状态解析出的四步阶段
   if (props.sourceBill && (docs.includes('sale_receipt') || docs.includes('pur_payment'))) {
     if (docKey.value === 'sale_receipt') {
-      return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: 3 }
+      const flowState = resolveFlowStage({
+        kind: 'sale',
+        docKey: 'sale_receipt',
+        status: flowBusinessStatus.value || undefined,
+        collectionStatus: flowCollectionStatus.value || undefined,
+        fulfillmentStatus: flowFulfillmentStatus.value || undefined,
+      })
+      return { kind: 'sale', steps: SALES_FLOW_STEPS, stage: flowBillNo.value ? flowState.uiStage : 3 }
     }
     if (docKey.value === 'pur_payment') {
-      return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: 3 }
+      const flowState = resolveFlowStage({
+        kind: 'purchase',
+        docKey: 'pur_payment',
+        status: purchaseOrderStatus.value || undefined,
+        warehouseStatus: purchaseWarehouseStatus.value || undefined,
+      })
+      return { kind: 'purchase', steps: PURCHASE_FLOW_STEPS, stage: purchaseOrderNo.value ? flowState.uiStage : 3 }
     }
   }
   return null
@@ -1119,54 +1216,55 @@ const groupFlow = computed<{ kind: 'sale' | 'purchase'; steps: FlowStep[]; stage
 const isSalePickingStage = computed(() => groupFlow.value?.kind === 'sale' && groupFlow.value.stage === 1)
 const isSaleFlowLocked = computed(() => groupFlow.value?.kind === 'sale' && (groupFlow.value.stage === 1 || groupFlow.value.stage === 2))
 const isPurchaseReviewStage = computed(() => groupFlow.value?.kind === 'purchase' && groupFlow.value.stage === 1)
-const formLocked = computed(() => isSaved.value || isSaleFlowLocked.value || isPurchaseReviewStage.value)
+const formLocked = computed(() =>
+  isSaved.value || isSaleFlowLocked.value || isPurchaseReviewStage.value || !!flowBillNo.value || !!purchaseOrderNo.value
+)
+
+const saleFlowStatusText = computed(() => {
+  if (!flowBillNo.value) return ''
+  const state = resolveFlowStage({
+    kind: 'sale',
+    docKey: docKey.value,
+    status: flowBusinessStatus.value || undefined,
+    collectionStatus: flowCollectionStatus.value || undefined,
+    fulfillmentStatus: flowFulfillmentStatus.value || undefined,
+  })
+  const parts = [`单据 ${flowBillNo.value}`, flowStageLabel('sale', state.stage)]
+  if (flowFulfillmentStatus.value) parts.push(`履约 ${flowFulfillmentStatus.value}`)
+  if (flowBusinessStatus.value) parts.push(`业务 ${flowBusinessStatus.value}`)
+  if (flowCollectionStatus.value) parts.push(`收款 ${flowCollectionStatus.value}`)
+  return parts.join(' · ')
+})
+const purchaseFlowStatusText = computed(() => {
+  if (!purchaseOrderNo.value) return ''
+  const parts = [`采购单 ${purchaseOrderNo.value}`]
+  if (purchaseOrderStatus.value) parts.push(`订单 ${purchaseOrderStatus.value}`)
+  if (purchaseWarehouseStatus.value) parts.push(`入库 ${purchaseWarehouseStatus.value}`)
+  return parts.join(' · ')
+})
+
+const nextSaleAction = computed<SaleFlowActionKey | null>(() =>
+  nextSaleFlowAction({
+    hasBill: !!flowBillNo.value,
+    fulfillmentStatus: flowFulfillmentStatus.value || undefined,
+    businessStatus: flowBusinessStatus.value || undefined,
+    collectionStatus: flowCollectionStatus.value || undefined,
+  })
+)
+const nextPurchaseAction = computed<PurchaseFlowActionKey | null>(() =>
+  nextPurchaseFlowAction({
+    hasOrder: !!purchaseOrderNo.value,
+    orderStatus: purchaseOrderStatus.value || undefined,
+    warehouseStatus: purchaseWarehouseStatus.value || undefined,
+  })
+)
 
 function onFlowStepTap(index: number) {
   const flow = groupFlow.value
-  const docs = props.groupDocs || []
   if (!flow) return
-  // 流转卡片切换阶段时保留已录入的商品/客户数据，不走 resetDoc
-  if (flow.kind === 'sale') {
-    if (!(docs.includes('sale_order') || docs.includes('sale_ticket'))) return
-    if (index === 0) {
-      docMain.value = 'sale'
-      docSub.value = '订单'
-      isSaved.value = false
-      flowStageManual.value = 0
-      return
-    }
-    if (index <= 2) {
-      if (index > flow.stage && flow.stage === 1 && !ensureTraceComplete()) return
-      docMain.value = 'sale'
-      docSub.value = '销售单'
-      isSaved.value = false
-      flowStageManual.value = index
-      return
-    }
-    uni.showToast({
-      title: flow.stage >= 2 ? '请点击底部「安排配送」进入收款' : '请先完成拣货录入和配送',
-      icon: 'none'
-    })
-    return
-  }
-  if (flow.kind === 'purchase') {
-    if (!(docs.includes('pur_order') || docs.includes('pur_inbound'))) return
-    if (index <= 1) {
-      docMain.value = 'purchase'
-      docSub.value = '采购订单'
-      isSaved.value = false
-      flowStageManual.value = index
-      return
-    }
-    if (index === 2) {
-      docMain.value = 'purchase'
-      docSub.value = '采购入库'
-      isSaved.value = false
-      flowStageManual.value = 2
-      return
-    }
-    uni.showToast({ title: '请先完成入库并转付款单', icon: 'none' })
-  }
+  if (flow.stage === index) return
+  // 阶段只由真实单据/履约状态驱动；禁止点击流转卡片伪造已推进阶段（门2 R1/R2）
+  uni.showToast({ title: '当前阶段由真实单据状态驱动，请使用底部操作推进', icon: 'none' })
 }
 
 // 顶栏标题（原稿 pageTitle：随单据类型切换）
@@ -1530,54 +1628,135 @@ const detailActions = computed<DocAction[]>(() => {
     { label: '分享', variant: 'ghost', handler: handleShare },
   ]
 })
+function flowActionLabel(kind: 'sale' | 'purchase', action: string): string {
+  return flowActions(kind).find((a) => a.action === action)?.label || action
+}
+
+function saleActionGate(key: SaleFlowActionKey) {
+  if (key === 'createSale') return gateSaleCreate
+  if (key === 'receiveOrder') return gateFulfillReceive
+  if (key === 'completePicking') return gateFulfillPick
+  if (key === 'assignDelivery') return gateFulfillDispatch
+  if (key === 'startDelivery' || key === 'completeDelivery') return gateFulfillDeliver
+  return gateOfflinePayment
+}
+
+function purchaseActionGate(key: PurchaseFlowActionKey) {
+  if (key === 'approveOrder') return gatePurchaseApprove
+  if (key === 'inStock' || key === 'submitOrder' || key === 'createOrder') return gatePurchaseOrder
+  return null
+}
+
+/** handler 层写门预检（与 onActionTap 的 writeGate 双层 fail-closed） */
+function saleFlowGateAllowed(key: SaleFlowActionKey): boolean {
+  if (key === 'createSale') return gateSaleCreate.value.enabled
+  if (key === 'receiveOrder') return gateFulfillReceive.value.enabled
+  if (key === 'completePicking') return gateFulfillPick.value.enabled
+  if (key === 'assignDelivery') return gateFulfillDispatch.value.enabled
+  if (key === 'startDelivery' || key === 'completeDelivery') return gateFulfillDeliver.value.enabled
+  if (key === 'confirmReceipt') return gateOfflinePayment.value.enabled
+  return true
+}
+
+function purchaseFlowGateAllowed(key: PurchaseFlowActionKey): boolean {
+  if (key === 'approveOrder') return gatePurchaseApprove.value.enabled
+  if (key === 'inStock' || key === 'submitOrder' || key === 'createOrder') return gatePurchaseOrder.value.enabled
+  return true
+}
+
+/** 销售真实流程动作条：只显示当前真实状态对应的下一动作（无单据时只允许开单） */
+function saleFlowActionBar(): DocAction[] {
+  if (!flowBillNo.value) {
+    const actions = docConfig.value.actions.filter((act) => !act.gate || canEntry(act.gate))
+    const save = actions.find((act) => act.label === '保存')
+    return [
+      ...(save ? [save] : []),
+      {
+        label: '转给仓库',
+        variant: 'primary',
+        handler: handoffToWarehouse,
+        loadingText: '开单中...',
+        needsSaved: false,
+        writeGate: gateSaleCreate,
+      },
+      { label: '分享', variant: 'ghost', handler: handleShare },
+    ]
+  }
+  const bar: DocAction[] = []
+  const next = nextSaleAction.value
+  if (next) {
+    const label = flowActionLabel('sale', next)
+    bar.push({
+      label,
+      variant: 'primary',
+      handler: () => { void runSaleFlowAction(next) },
+      loadingText: `${label}中...`,
+      needsSaved: false,
+      writeGate: saleActionGate(next),
+    })
+  }
+  bar.push({ label: '分享', variant: 'ghost', handler: handleShare })
+  return bar
+}
+
+/** 采购真实流程动作条：只显示当前真实订单状态对应的下一动作（无订单时只允许开单） */
+function purchaseFlowActionBar(): DocAction[] {
+  const actions = docConfig.value.actions.filter((act) => !act.gate || canEntry(act.gate))
+  if (!purchaseOrderNo.value) {
+    const save = actions.find((act) => act.label === '保存')
+    return [
+      ...(save ? [save] : []),
+      {
+        label: '转验收',
+        variant: 'primary',
+        handler: handoffPurchaseToReview,
+        loadingText: '提交采购单中...',
+        needsSaved: false,
+        writeGate: gatePurchaseOrder,
+      },
+      { label: '分享', variant: 'ghost', handler: handleShare },
+    ]
+  }
+  const bar: DocAction[] = []
+  const next = nextPurchaseAction.value
+  if (next) {
+    const label = next === 'goPayment' ? '去付款' : flowActionLabel('purchase', next)
+    bar.push({
+      label,
+      variant: 'primary',
+      handler: () => { void runPurchaseFlowAction(next) },
+      loadingText: `${label}中...`,
+      needsSaved: false,
+      writeGate: purchaseActionGate(next),
+    })
+  }
+  bar.push({ label: '分享', variant: 'ghost', handler: handleShare })
+  return bar
+}
+
 const visibleActions = computed(() => {
   if (props.detailMode) return detailActions.value
-  const actions = docConfig.value.actions.filter((act) => !act.gate || canEntry(act.gate))
   const flow = groupFlow.value
+  // 销售/采购开单分组页：阶段与下一步动作完全由真实单据状态驱动
+  if (flow?.kind === 'sale' && (docKey.value === 'sale_order' || docKey.value === 'sale_ticket')) {
+    return saleFlowActionBar()
+  }
+  if (flow?.kind === 'purchase' && (docKey.value === 'pur_order' || docKey.value === 'pur_inbound')) {
+    return purchaseFlowActionBar()
+  }
+  const actions = docConfig.value.actions.filter((act) => !act.gate || canEntry(act.gate))
   if (flow?.kind === 'sale') {
-    if (docKey.value === 'sale_order' && flow.stage === 0) {
-      // 开单阶段：开单完成只转交仓库，不进入收款
-      return actions.map((act) => act.label === '转销售单'
-        ? { ...act, label: '转给仓库', handler: handoffToWarehouse, needsSaved: false }
+    if (docKey.value === 'sale_receipt') {
+      return actions.map((act) => act.label === '确认收款'
+        ? { ...act, handler: submitReceipt, writeGate: gateOfflinePayment }
         : act)
-    }
-    if (docKey.value === 'sale_ticket' && flow.stage === 1) {
-      // 拣货录入阶段：单据只读，仅可录追溯码；保存改为退回上一级
-      return actions.map((act) => {
-        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevStage }
-        if (act.label === '转收款单') return { ...act, label: '拣货完成', handler: finishPicking, needsSaved: false }
-        return act
-      })
-    }
-    if (docKey.value === 'sale_ticket' && flow.stage === 2) {
-      // 配送阶段：单据只读；保存改为退回上一级
-      return actions.map((act) => {
-        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevStage }
-        if (act.label === '转收款单') return { ...act, label: '安排配送', handler: arrangeDelivery, loadingText: '安排配送中...', needsSaved: true }
-        return act
-      })
     }
   }
   if (flow?.kind === 'purchase') {
-    if (docKey.value === 'pur_order' && flow.stage === 0) {
-      // 采购开单完成：提交给仓管验收，商品/供应商数据全部保留
-      return actions.map((act) => act.label === '转入库单'
-        ? { ...act, label: '转验收', handler: handoffPurchaseToReview, needsSaved: false }
+    if (docKey.value === 'pur_payment') {
+      return actions.map((act) => act.label === '确认付款'
+        ? { ...act, handler: submitPayment }
         : act)
-    }
-    if (docKey.value === 'pur_order' && flow.stage === 1) {
-      // 验收阶段：单据只读；保存改为退回，转入库单改为确认验收
-      return actions.map((act) => {
-        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevPurchaseStage }
-        if (act.label === '转入库单') return { ...act, label: '确认验收', handler: () => convertDoc('pur_inbound'), loadingText: '验收入库中...', needsSaved: false }
-        return act
-      })
-    }
-    if (docKey.value === 'pur_inbound' && flow.stage === 2) {
-      return actions.map((act) => {
-        if (act.label === '保存') return { ...act, label: '退回', handler: returnToPrevPurchaseStage }
-        return act
-      })
     }
   }
   return actions
@@ -1588,8 +1767,11 @@ const saleItems = reactive<SaleItem[]>([])
 // 入库批次/有效期字段按所选商品的「批次 / 保质期」开关显示
 const showBatchNoField = computed(() => saleItems.some((item) => !!item.batchOn))
 const showExpiryField = computed(() => saleItems.some((item) => !!item.shelfLifeOn))
-// 开单阶段不录追溯码：仅在拣货录入/后续阶段展示追溯码入口
-const showTraceEntry = computed(() => docKey.value !== 'sale_order' && docKey.value !== 'pur_order')
+// 开单阶段不录追溯码：仅在真实销售单已创建（拣货录入/后续阶段）展示追溯码入口
+const showTraceEntry = computed(() => {
+  if (docKey.value === 'sale_ticket') return !!flowBillNo.value
+  return docKey.value !== 'sale_order' && docKey.value !== 'pur_order'
+})
 const businessSettings = businessSettingsState
 const allowNegativeStock = computed(() => isSettingOn(businessSettings, BUSINESS_SETTING_KEYS.allowNegativeStockSale, false))
 const priceBelowCostWarning = computed(() => isSettingOn(businessSettings, BUSINESS_SETTING_KEYS.priceBelowCostWarning, true))
@@ -1879,9 +2061,21 @@ async function hydrateSourceBill(billNo: string) {
   if (!receiptAmount.value) receiptAmount.value = hit.totalAmount
   if (docKey.value === 'pur_payment') {
     if (hit.partyId) selectedSupplierId.value = hit.partyId
+    // 真实读回采购订单状态（订单/入库进度）与真实供应商/未付金额（列表 VO 不含 supplierId）
+    try { await loadPurchaseFlowState(hit.billNo, { silent: true }) } catch { /* 保留真实错误态 */ }
+    try {
+      const order: any = await purchaseApi.getOrderByNo(hit.billNo)
+      const o = order?.result ?? order ?? {}
+      const sid = o.supplierId ?? o.supplier_id
+      if (selectedSupplierId.value == null && sid != null) selectedSupplierId.value = Number(sid)
+      const unpaid = Number(o.unpaidAmount ?? o.unpaid_amount ?? o.payableAmount ?? o.payable_amount ?? 0)
+      if (unpaid > 0) receiptAmount.value = unpaid
+    } catch { /* 真实订单读回失败时保留手动选择入口 */ }
     return
   }
   if (docKey.value === 'sale_receipt') {
+    // 真实读回销售单状态（履约/收款），阶段与是否已完成以真实接口为准
+    try { await loadSaleFlowState(hit.billNo, { silent: true }) } catch { /* 保留真实错误态 */ }
     if (hit.partyId) {
       receiptCustomerId.value = hit.partyId
       return
@@ -1911,6 +2105,23 @@ function selectPayment(m: string) { paymentMethod.value = m }
 // ---------- 切换单据时重置状态 ----------
 function resetDoc() {
   flowStageManual.value = null
+  flowBillNo.value = ''
+  flowFulfillmentStatus.value = ''
+  flowBusinessStatus.value = ''
+  flowCollectionStatus.value = ''
+  flowDeliveredAt.value = ''
+  flowReceivableAmount.value = 0
+  flowUnreceivedAmount.value = 0
+  flowDeliveryPersonName.value = ''
+  flowError.value = ''
+  flowLastAction.value = null
+  purchaseOrderNo.value = ''
+  purchaseOrderStatus.value = ''
+  purchaseWarehouseStatus.value = ''
+  purchasePaymentNo.value = ''
+  purchasePaymentStatus.value = ''
+  purchaseError.value = ''
+  purchaseLastAction.value = null
   saleItems.splice(0, saleItems.length)
   remark.value = ''
   selectedCustomer.value = null
@@ -2981,72 +3192,6 @@ onShareAppMessage(() => ({
 }))
 // #endif
 
-/** 采购开单完成：保留商品/供应商信息，提交仓管验收 */
-function handoffPurchaseToReview() {
-  if (saleItems.length === 0) {
-    uni.showToast({ title: '请先添加商品', icon: 'none' })
-    return
-  }
-  docMain.value = 'purchase'
-  docSub.value = '采购订单'
-  swipeOpenIndex.value = -1
-  flowStageManual.value = 1
-  isSaved.value = false
-  uni.showToast({ title: '已提交采购单，等待验收', icon: 'none' })
-}
-
-/** 采购退回上一级：验收退回采购开单，入库退回验收 */
-function returnToPrevPurchaseStage() {
-  const flow = groupFlow.value
-  if (!flow || flow.kind !== 'purchase') return
-  docMain.value = 'purchase'
-  docSub.value = '采购订单'
-  isSaved.value = false
-  swipeOpenIndex.value = -1
-  if (flow.stage === 2) {
-    flowStageManual.value = 1
-    uni.showToast({ title: '已退回验收', icon: 'none' })
-    return
-  }
-  flowStageManual.value = 0
-  uni.showToast({ title: '已退回采购开单', icon: 'none' })
-}
-
-/** 开单完成：保留商品/客户信息，转交仓库进入拣货录入 */
-function handoffToWarehouse() {
-  if (saleItems.length === 0) {
-    uni.showToast({ title: '请先添加商品', icon: 'none' })
-    return
-  }
-  docMain.value = 'sale'
-  docSub.value = '销售单'
-  swipeOpenIndex.value = -1
-  flowStageManual.value = 1
-  uni.showToast({ title: '已转给仓库，等待拣货录入', icon: 'none' })
-}
-
-/** 退回上一级：拣货退回开单、配送退回拣货 */
-function returnToPrevStage() {
-  const flow = groupFlow.value
-  if (!flow || flow.kind !== 'sale') return
-  if (flow.stage === 1) {
-    docMain.value = 'sale'
-    docSub.value = '订单'
-    flowStageManual.value = 0
-    isSaved.value = false
-    swipeOpenIndex.value = -1
-    uni.showToast({ title: '已退回开单', icon: 'none' })
-    return
-  }
-  if (flow.stage === 2) {
-    docMain.value = 'sale'
-    docSub.value = '销售单'
-    flowStageManual.value = 1
-    swipeOpenIndex.value = -1
-    uni.showToast({ title: '已退回拣货录入', icon: 'none' })
-  }
-}
-
 /** 校验开启追溯码的商品是否都已录入追溯码 */
 function missingTraceCount(): number {
   return saleItems.filter((item) => item.traceEnabled && !(item.traceCodes && item.traceCodes.length)).length
@@ -3061,26 +3206,419 @@ function ensureTraceComplete(): boolean {
   return true
 }
 
-/** 拣货录入完成：校验需录码商品，推进到「配送」步骤 */
-function finishPicking() {
+/** 真实状态回填：动作返回/详情返回都兼容 camelCase 与 snake_case，不臆造缺省值 */
+function applySaleStatusPayload(data: any): void {
+  if (!data || typeof data !== 'object') return
+  const f = data.fulfillmentStatus ?? data.fulfillment_status
+  const b = data.businessStatus ?? data.business_status
+  const c = data.collectionStatus ?? data.collection_status
+  const d = data.deliveredAt ?? data.delivered_at
+  if (f != null) flowFulfillmentStatus.value = String(f)
+  if (b != null) flowBusinessStatus.value = String(b)
+  if (c != null) flowCollectionStatus.value = String(c)
+  if (d != null) flowDeliveredAt.value = String(d)
+  const recv = data.receivableAmount ?? data.receivable_amount
+  const unrecv = data.unreceivedAmount ?? data.unreceived_amount
+  if (recv != null) flowReceivableAmount.value = Number(recv) || 0
+  if (unrecv != null) flowUnreceivedAmount.value = Number(unrecv) || 0
+  const pn = data.deliveryPersonName ?? data.delivery_person_name
+  if (pn != null) flowDeliveryPersonName.value = String(pn)
+}
+
+/** 依据真实阶段同步单据子段（仅影响标题/追溯入口，不触发 resetDoc） */
+function syncSaleDocForStage(uiStage: number): void {
+  if (docMain.value !== 'sale' || props.detailMode || props.standalone) return
+  const docs = props.groupDocs || []
+  if (!docs.includes('sale_order') && !docs.includes('sale_ticket')) return
+  docSub.value = uiStage === 0 ? '订单' : '销售单'
+}
+
+/** 真实销售单状态读回：优先统一履约详情；后端未部署该接口（404）时回退旧详情，不伪造阶段 */
+async function loadSaleFlowState(billNo: string, opts?: { silent?: boolean }): Promise<void> {
+  if (!billNo) return
+  try {
+    let bill: any = null
+    let items: any[] | null = null
+    try {
+      const detail = await salesApi.getFulfillment(billNo)
+      bill = detail?.bill || null
+      items = Array.isArray(detail?.items) ? detail.items : null
+    } catch (err: any) {
+      if (Number(err?.statusCode) === 404) {
+        const legacy: any = await salesApi.detail(billNo)
+        bill = legacy
+        items = Array.isArray(legacy?.items) ? legacy.items : null
+      } else {
+        throw err
+      }
+    }
+    if (!bill) throw new Error('未读取到销售单真实状态')
+    flowBillNo.value = billNo
+    flowFulfillmentStatus.value = String(bill.fulfillmentStatus ?? bill.fulfillment_status ?? '')
+    flowBusinessStatus.value = String(bill.businessStatus ?? bill.business_status ?? '')
+    flowCollectionStatus.value = String(bill.collectionStatus ?? bill.collection_status ?? '')
+    flowDeliveredAt.value = String(bill.deliveredAt ?? bill.delivered_at ?? '')
+    // 真实金额（收款动作使用真实未收金额，不用本地估算）
+    const recv = bill.receivableAmount ?? bill.receivable_amount
+    const unrecv = bill.unreceivedAmount ?? bill.unreceived_amount
+    if (recv != null) flowReceivableAmount.value = Number(recv) || 0
+    if (unrecv != null) flowUnreceivedAmount.value = Number(unrecv) || 0
+    const pn = bill.deliveryPersonName ?? bill.delivery_person_name
+    if (pn != null) flowDeliveryPersonName.value = String(pn)
+    if (items) hydrateOrderItems(items)
+    const ui = restoreFlowState({
+      kind: 'sale',
+      docKey: docKey.value,
+      billNo,
+      status: flowBusinessStatus.value || undefined,
+      collectionStatus: flowCollectionStatus.value || undefined,
+      fulfillmentStatus: flowFulfillmentStatus.value || undefined,
+    }).uiStage
+    syncSaleDocForStage(ui)
+    if (flowFulfillmentStatus.value === 'DELIVERY_PENDING' && deliveryStaff.value.length === 0) {
+      void loadDeliveryStaff()
+    }
+    flowError.value = ''
+  } catch (err: any) {
+    if (!opts?.silent) {
+      flowError.value = err?.message || '读取真实单据状态失败'
+      uni.showToast({ title: flowError.value, icon: 'none' })
+    }
+    throw err
+  }
+}
+
+/** 详情明细 → 本地行（刷新/重进恢复；已存在本地录入行时不覆盖） */
+function hydrateOrderItems(items: any[]): void {
+  if (!Array.isArray(items) || items.length === 0 || saleItems.length > 0) return
+  for (const item of items) {
+    const total = Number(item.total_bottle_qty ?? item.totalBottleQty ?? item.bottle_qty ?? item.bottleQty ?? item.quantity ?? 0)
+    const inputQty = Number(item.input_qty ?? item.inputQty ?? 0)
+    const qty = inputQty > 0 ? inputQty : Number(item.quantity ?? total ?? item.bottle_qty ?? item.bottleQty ?? 0)
+    const codes = parseTraceCodes(item.trace_codes ?? item.traceCodes)
+    saleItems.push({
+      productId: Number(item.sku_id ?? item.skuId ?? 0),
+      skuId: Number(item.sku_id ?? item.skuId ?? 0),
+      productName: String(item.sku_name ?? item.skuName ?? '商品'),
+      price: Number(item.unit_price ?? item.unitPrice ?? 0),
+      unitPrice: Number(item.unit_price ?? item.unitPrice ?? 0),
+      quantity: qty,
+      total: Number(item.subtotal_amount ?? item.subtotalAmount ?? 0),
+      subtotalAmount: Number(item.subtotal_amount ?? item.subtotalAmount ?? 0),
+      boxQty: Number(item.box_qty ?? item.boxQty ?? 0),
+      bottleQty: Number(item.bottle_qty ?? item.bottleQty ?? total),
+      totalBottleQty: total,
+      baseQty: total,
+      inputQty: inputQty > 0 ? inputQty : undefined,
+      inputUnit: String(item.input_unit ?? item.inputUnit ?? item.unit ?? ''),
+      unit: String(item.unit ?? item.main_unit ?? ''),
+      baseUnit: String(item.main_unit ?? item.unit ?? ''),
+      mainUnit: String(item.main_unit ?? item.unit ?? ''),
+      mainFactor: Number(item.main_factor ?? item.mainFactor ?? 1) || 1,
+      traceCodes: codes,
+      traceEnabled: Number(item.trace_required ?? item.traceRequired ?? 0) === 1 || codes.length > 0,
+    })
+  }
+}
+
+/** 真实采购订单状态读回（详情接口不返回 warehouse_status，按真实明细 inStockedQty 计算入库进度） */
+async function loadPurchaseFlowState(orderNo: string, opts?: { silent?: boolean }): Promise<void> {
+  if (!orderNo) return
+  try {
+    const resp: any = await purchaseApi.getOrderByNo(orderNo)
+    const order = resp?.result ?? resp?.order ?? resp ?? {}
+    purchaseOrderNo.value = orderNo
+    purchaseOrderStatus.value = String(order.status ?? order.orderStatus ?? order.order_status ?? '')
+    let warehouse = String(order.warehouseStatus ?? order.warehouse_status ?? '')
+    const items = Array.isArray(order.items) ? order.items : []
+    if (!warehouse && items.length > 0) {
+      const allIn = items.every((it: any) => {
+        const total = Number(it.totalBottleQty ?? it.total_bottle_qty ?? 0)
+        const stocked = Number(it.inStockedQty ?? it.in_stocked_qty ?? 0)
+        return total > 0 && stocked >= total
+      })
+      warehouse = allIn ? 'FULL' : 'PARTIAL'
+    }
+    purchaseWarehouseStatus.value = warehouse
+    if (items.length > 0) hydrateOrderItems(items)
+    purchaseError.value = ''
+  } catch (err: any) {
+    if (!opts?.silent) {
+      purchaseError.value = err?.message || '读取采购单真实状态失败'
+      uni.showToast({ title: purchaseError.value, icon: 'none' })
+    }
+    throw err
+  }
+}
+
+/** 真实员工列表（配送派单只能指派真实有效员工；加载失败时不伪造人员） */
+async function loadDeliveryStaff(): Promise<void> {
+  if (deliveryStaffLoading.value) return
+  deliveryStaffLoading.value = true
+  try {
+    const res = await employeeApi.getEmployees({ page: 1, pageSize: 50, status: 'active' })
+    const storeId = selectedStoreId.value
+    const rows = (res.records || [])
+      .map((e) => ({ id: Number(e.id), name: e.name || e.username || `员工${e.id}`, storeId: e.storeId ?? null }))
+      .filter((e) => e.id > 0 && (storeId == null || e.storeId == null || Number(e.storeId) === Number(storeId)))
+    deliveryStaff.value = rows
+    if (selectedDeliveryPersonId.value == null && rows.length > 0) {
+      selectedDeliveryPersonId.value = rows[0].id
+      flowDeliveryPersonName.value = rows[0].name
+    }
+  } catch {
+    deliveryStaff.value = []
+  } finally {
+    deliveryStaffLoading.value = false
+  }
+}
+
+function onDeliveryPersonChange(e: any): void {
+  const hit = deliveryStaff.value[Number(e?.detail?.value)]
+  if (hit) {
+    selectedDeliveryPersonId.value = hit.id
+    flowDeliveryPersonName.value = hit.name
+  }
+}
+
+/** 销售开单（真实创建销售单）：成功后立即从真实履约详情读回状态，阶段由真实状态驱动 */
+async function handoffToWarehouse(): Promise<void> {
+  if (submitting.value) return
+  if (!gateSaleCreate.value.enabled) {
+    uni.showToast({ title: '当前账号没有开单权限', icon: 'none' })
+    return
+  }
   if (saleItems.length === 0) {
     uni.showToast({ title: '请先添加商品', icon: 'none' })
     return
   }
-  if (!ensureTraceComplete()) return
-  swipeOpenIndex.value = -1
-  flowStageManual.value = 2
-  uni.showToast({ title: '拣货完成，已转配送', icon: 'none' })
+  if (!(await confirmFlowRisk('sale', 'createSale'))) return
+  const customer = selectedCustomer.value
+  const payload = {
+    customerId: customer?.id,
+    customerName: customer?.name || '散客',
+    customerMobile: customer?.phone || '',
+    items: saleItems.map(saleSubmitItem),
+    remark: remark.value || undefined,
+  }
+  submitting.value = true
+  flowError.value = ''
+  flowLastAction.value = 'createSale'
+  try {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (queueOfflineFlowWrite('createSale', '/api/store/sale-bills', payload as unknown as Record<string, unknown>)) return
+      throw new Error('离线入队失败')
+    }
+    const res: any = await salesApi.createSale(payload)
+    const billNo = String(res?.billNo ?? res?.result?.billNo ?? res?.data?.billNo ?? '')
+    if (!billNo) throw new Error('开单成功但未返回单据编号')
+    flowBillNo.value = billNo
+    applySaleStatusPayload(res)
+    await loadSaleFlowState(billNo)
+    isSaved.value = true
+    swipeOpenIndex.value = -1
+    uni.showToast({ title: '开单成功，等待仓库接单', icon: 'success' })
+  } catch (err: any) {
+    flowError.value = err?.message || '开单失败，请重试'
+    uni.showToast({ title: flowError.value, icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
 }
 
-/** 安排配送：校验拣货录码与物流单号后创建销售单并转入收款 */
-async function arrangeDelivery() {
-  if (!ensureTraceComplete()) return
-  if (deliveryMethod.value === '物流配送' && !logisticsNo.value.trim()) {
-    uni.showToast({ title: '请录入物流单号', icon: 'none' })
+/** 单个真实销售履约动作（加载/权限门/失败提示/重试由同一入口处理，重复点击被 submitting 拦截） */
+async function runSaleFlowAction(key: SaleFlowActionKey): Promise<void> {
+  if (submitting.value) return
+  if (key === 'createSale') {
+    await handoffToWarehouse()
     return
   }
-  await convertDoc('sale_receipt')
+  const billNo = flowBillNo.value
+  if (!billNo) {
+    uni.showToast({ title: '请先提交开单', icon: 'none' })
+    return
+  }
+  const def = riskForAction('sale', key)
+  if (!def) return
+  if (!saleFlowGateAllowed(key)) {
+    uni.showToast({ title: '当前账号没有该操作权限', icon: 'none' })
+    return
+  }
+  if (key === 'completePicking' && !ensureTraceComplete()) return
+  if (key === 'assignDelivery' && selectedDeliveryPersonId.value == null) {
+    if (deliveryStaff.value.length === 0) void loadDeliveryStaff()
+    uni.showToast({ title: '请选择配送员后再派单', icon: 'none' })
+    return
+  }
+  if (def.requiresConfirm) {
+    const ok = await confirmFlowRisk('sale', key)
+    if (!ok) return
+  }
+  submitting.value = true
+  flowError.value = ''
+  flowLastAction.value = key
+  try {
+    let res: any = null
+    if (key === 'receiveOrder') {
+      res = await salesApi.receiveFulfillment(billNo)
+    } else if (key === 'completePicking') {
+      const groups = buildPickingTraceGroups(saleItems.map((it) => ({
+        skuId: Number(it.skuId ?? it.productId),
+        productId: it.productId,
+        traceCodes: it.traceCodes || [],
+      })))
+      res = await salesApi.completePicking(billNo, groups.length ? groups : undefined)
+    } else if (key === 'assignDelivery') {
+      res = await salesApi.assignDelivery(billNo, selectedDeliveryPersonId.value as number)
+    } else if (key === 'startDelivery') {
+      res = await salesApi.startFulfillmentDelivery(billNo)
+    } else if (key === 'completeDelivery') {
+      res = await salesApi.completeFulfillmentDelivery(billNo)
+    } else if (key === 'confirmReceipt') {
+      const amount = flowUnreceivedAmount.value > 0 ? flowUnreceivedAmount.value : Number(docTotal.value || 0)
+      if (amount <= 0) throw new Error('当前单据无可收金额')
+      res = await salesApi.offlinePayment(billNo, amount, paymentMethod.value)
+    }
+    applySaleStatusPayload(res)
+    await loadSaleFlowState(billNo)
+    const idem = res && res.idempotent === true
+    uni.showToast({ title: idem ? `${def.label}：已确认（幂等响应）` : `${def.label}成功`, icon: 'success' })
+  } catch (err: any) {
+    flowError.value = err?.message || `${def.label}失败，请重试`
+    uni.showToast({ title: flowError.value, icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
+}
+
+function retrySaleFlow(): void {
+  const key = flowLastAction.value
+  if (!key) return
+  if (key === 'createSale') {
+    handoffToWarehouse()
+  } else if (key === 'confirmReceipt' && flowLastAction.value === 'confirmReceipt') {
+    void runSaleFlowAction(key)
+  } else {
+    void runSaleFlowAction(key)
+  }
+}
+
+/** 采购开单（真实创建采购订单）：成功后读回真实订单状态 */
+async function handoffPurchaseToReview(): Promise<void> {
+  if (submitting.value) return
+  if (!gatePurchaseOrder.value.enabled) {
+    uni.showToast({ title: '当前账号没有采购开单权限', icon: 'none' })
+    return
+  }
+  if (saleItems.length === 0) {
+    uni.showToast({ title: '请先添加商品', icon: 'none' })
+    return
+  }
+  if (selectedSupplierId.value == null) {
+    uni.showToast({ title: '请选择供应商', icon: 'none' })
+    return
+  }
+  if (!(await confirmFlowRisk('purchase', 'createOrder'))) return
+  const supplier = supplierOptions.value.find((s) => s.id === selectedSupplierId.value)
+  const storeId = selectedStoreId.value ?? storeOptions.value[0]?.id ?? 1
+  submitting.value = true
+  purchaseError.value = ''
+  purchaseLastAction.value = 'createOrder'
+  try {
+    const res: any = await purchaseApi.createOrder({
+      supplierId: selectedSupplierId.value,
+      supplierName: supplier?.name || '',
+      storeId,
+      items: saleItems.map((item) => ({
+        skuId: item.skuId ?? Number(item.productId),
+        skuName: item.productName || '',
+        boxQty: Number(item.boxQty || 0),
+        bottleQty: Number(item.bottleQty || item.quantity || 0),
+        inputUnit: item.unit,
+        inputQty: Number(item.quantity || 0),
+        unitPrice: Number(item.unitPrice ?? item.price ?? 0),
+        taxRate: taxIncluded.value ? Number(taxRate.value || 0) / 100 : 0,
+      })),
+      remark: remark.value || '',
+    } as any)
+    const orderNo = String(res?.purchaseNo ?? res?.orderNo ?? res?.result?.purchaseNo ?? '')
+    if (!orderNo) throw new Error('采购单创建成功但未返回单号')
+    purchaseOrderNo.value = orderNo
+    await loadPurchaseFlowState(orderNo)
+    isSaved.value = true
+    swipeOpenIndex.value = -1
+    uni.showToast({ title: '采购单已创建，等待提交验收', icon: 'success' })
+  } catch (err: any) {
+    purchaseError.value = err?.message || '采购单创建失败，请重试'
+    uni.showToast({ title: purchaseError.value, icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
+}
+
+/** 采购真实动作：提交验收/确认验收/采购入库；付款跳转到真实收付款页（关联原采购订单） */
+async function runPurchaseFlowAction(key: PurchaseFlowActionKey): Promise<void> {
+  if (submitting.value) return
+  if (key === 'createOrder') {
+    await handoffPurchaseToReview()
+    return
+  }
+  const orderNo = purchaseOrderNo.value
+  if (!orderNo) {
+    uni.showToast({ title: '请先提交采购单', icon: 'none' })
+    return
+  }
+  if (key === 'goPayment') {
+    isSaved.value = true
+    uni.navigateTo({ url: `${salesDocPath('pur_payment')}&source=${encodeURIComponent(orderNo)}` })
+    return
+  }
+  const def = riskForAction('purchase', key)
+  if (!def) return
+  if (!purchaseFlowGateAllowed(key)) {
+    uni.showToast({ title: '当前账号没有该操作权限', icon: 'none' })
+    return
+  }
+  if (def.requiresConfirm) {
+    const ok = await confirmFlowRisk('purchase', key)
+    if (!ok) return
+  }
+  submitting.value = true
+  purchaseError.value = ''
+  purchaseLastAction.value = key
+  try {
+    if (key === 'submitOrder') {
+      await purchaseApi.submitOrder(orderNo)
+    } else if (key === 'approveOrder') {
+      await purchaseApi.approveOrder(orderNo)
+    } else if (key === 'inStock') {
+      // 同一 SKU 多行：按 SKU 汇总后再提交入库，避免后端按 SKU 逐项覆盖造成少入
+      const map = new Map<number, { skuId: number; boxQty: number; bottleQty: number; inputQty: number; inputUnit?: string }>()
+      for (const item of saleItems) {
+        const skuId = Number(item.skuId ?? item.productId)
+        if (!Number.isFinite(skuId) || skuId <= 0) continue
+        const cur = map.get(skuId) || { skuId, boxQty: 0, bottleQty: 0, inputQty: 0, inputUnit: item.unit }
+        cur.boxQty += Number(item.boxQty || 0)
+        cur.bottleQty += Number(item.bottleQty || 0)
+        cur.inputQty += Number(item.inputQty ?? item.quantity ?? 0)
+        if (!cur.inputUnit) cur.inputUnit = item.unit
+        map.set(skuId, cur)
+      }
+      await purchaseApi.inStockOrder(orderNo, { remark: remark.value || '', items: Array.from(map.values()) })
+    }
+    await loadPurchaseFlowState(orderNo)
+    uni.showToast({ title: `${def.label}成功`, icon: 'success' })
+  } catch (err: any) {
+    purchaseError.value = err?.message || `${def.label}失败，请重试`
+    uni.showToast({ title: purchaseError.value, icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
+}
+
+function retryPurchaseFlow(): void {
+  const key = purchaseLastAction.value || nextPurchaseAction.value
+  if (key) void runPurchaseFlowAction(key)
 }
 
 /** 保存（暂存草稿）：订单/进货走真实暂存接口，收款单仅前端标记 */
@@ -3167,12 +3705,22 @@ async function submitOrder() {
     return
   }
   submitting.value = true
+  flowError.value = ''
+  flowLastAction.value = 'createSale'
   try {
-    await salesApi.createSale(payload)
+    const res: any = await salesApi.createSale(payload)
+    const billNo = String(res?.billNo ?? res?.result?.billNo ?? res?.data?.billNo ?? '')
+    if (billNo) {
+      // 开单后立即读回真实单据状态，不用本地 ref 充当后端事实
+      flowBillNo.value = billNo
+      applySaleStatusPayload(res)
+      try { await loadSaleFlowState(billNo, { silent: true }) } catch { /* 读回失败不掩盖开单成功，但状态保持未验证 */ }
+    }
     uni.showToast({ title: '已转销售单', icon: 'success' })
     setTimeout(() => uni.navigateBack(), 1500)
-  } catch (err) {
-    uni.showToast({ title: '提交失败', icon: 'none' })
+  } catch (err: any) {
+    flowError.value = err?.message || '提交失败'
+    uni.showToast({ title: flowError.value, icon: 'none' })
   } finally { submitting.value = false }
 }
 
@@ -3307,6 +3855,21 @@ async function submitReceipt() {
   if (!(await confirmFlowRisk('sale', 'confirmReceipt'))) return
   submitting.value = true
   try {
+    // 关联了真实销售单的收款：走同一张销售单的 offline-payment，收款状态真实读回（不另建第二张单）
+    const sourceNo = selectedSourceBill.value || props.sourceBill || ''
+    if (docKey.value === 'sale_receipt' && sourceNo) {
+      const res: any = await salesApi.offlinePayment(
+        sourceNo,
+        receiptAmount.value,
+        paymentMethod.value,
+      )
+      flowBillNo.value = sourceNo
+      applySaleStatusPayload(res)
+      try { await loadSaleFlowState(sourceNo, { silent: true }) } catch { /* 状态读回失败不掩盖已入账 */ }
+      uni.showToast({ title: res?.idempotent ? '收款已确认（幂等响应）' : '已确认收款', icon: 'success' })
+      setTimeout(() => uni.navigateBack(), 1500)
+      return
+    }
     // 严格按后端契约（receipt.controller.ts#createReceipt）：customerId / customerName / receiptType / amount / paymentMethod / receivedDate / remark
     const payload: CreateReceiptPayload = {
       customerId: receiptCustomerId.value,
@@ -3334,7 +3897,7 @@ async function submitPayment() {
   try {
     // 严格按后端契约（payment-new.controller.ts#createPayment）：supplierId / supplierName / paymentType / amount / paymentMethod / paidDate / remark
     const supplier = supplierOptions.value.find(s => s.id === selectedSupplierId.value)
-    await paymentNewApi.create({
+    const res: any = await paymentNewApi.create({
       supplierId: selectedSupplierId.value,
       supplierName: supplier?.name || '',
       paymentType: 'PURCHASE', // 移动端开单付款默认 PURCHASE，后端默认亦为 PURCHASE
@@ -3343,6 +3906,15 @@ async function submitPayment() {
       paidDate: orderDate.value,
       remark: remark.value || '',
     })
+    // 读回真实付款单（不把本地 Toast 当成付款成功事实）
+    const payNo = String(res?.paymentNo ?? res?.result?.paymentNo ?? '')
+    if (payNo) {
+      purchasePaymentNo.value = payNo
+      try {
+        const detail: any = await paymentNewApi.getDetail(payNo)
+        purchasePaymentStatus.value = String(detail?.status ?? detail?.data?.status ?? '')
+      } catch { /* 付款单读回失败不推翻已生成的付款单 */ }
+    }
     uni.showToast({ title: '已确认付款', icon: 'success' })
     setTimeout(() => uni.navigateBack(), 1500)
   } catch (err: any) {
@@ -3770,24 +4342,44 @@ function confirmSaleOrder() {
   })()
 }
 
-// 流程快照：页面刷新/重新进入时按真实单据状态优先、本地快照兜底恢复（不把快照当已提交事实）
-watch([groupFlow, docKey, () => props.billNo], () => {
+// 流程快照：只保存真实单据号指针与最近真实状态；恢复时必须重新读真实接口，快照不充当后端事实
+watch([groupFlow, docKey, flowBillNo, purchaseOrderNo], () => {
   const g = groupFlow.value
   if (!g) return
-  const state = resolveFlowStage({ kind: g.kind, docKey: docKey.value, flowManual: flowStageManual.value })
-  saveFlowSnapshot({ kind: g.kind, docKey: docKey.value, billNo: props.billNo || '', stage: state.stage, uiStage: g.stage })
+  const state = resolveFlowStage({
+    kind: g.kind,
+    docKey: docKey.value,
+    status: g.kind === 'sale' ? (flowBusinessStatus.value || undefined) : (purchaseOrderStatus.value || undefined),
+    collectionStatus: g.kind === 'sale' ? (flowCollectionStatus.value || undefined) : undefined,
+    fulfillmentStatus: g.kind === 'sale' ? (flowFulfillmentStatus.value || undefined) : undefined,
+    warehouseStatus: g.kind === 'purchase' ? (purchaseWarehouseStatus.value || undefined) : undefined,
+  })
+  saveFlowSnapshot({
+    kind: g.kind,
+    docKey: docKey.value,
+    billNo: g.kind === 'sale' ? (flowBillNo.value || props.billNo || '') : (purchaseOrderNo.value || props.billNo || ''),
+    stage: state.stage,
+    uiStage: g.stage,
+  })
 })
 
 onMounted(() => {
   void loadBusinessSettings()
-  // 刷新/重新进入恢复：真实后端单据状态优先，其次本地流程快照
+  // 刷新/重新进入恢复：只从真实接口读回单据状态；本地快照仅提供单据号指针，绝不提供阶段事实
   try {
     const snap = loadFlowSnapshot()
-    if (snap && snap.kind === docMain.value && snap.docKey === docKey.value) {
-      const restored = restoreFlowState({ kind: snap.kind, docKey: snap.docKey, billNo: props.billNo || '', status: null, snapshot: snap })
-      if (restored.uiStage > 0) flowStageManual.value = restored.uiStage
+    const docs = props.groupDocs || []
+    const snapBillNo = snap && snap.kind === docMain.value ? String(snap.billNo || '') : ''
+    if (!props.sourceBill) {
+      if (docs.includes('sale_order') || docs.includes('sale_ticket')) {
+        const candidate = props.billNo || snapBillNo
+        if (candidate) void loadSaleFlowState(candidate, { silent: true }).catch(() => { /* 读不到真实状态则按未开单处理 */ })
+      } else if (docs.includes('pur_order') || docs.includes('pur_inbound')) {
+        const candidate = props.billNo || snapBillNo
+        if (candidate) void loadPurchaseFlowState(candidate, { silent: true }).catch(() => { /* 读不到真实状态则按未开单处理 */ })
+      }
     }
-  } catch { /* 快照恢复失败按默认开单阶段 */ }
+  } catch { /* 快照异常按无真实状态处理 */ }
   // 断网恢复后串行 flush 离线队列（H5/App 均可用）
   if (typeof window !== 'undefined') window.addEventListener('online', onFlowOnline)
   // 独立单据页由 doc 属性固定类型，不再读取 URL 参数或允许切换
@@ -3952,6 +4544,54 @@ function onDocFocus(e: FocusEvent) {
   height: 8rpx;
   border-radius: 50%;
   background: $uni-gray-600;
+}
+
+/* 真实流程状态条 / 失败重试（状态来自真实接口读回） */
+.flow-status {
+  margin: 12rpx 24rpx 0;
+  padding: 14rpx 18rpx;
+  background: $zx-badge-success-bg;
+  border-radius: 16rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+.flow-status-text {
+  font-size: 22rpx;
+  line-height: 1.35;
+  color: $zx-badge-success-strong;
+  word-break: break-all;
+}
+.flow-status-hint {
+  font-size: 20rpx;
+  line-height: 1.3;
+  color: $uni-gray-500;
+}
+.flow-error {
+  margin: 12rpx 24rpx 0;
+  padding: 14rpx 18rpx;
+  background: $zx-badge-danger-bg;
+  border-radius: 16rpx;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.flow-error-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 22rpx;
+  line-height: 1.35;
+  color: $zx-badge-danger-strong;
+  word-break: break-all;
+}
+.flow-retry {
+  flex-shrink: 0;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: $zx-badge-danger-strong;
+  color: $uni-text-color-inverse;
+  font-size: 22rpx;
+  line-height: 1.2;
 }
 
 /* 单据类型分段导航（原稿 qo-nav：无外层容器，白色段落直接描边） */

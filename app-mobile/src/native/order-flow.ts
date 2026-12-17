@@ -24,27 +24,31 @@ export interface FlowStageDef {
   gap?: string
 }
 
-/** 销售开单细分流程阶段（与真实单据/状态对应） */
+/**
+ * 销售开单细分流程阶段（与真实单据/状态对应）。
+ * 销售单统一履约契约：/api/store/sale-bills/:billNo/fulfillment/*，
+ * 所有阶段都有真实接口与后端状态，不再把拣货完成/配送派单声明为缺口。
+ */
 export const SALE_STAGES: FlowStageDef[] = [
   { key: 'draft', label: '开单', role: '业务员', uiStage: 0, backend: 'real' },
-  { key: 'submitted', label: '提交/推送仓库', role: '业务员', uiStage: 0, backend: 'real' },
+  { key: 'submitted', label: '提交开单', role: '业务员', uiStage: 0, backend: 'real' },
   { key: 'accepted', label: '仓库接单', role: '仓管员', uiStage: 1, backend: 'real' },
   { key: 'picking', label: '拣货录码', role: '仓管员', uiStage: 1, backend: 'real' },
-  { key: 'picked', label: '拣货完成', role: '仓管员', uiStage: 1, backend: 'gap', gap: '后端无独立拣货完成接口（拣货追溯随销售单提交，无拣货单状态写端点）' },
-  { key: 'deliveryDispatch', label: '配送派单', role: '调度', uiStage: 2, backend: 'gap', gap: '后端无移动端配送派单接口（仅后台 /api/admin/instant-retail/deliveries/:id/assign）' },
+  { key: 'picked', label: '拣货完成', role: '仓管员', uiStage: 1, backend: 'real' },
+  { key: 'deliveryDispatch', label: '配送派单', role: '调度', uiStage: 2, backend: 'real' },
   { key: 'delivering', label: '开始配送', role: '配送员', uiStage: 2, backend: 'real' },
   { key: 'delivered', label: '完成配送/签收', role: '配送员', uiStage: 2, backend: 'real' },
   { key: 'payment', label: '收款确认', role: '财务', uiStage: 3, backend: 'real' },
   { key: 'completed', label: '完成', role: '系统', uiStage: 3, backend: 'real' },
 ]
 
-/** 采购开单细分流程阶段 */
+/** 采购开单细分流程阶段（采购订单 DRAFT → PENDING → APPROVED → 入库 → 付款） */
 export const PURCHASE_STAGES: FlowStageDef[] = [
   { key: 'draft', label: '采购单', role: '采购员', uiStage: 0, backend: 'real' },
-  { key: 'submitted', label: '提交/推送仓库', role: '采购员', uiStage: 0, backend: 'real' },
-  { key: 'accepted', label: '仓库接单/验收', role: '仓管员', uiStage: 1, backend: 'real' },
-  { key: 'picking', label: '录码/验收明细', role: '仓管员', uiStage: 1, backend: 'real' },
-  { key: 'picked', label: '验收完成', role: '仓管员', uiStage: 1, backend: 'gap', gap: '后端无独立验收完成接口（采购入库提交即入库）' },
+  { key: 'submitted', label: '提交采购单', role: '采购员', uiStage: 1, backend: 'real' },
+  { key: 'accepted', label: '待验收', role: '仓管员', uiStage: 1, backend: 'real' },
+  { key: 'picking', label: '验收明细', role: '仓管员', uiStage: 1, backend: 'real' },
+  { key: 'picked', label: '验收完成', role: '仓管员', uiStage: 1, backend: 'real' },
   { key: 'inbound', label: '入库', role: '仓管员', uiStage: 2, backend: 'real' },
   { key: 'payment', label: '付款确认', role: '财务', uiStage: 3, backend: 'real' },
   { key: 'completed', label: '完成', role: '系统', uiStage: 3, backend: 'real' },
@@ -91,11 +95,12 @@ export function flowCapabilityGaps(kind: OrderFlowKind): OrderFlowCapabilityGap[
     .map((s) => ({ stage: s.key, capability: s.label, detail: s.gap || '' }))
 }
 
-/** 后端已有但非移动端/未验证的全局缺口 */
+/** 后端未提供或不可得、必须如实写入证据的全局缺口（不得用 PASS 代替） */
 export const FLOW_GLOBAL_GAPS = [
-  '通知推送：后端未提供开单→仓库/配送/财务的定向推送发送接口（现有 notifications 仅查询/列表）；页面只记录流转事件，不伪造推送成功',
-  '通用幂等：X-Idempotency-Key 仅由 request-bridge 写入，后端无通用幂等中间件校验（离线队列 idempotencyContract.serverVerified=false）',
-  '双人复核：后端无高风险动作双人复核状态/接口，高风险动作仅做前端二次确认，双人复核记 BLOCKED/UNVERIFIED',
+  '外部推送：站内通知由销售单履约后端真实落库，但无有效推送 Token 时外部推送失败（push_status=FAILED/push_error）；不得宣称已送达外部设备',
+  '通用幂等：X-Idempotency-Key 仅由本端写入，后端无通用幂等中间件校验（履约写动作由服务端状态机按单据幂等；离线队列 idempotencyContract.serverVerified=false）',
+  '双人复核：后端无高风险动作双人复核状态/接口，高风险动作仅做前端二次确认；双人复核记 BLOCKED/UNVERIFIED',
+  '真机：真实扫码设备、蓝牙打印、小程序/App 原生渲染与真机离线网络切换未在本卡验证，记 BLOCKED/UNVERIFIED',
 ] as const
 
 /** 页面四步卡片 → 细分阶段（用于从真实单据/状态恢复） */
@@ -105,12 +110,18 @@ export function resolveFlowStage(input: {
   status?: string | null
   deliveryStatus?: string | null
   collectionStatus?: string | null
+  /** 销售单统一履约状态：WAREHOUSE_PENDING/PICKING/DELIVERY_PENDING/DELIVERY_ASSIGNED/DELIVERING/COLLECTION_PENDING/COMPLETED/VOIDED */
+  fulfillmentStatus?: string | null
+  /** 采购订单入库进度：PARTIAL/FULL */
+  warehouseStatus?: string | null
   flowManual?: number | null
 }): FlowState {
   const kind = input.kind
   const status = String(input.status || '').trim().toUpperCase()
   const delivery = String(input.deliveryStatus || '').trim().toUpperCase()
   const collection = String(input.collectionStatus || '').trim().toUpperCase()
+  const fulfillment = String(input.fulfillmentStatus || '').trim().toUpperCase()
+  const warehouse = String(input.warehouseStatus || '').trim().toUpperCase()
   const stages = kind === 'sale' ? SALE_STAGES : PURCHASE_STAGES
   const byKey = (key: string): FlowState => {
     const def = stages.find((s) => s.key === key) || stages[0]
@@ -119,8 +130,19 @@ export function resolveFlowStage(input: {
 
   // 真实后端状态优先（从真实单据/进度接口恢复，不依赖本地 ref）
   if (kind === 'sale') {
+    // 1) 统一履约状态（真实销售单 fulfillmentStatus）优先，包含未送达前提前收款的真实语义：
+    //    已收款未送达时仍停留在履约阶段，不得误报「完成」。
+    if (fulfillment && fulfillment !== 'NOT_TRACKED') {
+      if (fulfillment === 'VOIDED') return byKey('draft')
+      if (fulfillment === 'WAREHOUSE_PENDING') return byKey('accepted')
+      if (fulfillment === 'PICKING') return byKey('picking')
+      if (fulfillment === 'DELIVERY_PENDING' || fulfillment === 'DELIVERY_ASSIGNED') return byKey('deliveryDispatch')
+      if (fulfillment === 'DELIVERING') return byKey('delivering')
+      if (fulfillment === 'COLLECTION_PENDING') return byKey('payment')
+      if (fulfillment === 'COMPLETED') return byKey('completed')
+    }
     if (status === 'CANCELLED' || status === 'REJECTED' || status === 'REFUNDED') return byKey('draft')
-    if (status === 'PAID' || status === 'COMPLETED' || status === 'CLOSED' || collection === 'PAID') return byKey('completed')
+    if (collection === 'PAID' || status === 'PAID' || status === 'COMPLETED' || status === 'CLOSED') return byKey('completed')
     if (status === 'DELIVERING' || delivery === 'DELIVERING') return byKey('delivering')
     if (status === 'DELIVERED' || delivery === 'COMPLETED' || delivery === 'SIGNED') return byKey('delivered')
     if (status === 'WAIT_DELIVERY' || status === 'PENDING_SHIP') return byKey('accepted')
@@ -145,12 +167,17 @@ export function resolveFlowStage(input: {
     }
     if (doc === 'sale_order') return byKey('draft')
   } else {
+    // 采购订单真实状态：DRAFT → PENDING → APPROVED；入库进度 warehouseStatus FULL 表示已入库
     if (status === 'CANCELLED' || status === 'REJECTED') return byKey('draft')
     if (status === 'COMPLETED' || status === 'PAID' || status === 'CLOSED') return byKey('completed')
+    if (status === 'APPROVED') return warehouse === 'FULL' ? byKey('payment') : byKey('inbound')
+    if (status === 'PENDING') return byKey('accepted')
+    if (status === 'DRAFT') return byKey('submitted')
+    if (warehouse === 'FULL') return byKey('payment')
     if (status === 'PAYMENT' || status === 'UNPAID') return byKey('payment')
     if (status === 'INBOUND' || status === 'IN_STOCK' || status === 'RECEIVED') return byKey('inbound')
     if (status === 'ACCEPTED' || status === 'CONFIRMED') return byKey('accepted')
-    if (status === 'PENDING' || status === 'CREATED') return byKey('submitted')
+    if (status === 'CREATED') return byKey('submitted')
     if (typeof input.flowManual === 'number') {
       const keys = ['draft', 'accepted', 'inbound', 'payment']
       return byKey(keys[Math.max(0, Math.min(3, input.flowManual))])
@@ -184,16 +211,20 @@ export function flowActions(kind: OrderFlowKind): FlowActionDef[] {
     return [
       { action: 'createDraft', label: '保存/暂存开单', endpoint: '/api/store/hold-orders', method: 'POST', backend: 'real', risk: 'low', requiresConfirm: false },
       { action: 'createSale', label: '提交开单', endpoint: '/api/store/sale-bills', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
-      { action: 'acceptOrder', label: '仓库接单', endpoint: '/api/store/orders/:orderNo/accept', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: true },
-      { action: 'startDelivery', label: '开始配送', endpoint: '/api/store/orders/:orderNo/start-delivery', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: true },
-      { action: 'completeDelivery', label: '完成配送/签收', endpoint: '/api/store/orders/:orderNo/complete-delivery', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
-      { action: 'confirmReceipt', label: '收款确认', endpoint: '/api/admin/receipts', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
+      { action: 'receiveOrder', label: '仓库接单', endpoint: '/api/store/sale-bills/:billNo/fulfillment/receive', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: false },
+      { action: 'completePicking', label: '拣货完成并录码', endpoint: '/api/store/sale-bills/:billNo/fulfillment/picking-complete', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: false },
+      { action: 'assignDelivery', label: '配送派单', endpoint: '/api/store/sale-bills/:billNo/fulfillment/assign-delivery', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: true },
+      { action: 'startDelivery', label: '开始配送', endpoint: '/api/store/sale-bills/:billNo/fulfillment/start-delivery', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: true },
+      { action: 'completeDelivery', label: '完成配送/签收', endpoint: '/api/store/sale-bills/:billNo/fulfillment/complete-delivery', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
+      { action: 'confirmReceipt', label: '收款确认', endpoint: '/api/store/sale-bills/:billNo/offline-payment', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
       { action: 'cancelSale', label: '取消/作废销售单', endpoint: '/api/admin/sale-bills/:billNo/cancel', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
     ]
   }
   return [
     { action: 'createOrder', label: '提交采购单', endpoint: '/api/admin/purchase-orders', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
-    { action: 'createInStock', label: '采购入库', endpoint: '/api/admin/purchase-in-stocks', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
+    { action: 'submitOrder', label: '提交验收', endpoint: '/api/admin/purchase-orders/:orderNo/submit', method: 'POST', backend: 'real', risk: 'medium', requiresConfirm: false },
+    { action: 'approveOrder', label: '确认验收', endpoint: '/api/admin/purchase-orders/:orderNo/approve', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
+    { action: 'inStock', label: '采购入库', endpoint: '/api/admin/purchase-orders/:orderNo/in-stock', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
     { action: 'createPayment', label: '付款确认', endpoint: '/api/admin/payments-new', method: 'POST', backend: 'real', risk: 'high', requiresConfirm: true },
   ]
 }
@@ -241,7 +272,7 @@ export function flowIdempotencyContract(): { header: string; serverVerified: boo
   return {
     header: 'X-Idempotency-Key',
     serverVerified: false,
-    note: '本端用稳定幂等键防重复提交/离线重放；后端当前无通用幂等中间件校验该头，服务端幂等未验证',
+    note: '本端用稳定幂等键防重复提交/离线重放；后端无通用幂等中间件校验该头（销售单履约动作由服务端按单据状态机幂等），通用服务端幂等未验证',
   }
 }
 
@@ -286,8 +317,9 @@ export function clearFlowSnapshot(): void {
 }
 
 /**
- * 恢复流程阶段：真实后端状态（status/deliveryStatus/collectionStatus）优先，
- * 无真实状态时才回退本地快照；绝不把本地快照当作已提交事实。
+ * 恢复流程阶段：只接受真实后端状态（fulfillment/status/delivery/collection/warehouse）恢复。
+ * 本地快照不得再把未提交或已过期的阶段当作后端事实（门2 R1 返工）；
+ * snapshot 参数仅为兼容旧调用保留，不参与阶段判定。
  */
 export function restoreFlowState(input: {
   kind: OrderFlowKind
@@ -296,23 +328,112 @@ export function restoreFlowState(input: {
   status?: string | null
   deliveryStatus?: string | null
   collectionStatus?: string | null
+  fulfillmentStatus?: string | null
+  warehouseStatus?: string | null
+  /** @deprecated 不参与阶段计算，仅在无真实状态时作表单草稿指针 */
   snapshot?: FlowSnapshot | null
 }): FlowState {
-  const hasRealStatus = !!(input.status || input.deliveryStatus || input.collectionStatus)
-  const fromReal = resolveFlowStage({
+  const hasRealStatus = !!(
+    input.status || input.deliveryStatus || input.collectionStatus ||
+    input.fulfillmentStatus || input.warehouseStatus
+  )
+  if (!hasRealStatus) {
+    // 无真实单据状态：只能是开单阶段，绝不从快照/单据 tab/手动阶段伪造已推进阶段
+    return resolveFlowStage({ kind: input.kind, docKey: input.kind === 'sale' ? 'sale_order' : 'pur_order' })
+  }
+  return resolveFlowStage({
     kind: input.kind,
     docKey: input.docKey,
     status: input.status,
     deliveryStatus: input.deliveryStatus,
     collectionStatus: input.collectionStatus,
+    fulfillmentStatus: input.fulfillmentStatus,
+    warehouseStatus: input.warehouseStatus,
   })
-  if (hasRealStatus) return fromReal
-  const snap = input.snapshot
-  if (snap && snap.kind === input.kind && snap.docKey === input.docKey && (!input.billNo || snap.billNo === input.billNo)) {
-    const def = (input.kind === 'sale' ? SALE_STAGES : PURCHASE_STAGES).find((s) => s.key === snap.stage)
-    if (def) return { kind: input.kind, stage: def.key, uiStage: def.uiStage, backendStatus: '', gap: def.gap || '' }
+}
+
+// ========== 下一真实动作（页面按钮只消费该判定） ==========
+
+export type SaleFlowActionKey =
+  | 'createSale'
+  | 'receiveOrder'
+  | 'completePicking'
+  | 'assignDelivery'
+  | 'startDelivery'
+  | 'completeDelivery'
+  | 'confirmReceipt'
+
+/**
+ * 销售单下一可执行真实动作：
+ * 有真实销售单时按 fulfillmentStatus 驱动；无履约状态（历史单）按真实收款/业务状态决定是否可收款。
+ */
+export function nextSaleFlowAction(input: {
+  hasBill: boolean
+  fulfillmentStatus?: string | null
+  businessStatus?: string | null
+  collectionStatus?: string | null
+}): SaleFlowActionKey | null {
+  if (!input.hasBill) return 'createSale'
+  const f = String(input.fulfillmentStatus || '').trim().toUpperCase()
+  if (f && f !== 'NOT_TRACKED') {
+    if (f === 'WAREHOUSE_PENDING') return 'receiveOrder'
+    if (f === 'PICKING') return 'completePicking'
+    if (f === 'DELIVERY_PENDING') return 'assignDelivery'
+    if (f === 'DELIVERY_ASSIGNED') return 'startDelivery'
+    if (f === 'DELIVERING') return 'completeDelivery'
+    if (f === 'COLLECTION_PENDING') return 'confirmReceipt'
+    return null
   }
-  return fromReal
+  // 历史单据（无履约状态）：真实收款/业务状态决定；两者都缺失时不得猜动作
+  const collection = String(input.collectionStatus || '').trim().toUpperCase()
+  const business = String(input.businessStatus || '').trim().toUpperCase()
+  if (!collection && !business) return null
+  if (collection === 'PAID' || business === 'COMPLETED' || business === 'VOIDED' || business === 'RETURNED') return null
+  return 'confirmReceipt'
+}
+
+export type PurchaseFlowActionKey = 'createOrder' | 'submitOrder' | 'approveOrder' | 'inStock' | 'goPayment'
+
+/** 采购单下一可执行真实动作（采购订单 DRAFT → PENDING → APPROVED → 入库 → 付款） */
+export function nextPurchaseFlowAction(input: {
+  hasOrder: boolean
+  orderStatus?: string | null
+  warehouseStatus?: string | null
+}): PurchaseFlowActionKey | null {
+  if (!input.hasOrder) return 'createOrder'
+  const status = String(input.orderStatus || '').trim().toUpperCase()
+  const warehouse = String(input.warehouseStatus || '').trim().toUpperCase()
+  if (status === 'DRAFT') return 'submitOrder'
+  if (status === 'PENDING') return 'approveOrder'
+  if (status === 'APPROVED') return warehouse === 'FULL' ? 'goPayment' : 'inStock'
+  return null
+}
+
+/** 阶段可读标签（用于真实状态展示） */
+export function flowStageLabel(kind: OrderFlowKind, stageKey: string): string {
+  const list = kind === 'sale' ? SALE_STAGES : PURCHASE_STAGES
+  return list.find((s) => s.key === stageKey)?.label || stageKey
+}
+
+/** 拣货录码分组：按 skuId 分组并去重（同 SKU 多行由后端按真实数量切分，不合并行） */
+export function buildPickingTraceGroups(
+  items: Array<{ skuId?: number; productId?: number; traceCodes?: string[] }>
+): Array<{ skuId: number; codes: string[] }> {
+  const grouped = new Map<number, string[]>()
+  for (const item of items) {
+    const skuId = Number(item.skuId ?? item.productId ?? 0)
+    if (!Number.isFinite(skuId) || skuId <= 0) continue
+    for (const raw of item.traceCodes || []) {
+      const code = String(raw || '').trim()
+      if (!code) continue
+      const list = grouped.get(skuId) || []
+      if (!list.includes(code)) list.push(code)
+      grouped.set(skuId, list)
+    }
+  }
+  return Array.from(grouped.entries())
+    .map(([skuId, codes]) => ({ skuId, codes }))
+    .filter((g) => g.codes.length > 0)
 }
 
 // ========== 同一商品多行 / 0 元赠送 / 库存汇总 / 追溯码 ==========

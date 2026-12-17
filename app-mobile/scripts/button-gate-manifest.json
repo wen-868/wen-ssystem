@@ -817,6 +817,125 @@
       "gateExpr": "纯本地态与系统能力（拨号），无服务端写",
       "status": "UI_ONLY",
       "countedAsCompleted": false
+    },
+    {
+      "id": "cs-fulfillReceive",
+      "actionId": "cs-fulfillReceive",
+      "page": "create-sale",
+      "selector": "流程动作条[仓库接单]",
+      "handler": "runSaleFlowAction",
+      "method": "POST",
+      "endpoint": "/store/sale-bills/:billNo/fulfillment/receive",
+      "permissionCodes": [
+        "sale:fulfillment-receive"
+      ],
+      "gateVar": "gateFulfillReceive",
+      "gateExpr": "saleFlowGateAllowed: gateFulfillReceive.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "store-sale-bill.routes.ts:31 requirePermission(\"sale:fulfillment-receive\") @ contract:MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01"
+    },
+    {
+      "id": "cs-fulfillPick",
+      "actionId": "cs-fulfillPick",
+      "page": "create-sale",
+      "selector": "流程动作条[拣货完成]",
+      "handler": "runSaleFlowAction",
+      "method": "POST",
+      "endpoint": "/store/sale-bills/:billNo/fulfillment/picking-complete",
+      "permissionCodes": [
+        "sale:fulfillment-pick"
+      ],
+      "gateVar": "gateFulfillPick",
+      "gateExpr": "saleFlowGateAllowed: gateFulfillPick.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "store-sale-bill.routes.ts:32 requirePermission(\"sale:fulfillment-pick\") @ contract:MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01"
+    },
+    {
+      "id": "cs-fulfillAssign",
+      "actionId": "cs-fulfillAssign",
+      "page": "create-sale",
+      "selector": "流程动作条[配送派单]",
+      "handler": "runSaleFlowAction",
+      "method": "POST",
+      "endpoint": "/store/sale-bills/:billNo/fulfillment/assign-delivery",
+      "permissionCodes": [
+        "sale:fulfillment-dispatch"
+      ],
+      "gateVar": "gateFulfillDispatch",
+      "gateExpr": "saleFlowGateAllowed: gateFulfillDispatch.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "store-sale-bill.routes.ts:33 requirePermission(\"sale:fulfillment-dispatch\") @ contract:MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01"
+    },
+    {
+      "id": "cs-fulfillStart",
+      "actionId": "cs-fulfillStart",
+      "page": "create-sale",
+      "selector": "流程动作条[开始配送]",
+      "handler": "runSaleFlowAction",
+      "method": "POST",
+      "endpoint": "/store/sale-bills/:billNo/fulfillment/start-delivery",
+      "permissionCodes": [
+        "sale:fulfillment-deliver"
+      ],
+      "gateVar": "gateFulfillDeliver",
+      "gateExpr": "saleFlowGateAllowed: gateFulfillDeliver.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "store-sale-bill.routes.ts:34 requireAssignedDeliveryOrPermission(PERM_SALE_FULFILLMENT_DELIVER=\"sale:fulfillment-deliver\") @ contract:MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01"
+    },
+    {
+      "id": "cs-fulfillComplete",
+      "actionId": "cs-fulfillComplete",
+      "page": "create-sale",
+      "selector": "流程动作条[完成配送]",
+      "handler": "runSaleFlowAction",
+      "method": "POST",
+      "endpoint": "/store/sale-bills/:billNo/fulfillment/complete-delivery",
+      "permissionCodes": [
+        "sale:fulfillment-deliver"
+      ],
+      "gateVar": "gateFulfillDeliver",
+      "gateExpr": "saleFlowGateAllowed: gateFulfillDeliver.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "store-sale-bill.routes.ts:35 requireAssignedDeliveryOrPermission(PERM_SALE_FULFILLMENT_DELIVER=\"sale:fulfillment-deliver\") @ contract:MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01"
+    },
+    {
+      "id": "cs-purOrderSubmit",
+      "actionId": "cs-purOrderSubmit",
+      "page": "create-sale",
+      "selector": "流程动作条[提交验收]",
+      "handler": "runPurchaseFlowAction",
+      "method": "POST",
+      "endpoint": "/admin/purchase-orders/:orderNo/submit",
+      "permissionCodes": [
+        "purchase:create"
+      ],
+      "gateVar": "gatePurchaseOrder",
+      "gateExpr": "purchaseFlowGateAllowed: gatePurchaseOrder.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "purchase.routes.ts:17 requirePermission(\"purchase:create\") [POST /:orderNo/submit]"
+    },
+    {
+      "id": "cs-purOrderApprove",
+      "actionId": "cs-purOrderApprove",
+      "page": "create-sale",
+      "selector": "流程动作条[确认验收]",
+      "handler": "runPurchaseFlowAction",
+      "method": "POST",
+      "endpoint": "/admin/purchase-orders/:orderNo/approve",
+      "permissionCodes": [
+        "purchase:approve"
+      ],
+      "gateVar": "gatePurchaseApprove",
+      "gateExpr": "purchaseFlowGateAllowed: gatePurchaseApprove.value.enabled（handler 预检）+ action.writeGate",
+      "status": "GATED",
+      "countedAsCompleted": true,
+      "codeProof": "purchase.routes.ts:18 requirePermission(\"purchase:approve\") [POST /:orderNo/approve]"
     }
   ],
   "backendCodeGaps": [

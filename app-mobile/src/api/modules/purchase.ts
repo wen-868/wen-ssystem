@@ -9,6 +9,11 @@ export interface PurchaseOrder {
   deliveryDate: string
   totalAmount: number
   status: string
+  /** 入库进度：PARTIAL / FULL（采购订单 in-stock 后真实返回） */
+  warehouseStatus?: string | null
+  payableAmount?: number
+  paidAmount?: number
+  unpaidAmount?: number
   remark: string
   items: PurchaseOrderItem[]
   createdAt: string
@@ -145,6 +150,16 @@ export const purchaseApi = {
   /** 采购订单直接入库（POST /admin/purchase-orders/:orderNo/in-stock） */
   async inStockOrder(orderNo: string, data: any): Promise<any> {
     return post(`/admin/purchase-orders/${encodeURIComponent(orderNo)}/in-stock`, data)
+  },
+
+  /** 提交采购订单审核：DRAFT → PENDING */
+  async submitOrder(orderNo: string): Promise<any> {
+    return post(`/admin/purchase-orders/${encodeURIComponent(orderNo)}/submit`, {})
+  },
+
+  /** 审核采购订单：PENDING → APPROVED（之后才可入库） */
+  async approveOrder(orderNo: string): Promise<any> {
+    return post(`/admin/purchase-orders/${encodeURIComponent(orderNo)}/approve`, {})
   },
 
   async getInStockList(query: InStockQuery): Promise<InStockListResponse> {

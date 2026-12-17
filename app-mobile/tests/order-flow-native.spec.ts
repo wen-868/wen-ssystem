@@ -20,6 +20,10 @@ import {
   makeFlowIdempotencyKey,
   flowIdempotencyContract,
   restoreFlowState,
+  nextSaleFlowAction,
+  nextPurchaseFlowAction,
+  buildPickingTraceGroups,
+  flowStageLabel,
   isGiftLine,
   shouldWarnBelowCost,
   shouldRepriceOnCustomerChange,
@@ -33,7 +37,7 @@ const read = (p: string): string => readFileSync(resolve(__dirname, p), 'utf8')
 const createSale = read('../src/pages/sales/create-sale.vue')
 
 describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
-  it('① 销售/采购细分阶段覆盖全链路，缺口如实声明不屈不挠', () => {
+  it('① 销售/采购细分阶段覆盖全链路，真实履约接口已接线；全局缺口如实声明', () => {
     const saleKeys = SALE_STAGES.map((s) => s.key)
     for (const k of ['draft', 'submitted', 'accepted', 'picking', 'picked', 'deliveryDispatch', 'delivering', 'delivered', 'payment', 'completed']) {
       expect(saleKeys).toContain(k)
@@ -44,46 +48,73 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     }
     expect(SALE_UI_STEPS.map((s) => s.label)).toEqual(['开单', '拣货录入', '配送', '收款'])
     expect(PURCHASE_UI_STEPS.map((s) => s.label)).toEqual(['采购单', '验收', '入库', '付款'])
-    const saleGaps = flowCapabilityGaps('sale').map((g) => g.stage)
-    expect(saleGaps).toContain('picked')
-    expect(saleGaps).toContain('deliveryDispatch')
-    expect(FLOW_GLOBAL_GAPS.join('|')).toMatch(/通知推送/)
+    // 销售单统一履约契约已提供拣货完成/配送派单真实接口，不再声明为阶段缺口
+    expect(flowCapabilityGaps('sale')).toEqual([])
+    expect(flowCapabilityGaps('purchase')).toEqual([])
+    expect(FLOW_GLOBAL_GAPS.join('|')).toMatch(/推送/)
     expect(FLOW_GLOBAL_GAPS.join('|')).toMatch(/幂等/)
     expect(FLOW_GLOBAL_GAPS.join('|')).toMatch(/双人复核/)
+    expect(FLOW_GLOBAL_GAPS.join('|')).toMatch(/真机/)
   })
 
-  it('② 真实后端状态优先映射到流程阶段（不依赖本地 ref）', () => {
+  it('② 真实后端状态优先映射到流程阶段（履约/采购状态，不依赖本地 ref）', () => {
     expect(resolveFlowStage({ kind: 'sale', status: 'PENDING_SHIP' }).stage).toBe('accepted')
     expect(resolveFlowStage({ kind: 'sale', status: 'ACCEPTED' }).stage).toBe('accepted')
     expect(resolveFlowStage({ kind: 'sale', status: 'DELIVERING' }).stage).toBe('delivering')
     expect(resolveFlowStage({ kind: 'sale', status: 'DELIVERED' }).stage).toBe('delivered')
     expect(resolveFlowStage({ kind: 'sale', status: 'UNPAID' }).stage).toBe('payment')
     expect(resolveFlowStage({ kind: 'sale', status: 'PAID' }).stage).toBe('completed')
-    expect(resolveFlowStage({ kind: 'sale', docKey: 'sale_ticket' }).uiStage).toBe(1)
     expect(resolveFlowStage({ kind: 'sale', docKey: 'sale_receipt' }).uiStage).toBe(3)
+    // 销售单统一履约真实状态
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'WAREHOUSE_PENDING' })).toMatchObject({ stage: 'accepted', uiStage: 1 })
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'PICKING' })).toMatchObject({ stage: 'picking', uiStage: 1 })
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'DELIVERY_PENDING' })).toMatchObject({ stage: 'deliveryDispatch', uiStage: 2 })
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'DELIVERY_ASSIGNED' })).toMatchObject({ stage: 'deliveryDispatch', uiStage: 2 })
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'DELIVERING' })).toMatchObject({ stage: 'delivering', uiStage: 2 })
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'COLLECTION_PENDING' })).toMatchObject({ stage: 'payment', uiStage: 3 })
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'COMPLETED' })).toMatchObject({ stage: 'completed', uiStage: 3 })
+    // 先收款后配送：未送达不得误报完成
+    expect(resolveFlowStage({ kind: 'sale', fulfillmentStatus: 'COLLECTION_PENDING', collectionStatus: 'PAID' }).stage).toBe('payment')
+    // 采购订单真实状态（DRAFT → PENDING → APPROVED → 入库 → 付款）
+    expect(resolveFlowStage({ kind: 'purchase', status: 'DRAFT' })).toMatchObject({ stage: 'submitted', uiStage: 1 })
+    expect(resolveFlowStage({ kind: 'purchase', status: 'PENDING' }).stage).toBe('accepted')
+    expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: 'PARTIAL' })).toMatchObject({ stage: 'inbound', uiStage: 2 })
+    expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: 'FULL' })).toMatchObject({ stage: 'payment', uiStage: 3 })
+    // 兼容旧状态口径
     expect(resolveFlowStage({ kind: 'purchase', status: 'INBOUND' }).stage).toBe('inbound')
     expect(resolveFlowStage({ kind: 'purchase', docKey: 'pur_payment' }).uiStage).toBe(3)
-    expect(resolveFlowStage({ kind: 'sale', docKey: 'sale_ticket', flowManual: 2 }).stage).toBe('delivering')
-    expect(resolveFlowStage({ kind: 'purchase', docKey: 'pur_order', flowManual: 1 }).stage).toBe('accepted')
   })
 
-  it('③ 刷新/重进恢复：真实单据状态优先，本地快照只在无真实状态时兜底', () => {
+  it('③ 刷新/重进恢复：只接受真实单据状态；快照/单据 tab 不得伪造已推进阶段', () => {
     const snapshot = { version: 1 as const, kind: 'sale' as const, docKey: 'sale_ticket', billNo: 'B1', stage: 'picking', uiStage: 1, savedAt: 1 }
     const withReal = restoreFlowState({ kind: 'sale', docKey: 'sale_ticket', billNo: 'B1', status: 'DELIVERING', snapshot })
     expect(withReal.stage).toBe('delivering')
+    // 无真实状态（status:null 等）时即使有快照或 sale_ticket 入口也只能是开单
     const fromSnap = restoreFlowState({ kind: 'sale', docKey: 'sale_ticket', billNo: 'B1', status: null, snapshot })
-    expect(fromSnap.stage).toBe('picking')
+    expect(fromSnap.stage).toBe('draft')
     const mismatched = restoreFlowState({ kind: 'sale', docKey: 'sale_order', billNo: 'B1', status: null, snapshot })
     expect(mismatched.stage).toBe('draft')
+    const realFulfillment = restoreFlowState({ kind: 'sale', docKey: 'sale_ticket', billNo: 'B1', fulfillmentStatus: 'DELIVERING', snapshot })
+    expect(realFulfillment.stage).toBe('delivering')
   })
 
-  it('④ 高风险动作统一二次确认；动作/端点对齐真实接口；幂等协议如实标记未验证', () => {
-    const actions = flowActions('sale')
-    expect(actions.find((a) => a.action === 'createSale')).toMatchObject({ endpoint: '/api/store/sale-bills', requiresConfirm: true, risk: 'high' })
-    expect(actions.find((a) => a.action === 'acceptOrder')?.endpoint).toBe('/api/store/orders/:orderNo/accept')
-    expect(actions.find((a) => a.action === 'completeDelivery')?.requiresConfirm).toBe(true)
-    expect(actions.find((a) => a.action === 'confirmReceipt')?.endpoint).toBe('/api/admin/receipts')
+  it('④ 高风险动作统一二次确认；动作/端点对齐真实履约与采购接口；幂等协议如实标记未验证', () => {
+    const saleActions = flowActions('sale')
+    expect(saleActions.find((a) => a.action === 'createSale')).toMatchObject({ endpoint: '/api/store/sale-bills', requiresConfirm: true, risk: 'high' })
+    expect(saleActions.find((a) => a.action === 'receiveOrder')?.endpoint).toBe('/api/store/sale-bills/:billNo/fulfillment/receive')
+    expect(saleActions.find((a) => a.action === 'completePicking')?.endpoint).toBe('/api/store/sale-bills/:billNo/fulfillment/picking-complete')
+    expect(saleActions.find((a) => a.action === 'assignDelivery')?.endpoint).toBe('/api/store/sale-bills/:billNo/fulfillment/assign-delivery')
+    expect(saleActions.find((a) => a.action === 'startDelivery')?.endpoint).toBe('/api/store/sale-bills/:billNo/fulfillment/start-delivery')
+    expect(saleActions.find((a) => a.action === 'completeDelivery')).toMatchObject({ endpoint: '/api/store/sale-bills/:billNo/fulfillment/complete-delivery', requiresConfirm: true })
+    expect(saleActions.find((a) => a.action === 'confirmReceipt')?.endpoint).toBe('/api/store/sale-bills/:billNo/offline-payment')
+    const purchaseActions = flowActions('purchase')
+    expect(purchaseActions.find((a) => a.action === 'submitOrder')?.endpoint).toBe('/api/admin/purchase-orders/:orderNo/submit')
+    expect(purchaseActions.find((a) => a.action === 'approveOrder')?.endpoint).toBe('/api/admin/purchase-orders/:orderNo/approve')
+    expect(purchaseActions.find((a) => a.action === 'inStock')?.endpoint).toBe('/api/admin/purchase-orders/:orderNo/in-stock')
+    expect(purchaseActions.find((a) => a.action === 'createPayment')?.endpoint).toBe('/api/admin/payments-new')
     expect(riskForAction('sale', 'createDraft')?.requiresConfirm).toBe(false)
+    expect(riskForAction('sale', 'receiveOrder')?.requiresConfirm).toBe(false)
+    expect(riskForAction('sale', 'completeDelivery')?.requiresConfirm).toBe(true)
     expect(confirmMessageForAction('sale', 'createSale')).toMatch(/风险确认/)
     expect(confirmMessageForAction('sale', 'createDraft')).toBe('')
     expect(flowIdempotencyContract().serverVerified).toBe(false)
@@ -139,10 +170,40 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     expect(assertFlowPayloadSafe({ token: 'x' })).toMatchObject({ ok: false, key: 'token' })
   })
 
-  it('⑩ create-sale 接线：多行不合并/库存汇总/0元赠送/追溯防重/连续扫码/离线队列/风险确认/快照恢复', () => {
+  it('⑩ create-sale 接线：真实状态读回/真实履约动作/采购动作/多行/赠送/追溯/离线/风险确认', () => {
     expect(createSale).toContain("from '@/native/order-flow'")
     expect(createSale).toContain('resolveFlowStage(')
+    expect(createSale).toContain('restoreFlowState(')
+    expect(createSale).toContain('nextSaleFlowAction(')
+    expect(createSale).toContain('nextPurchaseFlowAction(')
+    expect(createSale).toContain('flowActions(')
+    expect(createSale).toContain('riskForAction(')
+    expect(createSale).toContain('flowIdempotencyContract(')
     expect(createSale).toContain('SALE_UI_STEPS.map')
+    // 不再用 status:null 或本地快照伪造恢复；快照只存单据号并须重读真实接口
+    expect(createSale).not.toContain('status: null')
+    expect(createSale).toContain('loadFlowSnapshot()')
+    expect(createSale).toContain('saveFlowSnapshot(')
+    expect(createSale).toContain('loadSaleFlowState(')
+    expect(createSale).toContain('loadPurchaseFlowState(')
+    // 真实状态读回：履约详情 / 采购详情（含 404 回退旧详情）
+    expect(createSale).toContain('salesApi.getFulfillment(')
+    expect(createSale).toContain('purchaseApi.getOrderByNo(')
+    // 真实动作接线：销售履约 5 动作 + 收款，采购提交/审核/入库
+    expect(createSale).toContain('salesApi.receiveFulfillment(')
+    expect(createSale).toContain('salesApi.completePicking(')
+    expect(createSale).toContain('salesApi.assignDelivery(')
+    expect(createSale).toContain('salesApi.startFulfillmentDelivery(')
+    expect(createSale).toContain('salesApi.completeFulfillmentDelivery(')
+    expect(createSale).toContain('salesApi.offlinePayment(')
+    expect(createSale).toContain('purchaseApi.submitOrder(')
+    expect(createSale).toContain('purchaseApi.approveOrder(')
+    expect(createSale).toContain('purchaseApi.inStockOrder(')
+    expect(createSale).toContain('buildPickingTraceGroups(')
+    // 阶段不能靠点击流转卡片伪造
+    expect(createSale).toContain('当前阶段由真实单据状态驱动')
+    expect(createSale).toContain('async function runSaleFlowAction(')
+    expect(createSale).toContain('async function runPurchaseFlowAction(')
     // 多行：不再合并同商品行，库存按商品汇总
     expect(createSale).not.toContain('const existingIndex = saleItems.findIndex')
     expect(createSale).toContain('aggregateProductBaseQty(')
@@ -163,15 +224,40 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     expect(createSale).toContain('queueOfflineFlowWrite(')
     expect(createSale).toContain('flushOfflineFlowQueue(')
     expect(createSale).toContain('makeFlowIdempotencyKey(')
-    // 风险确认
+    // 风险确认：高风险动作仍走确认卡
     expect(createSale).toContain('confirmFlowRisk(')
     expect(createSale).toContain("confirmFlowRisk('sale', 'createSale')")
     expect(createSale).toContain("confirmFlowRisk('sale', 'confirmReceipt')")
     expect(createSale).toContain("confirmFlowRisk('purchase', 'createPayment')")
     expect(createSale).toContain("confirmFlowRisk('purchase', 'createInStock')")
-    // 快照恢复/保存
-    expect(createSale).toContain('loadFlowSnapshot()')
-    expect(createSale).toContain('saveFlowSnapshot(')
-    expect(createSale).toContain('restoreFlowState(')
+  })
+
+  it('⑪ 下一真实动作判定：销售仅按真实履约/收款状态，采购按真实订单/入库状态；追溯码分组去重', () => {
+    expect(nextSaleFlowAction({ hasBill: false })).toBe('createSale')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'WAREHOUSE_PENDING' })).toBe('receiveOrder')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'PICKING' })).toBe('completePicking')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'DELIVERY_PENDING' })).toBe('assignDelivery')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'DELIVERY_ASSIGNED' })).toBe('startDelivery')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'DELIVERING' })).toBe('completeDelivery')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'COLLECTION_PENDING' })).toBe('confirmReceipt')
+    expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'COMPLETED' })).toBeNull()
+    expect(nextSaleFlowAction({ hasBill: true, collectionStatus: 'PAID' })).toBeNull()
+    expect(nextSaleFlowAction({ hasBill: true, businessStatus: 'CREATED', collectionStatus: 'UNPAID' })).toBe('confirmReceipt')
+    expect(nextPurchaseFlowAction({ hasOrder: false })).toBe('createOrder')
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'DRAFT' })).toBe('submitOrder')
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'PENDING' })).toBe('approveOrder')
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'APPROVED', warehouseStatus: 'PARTIAL' })).toBe('inStock')
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'APPROVED', warehouseStatus: 'FULL' })).toBe('goPayment')
+    expect(flowStageLabel('sale', 'deliveryDispatch')).toBe('配送派单')
+    const groups = buildPickingTraceGroups([
+      { skuId: 10, traceCodes: ['T1'] },
+      { productId: 10, traceCodes: ['T2', 'T1'] },
+      { skuId: 11, traceCodes: [] },
+      { skuId: 12, traceCodes: ['T9'] },
+    ])
+    expect(groups).toEqual([
+      { skuId: 10, codes: ['T1', 'T2'] },
+      { skuId: 12, codes: ['T9'] },
+    ])
   })
 })

@@ -386,16 +386,17 @@ describe('MOBILE-32F4F1 · 六写动作 fail 态（权限请求失败 ⇒ 失败
   })
 })
 
-describe('MOBILE-32F4F1 · 全 manifest 守恒（GATED 30，BLOCKED 2，条目 48）', () => {
-  it('GATED=31、BLOCKED=2、UI_ONLY=7、READ_ONLY=8、条目 48；写条目 = GATED + BLOCKED', () => {
+describe('MOBILE-32F4F1 · 全 manifest 守恒（GATED 38，BLOCKED 2，条目 55）', () => {
+  it('GATED=38、BLOCKED=2、UI_ONLY=7、READ_ONLY=8、条目 55；写条目 = GATED + BLOCKED', () => {
     const mf = JSON.parse(read('scripts/button-gate-manifest.json'))
     const c = (s: string) => mf.entries.filter((e: any) => e.status === s).length
     // 新版开单页已移除快捷新增商品后为 30；新增商品详情 SKU 条码保存（PUT /admin/products/skus/{skuId}/barcode，goods:edit）后为 31。
-    expect(c('GATED'), '含商品详情条码保存写动作，应为 31').toBe(31)
+    // MS-MOB-NATIVE-ORDER-FLOW-01 门2返工 R2：新增销售履约 5 动作 + 采购提交/审核 2 动作 GATED ⇒ 31 + 7 = 38，条目 48 + 7 = 55。
+    expect(c('GATED'), '含商品详情条码保存 + 开单履约/采购真实写动作，应为 38').toBe(38)
     expect(c('BLOCKED_BACKEND_CODE'), '仅剩 F2 的 2 条').toBe(2)
     expect(c('UI_ONLY')).toBe(7)
     expect(c('READ_ONLY')).toBe(8)
-    expect(mf.entries.length).toBe(48)
+    expect(mf.entries.length).toBe(55)
     expect(c('GATED') + c('BLOCKED_BACKEND_CODE')).toBe(
       mf.entries.filter((e: any) => ['GATED', 'BLOCKED_BACKEND_CODE'].includes(e.status)).length
     )

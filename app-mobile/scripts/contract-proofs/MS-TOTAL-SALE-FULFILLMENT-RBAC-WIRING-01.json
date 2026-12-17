@@ -1,0 +1,26 @@
+{
+  "contractId": "MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01",
+  "sourceBranch": "total/MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01",
+  "sourceCommit": "706b49583defd52420ec76c8515aae62c3de7e97",
+  "note": "移动端开单页按 MS-MOB-NATIVE-ORDER-FLOW-01 门2返工 R2 接线销售单统一履约真实接口；该后端契约由 MS-TOTAL-SALE-FULFILLMENT-FLOW-01 / MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01 交付，移动端基线 33079f44 尚未合并该后端分支，故 guard-button-gates 的 codeProof 采用本契约快照核对（不改本分支后端）。",
+  "consts": {
+    "PERM_SALE_FULFILLMENT_RECEIVE": "sale:fulfillment-receive",
+    "PERM_SALE_FULFILLMENT_PICK": "sale:fulfillment-pick",
+    "PERM_SALE_FULFILLMENT_DISPATCH": "sale:fulfillment-dispatch",
+    "PERM_SALE_FULFILLMENT_DELIVER": "sale:fulfillment-deliver"
+  },
+  "files": {
+    "store-sale-bill.routes.ts": {
+      "backendPath": "backend/src/routes/store-sale-bill.routes.ts",
+      "router": "storeSaleBillRouter",
+      "prefix": "/api/store/sale-bills",
+      "lines": {
+        "31": "storeSaleBillRouter.post(\"/:billNo/fulfillment/receive\", requirePermission(PERM_SALE_FULFILLMENT_RECEIVE), saleBillController.receiveSaleBillFulfillment);",
+        "32": "storeSaleBillRouter.post(\"/:billNo/fulfillment/picking-complete\", requirePermission(PERM_SALE_FULFILLMENT_PICK), saleBillController.completeSaleBillPicking);",
+        "33": "storeSaleBillRouter.post(\"/:billNo/fulfillment/assign-delivery\", requirePermission(PERM_SALE_FULFILLMENT_DISPATCH), saleBillController.assignSaleBillDelivery);",
+        "34": "storeSaleBillRouter.post(\"/:billNo/fulfillment/start-delivery\", requireAssignedDeliveryOrPermission(PERM_SALE_FULFILLMENT_DELIVER), saleBillController.startSaleBillDelivery);",
+        "35": "storeSaleBillRouter.post(\"/:billNo/fulfillment/complete-delivery\", requireAssignedDeliveryOrPermission(PERM_SALE_FULFILLMENT_DELIVER), saleBillController.completeSaleBillDelivery);"
+      }
+    }
+  }
+}

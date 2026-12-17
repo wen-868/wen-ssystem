@@ -214,14 +214,22 @@ describe('全局业务规则：小数位 / 负库存 / 客户价格', () => {
     }
   })
 
-  it('采购开单流转按 采购单→验收→入库 分步推进，转换时保留商品与供应商', () => {
+  it('采购开单流转按 采购单→验收→入库 分步推进，转换时保留商品与供应商（真实订单状态驱动）', () => {
     const page = read('../src/pages/sales/create-sale.vue')
-    expect(page).toContain('function handoffPurchaseToReview')
-    expect(page).toContain('function returnToPrevPurchaseStage')
-    expect(page).toContain("label: '转验收'")
-    expect(page).toContain("label: '确认验收'")
-    expect(page).toContain("switchToDoc('purchase', '采购入库', true)")
+    const flow = read('../src/native/order-flow.ts')
+    expect(page).toContain('async function handoffPurchaseToReview')
+    expect(page).toContain('purchaseApi.submitOrder(')
+    expect(page).toContain('purchaseApi.approveOrder(')
+    expect(page).toContain('purchaseApi.inStockOrder(')
+    expect(page).toContain('nextPurchaseFlowAction(')
+    expect(page).toContain("flowActionLabel('purchase', next)")
+    expect(page).toContain("'去付款'")
+    expect(page).toContain('loadPurchaseFlowState(')
+    // 动作文案由原生流程容器统一提供（采购单 → 提交验收 → 确认验收 → 采购入库）
+    expect(flow).toContain("action: 'createOrder'")
+    expect(flow).toContain("action: 'submitOrder'")
+    expect(flow).toContain("action: 'approveOrder'")
+    expect(flow).toContain("action: 'inStock'")
     expect(page).toContain('saleItems.splice(0, saleItems.length, ...snapshot.items)')
-    expect(page).toContain("isPurchaseReviewStage")
   })
 })

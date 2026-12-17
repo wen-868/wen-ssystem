@@ -310,6 +310,30 @@ function backendPermissionTable() {
   }
 }
 
+/**
+ * 契约后端权限实证表（跨分支契约，例如 MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01）：
+ * 移动端分支尚未合并该后端时，允许在 scripts/contract-proofs/<contractId>.json 保存
+ * 该契约分支 routes.ts 的权限行快照 + consts；codeProof 用 `@ contract:<id>` 标注来源，
+ * 判据与本地后端一致（路由行必须真实挂该权限码 + 端点必须匹配），不放宽。
+ */
+function contractProofTable() {
+  const dir = join(HERE, 'contract-proofs')
+  const contracts = new Map()
+  const codes = new Set()
+  const consts = new Map()
+  if (!existsSync(dir)) return { contracts, codes, consts }
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
+    let j
+    try { j = JSON.parse(readFileSync(join(dir, f), 'utf8')) } catch { continue }
+    if (!j || !j.contractId || !j.files) continue
+    contracts.set(j.contractId, j)
+    for (const [k, v] of Object.entries(j.consts || {})) {
+      if (typeof v === 'string') { consts.set(k, v); codes.add(v) }
+    }
+  }
+  return { contracts, codes, consts }
+}
+
 /** 后端挂载前缀含 /api，manifest 端点不含 ⇒ 归一后再比 */
 const normApi = (p) => norm(String(p || '').replace(/^\/api(?=\/)/, ''))
 
@@ -330,6 +354,7 @@ function run() {
   const pgText = readFileSync(join(SRC, 'config/permission-gates.ts'), 'utf8')
   const known = new Set([...pgText.matchAll(/['"]([a-z][a-z0-9_]*(?::[a-z*][a-z0-9_:-]*)?)['"]/g)].map((m) => m[1]))
   const be = backendPermissionTable()
+  const cp = contractProofTable()
   if (be && be.codes.size) {
     for (const c of known) if (!be.codes.has(c)) { /* 前端注册表有、后端无 ⇒ 不判红（入口门可先于后端），仅计入统计 */ }
   }
@@ -349,42 +374,60 @@ function run() {
     for (const e of entries) {
       for (const c of e.permissionCodes || []) {
         if (!c) continue
-        const inBackend = be && be.codes.has(c)
-        if (!inBackend && !known.has(c)) errors.push(`UNKNOWN_CODE: ${e.id} → 权限码 "${c}" 既未出现在后端 requirePermission 实文，也未在 config/permission-gates.ts 注册`)
+        const inBackend = (be && be.codes.has(c)) || cp.codes.has(c)
+        if (!inBackend && !known.has(c)) errors.push(`UNKNOWN_CODE: ${e.id} → 权限码 "${c}" 既未出现在后端 requirePermission 实文，也未在 config/permission-gates.ts / 契约快照注册`)
       }
       // 卡§五.2：status=GATED 的码必须有后端行号实证，且该行实文确实挂了这个码
       if (e.status === 'GATED') {
         if (!e.codeProof) errors.push(`GATED_MISSING_PROOF: ${e.id} status=GATED 但无 codeProof（须给出 backend routes.ts:行 + requirePermission 码）`)
-        else if (be) {
-          const m = /([\w.-]+\.routes\.ts):(\d+)/.exec(e.codeProof)
-          if (!m) errors.push(`CODEPROOF_UNPARSEABLE: ${e.id} codeProof 内找不到 "xxx.routes.ts:行" ⇒ ${String(e.codeProof).slice(0, 80)}`)
-          else {
-            const [, file, ln] = m
-            const row = be.lineAt(file, Number(ln))
-            if (!row) errors.push(`CODEPROOF_MISMATCH: ${e.id} codeProof 指向 ${file}:${ln}，但该文件无此行或文件不存在`)
-            else if (!/requirePermission/.test(row)) errors.push(`CODEPROOF_MISMATCH: ${e.id} codeProof 声称 ${file}:${ln} 挂码，实文无 requirePermission ⇒ ${row.trim().slice(0, 90)}`)
+        else {
+          const proofText = String(e.codeProof)
+          const cm = /@\s*contract:([\w.-]+)/.exec(proofText)
+          const fm = /([\w.-]+\.routes\.ts):(\d+)/.exec(proofText)
+          let proof = null
+          if (cm) {
+            const contract = cp.contracts.get(cm[1])
+            if (!contract) errors.push(`CODEPROOF_MISMATCH: ${e.id} 引用的契约快照不存在：${cm[1]}`)
+            else if (!fm) errors.push(`CODEPROOF_UNPARSEABLE: ${e.id} codeProof 内找不到 "xxx.routes.ts:行" ⇒ ${proofText.slice(0, 80)}`)
+            else {
+              const [, file, ln] = fm
+              const rec = (contract.files || {})[file]
+              const row = rec && rec.lines ? rec.lines[String(Number(ln))] : null
+              const consts = new Map([...cp.consts, ...Object.entries(contract.consts || {})])
+              proof = { file, ln, row: row || null, prefix: rec ? rec.prefix : null, consts, label: `契约 ${cm[1]}` }
+            }
+          } else if (be) {
+            if (!fm) errors.push(`CODEPROOF_UNPARSEABLE: ${e.id} codeProof 内找不到 "xxx.routes.ts:行" ⇒ ${proofText.slice(0, 80)}`)
+            else {
+              const [, file, ln] = fm
+              proof = { file, ln, row: be.lineAt(file, Number(ln)), prefix: be.prefixOf(file, Number(ln)), consts: be.consts, label: 'backend/src' }
+            }
+          }
+          if (proof) {
+            if (!proof.row) errors.push(`CODEPROOF_MISMATCH: ${e.id} codeProof 指向 ${proof.file}:${proof.ln}，但${proof.label} 无此行或文件不存在`)
+            else if (!/(?:requirePermission|requireAssignedDeliveryOrPermission)\(/.test(proof.row)) errors.push(`CODEPROOF_MISMATCH: ${e.id} codeProof 声称 ${proof.file}:${proof.ln} 挂码，实文无权限中间件 ⇒ ${proof.row.trim().slice(0, 90)}`)
             else {
               const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+              const authName = 'require(?:Permission|AssignedDeliveryOrPermission)'
               for (const claimed of e.permissionCodes || []) {
                 if (!claimed) continue
-                const literal = new RegExp(`requirePermission\\(\\s*["'\`]${esc(claimed)}["'\`]`).test(row)
-                const viaConst = [...row.matchAll(/requirePermission\(\s*([A-Z][A-Z0-9_]*)\s*\)/g)].some((cm) => be.consts.get(cm[1]) === claimed)
-                if (!literal && !viaConst) errors.push(`CODEPROOF_MISMATCH: ${e.id} 声称 ${file}:${ln} 挂 "${claimed}"，实文不是该码 ⇒ ${row.trim().slice(0, 100)}`)
+                const literal = new RegExp(`${authName}\\(\\s*["'\`]${esc(claimed)}["'\`]`).test(proof.row)
+                const viaConst = [...proof.row.matchAll(new RegExp(`${authName}\\(\\s*([A-Z][A-Z0-9_]*)\\s*\\)`, 'g'))].some((c2) => proof.consts.get(c2[1]) === claimed)
+                if (!literal && !viaConst) errors.push(`CODEPROOF_MISMATCH: ${e.id} 声称 ${proof.file}:${proof.ln} 挂 "${claimed}"，实文不是该码 ⇒ ${proof.row.trim().slice(0, 100)}`)
               }
               // ⚠️ 仅核"该行挂了某某码"是不够的：把 A 动作绑到 B 页面的码、再抄 B 页那一行的行号，
               //    上面逐码比对照样通过（MOBILE-32F3 自测 M7 实测踩中）。
               //    ⇒ 必须再核**该行注册的端点是否就是本条目声明的端点**（含 /api 前缀归一与参数段等价）。
               if (e.method && e.endpoint) {
-                const rm = new RegExp(`\\.(get|post|put|delete|patch)\\(\\s*["'\`]([^"'\`]*)["'\`]`).exec(row)
+                const rm = new RegExp(`\\.(get|post|put|delete|patch)\\(\\s*["'\`]([^"'\`]*)["'\`]`).exec(proof.row)
                 const BE_VERB = { get: 'GET', post: 'POST', put: 'PUT', delete: 'DELETE', patch: 'PATCH' }
-                if (!rm) errors.push(`CODEPROOF_MISMATCH: ${e.id} codeProof 指向 ${file}:${ln}，但该行不是路由注册行（无法核对端点）`)
+                if (!rm) errors.push(`CODEPROOF_MISMATCH: ${e.id} codeProof 指向 ${proof.file}:${proof.ln}，但该行不是路由注册行（无法核对端点）`)
                 else {
                   const [, rverb, rsub] = rm
-                  const prefix = be.prefixOf(file, ln)
-                  const full = normApi((prefix ?? '') + rsub)
+                  const full = normApi((proof.prefix ?? '') + rsub)
                   const want = normApi(e.endpoint)
                   if (BE_VERB[rverb] !== e.method || !pathEquals(full, want)) {
-                    errors.push(`CODEPROOF_ENDPOINT_MISMATCH: ${e.id} 声明 ${e.method} ${e.endpoint}，但 codeProof 所指 ${file}:${ln} 注册的是 ${BE_VERB[rverb]} ${full}（错绑到别的端点/别的页）`)
+                    errors.push(`CODEPROOF_ENDPOINT_MISMATCH: ${e.id} 声明 ${e.method} ${e.endpoint}，但 codeProof 所指 ${proof.file}:${proof.ln} 注册的是 ${BE_VERB[rverb]} ${full}（错绑到别的端点/别的页）`)
                   }
                 }
               }
