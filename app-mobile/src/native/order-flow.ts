@@ -472,6 +472,50 @@ export function shouldRepriceOnCustomerChange(item: Pick<SaleItem, 'priceEdited'
 
 type FlowLineQty = Partial<Pick<SaleItem, 'productId' | 'bottleQty' | 'totalBottleQty' | 'quantity'>>
 
+/** R9：采购入库按真实明细计算 remaining（总量 - 已入库），只提交 remaining；remaining<=0 的 SKU 跳过。
+ *  固定容器：进箱/散瓶单位换算（1 箱 boxRatio 瓶），向下取整保整、余数为散瓶；不改变原始库存校验口径。 */
+export interface PurchaseInStockRealLine {
+  skuId: number
+  boxQty: number
+  bottleQty: number
+  inputQty: number
+  totalBottleQty: number
+  inStockedQty: number
+  remainingBottleQty: number
+}
+
+export function purchaseInStockRemainingFromRealDetail(
+  realItems: Array<{
+    skuId?: number | string
+    totalBottleQty?: number | string
+    total_bottle_qty?: number | string
+    inStockedQty?: number | string
+    in_stocked_qty?: number | string
+  }>,
+  boxRatio?: number,
+): PurchaseInStockRealLine[] {
+  const ratio = Number(boxRatio) > 0 ? Number(boxRatio) : 1
+  return (realItems || [])
+    .map((it) => {
+      const skuId = Number(it.skuId ?? 0)
+      const total = Number(it.totalBottleQty ?? it.total_bottle_qty ?? 0)
+      const stocked = Number(it.inStockedQty ?? it.in_stocked_qty ?? 0)
+      const remaining = Math.max(0, total - stocked)
+      // 未传换算（ratio=1）时按散瓶提交：1 瓶 = 1 瓶，不把散瓶误当整箱
+      const asBox = ratio > 1
+      return {
+        skuId,
+        boxQty: asBox ? Math.floor(remaining / ratio) : 0,
+        bottleQty: asBox ? remaining % ratio : remaining,
+        inputQty: remaining,
+        totalBottleQty: total,
+        inStockedQty: stocked,
+        remainingBottleQty: remaining,
+      }
+    })
+    .filter((it) => Number.isFinite(it.skuId) && it.skuId > 0 && it.remainingBottleQty > 0)
+}
+
 /** 同一商品当前所有行的基准数量合计（库存校验必须按商品汇总，拆行不可绕过） */
 export function aggregateProductBaseQty(items: FlowLineQty[], productId: number): number {
   let sum = 0

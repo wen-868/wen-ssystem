@@ -29,6 +29,7 @@ import {
   shouldRepriceOnCustomerChange,
   aggregateProductBaseQty,
   canAddLineWithinStock,
+  purchaseInStockRemainingFromRealDetail,
   validateTraceCode,
   assertFlowPayloadSafe,
 } from '@/native/order-flow'
@@ -241,7 +242,66 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     expect(createSale).toContain("confirmFlowRisk('purchase', 'createInStock')")
   })
 
-  it('⑪ 下一真实动作判定：销售仅按真实履约/收款状态，采购按真实订单/入库状态；追溯码分组去重', () => {
+  it('⑫ R9 采购入库按真实明细计算 remaining（0/部分/全部）：仅提交 remaining，remaining<=0 跳过', () => {
+    // 0 入库：全部未入库，按整单 remaining 提交
+    expect(purchaseInStockRemainingFromRealDetail([
+      { skuId: 10, totalBottleQty: 1, inStockedQty: 0 },
+      { skuId: 2, totalBottleQty: 1, inStockedQty: 0 },
+    ])).toEqual([
+      { skuId: 10, boxQty: 0, bottleQty: 1, inputQty: 1, totalBottleQty: 1, inStockedQty: 0, remainingBottleQty: 1 },
+      { skuId: 2, boxQty: 0, bottleQty: 1, inputQty: 1, totalBottleQty: 1, inStockedQty: 0, remainingBottleQty: 1 },
+    ])
+    // 部分入库：仅第一行 1/1，第二行 0/1 → 只提交第二行（第一行 remaining=0 跳过）
+    expect(purchaseInStockRemainingFromRealDetail([
+      { skuId: 10, totalBottleQty: 1, inStockedQty: 1 },
+      { skuId: 2, totalBottleQty: 1, inStockedQty: 0 },
+    ])).toEqual([
+      { skuId: 2, boxQty: 0, bottleQty: 1, inputQty: 1, totalBottleQty: 1, inStockedQty: 0, remainingBottleQty: 1 },
+    ])
+    // 全部入库：无 remaining → 空数组（页面须提示无需再次提交）
+    expect(purchaseInStockRemainingFromRealDetail([
+      { skuId: 10, totalBottleQty: 2, inStockedQty: 2 },
+      { skuId: 2, totalBottleQty: 1, inStockedQty: 1 },
+    ])).toEqual([])
+    // 超额入库（inStockedQty > total）不产生负数 remaining，跳过
+    expect(purchaseInStockRemainingFromRealDetail([
+      { skuId: 10, totalBottleQty: 1, inStockedQty: 3 },
+    ])).toEqual([])
+    // 箱/散瓶换算：1 箱 = 24 瓶，25 瓶 remaining → box 1 + bottle 1
+    expect(purchaseInStockRemainingFromRealDetail([
+      { skuId: 10, totalBottleQty: 25, inStockedQty: 0 },
+    ], 24)).toEqual([
+      { skuId: 10, boxQty: 1, bottleQty: 1, inputQty: 25, totalBottleQty: 25, inStockedQty: 0, remainingBottleQty: 25 },
+    ])
+  })
+
+  it('⑬ R9 页面接线：采购入库提交前按真实明细重读 remaining，不再按 saleItems 整单量提交', () => {
+    expect(createSale).toContain('purchaseInStockRemainingFromRealDetail(')
+    expect(createSale).toContain('getOrderByNo(orderNo)')
+    expect(createSale).toContain('remainingBottleQty')
+    // 页面内直接使用 remainingBottleQty 计算/过滤（helper 的返回字段由 ⑫ 覆盖）
+    expect(createSale).toContain('remainingBottleQty > 0')
+    // 仅提交 remaining：不得再按 saleItems 汇总整单瓶数提交入库
+    expect(createSale).toMatch(/key === 'inStock'.*?purchaseApi\.inStockOrder\([^)]*items[\s\S]*?Array\.from\(map\.values\(\)\)/s)
+    expect(createSale).not.toContain('cur.boxQty += Number(item.boxQty || 0)')
+    expect(createSale).toContain('remaining<=0')
+  })
+
+  it('⑭ 输入动作/追溯/离线/风险确认回归（⑪ 汇合，保持覆盖不劣化）', () => {
+    // ④ 库存校验按同一商品所有行汇总，拆行不可绕过
+    expect(aggregateProductBaseQty([
+      { productId: 10, bottleQty: 1 },
+      { productId: 10, bottleQty: 2 },
+      { productId: 11, bottleQty: 3 },
+    ], 10)).toBe(3)
+    // ⑤ 追溯码防重/防错行
+    expect(validateTraceCode('T1', [{ traceCodes: ['T1'] }, { traceCodes: [] }], 1)).toMatchObject({ ok: false, reason: 'duplicate_other_row' })
+    // ⑥ 离线 payload 脱敏键
+    expect(assertFlowPayloadSafe({ token: 'x' })).toMatchObject({ ok: false })
+    expect(assertFlowPayloadSafe({ remark: 'x' })).toMatchObject({ ok: true })
+  })
+
+  it('⑮ 下一真实动作判定：销售仅按真实履约/收款状态，采购按真实订单/入库状态；追溯码分组去重', () => {
     expect(nextSaleFlowAction({ hasBill: false })).toBe('createSale')
     expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'WAREHOUSE_PENDING' })).toBe('receiveOrder')
     expect(nextSaleFlowAction({ hasBill: true, fulfillmentStatus: 'PICKING' })).toBe('completePicking')

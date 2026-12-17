@@ -897,6 +897,7 @@ import {
   makeFlowIdempotencyKey,
   nextPurchaseFlowAction,
   nextSaleFlowAction,
+  purchaseInStockRemainingFromRealDetail,
   resolveFlowStage,
   restoreFlowState,
   riskForAction,
@@ -3636,17 +3637,26 @@ async function runPurchaseFlowAction(key: PurchaseFlowActionKey): Promise<void> 
     } else if (key === 'approveOrder') {
       await purchaseApi.approveOrder(orderNo)
     } else if (key === 'inStock') {
-      // 同一 SKU 多行：按 SKU 汇总后再提交入库，避免后端按 SKU 逐项覆盖造成少入
+      // R9：采购入库按真实明细计算 remaining = totalBottleQty - inStockedQty，仅提交 remaining；
+      // remaining<=0 的 SKU 不提交，避免 PARTIAL 后再次入库造成重复入库/超收（门2复审新增硬阻断）。
+      const orderResp: any = await purchaseApi.getOrderByNo(orderNo)
+      const realOrder: any = orderResp?.result ?? orderResp?.order ?? orderResp ?? {}
+      const realItems = Array.isArray(realOrder?.items) ? realOrder.items : []
+      const remainingRows = purchaseInStockRemainingFromRealDetail(realItems, 1)
+      if (remainingRows.length === 0) {
+        purchaseError.value = '该采购单无可入库明细（全部已入库），无需再次提交'
+        uni.showToast({ title: purchaseError.value, icon: 'none' })
+        submitting.value = false
+        return
+      }
+      // 仍按 SKU 汇总（真实明细按 SKU 已去重；本地 saleItems 若存在同 SKU 多行则先合并）
       const map = new Map<number, { skuId: number; boxQty: number; bottleQty: number; inputQty: number; inputUnit?: string }>()
-      for (const item of saleItems) {
-        const skuId = Number(item.skuId ?? item.productId)
-        if (!Number.isFinite(skuId) || skuId <= 0) continue
-        const cur = map.get(skuId) || { skuId, boxQty: 0, bottleQty: 0, inputQty: 0, inputUnit: item.unit }
-        cur.boxQty += Number(item.boxQty || 0)
-        cur.bottleQty += Number(item.bottleQty || 0)
-        cur.inputQty += Number(item.inputQty ?? item.quantity ?? 0)
-        if (!cur.inputUnit) cur.inputUnit = item.unit
-        map.set(skuId, cur)
+      for (const row of remainingRows) {
+        const cur = map.get(row.skuId) || { skuId: row.skuId, boxQty: 0, bottleQty: 0, inputQty: 0, inputUnit: undefined }
+        cur.boxQty += row.boxQty
+        cur.bottleQty += row.bottleQty
+        cur.inputQty += row.inputQty
+        if (row.remainingBottleQty > 0) map.set(row.skuId, cur)
       }
       await purchaseApi.inStockOrder(orderNo, { remark: remark.value || '', items: Array.from(map.values()) })
     }
