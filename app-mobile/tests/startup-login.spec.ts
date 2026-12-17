@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { base64ToUtf8, utf8Decode, utf8Encode, utf8ToBase64 } from '../src/utils/text-codec'
 
 const read = (p: string): string => readFileSync(resolve(__dirname, p), 'utf8')
 const login = read('../src/pages/login/login.vue')
@@ -55,6 +56,16 @@ describe('原生启动登录壳层（MOB-NATIVE-STARTUP-LOGIN-01）', () => {
     expect(login).not.toContain('<web-view')
     expect(app).not.toContain('zxql-startup-login.html')
     expect(indexHtml).not.toContain('zxql-startup-login.html')
+    // App WebView 模板 ref 可能是包装实例，必须支持 $el / document 兜底，避免 onMounted 在启动计时器前中断
+    expect(login).toContain('raw?.$el')
+    expect(login).toContain("document.querySelector('.zx-startup-shell')")
+    // App Weex/JS 运行时无浏览器 TextEncoder/TextDecoder/btoa/atob：二维码、分享与手势密码改用纯 JS 编解码
+    expect(read('../src/utils/qr-code.ts')).not.toContain('new TextEncoder')
+    expect(read('../src/utils/share-preview.ts')).not.toContain('new TextEncoder')
+    expect(read('../src/utils/share-preview.ts')).not.toContain('btoa(')
+    expect(read('../src/pages/profile/gesture-password.vue')).toContain('utf8Encode(pattern)')
+    expect(utf8Decode(utf8Encode('智享全链 A😀'))).toBe('智享全链 A😀')
+    expect(base64ToUtf8(utf8ToBase64('智享全链'))).toBe('智享全链')
     expect(register).toContain('uni.redirectTo({')
     expect(register).toContain('/pages/login/login?view=register')
   })

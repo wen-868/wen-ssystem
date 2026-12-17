@@ -1,5 +1,6 @@
 /* eslint-disable */
 // @ts-nocheck
+import { utf8Encode } from './text-codec'
 /**
  * 本地二维码矩阵生成器（来自原型内嵌 qrpk bundle，已验证可被扫码枪/相机解码）
  * 仅用于分享面板/客户预览的本地预览二维码；线上分享码与短链仍由后端签发。
@@ -1212,7 +1213,7 @@ const QRGEN = (() => {
       function ByteData(data) {
         this.mode = Mode.BYTE;
         if (typeof data === "string") {
-          this.data = new TextEncoder().encode(data);
+          this.data = utf8Encode(data);
         } else {
           this.data = new Uint8Array(data);
         }

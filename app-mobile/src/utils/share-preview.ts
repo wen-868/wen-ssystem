@@ -12,6 +12,7 @@
  *  - POST /api/v1/verify-codes/redeem       核销并生成采购入库单
  * 前端当前只完成分享面板与客户预览 UI；上述接口就绪后再接真实数据与写操作。
  */
+import { base64ToUtf8, utf8ToBase64 } from './text-codec'
 
 export interface SharePreviewItem {
   name: string
@@ -159,20 +160,6 @@ export function getShareOrigin(): string {
   }
   // #endif
   return 'https://m.onepan.cn'
-}
-
-function utf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text)
-  let bin = ''
-  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i])
-  return btoa(bin)
-}
-
-function base64ToUtf8(value: string): string {
-  const bin = atob(value)
-  const bytes = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
-  return new TextDecoder().decode(bytes)
 }
 
 export function encodeSharePreviewToken(payload: SharePreviewPayload): string {

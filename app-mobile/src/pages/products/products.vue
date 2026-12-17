@@ -154,14 +154,14 @@
                     <view class="select-bottom-space" v-if="selectionMode"></view>
                 </scroll-view>
 
-                <view class="state-loading" v-if="loading">
+                <view class="state-loading" v-if="loadingVisible && productList.length === 0">
                     <text class="state-loading-text">加载中...</text>
                 </view>
                 <view class="empty-state" v-else-if="loadError">
                     <text class="empty-text">{{ productErrorText }}</text>
                     <text class="state-retry" @tap="retryProducts">重试</text>
                 </view>
-                <view class="empty-state" v-else-if="visibleProducts.length === 0">
+                <view class="empty-state" v-else-if="!loading && visibleProducts.length === 0">
                     <image class="empty-icon ic" src="/static/icons/ic/empty.svg" mode="aspectFit" />
                     <text class="empty-text">暂无商品数据</text>
                 </view>
@@ -272,6 +272,10 @@ const visibleProducts = computed(() => {
   return productList.value.filter((item) => Number(item.enabled ?? 1) !== 0 && item.status !== 'OFF')
 })
 const loading = ref(false)
+/** 延迟出现的加载态：避免切换 Tab 时数据很快返回却闪一下“加载中”提示条 */
+const loadingVisible = ref(false)
+let loadingDelayTimer: ReturnType<typeof setTimeout> | null = null
+let loadSeq = 0
 const loadError = ref('')
 const loadingMore = ref(false)
 const productErrorText = computed(() => {
@@ -405,10 +409,29 @@ function stockClass(stock: number): string {
   return 'stock-ok'
 }
 
-async function loadProducts() {
-  if (loading.value) return
-  loading.value = true
-  loadError.value = ''
+function clearLoadingIndicator() {
+  if (loadingDelayTimer) {
+    clearTimeout(loadingDelayTimer)
+    loadingDelayTimer = null
+  }
+  loadingVisible.value = false
+}
+
+function scheduleLoadingIndicator() {
+  clearLoadingIndicator()
+  loadingDelayTimer = setTimeout(() => {
+    if (loading.value && productList.value.length === 0) loadingVisible.value = true
+  }, 220)
+}
+
+async function loadProducts(options: { silent?: boolean } = {}) {
+  const seq = ++loadSeq
+  const silent = options.silent === true && productList.value.length > 0
+  if (!silent) {
+    loading.value = true
+    loadError.value = ''
+    if (productList.value.length === 0) scheduleLoadingIndicator()
+  }
   try {
     const result = await productsApi.list({
       keyword: keyword.value || undefined,
@@ -416,14 +439,19 @@ async function loadProducts() {
       page: page.value,
       pageSize
     })
+    if (seq !== loadSeq) return
     productList.value = result.list
     totalCount.value = result.total ?? productList.value.length
     noMore.value = result.list.length < pageSize
   } catch (err) {
+    if (seq !== loadSeq) return
     console.error('加载商品失败:', err)
-    loadError.value = (err as Error)?.message || '商品加载失败，请重试'
+    if (!silent) loadError.value = (err as Error)?.message || '商品加载失败，请重试'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+      clearLoadingIndicator()
+    }
   }
 }
 
@@ -585,9 +613,10 @@ function onAction(type: 'suggest' | 'batch' | 'anomaly') {
 }
 
 function refreshProducts() {
+  if (loading.value) return
   page.value = 1
   noMore.value = false
-  loadProducts()
+  void loadProducts({ silent: true })
 }
 
 defineExpose({ refreshProducts })
@@ -1041,10 +1070,11 @@ onShow(() => {
 
 /* 门店状态条 */
 .state-loading {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24rpx 0;
+  padding: 0;
 }
 
 .state-loading-text {

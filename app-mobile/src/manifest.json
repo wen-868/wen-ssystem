@@ -93,7 +93,12 @@
             "safeguard" : true,
             "splashscreen" : {
                 "useOriginalMsgbox" : true,
-                "androidStyle" : "common"
+                "androidStyle" : "default",
+                "android" : {
+                    "hdpi" : "static/splash/hdpi.png",
+                    "xhdpi" : "static/splash/xhdpi.png",
+                    "xxhdpi" : "static/splash/xxhdpi.png"
+                }
             }
         },
         "nativePlugins" : {

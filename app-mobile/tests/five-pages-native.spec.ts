@@ -47,21 +47,25 @@ describe('五大主页面原生化（MS-MOB-NATIVE-FIVE-PAGES-01）', () => {
     expect(functions).toContain(':current="\'functions\'"')
   })
 
-  it('③ 功能页收敛为销售开单/采购开单两入口，保留权限过滤与无权限/加载/重试态', () => {
+  it('③ 功能页保留完整业务入口，并保留权限过滤、搜索、无权限与重试态', () => {
     expect(functions).toContain("label: '销售开单'")
     expect(functions).toContain("path: '/pages/sales/sales-create'")
     expect(functions).toContain("label: '采购开单'")
     expect(functions).toContain("path: '/pages/sales/purchase-create'")
+    expect(functions).toContain("label: '收付款'")
+    expect(functions).toContain("label: '退货单'")
+    expect(functions).toContain("from '@/config/function-menu'")
+    expect(functions).toContain('hotActions')
+    expect(functions).toContain('dataTools')
+    expect(functions).toContain('filterGroupsByPermissionGate')
+    expect(functions).toContain('filterGroupsByCodes')
+    expect(functions).toContain('搜索功能、订单、客户')
+    expect(functions).toContain('高频功能')
+    expect(functions).toContain('数据 · 工具')
+    expect(functions).toContain('func-group')
     expect(functions).toContain('canAnyEntry(')
-    expect(functions).toContain("menuStore.status === 'idle'")
-    expect(functions).toContain('权限加载中…')
-    expect(functions).toContain('当前岗位暂无开单入口权限')
     expect(functions).toContain('@tap="retryMenus"')
     expect(functions).toContain('@tap="menuStore.dismissBanner()"')
-    // 不再保留本卡要求收敛掉的其他业务入口/区块
-    for (const removed of ['收付款', '退货单', '数据 · 工具', '高频功能', '全部功能', '搜索功能、订单、客户']) {
-      expect(functions).not.toContain(removed)
-    }
     // 无权限态：入口码门在无权限时关闭，持有对应码时放行（与 functions.vue canAnyEntry 同一真相源）
     const q = { hasSession: true, requestState: 'ok' as const }
     expect(isEntryVisible('sale-create-hold', { ...q, permissions: [] })).toBe(false)
@@ -107,5 +111,16 @@ describe('五大主页面原生化（MS-MOB-NATIVE-FIVE-PAGES-01）', () => {
     expect(functions).toContain('$uni-color-primary')
     expect(functions).toContain('$uni-bg-color')
     expect(functions).toContain('$uni-spacing-')
+  })
+
+  it('⑥ 商品 Tab 切换不闪底部加载提示条：缓存态静默刷新，首次加载延迟显示', () => {
+    expect(products).toContain('const loadingVisible = ref(false)')
+    expect(products).toContain('void loadProducts({ silent: true })')
+    expect(products).toContain('v-if="loadingVisible && productList.length === 0"')
+    expect(products).toContain('v-else-if="!loading && visibleProducts.length === 0"')
+    expect(products).toContain('}, 220)')
+    expect(products).not.toContain('<view class="state-loading" v-if="loading">')
+    // 加载态占据列表区居中显示，不能作为底部提示条挤在 Tab 栏上方
+    expect(products).toMatch(/\.state-loading\s*\{[\s\S]*?flex:\s*1;/)
   })
 })

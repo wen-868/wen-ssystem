@@ -212,6 +212,28 @@ describe('全局业务规则：小数位 / 负库存 / 客户价格', () => {
     for (const rel of new Set(iconPaths)) {
       expect(existsSync(fileURLToPath(new URL(`../${rel}`, import.meta.url))), rel).toBe(true)
     }
+
+    // 原生启动界面不再使用 DCloud 通用启动图（logo + 应用名 + 转圈），
+    // 改为无图标纯过渡底色，避免与品牌启动页叠加成两段启动画面。
+    const splash = rootManifest['app-plus'].distribute.splashscreen
+    expect(splash.androidStyle).toBe('default')
+    expect(splash.android).toEqual({
+      hdpi: 'static/splash/hdpi.png',
+      xhdpi: 'static/splash/xhdpi.png',
+      xxhdpi: 'static/splash/xxhdpi.png',
+    })
+    const expectedSplashSizes: Record<string, [number, number]> = {
+      hdpi: [480, 762],
+      xhdpi: [720, 1184],
+      xxhdpi: [1080, 1776],
+    }
+    for (const [key, rel] of Object.entries(splash.android)) {
+      const png = readFileSync(fileURLToPath(new URL(`../${rel}`, import.meta.url)))
+      expect(png.subarray(1, 4).toString('ascii')).toBe('PNG')
+      const [width, height] = expectedSplashSizes[key]
+      expect(png.readUInt32BE(16)).toBe(width)
+      expect(png.readUInt32BE(20)).toBe(height)
+    }
   })
 
   it('采购开单流转按 采购单→验收→入库 分步推进，转换时保留商品与供应商（真实订单状态驱动）', () => {

@@ -24,6 +24,7 @@ import { onShow } from '@dcloudio/uni-app'
 import pageHeader from '@/components/page-header/page-header.vue'
 import GestureLock from '@/components/gesture-lock/gesture-lock.vue'
 import { sha256, getSecureStorage, removeSecureStorage, setSecureStorage } from '@/utils/crypto'
+import { utf8Encode } from '@/utils/text-codec'
 
 const GESTURE_KEY = 'gesture_pattern_hash'
 
@@ -46,7 +47,7 @@ function goBack() {
 }
 
 function patternHash(pattern: string): string {
-  const bytes = new TextEncoder().encode(pattern)
+  const bytes = utf8Encode(pattern)
   const hash = sha256(bytes)
   return Array.from(hash).map(byte => byte.toString(16).padStart(2, '0')).join('')
 }

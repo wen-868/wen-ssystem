@@ -439,13 +439,25 @@ const timers: Array<ReturnType<typeof setTimeout>> = []
 const cleanups: Array<() => void> = []
 
 function root(): HTMLElement | null {
-  return shellRef.value
+  const raw = shellRef.value as any
+  if (raw && typeof raw.querySelector === 'function') return raw as HTMLElement
+  // uni-app App 端模板 ref 可能是组件/包装实例，真实 DOM 在 $el 上
+  if (raw?.$el && typeof raw.$el.querySelector === 'function') return raw.$el as HTMLElement
+  // App WebView 兜底：避免 ref 形态差异阻断启动计时器
+  if (typeof document !== 'undefined') {
+    return document.querySelector('.zx-startup-shell') as HTMLElement | null
+  }
+  return null
 }
 function $id<T = any>(id: string): T | null {
-  return (root()?.querySelector('#' + id) as T | null) ?? null
+  const r = root()
+  if (!r || typeof r.querySelector !== 'function') return null
+  return (r.querySelector('#' + id) as T | null) ?? null
 }
 function $sel<T = any>(sel: string): T | null {
-  return (root()?.querySelector(sel) as T | null) ?? null
+  const r = root()
+  if (!r || typeof r.querySelector !== 'function') return null
+  return (r.querySelector(sel) as T | null) ?? null
 }
 /** uni-app H5 把 <input> 编译成 <uni-input> 包装层，真实可输入元素在其内部 */
 function inputOf(id: string): HTMLInputElement | null {
