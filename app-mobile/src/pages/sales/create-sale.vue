@@ -1244,6 +1244,7 @@ const purchaseFlowStatusText = computed(() => {
   const parts = [`采购单 ${purchaseOrderNo.value}`]
   if (purchaseOrderStatus.value) parts.push(`订单 ${purchaseOrderStatus.value}`)
   if (purchaseWarehouseStatus.value) parts.push(`入库 ${purchaseWarehouseStatus.value}`)
+  else if (purchaseOrderNo.value) parts.push('入库 未入库')
   if (purchasePaymentStatus.value) parts.push(`付款 ${purchasePaymentStatus.value}`)
   if (purchaseUnpaidAmount.value > 0) parts.push(`未付 ¥${fmt(purchaseUnpaidAmount.value)}`)
   else if (purchasePayableAmount.value > 0) parts.push('已结清')
@@ -3958,8 +3959,8 @@ async function submitPayment() {
         purchasePaymentStatus.value = String(detail?.status ?? detail?.data?.status ?? '')
       } catch { /* 付款单读回失败不推翻已生成的付款单 */ }
     }
-    // R7：付款后对已核销采购订单做真实核销/结清（POST /api/admin/payments-new/:paymentNo/writeoff），
-    // 并读回采购订单/应付款状态；未核销前不得将付款标为已完成。
+    // R7：付款后对已核销采购订单做真实核销/结清（POST /api/admin/payments-new/:paymentNo/writeoff）。
+    // 未核销前不得将付款标为已完成；后端无可核销应付记录时如实阻塞，不伪造已结清。
     try {
       const writeoffDocs = verifiedDocs.filter(d => d.checked && d.payableId != null && (d.unpaidAmount ?? 0) > 0)
       for (const d of writeoffDocs) {
@@ -3969,20 +3970,31 @@ async function submitPayment() {
           writeoffAmount: Number(d.verifyAmount || d.amount || receiptAmount.value || 0),
         })
       }
+      // 采购付款（pur_payment）场景：付款单已创建，但后端无 t_payable 记录/无 payableId 发现接口，前端无法真实核销。
+      const isPurchasePayment = docKey.value === 'pur_payment' && !!String(purchaseOrderNo.value || '').trim()
+      if (isPurchasePayment && writeoffDocs.length === 0) {
+        purchaseError.value = '付款已创建，但采购应付单未生成（无 payableId），无法自动核销结清；需后端补齐采购订单→应付单链路'
+        uni.showToast({ title: purchaseError.value, icon: 'none' })
+        if (purchaseOrderNo.value) {
+          try { await loadPurchaseFlowState(purchaseOrderNo.value, { silent: true }) } catch { /* 保留真实错误态 */ }
+        }
+        submitting.value = false
+        return
+      }
       // 核销后重读真实采购订单状态（付款后是否已结清、可否再次付款由真实状态决定）
       if (purchaseOrderNo.value) {
         try { await loadPurchaseFlowState(purchaseOrderNo.value, { silent: true }) } catch { /* 保留真实错误态 */ }
         try {
           const order: any = await purchaseApi.getOrderByNo(purchaseOrderNo.value)
-          const o = order?.result ?? order ?? {}
+          const o = order?.detail || order?.result || order || {}
           purchaseOrderStatus.value = String(o.status ?? o.orderStatus ?? o.order_status ?? '')
           purchaseWarehouseStatus.value = String(o.warehouseStatus ?? o.warehouse_status ?? '')
           const unpaid = Number(o.unpaidAmount ?? o.unpaid_amount ?? 0)
           if (unpaid <= 0) purchasePaymentStatus.value = 'PAID'
-        } catch { /* 采购订单读回失败不掩盖已核销；保留原状态并以 true 未结清处理 */ }
+        } catch { /* 采购订单读回失败不掩盖已核销；保留原状态 */ }
       }
     } catch (writeoffErr: any) {
-      // 核销接口缺失或失败：不伪造已结清，以真实未结清态继续，付款按钮仍可重复进入（门2 R7 精确阻塞）
+      // 核销接口缺失或失败：不伪造已结清，以真实未结清态继续（门2 R7 精确阻塞）
       purchaseError.value = `付款已生成但核销失败：${writeoffErr?.message || '核销接口不可用'}`
       uni.showToast({ title: purchaseError.value, icon: 'none' })
       submitting.value = false
@@ -6998,3 +7010,4 @@ function onDocFocus(e: FocusEvent) {
   border-radius: 8rpx;
 }
 </style>
+
