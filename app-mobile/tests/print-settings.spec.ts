@@ -51,13 +51,9 @@ describe('打印设置 · 原型字段完整性', () => {
     })
   })
 
-  it('每个选项标题和选项值与原型逐项一致', () => {
-    expect(PRINT_OPTION_GROUPS.bluetoothPrinter.options).toEqual([
-      'Xprinter-58',
-      '佳博GP-80',
-      '启锐QR-365',
-      '得力DL-581',
-    ])
+  it('每个选项标题和选项值与原型逐项一致；蓝牙打印机不使用固定候选列表', () => {
+    // MS-MOB-NATIVE-PRINT-01：蓝牙打印机必须来自真实扫描结果，不再保留固定候选
+    expect(PRINT_OPTION_GROUPS.bluetoothPrinter.options).toEqual([])
     expect(PRINT_OPTION_GROUPS.computerEnd.options).toEqual(['财务电脑', '前台电脑', '仓库电脑'])
     expect(PRINT_OPTION_GROUPS.cloudSn.options).toEqual(['SN20260826001', 'SN20260826002'])
     expect(PRINT_OPTION_GROUPS.cloudBoxBind.options).toEqual(['云盒-A1', '云盒-B2'])

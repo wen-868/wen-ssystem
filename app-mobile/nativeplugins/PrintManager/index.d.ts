@@ -148,6 +148,10 @@ export interface NativeSearchResult {
     }>
     success?: boolean
     error?: string
+    /** 蓝牙是否已开启（蓝牙关闭时返回） */
+    bluetoothEnabled?: boolean
+    /** 运行时权限被拒绝（BLUETOOTH_SCAN/BLUETOOTH_CONNECT 或定位） */
+    permissionDenied?: boolean
 }
 
 /** 原生连接/断开/状态查询结果 */
@@ -155,12 +159,18 @@ export interface NativeSimpleResult {
     success?: boolean
     error?: string
     connected?: boolean
+    bluetoothEnabled?: boolean
+    permissionDenied?: boolean
 }
 
 /** 原生打印结果 */
 export interface NativePrintResult {
     success?: boolean
     error?: string
+    /** 缺纸标志 */
+    outOfPaper?: boolean
+    bluetoothEnabled?: boolean
+    permissionDenied?: boolean
 }
 
 // ====================== 原生模块接口 ======================
@@ -226,7 +236,27 @@ export interface PrintManagerModule {
     ): void
 
     /**
-     * 原始打印指令（自定义模板）
+     * 原始打印指令（PrintLine 数组）
+     * @param options 包含 lines 字段（PrintLine 数组）
+     * @returns 打印成功 resolve，失败 reject
+     */
+    printRawLines(
+        options: { lines: PrintLine[] },
+        callback: (result: NativePrintResult) => void
+    ): void
+
+    /**
+     * 原始字节打印（ESC/POS 指令透传）
+     * @param options 包含 data 字段（number 数组）
+     * @returns 打印成功 resolve，失败 reject
+     */
+    printRawBytes(
+        options: { data: Array<number> },
+        callback: (result: NativePrintResult) => void
+    ): void
+
+    /**
+     * 原始打印指令（自定义模板，printRawLines 兼容别名）
      * @param options 包含 lines 字段（PrintLine 数组）
      * @returns 打印成功 resolve，失败 reject
      */

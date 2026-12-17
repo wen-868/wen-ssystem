@@ -72,11 +72,11 @@ export const PRINT_OPTION_KEYS: readonly PrintOptionKey[] = [
   'printStyle',
 ]
 
-/** 原型中的选项集；顺序与文案保持一致。 */
+/** 选项集：蓝牙打印机不再使用固定候选列表，必须来自真实蓝牙扫描结果 */
 export const PRINT_OPTION_GROUPS: Record<PrintOptionKey, PrintOptionGroup> = {
   bluetoothPrinter: {
     title: '蓝牙打印机',
-    options: ['Xprinter-58', '佳博GP-80', '启锐QR-365', '得力DL-581'],
+    options: [],
   },
   computerEnd: {
     title: '电脑端',
@@ -120,7 +120,11 @@ export function normalizePrintSettings(raw: unknown): PrintSettings {
   }
   for (const key of PRINT_OPTION_KEYS) {
     const value = source[key]
-    if (typeof value === 'string' && PRINT_OPTION_GROUPS[key].options.includes(value)) {
+    if (typeof value !== 'string') continue
+    if (key === 'bluetoothPrinter') {
+      // 真实扫描到的蓝牙打印机名称/MAC 可任意，最多保留 120 字符
+      result.bluetoothPrinter = value.slice(0, 120)
+    } else if (PRINT_OPTION_GROUPS[key].options.includes(value)) {
       result[key] = value
     }
   }

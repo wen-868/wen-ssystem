@@ -118,6 +118,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { printApi, type PrintRecord, type PrintRecordStatus } from '@/api/modules/print'
+import { reprintPrintRecord } from '@/native/print'
 
 interface StatusTab {
   label: string
@@ -155,6 +156,7 @@ const noMore = ref(false)
 const refresherTriggered = ref(false)
 const detailVisible = ref(false)
 const currentDetail = ref<PrintRecord | null>(null)
+const reprintingId = ref<number | null>(null)
 
 function billTypeLabel(type: string): string {
   return BILL_TYPE_MAP[type] || type
@@ -256,15 +258,28 @@ function closeDetail() {
 }
 
 async function onReprint(item: PrintRecord) {
+  if (reprintingId.value === item.id) return
+  reprintingId.value = item.id
   try {
-    await printApi.reprint(item.id)
-    uni.showToast({ title: '已提交重打', icon: 'success' })
+    // 真实驱动打印机（原生 printRawLines），由 reprintPrintRecord 回写 REPRINT 成功/失败记录
+    await reprintPrintRecord({
+      id: item.id,
+      bill_type: item.bill_type,
+      bill_no: item.bill_no,
+      printer_mac: item.printer_mac,
+      print_content: item.print_content,
+      copies: item.copies,
+    })
+    uni.showToast({ title: '重打成功', icon: 'success' })
+  } catch (err: any) {
+    // 打印失败不显示成功；失败记录已由 reprintPrintRecord 回写（status=FAILED）
+    uni.showToast({ title: err?.message || '重打失败', icon: 'none' })
+  } finally {
+    reprintingId.value = null
     page.value = 1
     records.value = []
     noMore.value = false
     loadRecords()
-  } catch (err) {
-    console.error('重打失败:', err)
   }
 }
 

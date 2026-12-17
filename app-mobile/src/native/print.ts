@@ -32,6 +32,12 @@
 
 import { post } from '@/api/request'
 import { getUser } from '@/api/storage'
+import {
+    BUSINESS_SETTING_KEYS,
+    businessSettingsState,
+    decimalPlacesSetting,
+    formatByDecimalPlaces,
+} from '@/utils/business-settings'
 
 // ====================== 类型定义（严格对齐 R51-02 任务接口定义） ======================
 
@@ -161,6 +167,8 @@ export interface PrintRecordData {
     storeId?: number | null
     /** 操作员 ID */
     operatorId?: number | null
+    /** 重打来源记录 ID（重打时回写） */
+    originalId?: number | null
 }
 
 // ====================== 错误体系（对齐 scan.ts 的 ScanError 模式） ======================
@@ -177,9 +185,12 @@ export interface PrintRecordData {
  */
 export type PrintErrorType =
     | 'device_not_supported' // 设备不支持（非 App 端 / 原生插件未加载）
+    | 'permission_denied'    // 蓝牙运行时权限被拒绝（BLUETOOTH_SCAN/BLUETOOTH_CONNECT 或定位）
     | 'bluetooth_disabled'   // 蓝牙未开启
     | 'device_not_found'     // 设备未找到
+    | 'device_offline'       // 设备离线/不可达
     | 'connect_failed'       // 连接失败
+    | 'disconnected'         // 连接断开
     | 'print_timeout'        // 打印超时
     | 'out_of_paper'         // 缺纸
     | 'print_failed'         // 其他打印失败
@@ -298,6 +309,8 @@ interface NativeSearchResult {
     error?: string
     /** 蓝牙是否已开启（部分原生插件在搜索失败时返回此字段） */
     bluetoothEnabled?: boolean
+    /** 运行时权限被拒绝（BLUETOOTH_SCAN/BLUETOOTH_CONNECT 或定位） */
+    permissionDenied?: boolean
 }
 
 
@@ -308,6 +321,8 @@ interface NativeSimpleResult {
     connected?: boolean
     /** 蓝牙是否已开启 */
     bluetoothEnabled?: boolean
+    /** 运行时权限被拒绝 */
+    permissionDenied?: boolean
 }
 
 /** 原生打印结果 */
@@ -316,6 +331,8 @@ interface NativePrintResult {
     error?: string
     /** 缺纸标志（部分原生插件直接返回此字段） */
     outOfPaper?: boolean
+    bluetoothEnabled?: boolean
+    permissionDenied?: boolean
 }
 
 /**
@@ -486,14 +503,27 @@ function toPrintError(
     fallbackType: PrintErrorType,
     outOfPaper?: boolean,
     bluetoothEnabled?: boolean,
+    permissionDenied?: boolean,
 ): PrintError {
     // 缺纸
     if (outOfPaper || isOutOfPaperError(errMsg)) {
         return new PrintError('out_of_paper', errMsg || '打印机缺纸，请装纸后重试')
     }
+    // 运行时权限被拒绝
+    if (permissionDenied || /权限|permission/i.test(errMsg || '')) {
+        return new PrintError('permission_denied', errMsg || '未授予蓝牙权限，请授权后重试')
+    }
     // 蓝牙未开启
-    if (bluetoothEnabled === false || /蓝牙.*未.*开|bluetooth.*disabled|bluetooth.*off/i.test(errMsg)) {
+    if (bluetoothEnabled === false || /蓝牙.*未.*开|bluetooth.*disabled|bluetooth.*off/i.test(errMsg || '')) {
         return new PrintError('bluetooth_disabled', errMsg || '蓝牙未开启，请先开启蓝牙')
+    }
+    // 连接断开（socket 关闭 / broken pipe / 连接已断开）
+    if (/连接已断开|已断开|断开连接|Socket\s*closed|broken\s*pipe|connection\s*reset|disconnected/i.test(errMsg || '')) {
+        return new PrintError('disconnected', errMsg || '打印机连接已断开，请重新连接')
+    }
+    // 设备离线/超时
+    if (/离线|offline|unreachable|no\s*route|timed\s*out|timeout/i.test(errMsg || '')) {
+        return new PrintError('device_offline', errMsg || '打印机离线或连接超时')
     }
     return new PrintError(fallbackType, errMsg || '打印操作失败')
 }
@@ -534,18 +564,18 @@ function readHMSBluetoothKitRaw(): HMSBluetoothKitNativeModule | null {
      * @returns 原生插件实例，不可用时返回 null
      */
 function getPrintManager(): PrintManagerNativeModule | null {
-    return (() => {
-        // #ifdef APP-PLUS && !HARMONYOS
-        return uni.requireNativePlugin('PrintManager') as PrintManagerNativeModule | null
-        // #endif
-        // #ifdef HARMONYOS
-        // HMS Bluetooth Kit 接口与 PrintManagerNativeModule 对齐，可直接转换
-        return readHMSBluetoothKitRaw() as (HMSBluetoothKitNativeModule & PrintManagerNativeModule) | null
-        // #endif
-        // #ifndef APP-PLUS
-        return null
-        // #endif
-    })()
+    // 运行时探测原生插件（App/HarmonyOS 有 requireNativePlugin；H5/小程序为 undefined 或返回空）
+    // 仍保留 HarmonyOS HMS Bluetooth Kit 适配；任何平台拿不到真实插件即返回 null（device_not_supported）
+    try {
+        const requester = (uni as any)?.requireNativePlugin
+        if (typeof requester === 'function') {
+            const plugin = requester.call(uni, 'PrintManager')
+            if (plugin) return plugin as PrintManagerNativeModule
+        }
+    } catch {
+        // 某些平台调用 requireNativePlugin 会抛错，按不可用处理
+    }
+    return readHMSBluetoothKitRaw() as (HMSBluetoothKitNativeModule & PrintManagerNativeModule) | null
 }
 
 // ====================== HarmonyOS HMS Bluetooth Kit 适配 ======================
@@ -678,6 +708,111 @@ async function persistPrintRecord(
     await savePrintRecord(record)
 }
 
+// ====================== 打印记录重打（真实驱动打印机 + 回写记录状态） ======================
+
+/** 重打来源记录（对齐后端 PrintRecord 行字段） */
+export interface PrintRecordReprintInput {
+    id: number
+    bill_type: PrintBillType
+    bill_no: string
+    printer_mac?: string | null
+    print_content?: string | null
+    copies?: number
+}
+
+/**
+ * 解析打印记录里保存的打印内容为 PrintLine[]：
+ *  - PrintLine[] JSON（历史 printSaleBill 落库格式，优先）
+ *  - SaleBillPrintData JSON（含 items 字段，调用 buildSaleBillLines 重建）
+ *  - 纯文本（逐行包装为 text 行）
+ */
+export function parseStoredPrintLines(printContent?: string | null): PrintLine[] {
+    if (!printContent) {
+        return [{ type: 'text', content: '（无打印内容）', align: 'center' }]
+    }
+    try {
+        const parsed = JSON.parse(printContent)
+        if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed as PrintLine[]
+        }
+        if (parsed && Array.isArray(parsed.items)) {
+            return buildSaleBillLines(parsed as SaleBillPrintData)
+        }
+    } catch {
+        // 非 JSON，按纯文本处理
+    }
+    return String(printContent).split(/\r?\n/).map((line) => ({ type: 'text', content: line, align: 'left' }))
+}
+
+async function persistReprintRecord(
+    record: PrintRecordReprintInput,
+    lines: PrintLine[],
+    status: PrintRecordStatus,
+    errorMsg?: string,
+): Promise<void> {
+    await savePrintRecord({
+        billType: 'REPRINT',
+        billNo: record.bill_no,
+        printerMac: getCachedPrinterMac() || record.printer_mac || null,
+        printContent: JSON.stringify(lines),
+        copies: record.copies && record.copies > 0 ? record.copies : 1,
+        status,
+        errorMsg: errorMsg ? String(errorMsg).slice(0, 1000) : null,
+        storeId: getCurrentStoreId(),
+        operatorId: getCurrentOperatorId(),
+        originalId: record.id,
+    })
+}
+
+/**
+ * 重打一条打印记录：解析记录内容 → 真实调用原生打印（printRawLines）→ 回写新记录（REPRINT，SUCCESS/FAILED）。
+ * 打印失败时不显示成功，写入 FAILED 记录并抛出 PrintError；非 App 端也写入 FAILED 记录。
+ */
+export async function reprintPrintRecord(record: PrintRecordReprintInput): Promise<PrintResult> {
+    const lines = parseStoredPrintLines(record.print_content)
+    const manager = getPrintManager()
+    if (!manager) {
+        const errMsg = '蓝牙打印功能仅在 App 端可用'
+        uni.showToast({ title: errMsg, icon: 'none' })
+        await persistReprintRecord(record, lines, 'FAILED', errMsg)
+        throw new PrintError('device_not_supported', errMsg)
+    }
+    const startTime = Date.now()
+    return new Promise<PrintResult>((resolve, reject) => {
+        let settled = false
+        const timer = setTimeout(() => {
+            if (settled) return
+            settled = true
+            const errMsg = `打印超时（${DEFAULT_PRINT_TIMEOUT}ms）`
+            void persistReprintRecord(record, lines, 'FAILED', errMsg)
+            reject(new PrintError('print_timeout', errMsg))
+        }, DEFAULT_PRINT_TIMEOUT)
+        try {
+            manager.printRawLines({ lines }, async (res: NativePrintResult) => {
+                if (settled) return
+                settled = true
+                clearTimeout(timer)
+                const printTime = Date.now() - startTime
+                if (res && res.success) {
+                    await persistReprintRecord(record, lines, 'SUCCESS')
+                    resolve({ success: true, printTime })
+                } else {
+                    const errMsg = res?.error || '打印失败'
+                    await persistReprintRecord(record, lines, 'FAILED', errMsg)
+                    reject(toPrintError(errMsg, 'print_failed', res?.outOfPaper, res?.bluetoothEnabled, res?.permissionDenied))
+                }
+            })
+        } catch (err) {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            const errMsg = err instanceof Error ? err.message : '重打调用失败'
+            void persistReprintRecord(record, lines, 'FAILED', errMsg)
+            reject(new PrintError('print_failed', errMsg))
+        }
+    })
+}
+
 // ====================== 核心打印 API（严格对齐 R51-02 任务接口定义） ======================
 
 /**
@@ -724,8 +859,8 @@ export function search(): Promise<PrinterDevice[]> {
                     return
                 }
                 if (res.success === false) {
-                    // 蓝牙未开启或搜索失败
-                    reject(toPrintError(res.error || '搜索打印机失败', 'print_failed', undefined, res.bluetoothEnabled))
+                    // 蓝牙未开启/权限拒绝/搜索失败
+                    reject(toPrintError(res.error || '搜索打印机失败', 'print_failed', undefined, res.bluetoothEnabled, res.permissionDenied))
                     return
                 }
                 const devices = (res.devices || []).map(normalizeDevice).filter((d) => d.mac)
@@ -771,7 +906,7 @@ export function connect(mac: string): Promise<void> {
                     cacheConnectedPrinter(mac, currentConnectedName || mac)
                     resolve()
                 } else {
-                    reject(toPrintError(res?.error || '连接打印机失败', 'connect_failed', undefined, res?.bluetoothEnabled))
+                    reject(toPrintError(res?.error || '连接打印机失败', 'connect_failed', undefined, res?.bluetoothEnabled, res?.permissionDenied))
                 }
             })
         } catch (err) {
@@ -858,7 +993,8 @@ export function checkConnected(): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
         try {
             manager.isConnected((res: NativeSimpleResult) => {
-                resolve(!!(res && (res.connected || res.success)))
+                // 只认真实 connected 字段：success 仅表示查询调用成功，不代表已连接
+                resolve(!!(res && res.connected === true))
             })
         } catch {
             resolve(false)
@@ -1046,7 +1182,7 @@ async function executePrint(
                     const errMsg = res?.error || '打印失败'
                     // 打印失败，保存 FAILED 记录
                     await persistPrintRecord('SALE_BILL', billNo, JSON.stringify(lines), 'FAILED', errMsg)
-                    reject(toPrintError(errMsg, 'print_failed', res?.outOfPaper))
+                    reject(toPrintError(errMsg, 'print_failed', res?.outOfPaper, res?.bluetoothEnabled, res?.permissionDenied))
                 }
             })
         } catch (err) {
@@ -1123,8 +1259,9 @@ async function executeRawPrint(
  * @returns 格式化后的字符串，如 "12.34"
  */
 function formatMoney(amount: number): string {
-    if (typeof amount !== 'number' || !isFinite(amount)) return '0.00'
-    return amount.toFixed(2)
+    const places = decimalPlacesSetting(businessSettingsState, BUSINESS_SETTING_KEYS.priceDecimalPlaces, 2)
+    if (typeof amount !== 'number' || !isFinite(amount)) return formatByDecimalPlaces(0, places)
+    return formatByDecimalPlaces(amount, places)
 }
 
 /**

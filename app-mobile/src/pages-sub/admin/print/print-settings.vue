@@ -40,6 +40,39 @@
       <view class="safe-bottom"></view>
     </scroll-view>
 
+    <scroll-view v-else-if="panel === 'bt'" class="ps-page-body ps-option-body" scroll-y>
+      <view class="ps-bt-status">
+        <text class="ps-bt-status-text">{{ bluetoothStatusText }}</text>
+        <text class="ps-bt-mac" v-if="connectedPrinterMac">{{ connectedPrinterMac }}</text>
+      </view>
+      <view class="ps-bt-actions">
+        <view class="ps-option-item ps-bt-action" @tap="scanBluetoothPrinters">
+          <text>{{ scanning ? '搜索中...' : '搜索蓝牙打印机' }}</text>
+        </view>
+        <view class="ps-option-item ps-bt-action" v-if="connectedPrinterMac || printerConnected" @tap="disconnectBluetoothPrinter">
+          <text>断开当前连接</text>
+        </view>
+      </view>
+      <view class="ps-bt-error" v-if="bluetoothError">
+        <text class="ps-bt-error-text">{{ bluetoothError }}</text>
+        <view class="ps-bt-retry" @tap="scanBluetoothPrinters"><text>重试</text></view>
+      </view>
+      <view class="ps-bt-empty" v-else-if="!scanning && discoveredPrinters.length === 0">
+        <text>未发现蓝牙打印机，请开启打印机后点击「搜索蓝牙打印机」</text>
+      </view>
+      <view
+        class="ps-option-item"
+        v-for="device in discoveredPrinters"
+        :key="device.mac"
+        :class="{ 'ps-option-item--active': connectedPrinterMac === device.mac }"
+        @tap="connectBluetoothPrinter(device)"
+      >
+        <text>{{ device.name }}（{{ device.mac }}）{{ device.bonded ? ' 已配对' : '' }}</text>
+        <text v-if="connectedPrinterMac === device.mac" class="ps-option-check">已连接</text>
+      </view>
+      <view class="safe-bottom"></view>
+    </scroll-view>
+
     <scroll-view v-else class="ps-page-body ps-option-body" scroll-y>
       <view
         class="ps-option-item"
@@ -67,8 +100,17 @@ import {
   type PrintSettings,
   type PrintToggleKey,
 } from '@/utils/print-settings'
+import {
+  search as searchPrinters,
+  connect as connectPrinter,
+  disconnect as disconnectPrinter,
+  checkConnected as checkPrinterConnected,
+  getCachedPrinter,
+  PrintError,
+  type PrinterDevice,
+} from '@/native/print'
 
-type Panel = 'settings' | 'option'
+type Panel = 'settings' | 'option' | 'bt'
 interface ToggleItem {
   key: PrintToggleKey
   label: string
@@ -88,7 +130,7 @@ const toggleItems: ToggleItem[] = [
   { key: 'cloudBox', label: '云盒打印' },
 ]
 const deviceItems: OptionItem[] = [
-  { key: 'bluetoothPrinter', label: '蓝牙打印机', placeholder: '请选择打印机' },
+  { key: 'bluetoothPrinter', label: '蓝牙打印机', placeholder: '点击搜索蓝牙打印机' },
   { key: 'computerEnd', label: '电脑端', placeholder: '请选择电脑端' },
   { key: 'cloudSn', label: '设备云序号', placeholder: '请绑定云序号' },
   { key: 'cloudBoxBind', label: '打印云盒', placeholder: '请绑定打印云盒' },
@@ -112,6 +154,20 @@ const panel = ref<Panel>('settings')
 const activeOption = ref<PrintOptionKey>('paperSize')
 const activeOptions = computed(() => PRINT_OPTION_GROUPS[activeOption.value].options)
 
+// 蓝牙打印机：真实扫描结果与真实连接状态（不使用固定候选）
+const scanning = ref(false)
+const discoveredPrinters = ref<PrinterDevice[]>([])
+const connectedPrinterMac = ref('')
+const printerConnected = ref(false)
+const bluetoothError = ref('')
+
+const bluetoothStatusText = computed(() => {
+  if (scanning.value) return '正在搜索蓝牙打印机...'
+  if (printerConnected.value) return `已连接：${settings.bluetoothPrinter || connectedPrinterMac.value}`
+  if (bluetoothError.value) return '蓝牙打印机不可用'
+  return '未连接打印机'
+})
+
 function persistSettings() {
   try {
     uni.setStorageSync(PRINT_SETTINGS_STORAGE_KEY, { ...settings })
@@ -121,6 +177,11 @@ function persistSettings() {
 }
 
 function goBack() {
+  if (panel.value !== 'settings') {
+    panel.value = 'settings'
+    uni.setNavigationBarTitle({ title: '打印设置' })
+    return
+  }
   const pages = getCurrentPages()
   if (pages.length > 1) uni.navigateBack()
   else uni.switchTab({ url: '/pages/home/home' })
@@ -133,9 +194,76 @@ function toggleSetting(key: PrintToggleKey) {
 }
 
 function openOption(key: PrintOptionKey) {
+  if (key === 'bluetoothPrinter') {
+    panel.value = 'bt'
+    bluetoothError.value = ''
+    uni.setNavigationBarTitle({ title: '蓝牙打印机' })
+    void refreshPrinterConnection()
+    return
+  }
   activeOption.value = key
   panel.value = 'option'
   uni.setNavigationBarTitle({ title: PRINT_OPTION_GROUPS[key].title })
+}
+
+async function refreshPrinterConnection() {
+  try {
+    const connected = await checkPrinterConnected()
+    printerConnected.value = connected
+    connectedPrinterMac.value = connected ? getCachedPrinter() : ''
+  } catch {
+    printerConnected.value = false
+    connectedPrinterMac.value = ''
+  }
+}
+
+async function scanBluetoothPrinters() {
+  if (scanning.value) return
+  scanning.value = true
+  bluetoothError.value = ''
+  discoveredPrinters.value = []
+  try {
+    const devices = await searchPrinters()
+    discoveredPrinters.value = devices
+  } catch (err: any) {
+    bluetoothError.value = err instanceof PrintError ? err.message : (err?.message || '搜索蓝牙打印机失败，请重试')
+    discoveredPrinters.value = []
+    uni.showToast({ title: bluetoothError.value, icon: 'none' })
+  } finally {
+    scanning.value = false
+  }
+}
+
+async function connectBluetoothPrinter(device: PrinterDevice) {
+  if (!device?.mac) return
+  bluetoothError.value = ''
+  try {
+    await connectPrinter(device.mac)
+    printerConnected.value = true
+    connectedPrinterMac.value = device.mac
+    settings.bluetoothPrinter = `${device.name || '蓝牙打印机'} (${device.mac})`
+    settings.bluetooth = true
+    persistSettings()
+    uni.showToast({ title: '打印机已连接', icon: 'success' })
+  } catch (err: any) {
+    printerConnected.value = false
+    connectedPrinterMac.value = ''
+    bluetoothError.value = err instanceof PrintError ? err.message : (err?.message || '连接打印机失败，请重试')
+    uni.showToast({ title: bluetoothError.value, icon: 'none' })
+  }
+}
+
+async function disconnectBluetoothPrinter() {
+  try {
+    await disconnectPrinter()
+  } finally {
+    printerConnected.value = false
+    connectedPrinterMac.value = ''
+    settings.bluetoothPrinter = ''
+    settings.bluetooth = false
+    persistSettings()
+    uni.showToast({ title: '已断开打印机', icon: 'none' })
+  }
 }
 
 function selectOption(value: string) {
@@ -270,5 +398,63 @@ function selectOption(value: string) {
 .ps-option-check {
   color: $uni-color-primary;
   font-weight: 700;
+}
+
+.ps-bt-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 24rpx 32rpx;
+  background: $uni-bg-color;
+  border-bottom: 1rpx solid $uni-bg-color-grey;
+}
+
+.ps-bt-status-text {
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-gray-700;
+}
+
+.ps-bt-mac {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.ps-bt-actions {
+  background: $uni-bg-color;
+}
+
+.ps-bt-action {
+  color: $uni-color-primary;
+}
+
+.ps-bt-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 24rpx 32rpx;
+  background: $uni-bg-color;
+}
+
+.ps-bt-error-text {
+  flex: 1;
+  font-size: $zx-font-caption;
+  color: $zx-color-error;
+}
+
+.ps-bt-retry {
+  padding: 8rpx 24rpx;
+  border: 1rpx solid $uni-color-primary;
+  border-radius: 999rpx;
+  font-size: $zx-font-caption;
+  color: $uni-color-primary;
+}
+
+.ps-bt-empty {
+  padding: 40rpx 32rpx;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
 }
 </style>

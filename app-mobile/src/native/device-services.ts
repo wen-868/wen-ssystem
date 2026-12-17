@@ -66,8 +66,11 @@ function mapPrintError(err: unknown): NativeFailure {
     if (err instanceof PrintError) {
         switch (err.errorType) {
             case 'device_not_supported': return fail('unsupported', err.message, false, err.errorType)
+            case 'permission_denied': return fail('permission', err.message, true, err.errorType)
             case 'bluetooth_disabled': return fail('permission', err.message, false, err.errorType)
             case 'device_not_found': return fail('unavailable', err.message, true, err.errorType)
+            case 'device_offline': return fail('unavailable', err.message, true, err.errorType)
+            case 'disconnected': return fail('unavailable', err.message, true, err.errorType)
             case 'connect_failed': return fail('unavailable', err.message, true, err.errorType)
             case 'print_timeout': return fail('timeout', err.message, true, err.errorType)
             case 'out_of_paper': return fail('unavailable', err.message, false, 'out-of-paper')

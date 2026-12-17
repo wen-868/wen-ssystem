@@ -882,6 +882,7 @@
 
 <script setup lang="ts">
 import { printSaleBill } from '@/native/print'
+import { PRINT_SETTINGS_STORAGE_KEY, normalizePrintSettings } from '@/utils/print-settings'
 import { scanCode } from '@/native/scan'
 import {
   SALE_UI_STEPS,
@@ -1356,6 +1357,30 @@ async function onQuickPrintItem(key: QuickPrintKey) {
     preview: '打印预览',
   }
   uni.showToast({ title: `${labels[key]}功能暂未开放，敬请期待`, icon: 'none' })
+}
+
+/**
+ * 开单完成后的自动打印（autoPrint + 蓝牙打印同时开启时触发）。
+ * 真实调用 printSaleBill（原生打印 + 成功/失败记录回写）；失败时给出可见错误，不伪报成功。
+ */
+async function maybeAutoPrintSale(billNo: string): Promise<void> {
+  let enabled = false
+  try {
+    const s = normalizePrintSettings(uni.getStorageSync(PRINT_SETTINGS_STORAGE_KEY))
+    enabled = s.autoPrint === true && s.bluetooth === true
+  } catch {
+    enabled = false
+  }
+  if (!enabled) return
+  try {
+    const data = buildPrintData()
+    data.billNo = billNo || data.billNo
+    await printSaleBill(data)
+    uni.showToast({ title: '打印成功', icon: 'success' })
+  } catch (err: any) {
+    flowError.value = err?.message || '自动打印失败'
+    uni.showToast({ title: flowError.value, icon: 'none' })
+  }
 }
 
 // 右侧三点：打开快速打印下拉菜单
@@ -3463,6 +3488,7 @@ async function handoffToWarehouse(): Promise<void> {
     isSaved.value = true
     swipeOpenIndex.value = -1
     uni.showToast({ title: '开单成功，等待仓库接单', icon: 'success' })
+    await maybeAutoPrintSale(billNo)
   } catch (err: any) {
     flowError.value = err?.message || '开单失败，请重试'
     uni.showToast({ title: flowError.value, icon: 'none' })
@@ -3771,6 +3797,7 @@ async function submitOrder() {
       try { await loadSaleFlowState(billNo, { silent: true }) } catch { /* 读回失败不掩盖开单成功，但状态保持未验证 */ }
     }
     uni.showToast({ title: '已转销售单', icon: 'success' })
+    if (billNo) await maybeAutoPrintSale(billNo)
     setTimeout(() => uni.navigateBack(), 1500)
   } catch (err: any) {
     flowError.value = err?.message || '提交失败'
@@ -3849,6 +3876,7 @@ async function convertDoc(target: 'sale_receipt' | 'pur_inbound' | 'pur_payment'
         remark: remark.value || undefined,
       })
       const billNo = bill?.billNo ?? bill?.result?.billNo ?? ''
+      if (billNo) await maybeAutoPrintSale(billNo)
       const staysInGroup = !props.groupDocs || props.groupDocs.includes('sale_receipt')
       if (staysInGroup) {
         switchToDoc('sale', '收款单')
