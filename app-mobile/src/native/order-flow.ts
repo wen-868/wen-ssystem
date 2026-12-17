@@ -394,15 +394,27 @@ export function nextSaleFlowAction(input: {
 
 export type PurchaseFlowActionKey = 'createOrder' | 'submitOrder' | 'approveOrder' | 'inStock' | 'goPayment'
 
-/** 采购单下一可执行真实动作（采购订单 DRAFT → PENDING → APPROVED → 入库 → 付款） */
+/** 采购单下一可执行真实动作（采购订单 DRAFT → PENDING → APPROVED → 入库 → 付款 → 完成） */
 export function nextPurchaseFlowAction(input: {
   hasOrder: boolean
   orderStatus?: string | null
   warehouseStatus?: string | null
+  /** 应付金额：与 paidAmount/unpaidAmount 一并用于判断付款是否已结清 */
+  payableAmount?: number | null
+  paidAmount?: number | null
+  unpaidAmount?: number | null
 }): PurchaseFlowActionKey | null {
   if (!input.hasOrder) return 'createOrder'
   const status = String(input.orderStatus || '').trim().toUpperCase()
   const warehouse = String(input.warehouseStatus || '').trim().toUpperCase()
+  const unpaid = Number(input.unpaidAmount ?? 0)
+  const payable = Number(input.payableAmount ?? 0)
+  const paid = Number(input.paidAmount ?? 0)
+  // 已结清/完成态（后端真实状态已更新为 PAID/COMPLETED/CLOSED 且未付<=0）：不再返回 goPayment，
+  // 避免重复进入付款（门2 R7）。APPROVED 本身仍应返回 goPayment/inStock，由付款后真实状态读回决定。
+  if (status === 'PAID' || status === 'COMPLETED' || status === 'CLOSED') {
+    if (unpaid <= 0 || (payable > 0 && paid >= payable)) return null
+  }
   if (status === 'DRAFT') return 'submitOrder'
   if (status === 'PENDING') return 'approveOrder'
   if (status === 'APPROVED') return warehouse === 'FULL' ? 'goPayment' : 'inStock'

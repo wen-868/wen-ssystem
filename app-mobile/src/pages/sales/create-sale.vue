@@ -983,6 +983,7 @@ const gateSaleCreate = buttonGate(['sale:create'])
 const gateReceiptCreate = buttonGate(['sale:create'])
 const gateOfflinePayment = buttonGate(['sale:create'])
 const gatePaymentCreate = null
+const gatePaymentWriteoff = null
 const gateSaleReturn = null
 const gatePurchaseReturn = buttonGate(['sale:return'])
 const gatePurchaseIn = buttonGate(['inventory:inbound'])
@@ -1153,6 +1154,9 @@ const flowLastAction = ref<SaleFlowActionKey | null>(null)
 const purchaseOrderNo = ref('')
 const purchaseOrderStatus = ref('')
 const purchaseWarehouseStatus = ref('')
+const purchasePayableAmount = ref(0)
+const purchasePaidAmount = ref(0)
+const purchaseUnpaidAmount = ref(0)
 const purchasePaymentNo = ref('')
 const purchasePaymentStatus = ref('')
 const purchaseError = ref('')
@@ -1240,6 +1244,9 @@ const purchaseFlowStatusText = computed(() => {
   const parts = [`采购单 ${purchaseOrderNo.value}`]
   if (purchaseOrderStatus.value) parts.push(`订单 ${purchaseOrderStatus.value}`)
   if (purchaseWarehouseStatus.value) parts.push(`入库 ${purchaseWarehouseStatus.value}`)
+  if (purchasePaymentStatus.value) parts.push(`付款 ${purchasePaymentStatus.value}`)
+  if (purchaseUnpaidAmount.value > 0) parts.push(`未付 ¥${fmt(purchaseUnpaidAmount.value)}`)
+  else if (purchasePayableAmount.value > 0) parts.push('已结清')
   return parts.join(' · ')
 })
 
@@ -1256,6 +1263,9 @@ const nextPurchaseAction = computed<PurchaseFlowActionKey | null>(() =>
     hasOrder: !!purchaseOrderNo.value,
     orderStatus: purchaseOrderStatus.value || undefined,
     warehouseStatus: purchaseWarehouseStatus.value || undefined,
+    payableAmount: purchasePayableAmount.value || undefined,
+    paidAmount: purchasePaidAmount.value || undefined,
+    unpaidAmount: purchaseUnpaidAmount.value || undefined,
   })
 )
 
@@ -1754,7 +1764,13 @@ const visibleActions = computed(() => {
   }
   if (flow?.kind === 'purchase') {
     if (docKey.value === 'pur_payment') {
-      return actions.map((act) => act.label === '确认付款'
+      // 已结清（未付<=0）：不再展示“确认付款”，避免重复进入付款（门2 R7）
+      const payable = purchasePayableAmount.value || 0
+      const paid = purchasePaidAmount.value || 0
+      const unpaid = purchaseUnpaidAmount.value > 0 ? purchaseUnpaidAmount.value : Math.max(0, payable - paid)
+      const cleared = payable > 0 && paid >= payable
+      const actions2 = actions.filter((act) => !(cleared && act.label === '确认付款'))
+      return actions2.map((act) => act.label === '确认付款'
         ? { ...act, handler: submitPayment }
         : act)
     }
@@ -1889,7 +1905,16 @@ const orderStatus = ref<string | null>(null)
 const refundStatus = ref('')
 
 // 待核销单据（收款单 / 付款单）：真实拉取可核销单据列表
-interface VerifiedDoc { no: string; amount: number; checked: boolean; verifyAmount: number }
+interface VerifiedDoc {
+  no: string
+  amount: number
+  checked: boolean
+  verifyAmount: number
+  /** 核销目标：采购付款时为真实采购订单/应付单 id，用于调用 writeoff 核销接口 */
+  payableId?: number
+  /** 未付金额（供付款后读回结清判断参考） */
+  unpaidAmount?: number
+}
 const verifiedDocs = reactive<VerifiedDoc[]>([])
 const verifiedLoading = ref(false)
 async function loadVerifiedDocs() {
@@ -1904,7 +1929,12 @@ async function loadVerifiedDocs() {
     } else if (docKey.value === 'pur_payment') {
       const res = await purchaseApi.getOrderList({ page: 1, pageSize: 20 })
       verifiedDocs.push(...(res.list || []).map((o) => ({
-        no: o.orderNo, amount: Number(o.totalAmount ?? 0), checked: false, verifyAmount: 0,
+        no: o.orderNo,
+        amount: Number(o.totalAmount ?? 0),
+        checked: false,
+        verifyAmount: 0,
+        payableId: Number(o.id ?? 0) || undefined,
+        unpaidAmount: Number(o.unpaidAmount ?? 0),
       })))
     }
   } catch { /* 真实失败态：列表为空 */ }
@@ -2061,14 +2091,17 @@ async function hydrateSourceBill(billNo: string) {
   if (!receiptAmount.value) receiptAmount.value = hit.totalAmount
   if (docKey.value === 'pur_payment') {
     if (hit.partyId) selectedSupplierId.value = hit.partyId
-    // 真实读回采购订单状态（订单/入库进度）与真实供应商/未付金额（列表 VO 不含 supplierId）
+    // 真实读回采购订单状态（订单/入库进度/应付金额）与真实供应商（列表 VO 不含 supplierId）
     try { await loadPurchaseFlowState(hit.billNo, { silent: true }) } catch { /* 保留真实错误态 */ }
     try {
       const order: any = await purchaseApi.getOrderByNo(hit.billNo)
       const o = order?.result ?? order ?? {}
       const sid = o.supplierId ?? o.supplier_id
       if (selectedSupplierId.value == null && sid != null) selectedSupplierId.value = Number(sid)
-      const unpaid = Number(o.unpaidAmount ?? o.unpaid_amount ?? o.payableAmount ?? o.payable_amount ?? 0)
+      purchasePayableAmount.value = Number(o.payableAmount ?? o.payable_amount ?? o.totalAmount ?? o.total_amount ?? 0)
+      purchasePaidAmount.value = Number(o.paidAmount ?? o.paid_amount ?? 0)
+      purchaseUnpaidAmount.value = Number(o.unpaidAmount ?? o.unpaid_amount ?? 0)
+      const unpaid = purchaseUnpaidAmount.value
       if (unpaid > 0) receiptAmount.value = unpaid
     } catch { /* 真实订单读回失败时保留手动选择入口 */ }
     return
@@ -2118,6 +2151,9 @@ function resetDoc() {
   purchaseOrderNo.value = ''
   purchaseOrderStatus.value = ''
   purchaseWarehouseStatus.value = ''
+  purchasePayableAmount.value = 0
+  purchasePaidAmount.value = 0
+  purchaseUnpaidAmount.value = 0
   purchasePaymentNo.value = ''
   purchasePaymentStatus.value = ''
   purchaseError.value = ''
@@ -3332,14 +3368,21 @@ async function loadPurchaseFlowState(orderNo: string, opts?: { silent?: boolean 
     let warehouse = String(order.warehouseStatus ?? order.warehouse_status ?? '')
     const items = Array.isArray(order.items) ? order.items : []
     if (!warehouse && items.length > 0) {
-      const allIn = items.every((it: any) => {
+      let stockedCount = 0
+      for (const it of items) {
         const total = Number(it.totalBottleQty ?? it.total_bottle_qty ?? 0)
         const stocked = Number(it.inStockedQty ?? it.in_stocked_qty ?? 0)
-        return total > 0 && stocked >= total
-      })
-      warehouse = allIn ? 'FULL' : 'PARTIAL'
+        if (total > 0 && stocked >= total) stockedCount += 1
+      }
+      if (stockedCount === 0) warehouse = '' // 0 入库：不展示入库进度，不误报 PARTIAL
+      else if (stockedCount === items.length) warehouse = 'FULL' // 全部入库
+      else warehouse = 'PARTIAL' // 部分入库：0 < stocked < total
     }
     purchaseWarehouseStatus.value = warehouse
+    // 付款结清判断依据：真实订单返回的应付/已付/未付金额
+    purchasePayableAmount.value = Number(order.payableAmount ?? order.payable_amount ?? order.totalAmount ?? order.total_amount ?? 0)
+    purchasePaidAmount.value = Number(order.paidAmount ?? order.paid_amount ?? 0)
+    purchaseUnpaidAmount.value = Number(order.unpaidAmount ?? order.unpaid_amount ?? 0)
     if (items.length > 0) hydrateOrderItems(items)
     purchaseError.value = ''
   } catch (err: any) {
@@ -3914,6 +3957,36 @@ async function submitPayment() {
         const detail: any = await paymentNewApi.getDetail(payNo)
         purchasePaymentStatus.value = String(detail?.status ?? detail?.data?.status ?? '')
       } catch { /* 付款单读回失败不推翻已生成的付款单 */ }
+    }
+    // R7：付款后对已核销采购订单做真实核销/结清（POST /api/admin/payments-new/:paymentNo/writeoff），
+    // 并读回采购订单/应付款状态；未核销前不得将付款标为已完成。
+    try {
+      const writeoffDocs = verifiedDocs.filter(d => d.checked && d.payableId != null && (d.unpaidAmount ?? 0) > 0)
+      for (const d of writeoffDocs) {
+        await paymentNewApi.writeoff({
+          paymentNo: payNo,
+          payableId: Number(d.payableId),
+          writeoffAmount: Number(d.verifyAmount || d.amount || receiptAmount.value || 0),
+        })
+      }
+      // 核销后重读真实采购订单状态（付款后是否已结清、可否再次付款由真实状态决定）
+      if (purchaseOrderNo.value) {
+        try { await loadPurchaseFlowState(purchaseOrderNo.value, { silent: true }) } catch { /* 保留真实错误态 */ }
+        try {
+          const order: any = await purchaseApi.getOrderByNo(purchaseOrderNo.value)
+          const o = order?.result ?? order ?? {}
+          purchaseOrderStatus.value = String(o.status ?? o.orderStatus ?? o.order_status ?? '')
+          purchaseWarehouseStatus.value = String(o.warehouseStatus ?? o.warehouse_status ?? '')
+          const unpaid = Number(o.unpaidAmount ?? o.unpaid_amount ?? 0)
+          if (unpaid <= 0) purchasePaymentStatus.value = 'PAID'
+        } catch { /* 采购订单读回失败不掩盖已核销；保留原状态并以 true 未结清处理 */ }
+      }
+    } catch (writeoffErr: any) {
+      // 核销接口缺失或失败：不伪造已结清，以真实未结清态继续，付款按钮仍可重复进入（门2 R7 精确阻塞）
+      purchaseError.value = `付款已生成但核销失败：${writeoffErr?.message || '核销接口不可用'}`
+      uni.showToast({ title: purchaseError.value, icon: 'none' })
+      submitting.value = false
+      return
     }
     uni.showToast({ title: '已确认付款', icon: 'success' })
     setTimeout(() => uni.navigateBack(), 1500)

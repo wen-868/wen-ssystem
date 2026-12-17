@@ -123,6 +123,15 @@ export interface CreatePaymentParams {
   remark?: string
 }
 
+export interface PaymentWriteoffParams {
+  /** 付款单号（后端路径参数 paymentNo） */
+  paymentNo: string
+  /** 待核销应付单 id（来自 verifiedDocs 勾选） */
+  payableId: number
+  /** 核销金额 */
+  writeoffAmount: number
+}
+
 export const paymentNewApi = {
   async create(params: CreatePaymentParams): Promise<any> {
     return post('/admin/payments-new', params)
@@ -135,5 +144,13 @@ export const paymentNewApi = {
   async getDetail(paymentNo: string): Promise<any> {
     const res: any = await get('/admin/payments-new/' + encodeURIComponent(paymentNo))
     return res?.result ?? res
+  },
+
+  /** 核销/结清应付单：POST /api/admin/payments-new/:paymentNo/writeoff（门2 R7 真实接线） */
+  async writeoff(params: PaymentWriteoffParams): Promise<any> {
+    return post(`/admin/payments-new/${encodeURIComponent(params.paymentNo)}/writeoff`, {
+      payableId: params.payableId,
+      writeoffAmount: params.writeoffAmount,
+    })
   },
 }

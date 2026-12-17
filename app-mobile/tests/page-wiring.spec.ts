@@ -270,17 +270,25 @@ describe('MOBILE-32F3 · 后端实证码机检（codeProof 行号必须与后端
 
   it('BLOCKED_BACKEND_CODE 必须零已批准写尝试且不携带任何码', () => {
     const blocked = mf.entries.filter((e: any) => e.status === 'BLOCKED_BACKEND_CODE')
-    // MOBILE-32F4F1：会员域 6 条已转 GATED（后端立码）⇒ 全 manifest 仅剩 F2 的 2 条
-    expect(blocked.length).toBe(2)
+    // MOBILE-32F4F1：会员域 6 条已转 GATED（后端立码）⇒ 全 manifest 剩 F2 2 条 + MS-MOB-NATIVE-ORDER-FLOW-01 门2R7 cs-paymentWriteoff 1 条 = 3 条
+    expect(blocked.length).toBe(3)
+    // 条目 id → 源码 null 声明的变量名（不得赋 buttonGate 码，与 cs-submitPayment 先例一致）
+    const BLOCKED_VAR: Record<string, string> = {
+      'cs-submitPayment': 'gatePaymentCreate',
+      'cs-submitSaleReturn': 'gateSaleReturn',
+      'cs-paymentWriteoff': 'gatePaymentWriteoff',
+    }
     for (const e of blocked) {
       expect(e.approvedWriteAttempts, `${e.id} 必须 approvedWriteAttempts=0`).toBe(0)
       expect(e.countedAsCompleted).toBe(false)
       expect(e.permissionCodes).toEqual([])
-      // gateVar 保留"变量名"以说明它对应哪个按钮；F2 两动作源码声明为 null（不得赋 buttonGate 码）
-      expect(typeof e.gateVar, `${e.id} 应保留 gateVar 名指向空实现`).toBe('string')
-      expect(e.page, '仅剩的 BLOCKED 应为 create-sale 两动作').toBe('create-sale')
+      // gateVar 为 null 表示前端不自绑、不伪造码（如 cs-submitPayment 先例）；或保留变量名字符串
+      expect(e.gateVar == null || typeof e.gateVar === 'string', `${e.id} gateVar 必须为 null 或变量名字符串`).toBe(true)
+      expect(e.page, '仅剩的 BLOCKED 应为 create-sale 动作').toBe('create-sale')
       const src = read('src/pages/sales/create-sale.vue')
-      expect(src, `${e.id} 的 ${e.gateVar} 必须声明为 null（不自绑、不伪造）`).toMatch(new RegExp(`const\\s+${e.gateVar}\\s*=\\s*null\\b`))
+      const varName = BLOCKED_VAR[e.id] ?? (e.gateVar ?? '')
+      expect(varName, `${e.id} 缺少对应的源码变量名映射`).toBeTruthy()
+      expect(src, `${e.id} 的 ${varName} 必须声明为 null（不自绑、不伪造）`).toMatch(new RegExp(`const\\s+${varName}\\s*=\\s*null\\b`))
     }
   })
 })

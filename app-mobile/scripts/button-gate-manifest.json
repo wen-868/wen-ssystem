@@ -193,6 +193,22 @@
       "approvedWriteAttempts": 0
     },
     {
+      "id": "cs-paymentWriteoff",
+      "actionId": "cs-paymentWriteoff",
+      "page": "create-sale",
+      "selector": "button.submit-btn[确认付款]（submitPayment 内 writeoff 链）",
+      "handler": "submitPayment",
+      "method": "POST",
+      "endpoint": "/admin/payments-new/:paymentNo/writeoff",
+      "permissionCodes": [],
+      "gateVar": null,
+      "gateExpr": "submitPayment 内对已核销采购订单的 writeoff（门2 R7 真实接线）；按 cs-submitPayment 先例：不自绑新码、不伪造能力、不移用 purchase-sub-payment 的 finance:payment，gateVar=null 仅做表单预检（confirmFlowRisk）+ handler 层真实调用，status BLOCKED_BACKEND_CODE 待裁",
+      "status": "BLOCKED_BACKEND_CODE",
+      "codeProof": "backend/src/routes/payment-new.routes.ts:15 `post(\"/:paymentNo/writeoff\", requirePermission(\"finance:payment\"))`；注册表 purchase-sub-payment 的 finance:payment 指向 /admin/purchase-payments（不同端点），不得移用；移动端前端权限表无独立码，页面不设按钮级门（与 cs-submitPayment 一致）",
+      "countedAsCompleted": false,
+      "approvedWriteAttempts": 0
+    },
+    {
       "id": "cs-submitSaleReturn",
       "actionId": "cs-submitSaleReturn",
       "page": "create-sale",

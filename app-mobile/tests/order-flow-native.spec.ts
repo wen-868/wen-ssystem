@@ -80,6 +80,15 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     expect(resolveFlowStage({ kind: 'purchase', status: 'PENDING' }).stage).toBe('accepted')
     expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: 'PARTIAL' })).toMatchObject({ stage: 'inbound', uiStage: 2 })
     expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: 'FULL' })).toMatchObject({ stage: 'payment', uiStage: 3 })
+    // R8 三态：0 入库（warehouseStatus 为空）不得误报 PARTIAL，应停留在入库阶段；部分入库 PARTIAL；全部入库 payment
+    expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: '' })).toMatchObject({ stage: 'inbound', uiStage: 2 })
+    expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: 'PARTIAL' })).toMatchObject({ stage: 'inbound', uiStage: 2 })
+    expect(resolveFlowStage({ kind: 'purchase', status: 'APPROVED', warehouseStatus: 'FULL' })).toMatchObject({ stage: 'payment', uiStage: 3 })
+    // 付款后已结清（PAID）：不再返回 goPayment，避免重复付款（门2 R7）
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'PAID', paidAmount: 599, unpaidAmount: 0 })).toBeNull()
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'COMPLETED', paidAmount: 599, unpaidAmount: 0 })).toBeNull()
+    // APPROVED 且未付款：仍返回 goPayment（付款后由真实状态读回决定）
+    expect(nextPurchaseFlowAction({ hasOrder: true, orderStatus: 'APPROVED', warehouseStatus: 'FULL', unpaidAmount: 599 })).toBe('goPayment')
     // 兼容旧状态口径
     expect(resolveFlowStage({ kind: 'purchase', status: 'INBOUND' }).stage).toBe('inbound')
     expect(resolveFlowStage({ kind: 'purchase', docKey: 'pur_payment' }).uiStage).toBe(3)
