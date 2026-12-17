@@ -9,7 +9,7 @@
  *  - 打印模板金额小数位跟随全局业务设置
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const h = vi.hoisted(() => {
@@ -115,6 +115,12 @@ describe('原生插件实现（真实 Android 蓝牙 SPP + ESC/POS，非占位�
         expect(manifest).toContain('BLUETOOTH_SCAN')
         expect(manifest).toContain('BLUETOOTH_CONNECT')
         expect(manifest).toContain('ACCESS_FINE_LOCATION')
+    })
+
+    it('原生编译产物 AAR 已提交（PrintManagerModule 已用真实 DCloud SDK 编译打包）', () => {
+        const aar = resolve(ROOT, 'nativeplugins/PrintManager/android/PrintManager-release.aar')
+        expect(existsSync(aar)).toBe(true)
+        expect(statSync(aar).size).toBeGreaterThan(5000)
     })
 })
 
