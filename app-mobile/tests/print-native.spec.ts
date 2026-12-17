@@ -110,11 +110,24 @@ describe('原生插件实现（真实 Android 蓝牙 SPP + ESC/POS，非占位�
     })
 
     it('manifest 注册 PrintManager 插件并声明蓝牙/定位权限', () => {
-        const manifest = read('manifest.json')
-        expect(manifest).toContain('"PrintManager"')
-        expect(manifest).toContain('BLUETOOTH_SCAN')
-        expect(manifest).toContain('BLUETOOTH_CONNECT')
-        expect(manifest).toContain('ACCESS_FINE_LOCATION')
+        const manifest = JSON.parse(read('manifest.json'))
+        const srcManifest = JSON.parse(read('src/manifest.json'))
+        expect(manifest['app-plus'].nativePlugins.PrintManager.__plugin_info__.name).toBe('PrintManager')
+        expect(srcManifest['app-plus'].nativePlugins.PrintManager.__plugin_info__.name).toBe('PrintManager')
+        expect(manifest['app-plus'].distribute.plugins).toBeUndefined()
+        expect(manifest['app-plus'].nativePlugins['ZXing-Scanner']).toBeUndefined()
+        const packageJson = JSON.parse(read('nativeplugins/PrintManager/package.json'))
+        expect(packageJson._dp_type).toBe('nativeplugin')
+        expect(packageJson._dp_nativeplugin.android.integrateType).toBe('aar')
+        expect(packageJson._dp_nativeplugin.android.plugins[0]).toEqual({
+            type: 'module',
+            name: 'PrintManager',
+            class: 'io.zhixiang.print.PrintManagerModule',
+        })
+        const permissionText = JSON.stringify(manifest)
+        expect(permissionText).toContain('BLUETOOTH_SCAN')
+        expect(permissionText).toContain('BLUETOOTH_CONNECT')
+        expect(permissionText).toContain('ACCESS_FINE_LOCATION')
     })
 
     it('原生编译产物 AAR 已提交（PrintManagerModule 已用真实 DCloud SDK 编译打包）', () => {

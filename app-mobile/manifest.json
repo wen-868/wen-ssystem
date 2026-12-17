@@ -90,20 +90,21 @@
                 "share" : {},
                 "speech" : {}
             },
-            "plugins" : {
-                "PrintManager" : {
-                    "version" : "1.0.0",
-                    "provider" : "阿澈"
-                },
-                "ZXing-Scanner" : {
-                    "version" : "1.0.0",
-                    "provider" : "阿澈"
-                }
-            },
             "safeguard" : true,
             "splashscreen" : {
                 "useOriginalMsgbox" : true,
                 "androidStyle" : "common"
+            }
+        },
+        "nativePlugins" : {
+            "PrintManager" : {
+                "__plugin_info__" : {
+                    "name" : "PrintManager",
+                    "description" : "智享全链 App 蓝牙热敏/针式打印原生插件",
+                    "platforms" : "Android",
+                    "url" : "",
+                    "isCloud" : false
+                }
             }
         },
         "networkTimeout" : {

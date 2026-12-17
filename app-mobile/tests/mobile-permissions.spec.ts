@@ -153,7 +153,8 @@ describe('QODER-16 · 隐私权限配置门', () => {
     expect(manifest['app-plus'].distribute.android.packagename).toBe('com.zhixiang.app')
     expect(manifest['app-plus'].distribute.ios.appid).toBe('com.zhixiang.app')
     expect(Object.keys(manifest['app-plus'].distribute.sdkConfigs).sort()).toEqual(['share', 'speech'])
-    expect(Object.keys(manifest['app-plus'].distribute.plugins).sort()).toEqual(['PrintManager', 'ZXing-Scanner'])
+    expect(Object.keys(manifest['app-plus'].nativePlugins).sort()).toEqual(['PrintManager'])
+    expect(manifest['app-plus'].distribute.plugins).toBeUndefined()
     // 基线未配置支付与推送节点：本单不得新增
     expect(manifest['app-plus'].distribute.payment, '不得新增支付配置').toBeUndefined()
     expect(manifest['app-plus'].distribute.unipush, '不得新增推送配置').toBeUndefined()

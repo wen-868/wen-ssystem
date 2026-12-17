@@ -13,6 +13,31 @@
   ],
   "provider": "阿澈",
   "license": "MIT",
+  "_dp_type": "nativeplugin",
+  "_dp_nativeplugin": {
+    "android": {
+      "plugins": [
+        {
+          "type": "module",
+          "name": "PrintManager",
+          "class": "io.zhixiang.print.PrintManagerModule"
+        }
+      ],
+      "integrateType": "aar",
+      "minSdkVersion": "21",
+      "compileOptions": {
+        "sourceCompatibility": "1.8",
+        "targetCompatibility": "1.8"
+      },
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
+    }
+  },
   "platforms": {
     "android": {
       "package": "io.zhixiang.print.PrintManagerModule",
