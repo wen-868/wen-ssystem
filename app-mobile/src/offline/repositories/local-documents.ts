@@ -19,6 +19,10 @@ export interface LocalDocumentItemInput {
     isGift?: boolean
     unitsSnapshot?: unknown
     remark?: string
+    traceCodes?: string[]
+    priceType?: string
+    spec?: string
+    barcode?: string
 }
 
 export interface LocalDocumentInput {
@@ -48,6 +52,10 @@ export interface LocalDocumentItem {
     isGift: boolean
     unitsSnapshot?: unknown
     remark?: string
+    traceCodes?: string[]
+    priceType?: string
+    spec?: string
+    barcode?: string
 }
 
 export interface LocalDocument extends LocalDocumentInput {
@@ -82,6 +90,10 @@ interface ItemRow {
     is_gift: number | string
     units_snapshot_json: string | null
     remark: string | null
+    trace_codes_json: string | null
+    price_type: string | null
+    spec: string | null
+    barcode: string | null
 }
 
 function parseJson<T>(text: string | null, fallback: T): T {
@@ -164,8 +176,8 @@ export async function saveLocalDocument(db: LocalDatabase, tenantId: string, doc
         for (const item of doc.items || []) {
             await tx.execute(
                 `INSERT INTO zx_local_document_item
-                    (tenant_id, client_id, line_no, sku_id, input_unit, input_qty, input_factor, main_unit, main_factor, base_qty, unit_price, amount, is_gift, units_snapshot_json, remark)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (tenant_id, client_id, line_no, sku_id, input_unit, input_qty, input_factor, main_unit, main_factor, base_qty, unit_price, amount, is_gift, units_snapshot_json, remark, trace_codes_json, price_type, spec, barcode)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     tenant,
                     doc.clientId,
@@ -182,6 +194,10 @@ export async function saveLocalDocument(db: LocalDatabase, tenantId: string, doc
                     item.isGift ? 1 : 0,
                     item.unitsSnapshot === undefined ? null : JSON.stringify(item.unitsSnapshot),
                     item.remark ?? null,
+                    item.traceCodes === undefined ? null : JSON.stringify(item.traceCodes),
+                    item.priceType ?? null,
+                    item.spec ?? null,
+                    item.barcode ?? null,
                 ],
             )
         }
@@ -204,6 +220,10 @@ function rowToItem(row: ItemRow): LocalDocumentItem {
         isGift: Number(row.is_gift) === 1,
         unitsSnapshot: row.units_snapshot_json ? parseJson<unknown>(row.units_snapshot_json, undefined) : undefined,
         remark: row.remark ?? undefined,
+        traceCodes: row.trace_codes_json ? parseJson<string[]>(row.trace_codes_json, []) : undefined,
+        priceType: row.price_type ?? undefined,
+        spec: row.spec ?? undefined,
+        barcode: row.barcode ?? undefined,
     }
 }
 
@@ -218,7 +238,7 @@ export async function getLocalDocument(db: LocalDatabase, tenantId: string, clie
     assertTenantOwnership(rows[0].tenant_id, tenant)
     const row = rows[0]
     const itemRows = await db.query<ItemRow>(
-        `SELECT client_id, line_no, sku_id, input_unit, input_qty, input_factor, main_unit, main_factor, base_qty, unit_price, amount, is_gift, units_snapshot_json, remark
+        `SELECT client_id, line_no, sku_id, input_unit, input_qty, input_factor, main_unit, main_factor, base_qty, unit_price, amount, is_gift, units_snapshot_json, remark, trace_codes_json, price_type, spec, barcode
          FROM zx_local_document_item WHERE tenant_id = ? AND client_id = ? ORDER BY line_no ASC`,
         [tenant, clientId],
     )

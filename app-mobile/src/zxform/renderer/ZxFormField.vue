@@ -260,7 +260,7 @@ const customInput = ref('')
 const dropOpen = ref(false)
 function toggleDrop(): void {
     if (!editable.value) { call('need-edit'); return }
-    if (widget.value.picker) { call('category-picker'); return }
+    if (widget.value.picker) { call(String(widget.value.pickerAction || 'category-picker')); return }
     dropOpen.value = !dropOpen.value
 }
 function pickCustom(v: unknown): void {

@@ -30,6 +30,8 @@
                         <ZxFormLineItems
                             v-else-if="field.type === 'lineItems'"
                             :rows="rowsByField?.[field.key] || []"
+                                :bridge="bridge"
+                                :widget="field.widget"
                             :disabled="disabled"
                             @add="emit('row-add', field.key)"
                             @remove="emit('row-remove', field.key, $event)"
@@ -52,6 +54,8 @@
                         <ZxFormLineItems
                             v-else-if="field.type === 'lineItems'"
                             :rows="rowsByField?.[field.key] || []"
+                                :bridge="bridge"
+                                :widget="field.widget"
                             :disabled="disabled"
                             @add="emit('row-add', field.key)"
                             @remove="emit('row-remove', field.key, $event)"
@@ -81,6 +85,8 @@
                     <ZxFormLineItems
                         v-else-if="field.type === 'lineItems'"
                         :rows="rowsByField?.[field.key] || []"
+                                :bridge="bridge"
+                                :widget="field.widget"
                         :disabled="disabled"
                         @add="emit('row-add', field.key)"
                         @remove="emit('row-remove', field.key, $event)"

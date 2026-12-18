@@ -370,8 +370,8 @@ describe('商品离线数据层：增量写入 / 完整字段 / 单位链 / 库�
     })
 
     it('schema v2：迁移到版本 2；商品扩展列与条码索引存在；重复迁移幂等', async () => {
-        expect(SCHEMA_VERSION).toBe(2)
-        expect(await getSchemaVersion(db)).toBe(2)
+        expect(SCHEMA_VERSION).toBe(3)
+        expect(await getSchemaVersion(db)).toBe(3)
         expect((await runMigrations(db)).applied).toEqual([])
         const spuCols = (await db.query<any>('PRAGMA table_info(zx_product_spu)')).map((c) => c.name)
         expect(spuCols).toEqual(expect.arrayContaining(['main_image', 'specs', 'alcohol_content']))
@@ -396,7 +396,7 @@ describe('商品离线数据层：增量写入 / 完整字段 / 单位链 / 库�
 
             const reopened = createTestDb(file)
             await reopened.open()
-            expect(await getSchemaVersion(reopened)).toBe(2)
+            expect(await getSchemaVersion(reopened)).toBe(3)
             const record = await getProductArchiveRecord(reopened, TENANT, productLocalId(101))
             expect(record?.values.spuName).toBe('持久化商品')
             expect((record?.values.units as unknown[]).length).toBe(3)

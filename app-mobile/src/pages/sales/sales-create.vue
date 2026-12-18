@@ -1,11 +1,13 @@
 <template>
-  <create-sale-page :key="currentDoc" :doc="currentDoc" :group-docs="docs" />
+  <ZxSaleCreate v-if="currentDoc === 'sale_order'" :doc="currentDoc" :group-docs="docs" />
+  <create-sale-page v-else :key="currentDoc" :doc="currentDoc" :group-docs="docs" />
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import CreateSalePage from './create-sale.vue'
+import ZxSaleCreate from './components/ZxSaleCreate.vue'
 import type { SalesDocKey } from '@/utils/sales-doc-pages'
 
 const docs: SalesDocKey[] = ['sale_order', 'sale_ticket']

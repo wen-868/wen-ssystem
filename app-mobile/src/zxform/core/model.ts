@@ -51,6 +51,7 @@ function normalizeLineItem(raw: unknown, index: number, defaults: { units: FormU
         ? (cloneValue(item.units) as FormUnitInput[])
         : cloneValue(defaults.units)
     return {
+        ...item,
         id: typeof item.id === 'string' && item.id ? item.id : `row-${index + 1}`,
         skuId: item.skuId ?? '',
         skuName: item.skuName,
@@ -271,6 +272,7 @@ export class FormModel {
         const unitPrice = Number(init.unitPrice ?? 0)
         const units = Array.isArray(init.units) && init.units.length > 0 ? cloneValue(init.units) : cloneValue(this.units)
         const row: FormLineItem = {
+            ...init,
             id: typeof init.id === 'string' && init.id ? init.id : `row-${this._rowSeq}`,
             skuId: init.skuId ?? '',
             skuName: init.skuName,

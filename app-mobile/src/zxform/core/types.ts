@@ -155,6 +155,25 @@ export interface FormLineItem {
     units: FormUnitInput[]
     isGift?: boolean
     remark?: string
+    /** 销售开单行扩展（模板 lineItems 变体与离线单据快照用；缺省不影响既有明细） */
+    spuId?: number | string
+    spec?: string
+    barcode?: string
+    priceType?: string
+    traceEnabled?: boolean
+    traceCodes?: string[]
+    productName?: string
+    baseUnit?: string
+    availableQty?: number | null
+    /** 行级价格是否手填（切换客户性质不覆盖手填价） */
+    priceManual?: boolean
+    /** 行级价格档快照（切换客户性质时仅用于未手填行重定价） */
+    priceTiers?: { retail?: number | null; wholesale?: number | null }
+    /** @zhixiang/calc 计算结果快照（输入因子/基准数量/主单位因子/行金额） */
+    inputFactor?: number
+    baseQty?: number
+    mainFactor?: number
+    amount?: number
 }
 
 /** 明细行计算结果（由 @zhixiang/calc 计算插件产出） */

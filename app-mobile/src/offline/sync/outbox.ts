@@ -140,6 +140,7 @@ export async function flushOutbox(
         maxAttempts?: number
         baseDelay?: number
         maxDelay?: number
+        actions?: string[]
     },
 ): Promise<OutboxFlushReport> {
     const tenantId = assertTenantId(options?.tenantId)
@@ -169,6 +170,7 @@ async function runFlush(
         maxAttempts?: number
         baseDelay?: number
         maxDelay?: number
+        actions?: string[]
     },
 ): Promise<OutboxFlushReport> {
     const tenantId = options.tenantId
@@ -186,7 +188,10 @@ async function runFlush(
         skipped: 0,
         items: [],
     }
-    const rows = await listOutboxRows(db, tenantId, ['pending'])
+    const pendingRows = await listOutboxRows(db, tenantId, ['pending'])
+    const rows = options.actions && options.actions.length > 0
+        ? pendingRows.filter((r) => options.actions!.includes(r.action))
+        : pendingRows
     for (const listed of rows) {
         if (listed.nextRetryAt) {
             const dueMs = Date.parse(listed.nextRetryAt)

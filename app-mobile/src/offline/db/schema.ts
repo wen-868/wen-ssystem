@@ -8,7 +8,7 @@
  *  - 模板与记录分离：zx_form_record 一表承载 N 条记录（一份模板 + N 条数据）。
  */
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 /** 所有携带 tenant_id 的业务表（用于租户清理与静态审计） */
 export const TENANT_SCOPED_TABLES: readonly string[] = [
@@ -244,6 +244,14 @@ export const SCHEMA_V2_STATEMENTS: readonly string[] = [
     'CREATE INDEX IF NOT EXISTS idx_zx_product_sku_unit_barcode ON zx_product_sku_unit (tenant_id, unit_barcode)',
 ]
 
+/** schema v3：销售开单本地单据明细扩展（追溯码/价格类型/规格/条码行级快照） */
+export const SCHEMA_V3_STATEMENTS: readonly string[] = [
+    'ALTER TABLE zx_local_document_item ADD COLUMN trace_codes_json TEXT',
+    'ALTER TABLE zx_local_document_item ADD COLUMN price_type TEXT',
+    'ALTER TABLE zx_local_document_item ADD COLUMN spec TEXT',
+    'ALTER TABLE zx_local_document_item ADD COLUMN barcode TEXT',
+]
+
 export interface SchemaMigration {
     version: number
     name: string
@@ -253,6 +261,7 @@ export interface SchemaMigration {
 export const MIGRATIONS: readonly SchemaMigration[] = [
     { version: 1, name: 'zxform-schema-v1', statements: SCHEMA_V1_STATEMENTS },
     { version: 2, name: 'zxform-schema-v2-product-archive', statements: SCHEMA_V2_STATEMENTS },
+    { version: 3, name: 'zxform-schema-v3-sale-document', statements: SCHEMA_V3_STATEMENTS },
 ]
 
 /** schema v1 表清单（测试与文档用） */
