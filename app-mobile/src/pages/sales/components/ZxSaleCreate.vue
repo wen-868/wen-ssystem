@@ -3,6 +3,7 @@
         <view class="sale-hd">
             <back-button @click="goBack" />
             <text class="hd-title">销售开单</text>
+            <view class="sale-local-btn" @tap="openLocalDocs"><text>本地单据{{ localDocs.length ? '(' + localDocs.length + ')' : '' }}</text></view>
             <view class="hd-status" :class="statusClass"><text class="hd-status-text">{{ statusText }}</text></view>
         </view>
 
@@ -17,6 +18,9 @@
                 :message="syncMessage"
                 @retry="retrySync"
             />
+            <view class="sale-conflict-snapshot" v-if="conflictSnapshotText">
+                <text>服务端快照：{{ conflictSnapshotText }}</text>
+            </view>
 
             <!-- 主渲染路径：sale.create 模板字段 → 通用 ZxFormSection → ZxFormField / ZxFormLineItems -->
             <ZxFormSection
@@ -51,6 +55,24 @@
                 :class="{ 'sale-bar-btn--dis': submitting || !gateCreate.enabled }"
                 @tap="submitSale"
             >{{ submitting ? '提交中...' : '提交销售单' }}</view>
+        </view>
+
+        <!-- 本地草稿/待同步单列表：重启后从 SQLite 恢复并继续提交 -->
+        <view class="sale-mask" v-if="draftsOpen" @tap="draftsOpen = false">
+            <view class="sale-popup" @tap.stop>
+                <view class="sale-popup-head">
+                    <text class="sale-popup-title">本地单据</text>
+                    <text class="sale-popup-close" @tap="draftsOpen = false">×</text>
+                </view>
+                <view class="sale-empty" v-if="!localDocs.length">暂无本地单据</view>
+                <view class="sale-option" v-for="d in localDocs" :key="d.clientId" @tap="resumeDocument(d.clientId)">
+                    <view class="sale-option-main">
+                        <text class="sale-option-name">{{ d.customerName }} · {{ d.amount }}</text>
+                        <text class="sale-option-spec">{{ docStatusText(d.status) }} {{ d.errorCode }} {{ d.billNo }}</text>
+                    </view>
+                    <text class="sale-option-meta">恢复</text>
+                </view>
+            </view>
         </view>
 
         <!-- 商品选择弹层（本地商品仓库 / H5 预览内存列表） -->
@@ -92,8 +114,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import BackButton from '@/components/back-button.vue'
 import { usePermissionGate } from '@/composables/usePermissionGate'
 import { useUserStore } from '@/stores/user'
@@ -120,10 +142,13 @@ import {
     type SaleDocumentInput,
 } from '@/offline/repositories/sale-documents'
 import {
+    listSaleLocalDocuments,
+    getSaleLocalDocument,
     enqueueSaleOutbox,
-    flushSaleOutbox,
+    enqueueAndFlushSale,
+    syncSaleOutboxFromServer,
+    retrySaleSync,
     getSaleOutboxStatus,
-    createSaleOrderSubmitter,
     submitSaleOrderPreview,
     buildSaleOrderPayload,
     makeSaleIdempotencyKey,
@@ -181,6 +206,19 @@ const syncOffline = ref(false)
 const syncConflict = ref(false)
 const pendingSyncCount = ref(0)
 const lastBillNo = ref('')
+const conflictSnapshotText = ref('')
+const localDocs = ref<Array<{ clientId: string; status: string; customerName: string; billNo: string; errorCode: string; amount: string }>>([])
+const draftsOpen = ref(false)
+const resumeClientId = ref('')
+let networkHandler: ((res: { isConnected?: boolean }) => void) | null = null
+
+function docStatusText(status: string): string {
+    if (status === 'synced') return '已同步'
+    if (status === 'conflict') return '冲突'
+    if (status === 'failed') return '失败'
+    if (status === 'queued' || status === 'pending') return '待同步'
+    return '草稿'
+}
 
 // ── 数据：本地商品 / 客户 ──
 const products = ref<SaleProductOption[]>([])
@@ -419,6 +457,139 @@ async function submitSale(): Promise<void> {
     }
 }
 
+async function withDb<T>(fn: (db: any) => Promise<T>): Promise<T | null> {
+    let db: any = null
+    try {
+        db = await openOfflineDatabase()
+        return await fn(db)
+    } finally {
+        await closeOfflineDatabase(db).catch(() => undefined)
+    }
+}
+
+/** 从当前本地单据刷新状态条、正式单号与冲突服务端快照 */
+async function refreshCurrentDoc(db: any): Promise<void> {
+    const doc = await getSaleLocalDocument(db, tenantId.value, clientId.value)
+    if (!doc) return
+    setSyncFromDoc(doc.status, doc.billNo, doc.errorCode)
+    if (doc.status === 'synced' && doc.billNo) lastBillNo.value = doc.billNo
+    if (doc.status === 'conflict' || doc.status === 'failed') {
+        const snap = doc.serverSnapshot as any
+        const parts: string[] = []
+        if (doc.errorCode) parts.push(String(doc.errorCode))
+        if (snap?.errorMsg) parts.push(String(snap.errorMsg))
+        if (snap?.receivableAmount !== undefined && snap?.receivableAmount !== null) parts.push(`服务端应收 ${snap.receivableAmount}`)
+        conflictSnapshotText.value = parts.join(' · ')
+    } else {
+        conflictSnapshotText.value = ''
+    }
+}
+
+async function refreshLocalDocs(db: any): Promise<void> {
+    const docs = await listSaleLocalDocuments(db, tenantId.value, { limit: 50 })
+    localDocs.value = docs.map((d) => {
+        const items = Array.isArray(d.items) ? d.items : []
+        const localSum = items.reduce((s: number, it: any) => s + Number(it.amount || 0), 0)
+        const snap = d.serverSnapshot as any
+        return {
+            clientId: d.clientId,
+            status: d.status,
+            customerName: String((d.payload as any)?.customerName || '散客'),
+            billNo: String(d.billNo || ''),
+            errorCode: String(d.errorCode || ''),
+            amount: String(snap?.receivableAmount ?? localSum.toFixed(2)),
+        }
+    })
+}
+
+/** 前台恢复/联网自动 flush 本租户 sale.create outbox，并回读本地单据状态 */
+async function autoFlush(): Promise<void> {
+    await withDb(async (db) => {
+        if (!db || db.previewOnly) return
+        await syncSaleOutboxFromServer(db, tenantId.value)
+        const status = await getSaleOutboxStatus(db, tenantId.value)
+        pendingSyncCount.value = status.pending + status.sending
+        syncConflict.value = status.conflict > 0
+        syncOffline.value = false
+        await refreshLocalDocs(db)
+        await refreshCurrentDoc(db)
+    })
+}
+
+async function loadLocalDocsOnly(): Promise<void> {
+    await withDb(async (db) => {
+        if (!db || db.previewOnly) return
+        await refreshLocalDocs(db)
+    })
+}
+
+function openLocalDocs(): void {
+    void loadLocalDocsOnly()
+    draftsOpen.value = true
+}
+
+/** 按 clientId 从 SQLite 恢复本地单据到开单页（重启/离页恢复入口） */
+async function resumeDocument(clientIdToResume: string): Promise<void> {
+    await withDb(async (db) => {
+        if (!db || db.previewOnly) return
+        const doc = await getSaleLocalDocument(db, tenantId.value, clientIdToResume)
+        if (!doc) return
+        clientId.value = doc.clientId
+        const payload = (doc.payload || {}) as Record<string, any>
+        model.value.setValue('clientId', doc.clientId)
+        model.value.setValue('idempotencyKey', doc.idempotencyKey)
+        model.value.setValue('customerId', payload.customerId ?? '')
+        model.value.setValue('customerName', payload.customerName || '')
+        model.value.setValue('saleType', payload.saleType || 'CASH')
+        model.value.setValue('remark', payload.remark || '')
+        model.value.setValue('inventoryCheck', payload.inventoryCheck !== false)
+        model.value.setValue('storeId', payload.storeId ?? null)
+        model.value.setValue('storeName', payload.storeName || '')
+        const restoredRows = (doc.items || []).map((item, index) => {
+            const product = products.value.find((p) => Number(p.skuId) === Number(item.skuId))
+            const units = Array.isArray(item.unitsSnapshot) ? item.unitsSnapshot : (product?.units || [])
+            return {
+                id: `row-${Date.now()}-${index + 1}`,
+                skuId: item.skuId,
+                spuId: product?.spuId,
+                skuName: product?.skuName || String(item.skuId),
+                productName: product?.spuName || product?.skuName || String(item.skuId),
+                spec: item.spec || product?.spec || '',
+                barcode: item.barcode || product?.barcode || '',
+                inputUnit: item.inputUnit || '',
+                inputQty: Number(item.inputQty ?? 0),
+                unitPrice: Number(item.unitPrice ?? 0),
+                mainUnit: item.mainUnit || '',
+                inputFactor: item.inputFactor,
+                mainFactor: item.mainFactor,
+                baseQty: item.baseQty,
+                amount: item.amount,
+                units,
+                isGift: Boolean(item.isGift),
+                traceCodes: Array.isArray(item.traceCodes) ? item.traceCodes : [],
+                priceType: item.priceType || 'RETAIL',
+                remark: item.remark,
+                availableQty: product?.availableQty ?? null,
+                // 恢复的历史行视为手填价，避免恢复后切换客户性质覆盖原价
+                priceManual: true,
+            }
+        })
+        model.value.setValue('items', restoredRows)
+        tick.value += 1
+        draftsOpen.value = false
+        await refreshCurrentDoc(db)
+        // 恢复后若联网立即尝试同步（同一幂等键）
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+            await syncSaleOutboxFromServer(db, tenantId.value)
+            await refreshCurrentDoc(db)
+            const status = await getSaleOutboxStatus(db, tenantId.value)
+            pendingSyncCount.value = status.pending + status.sending
+            syncConflict.value = status.conflict > 0
+        }
+        await refreshLocalDocs(db)
+    })
+}
+
 async function persist(trigger: 'draft' | 'submit'): Promise<void> {
     const input = buildSaleInputFromModel(trigger)
     let db: any = null
@@ -451,23 +622,30 @@ async function persist(trigger: 'draft' | 'submit'): Promise<void> {
         model.value.setValue('idempotencyKey', saved.idempotencyKey)
         if (trigger === 'draft') {
             setSyncFromDoc(saved.document.status)
+            await refreshLocalDocs(db)
             uni.showToast({ title: '已保存到本地草稿', icon: 'success' })
             return
         }
-        await enqueueSaleOutbox(db, tenantId.value, saved.document)
         const online = typeof navigator === 'undefined' || navigator.onLine !== false
         if (!online) {
+            await enqueueSaleOutbox(db, tenantId.value, saved.document)
             syncOffline.value = true
             syncState.value = 'pending'
             syncMessage.value = '当前离线：已保存到本地并进入 outbox，联网后自动重试'
+            await refreshLocalDocs(db)
             return
         }
-        await flushSaleOutbox(db, tenantId.value, { submitOfflineOrders: createSaleOrderSubmitter() })
+        await enqueueAndFlushSale(db, tenantId.value, saved.document)
         const status = await getSaleOutboxStatus(db, tenantId.value)
-        const row = status.items.find((it) => it.idempotencyKey === saved.idempotencyKey)
         pendingSyncCount.value = status.pending + status.sending
+        syncConflict.value = status.conflict > 0
+        await refreshCurrentDoc(db)
+        const row = status.items.find((it) => it.idempotencyKey === saved.idempotencyKey)
         setSyncFromDoc(row?.status, row?.serverNo || undefined, row?.errorCode || undefined)
+        await refreshLocalDocs(db)
         if (row?.status === 'done') uni.showToast({ title: '已提交销售单', icon: 'success' })
+        else if (row?.status === 'conflict') uni.showToast({ title: '提交冲突，可查看服务端快照后重试', icon: 'none' })
+        else if (row?.status === 'failed') uni.showToast({ title: '提交失败，本地已保留可重试', icon: 'none' })
     } catch (err: any) {
         syncState.value = 'failed'
         syncMessage.value = err?.message || '保存/提交失败'
@@ -477,25 +655,19 @@ async function persist(trigger: 'draft' | 'submit'): Promise<void> {
     }
 }
 
+/** 人工重试：failed/conflict 行先经 resetOutboxOperation 重置，再按同一幂等键重提 */
 async function retrySync(): Promise<void> {
     let db: any = null
     try {
         db = await openOfflineDatabase()
         if (!db || db.previewOnly) return
-        const report = await flushSaleOutbox(db, tenantId.value, { submitOfflineOrders: createSaleOrderSubmitter() })
+        const { reset } = await retrySaleSync(db, tenantId.value)
         const status = await getSaleOutboxStatus(db, tenantId.value)
         pendingSyncCount.value = status.pending + status.sending
-        const failed = status.items.find((it) => it.status === 'conflict' || it.status === 'failed' || it.status === 'done')
         syncConflict.value = status.conflict > 0
-        if (status.conflict > 0) {
-            setSyncFromDoc('conflict', undefined, failed?.errorCode || undefined)
-        } else if (status.failed > 0) {
-            setSyncFromDoc('failed', undefined, failed?.errorCode || undefined)
-        } else if (failed?.status === 'done') {
-            setSyncFromDoc('synced', failed.serverNo || undefined)
-        } else if (report.attempted === 0) {
-            syncMessage.value = '当前没有可同步的本地单据'
-        }
+        await refreshLocalDocs(db)
+        await refreshCurrentDoc(db)
+        if (reset > 0) uni.showToast({ title: `已重置 ${reset} 条失败/冲突记录并重新提交`, icon: 'none' })
     } catch (err: any) {
         syncState.value = 'failed'
         syncMessage.value = err?.message || '重试失败'
@@ -533,15 +705,43 @@ async function printBill(): Promise<void> {
     }
 }
 
-onLoad(() => {
+async function handlePageShow(): Promise<void> {
+    await autoFlush()
+    if (resumeClientId.value) {
+        const id = resumeClientId.value
+        resumeClientId.value = ''
+        await resumeDocument(id)
+    }
+}
+
+onLoad((options: any) => {
+    if (options?.clientId) resumeClientId.value = String(options.clientId)
     void loadBusinessSettings()
     void loadLocalProducts()
     void loadCustomers()
+    void loadLocalDocsOnly()
+})
+onShow(() => {
+    void handlePageShow()
 })
 onMounted(() => {
     storeId.value = Number((userStore.user as any)?.storeId || 0) || null
     model.value.setValue('storeId', storeId.value)
     model.value.setValue('storeName', storeName.value)
+    const u = uni as any
+    if (typeof u.onNetworkStatusChange === 'function') {
+        networkHandler = (res: { isConnected?: boolean }) => {
+            if (res && res.isConnected) void autoFlush()
+        }
+        u.onNetworkStatusChange(networkHandler)
+    }
+})
+onBeforeUnmount(() => {
+    const u = uni as any
+    if (networkHandler && typeof u.offNetworkStatusChange === 'function') {
+        u.offNetworkStatusChange(networkHandler)
+        networkHandler = null
+    }
 })
 </script>
 
@@ -582,6 +782,20 @@ onMounted(() => {
 .hd-status--draft {
     background: $uni-bg-color-grey;
     color: $uni-text-color-grey;
+}
+
+.sale-local-btn {
+    padding: 4rpx 14rpx;
+    border: 1rpx solid $uni-border-color;
+    border-radius: $uni-border-radius-pill;
+    font-size: $zx-font-caption;
+    color: $uni-color-primary;
+}
+
+.sale-conflict-snapshot {
+    padding: 8rpx 24rpx;
+    font-size: $zx-font-caption;
+    color: $zx-color-error;
 }
 
 .sale-body {

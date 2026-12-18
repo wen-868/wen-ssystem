@@ -141,6 +141,11 @@ export async function saveSaleLocalDocument(
         throw new LocalDbError('INVALID_TENANT', '销售单缺少明细')
     }
     const clientId = input.clientId && String(input.clientId).trim() ? String(input.clientId).trim() : newSaleClientId()
+    // 已同步的本地单据不可再用同一 clientId 重开一张正式单（如需修改须新建单据）
+    const existing = await getLocalDocument(db, tenant, clientId)
+    if (existing && existing.status === 'synced') {
+        throw new LocalDbError('TENANT_SCOPE_VIOLATION', `本地单据 ${clientId} 已同步（正式单号 ${existing.billNo || '-'}），不可再编辑重提，请新建单据`)
+    }
     const orderPayload = buildSaleOrderPayload(input, clientId)
     const idempotencyKey = makeSaleIdempotencyKey(tenant, clientId, orderPayload)
     const items: LocalDocumentItemInput[] = input.items.map((item, index) => ({

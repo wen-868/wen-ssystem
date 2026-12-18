@@ -32,9 +32,10 @@ import {
     enqueueSaleOutbox,
     flushSaleOutbox,
     getSaleOutboxStatus,
+    retrySaleOutboxFailures,
     type SaleOrderApiResult,
 } from '../src/offline/sync/sale-outbox'
-import { submitSaleOrderPreview } from '../src/offline/sync/sale-runtime'
+import { submitSaleOrderPreview, syncSaleOutboxFromServer, enqueueAndFlushSale } from '../src/offline/sync/sale-runtime'
 import { createSaleCreateBridge, calculateSaleRow } from '../src/pages/sales/sale-create-bridge'
 import type { FormLineItem } from '../src/zxform/core/types'
 import { ref } from 'vue'
@@ -346,13 +347,110 @@ describe('outbox 与 A2 /api/sync/offline-orders 闭环：幂等 / 重试 / 冲�
         expect(failedDoc!.items).toHaveLength(2)
         const status = await getSaleOutboxStatus(db, TENANT)
         expect(status.failed).toBe(1)
-        // 人工重置重试
-        await db.execute("UPDATE zx_outbox SET status = 'pending', attempts = 0, next_retry_at = NULL WHERE tenant_id = ?", [TENANT])
+        // 人工重试走真实入口（resetOutboxOperation → 同幂等键重提），不再用 raw SQL 改库
+        const keys: string[] = []
+        const retried = await retrySaleOutboxFailures(db, TENANT, {
+            submitOfflineOrders: async (orders) => {
+                keys.push(String(orders[0].idempotencyKey))
+                return { results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey) })] }
+            },
+        })
+        expect(retried.reset).toBe(1)
+        expect(retried.report.succeeded).toBe(1)
+        expect(keys).toEqual([saved.idempotencyKey])
+        expect((await getSaleLocalDocument(db, TENANT, 'client-sale-1'))!.status).toBe('synced')
+    })
+
+    it('冲突人工重试：经 retrySaleOutboxFailures 重置后同一幂等键重提，只生成一张正式单', async () => {
+        const saved = await saveSaleLocalDocument(db, TENANT, makeInput())
+        await enqueueSaleOutbox(db, TENANT, saved.document)
+        const keys: string[] = []
+        let first = true
+        const submit = async (orders: Record<string, unknown>[]) => {
+            const key = String(orders[0].idempotencyKey)
+            keys.push(key)
+            if (first) {
+                first = false
+                return { results: [{ success: false, idempotencyKey: key, errorCode: 'INSUFFICIENT_STOCK', errorMsg: '库存不足' }] }
+            }
+            return { results: [makeOkResult({ idempotencyKey: key })] }
+        }
+        await flushSaleOutbox(db, TENANT, { submitOfflineOrders: submit })
+        expect((await getSaleLocalDocument(db, TENANT, 'client-sale-1'))!.status).toBe('conflict')
+        const retried = await retrySaleOutboxFailures(db, TENANT, { submitOfflineOrders: submit })
+        expect(retried.reset).toBe(1)
+        expect(retried.report.succeeded).toBe(1)
+        expect(keys).toEqual([saved.idempotencyKey, saved.idempotencyKey])
+        expect((await getSaleLocalDocument(db, TENANT, 'client-sale-1'))!.status).toBe('synced')
+    })
+
+    it('R4 离线排队后编辑同一 clientId 再提交：新负载取代旧 pending，只生成一张正式单', async () => {
+        const first = makeInput()
+        const saved1 = await saveSaleLocalDocument(db, TENANT, first)
+        await enqueueSaleOutbox(db, TENANT, saved1.document)
+        // 离线排队后编辑（改数量/备注）→ 同一 clientId 新幂等键；旧 pending 行必须被取代
+        const edited = makeInput({ clientId: saved1.clientId, remark: '编辑后备注', items: [{ ...first.items[0], inputQty: 2, baseQty: 200, amount: 3980 }, first.items[1]] })
+        const saved2 = await saveSaleLocalDocument(db, TENANT, edited)
+        expect(saved2.idempotencyKey).not.toBe(saved1.idempotencyKey)
+        await enqueueSaleOutbox(db, TENANT, saved2.document)
+        const rows = await db.query<any>('SELECT idempotency_key, status FROM zx_outbox WHERE tenant_id = ? AND action = ?', [TENANT, 'sale.create'])
+        expect(rows).toHaveLength(1)
+        expect(rows[0].idempotency_key).toBe(saved2.idempotencyKey)
+        const sentKeys: string[] = []
         const report = await flushSaleOutbox(db, TENANT, {
-            submitOfflineOrders: async (orders) => ({ results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey) })] }),
+            submitOfflineOrders: async (orders) => {
+                sentKeys.push(String(orders[0].idempotencyKey))
+                expect((orders[0].items as any[])[0].inputQty).toBe(2)
+                return { results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey) })] }
+            },
         })
         expect(report.succeeded).toBe(1)
-        expect((await getSaleLocalDocument(db, TENANT, 'client-sale-1'))!.status).toBe('synced')
+        expect(sentKeys).toEqual([saved2.idempotencyKey])
+        expect((await getSaleLocalDocument(db, TENANT, saved1.clientId))!.status).toBe('synced')
+    })
+
+    it('R3 重启恢复：文件库关闭重开后用 syncSaleOutboxFromServer 恢复并 flush，只生成一张正式单', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'zxform-sale-restart-'))
+        const file = join(dir, 'sale_restart.db')
+        try {
+            const fileDb = createTestDb(file)
+            await fileDb.open()
+            await openLocalDatabaseWithMigrations(fileDb)
+            const saved = await saveSaleLocalDocument(fileDb, TENANT, makeInput({ clientId: 'client-restart-1' }))
+            await enqueueSaleOutbox(fileDb, TENANT, saved.document)
+            await fileDb.close()
+            // 重启：重新打开数据库（模拟杀进程重启）
+            const reopened = createTestDb(file)
+            await reopened.open()
+            expect(await getSchemaVersion(reopened)).toBe(3)
+            const pendingDocs = await listSaleLocalDocuments(reopened, TENANT)
+            expect(pendingDocs.some((d) => d.clientId === 'client-restart-1')).toBe(true)
+            const sent: string[] = []
+            const res = await syncSaleOutboxFromServer(reopened, TENANT, {
+                submitOfflineOrders: async (orders) => {
+                    sent.push(String(orders[0].idempotencyKey))
+                    return { results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey), clientId: String(orders[0].clientId), billNo: 'XS-RESTART-1' })] }
+                },
+            })
+            expect(res.report.succeeded).toBe(1)
+            expect(sent).toEqual([saved.idempotencyKey])
+            expect((await getSaleLocalDocument(reopened, TENANT, 'client-restart-1'))!.status).toBe('synced')
+            expect((await getSaleLocalDocument(reopened, TENANT, 'client-restart-1'))!.billNo).toBe('XS-RESTART-1')
+            await reopened.close()
+        } finally {
+            rmSync(dir, { recursive: true, force: true })
+        }
+    })
+
+    it('enqueueAndFlushSale：保存入队并 flush 成功，同一 clientId 再编辑被拒绝（不重开正式单）', async () => {
+        const saved = await saveSaleLocalDocument(db, TENANT, makeInput({ clientId: 'client-again-1' }))
+        const out = await enqueueAndFlushSale(db, TENANT, saved.document, {
+            submitOfflineOrders: async (orders) => ({ results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey) })] }),
+        })
+        expect(out.outcome?.ok).toBe(true)
+        expect((await getSaleLocalDocument(db, TENANT, 'client-again-1'))!.status).toBe('synced')
+        // 已同步单据不可用同一 clientId 再保存重提
+        await expect(saveSaleLocalDocument(db, TENANT, makeInput({ clientId: 'client-again-1', remark: '再次修改' }))).rejects.toThrow(/已同步/)
     })
 
     it('H5 预览提交器：直接走真实 A2 submitter 并在成功/失败时返回逐单结果', async () => {
@@ -570,5 +668,21 @@ describe('R5/反测：销售开单复用通用 ZXForm 渲染层（不复制字�
         expect(readSrc('src/pages/sales/sales-create.vue')).toContain('ZxSaleCreate')
         // 已验收商品页未回改
         expect(existsSync(join(APP_MOBILE_DIR, 'src/pages/products/components/ZxProductArchiveDetail.vue'))).toBe(true)
+        // R2/R3 接线：页面调用真实重试入口与自动 flush / 本地单据恢复
+        const page = readSrc('src/pages/sales/components/ZxSaleCreate.vue')
+        expect(page).toContain('retrySaleSync(')
+        expect(page).toContain('syncSaleOutboxFromServer(')
+        expect(page).toContain('enqueueAndFlushSale(')
+        expect(page).toContain('listSaleLocalDocuments(')
+        expect(page).toContain('getSaleLocalDocument(')
+        expect(page).toContain('onShow(')
+        expect(page).toContain('onNetworkStatusChange')
+        expect(page).toContain('resumeDocument(')
+        expect(page).toContain('retrySync')
+        expect(page).toContain('conflictSnapshotText')
+        const outboxSrc = readSrc('src/offline/sync/sale-outbox.ts')
+        expect(outboxSrc).toContain('supersedeSaleOutbox')
+        expect(outboxSrc).toContain('retrySaleOutboxFailures')
+        expect(outboxSrc).toContain('deleteOutboxRow')
     })
 })

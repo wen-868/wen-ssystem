@@ -23,7 +23,7 @@ import {
     type OutboxFlushReport,
     type OutboxTransportOutcome,
 } from './outbox'
-import { listOutboxRows, type OutboxRow } from '../repositories/outbox-repo'
+import { deleteOutboxRow, listOutboxRows, type OutboxRow } from '../repositories/outbox-repo'
 
 export const SALE_OUTBOX_ACTION = 'sale.create'
 export const SALE_OUTBOX_ENTITY = 'sale_order'
@@ -73,19 +73,49 @@ export const SALE_CONFLICT_CODES = [
     'SYNC_IN_PROGRESS',
 ]
 
-/** 把本地销售单入队（同一幂等键只入队一次） */
+/**
+ * 同一 clientId 只保留一条可提交的 outbox 负载：新编辑取代旧 pending/failed/conflict 行，
+ * sending 与 done 行保留（sending 中不重复入队；已完成的不再重开一张正式单）。
+ */
+async function supersedeSaleOutbox(
+    db: LocalDatabase,
+    tenantId: string,
+    clientId: string,
+    keepKey: string,
+): Promise<void> {
+    const rows = await listOutboxRows(db, tenantId)
+    for (const row of rows) {
+        if (row.action !== SALE_OUTBOX_ACTION || row.entityType !== SALE_OUTBOX_ENTITY || row.entityId !== clientId) continue
+        if (row.status === 'done' || row.status === 'sending') continue
+        if (row.idempotencyKey === keepKey) continue
+        await deleteOutboxRow(db, tenantId, row.idempotencyKey)
+    }
+}
+
+/** 把本地销售单入队（同 clientId 旧 pending/failed/conflict 负载被新编辑取代，sending 期间返回原行） */
 export async function enqueueSaleOutbox(
     db: LocalDatabase,
     tenantId: string,
     doc: LocalDocument,
 ): Promise<EnqueueResult> {
-    return enqueueOutbox(db, {
+    const rows = await listOutboxRows(db, tenantId)
+    const inFlight = rows.find(
+        (row) =>
+            row.action === SALE_OUTBOX_ACTION &&
+            row.entityType === SALE_OUTBOX_ENTITY &&
+            row.entityId === doc.clientId &&
+            (row.status === 'sending' || row.status === 'done'),
+    )
+    if (inFlight) return { inserted: false, idempotencyKey: inFlight.idempotencyKey, row: inFlight }
+    const enq = await enqueueOutbox(db, {
         tenantId,
         action: SALE_OUTBOX_ACTION,
         entityType: SALE_OUTBOX_ENTITY,
         entityId: doc.clientId,
         payload: doc.payload,
     })
+    await supersedeSaleOutbox(db, tenantId, doc.clientId, enq.idempotencyKey)
+    return enq
 }
 
 function classifyError(error: unknown): OutboxTransportOutcome {
@@ -194,6 +224,26 @@ export async function retrySaleDocument(
     if (!reset) return { ok: false, message: '当前状态不可重试' }
     const report = await flushSaleOutbox(db, tenantId, deps)
     return { ok: report.failed === 0, message: report.conflicts > 0 ? '存在冲突，请人工处理' : undefined }
+}
+
+/**
+ * 人工重试入口：把本租户所有 failed/conflict 的销售单 outbox 行经
+ * resetOutboxOperation 重置为 pending，再串行 flush；返回重置数与 flush 报告。
+ */
+export async function retrySaleOutboxFailures(
+    db: LocalDatabase,
+    tenantId: string,
+    deps: SaleOutboxDeps,
+): Promise<{ reset: number; report: OutboxFlushReport }> {
+    const rows = await listOutboxRows(db, tenantId)
+    let reset = 0
+    for (const row of rows) {
+        if (row.action !== SALE_OUTBOX_ACTION || row.entityType !== SALE_OUTBOX_ENTITY) continue
+        if (row.status !== 'failed' && row.status !== 'conflict') continue
+        if (await resetOutboxOperation(db, tenantId, row.idempotencyKey)) reset += 1
+    }
+    const report = await flushSaleOutbox(db, tenantId, deps)
+    return { reset, report }
 }
 
 export async function getSaleOutboxStatus(db: LocalDatabase, tenantId: string) {

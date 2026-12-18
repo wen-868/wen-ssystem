@@ -11,11 +11,11 @@ import type { LocalDocument } from '../repositories/local-documents'
 import {
     enqueueSaleOutbox,
     flushSaleOutbox,
-    createSaleOrderTransport,
+    getSaleOutboxStatus,
+    retrySaleOutboxFailures,
     type SaleOrderApiCall,
     type SaleOutboxDeps,
 } from './sale-outbox'
-import { getOutboxRow } from '../repositories/outbox-repo'
 import type { OutboxFlushReport, OutboxTransportOutcome } from './outbox'
 
 /** 默认生产 submitter：真实 POST /api/sync/offline-orders（A2 契约） */
@@ -31,22 +31,23 @@ function resolveDeps(deps: SaleSyncDeps = {}): SaleOutboxDeps {
     return { submitOfflineOrders: deps.submitOfflineOrders ?? createSaleOrderSubmitter() }
 }
 
+export interface SaleOutboxStatusItem {
+    idempotencyKey: string
+    status: string
+    serverNo: string | null
+    errorCode: string | null
+}
+
 /**
- * 本地销售单入队并串行 flush。
- * 返回 outbox flush 报告与本地单据同步后的行状态，供页面状态条显示。
+ * 前台恢复/联网/自动触发：串行 flush 本租户 sale.create outbox，并回读行状态。
  */
 export async function syncSaleOutboxFromServer(
     db: LocalDatabase,
     tenantId: string,
     deps: SaleSyncDeps = {},
-): Promise<{
-    report: OutboxFlushReport
-    items: Array<{ idempotencyKey: string; status: string; serverNo: string | null; errorCode: string | null }>
-}> {
+): Promise<{ report: OutboxFlushReport; items: SaleOutboxStatusItem[] }> {
     const resolved = resolveDeps(deps)
     const report = await flushSaleOutbox(db, tenantId, resolved)
-    // 重新读取本租户销售单 outbox 状态，不伪造成功
-    const { getSaleOutboxStatus } = await import('./sale-outbox')
     const status = await getSaleOutboxStatus(db, tenantId)
     return {
         report,
@@ -59,7 +60,7 @@ export async function syncSaleOutboxFromServer(
     }
 }
 
-/** 本地保存后入队（同幂等键入队去重） */
+/** 本地保存后入队并 flush（同 clientId 旧 pending/failed/conflict 行被新编辑取代） */
 export async function enqueueAndFlushSale(
     db: LocalDatabase,
     tenantId: string,
@@ -69,23 +70,30 @@ export async function enqueueAndFlushSale(
     enqueued: boolean
     idempotencyKey: string
     outcome: OutboxTransportOutcome | null
+    report: OutboxFlushReport
 }> {
     const enq = await enqueueSaleOutbox(db, tenantId, doc)
     const resolved = resolveDeps(deps)
-    const transport = createSaleOrderTransport(db, tenantId, resolved)
-    // 只处理这一条：直接调用 transport 前先确认行仍是 pending（入队新行必为 pending）
-    const row = await getOutboxRow(db, tenantId, enq.idempotencyKey)
+    const report = await flushSaleOutbox(db, tenantId, resolved)
+    const row = report.items.find((it) => it.idempotencyKey === enq.idempotencyKey)
     let outcome: OutboxTransportOutcome | null = null
-    if (row && row.status === 'pending') {
-        // 走通用 flush，确保串行锁/状态机与重试语义一致
-        const report = await flushSaleOutbox(db, tenantId, resolved)
-        const item = report.items?.find?.((it: any) => it.idempotencyKey === enq.idempotencyKey)
-        outcome = item
-            ? ({ ok: item.status === 'done', kind: item.status === 'conflict' ? 'conflict' : 'network' } as OutboxTransportOutcome)
-            : null
+    if (row) {
+        if (row.status === 'done') outcome = { ok: true }
+        else if (row.status === 'conflict') outcome = { ok: false, kind: 'conflict' }
+        else if (row.status === 'failed') outcome = { ok: false, kind: 'server' }
+        else outcome = { ok: false, kind: 'network' }
     }
-    void transport
-    return { enqueued: enq.inserted, idempotencyKey: enq.idempotencyKey, outcome }
+    return { enqueued: enq.inserted, idempotencyKey: enq.idempotencyKey, outcome, report }
+}
+
+/** 人工重试：重置 failed/conflict 的销售单 outbox 行后再 flush（同幂等键重提） */
+export async function retrySaleSync(
+    db: LocalDatabase,
+    tenantId: string,
+    deps: SaleSyncDeps = {},
+): Promise<{ reset: number; report: OutboxFlushReport }> {
+    const resolved = resolveDeps(deps)
+    return retrySaleOutboxFailures(db, tenantId, resolved)
 }
 
 /**
