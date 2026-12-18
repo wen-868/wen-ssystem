@@ -45,9 +45,12 @@
 import { reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
-import { tenantRegister } from "../api";
+import { adminLogin, tenantRegister } from "../api";
+import { useAuthStore } from "../stores/auth";
+import { resolveLandingPath } from "../router/landing";
 
 const router = useRouter();
+const auth = useAuthStore();
 const formRef = ref<FormInstance>();
 const loading = ref(false);
 
@@ -93,10 +96,21 @@ async function handleRegister() {
       admin_real_name: form.mobile,
       sms_code: "",
     });
-    ElMessage.success("注册成功，可用新账号登录");
-    setTimeout(() => router.push("/login"), 1500);
+    const res: any = await adminLogin(form.mobile, form.password);
+    if (res?.mfaRequired) {
+      ElMessage.success("注册成功，请使用新账号完成登录验证");
+      router.push("/login");
+      return;
+    }
+    const token = res?.token || res?.data?.token;
+    if (!token) throw new Error("注册成功，但自动登录失败，请手动登录");
+    const csrfToken = res?.csrfToken || res?.data?.csrfToken;
+    const userInfo = res?.data?.user || res?.user || { username: form.mobile, realName: form.mobile };
+    auth.setAuth(token, userInfo, csrfToken);
+    ElMessage.success("注册成功，正在进入系统");
+    router.push(resolveLandingPath(auth.userRoles, auth.user?.defaultHomepage, router.getRoutes()));
   } catch (e: any) {
-    ElMessage.error(e.response?.data?.msg || "注册失败，请重试");
+    ElMessage.error(e?.response?.data?.msg || e?.message || "注册失败，请重试");
   } finally {
     loading.value = false;
   }

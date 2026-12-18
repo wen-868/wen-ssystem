@@ -94,10 +94,10 @@
           :disabled="loading"
           @tap="handleRegister"
         >
-          <text v-if="loading" class="btn-text">提交中...</text>
-          <text v-else class="btn-text">提交注册申请</text>
+          <text v-if="loading" class="btn-text">注册中...</text>
+          <text v-else class="btn-text">注册并进入</text>
         </button>
-        <text class="register-tip">提交后由平台审核开通，审核通过短信通知</text>
+        <text class="register-tip">注册成功后自动保存账号并登录进入系统</text>
       </view>
     </view>
 
@@ -114,6 +114,7 @@ import { ref, reactive, computed } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useFormValidation, type Rules } from '@/composables/useFormValidation'
 import { authApi } from '@/api/modules/auth'
+import { syncSavedCredentials } from '@/api/storage'
 
 const userStore = useUserStore()
 
@@ -196,7 +197,6 @@ async function handleRegister() {
 
   loading.value = true
   try {
-    // 租户注册申请（平台审核制，无需短信验证码）
     await authApi.register({
       companyName: registerForm.mobile,
       contactPerson: registerForm.mobile,
@@ -205,11 +205,22 @@ async function handleRegister() {
       adminPassword: registerForm.password,
       adminRealName: registerForm.mobile,
     })
-
-    uni.showToast({ title: '注册申请已提交，等待审核', icon: 'success' })
-    setTimeout(() => {
+    const result = await authApi.login({
+      username: registerForm.mobile,
+      password: registerForm.password,
+      rememberMe: true,
+    })
+    if (result.mfaRequired) {
+      uni.showToast({ title: '注册成功，请完成登录验证', icon: 'none' })
       uni.reLaunch({ url: '/pages/login/login' })
-    }, 2000)
+      return
+    }
+    userStore.applyLoginResult(result)
+    syncSavedCredentials(true, registerForm.mobile, registerForm.password)
+    uni.showToast({ title: '注册成功，已自动登录', icon: 'success' })
+    setTimeout(() => {
+      uni.reLaunch({ url: '/pages/home/home' })
+    }, 800)
   } catch (err: any) {
     errorMsg.value = err?.message || '注册失败，请重试'
   } finally {
