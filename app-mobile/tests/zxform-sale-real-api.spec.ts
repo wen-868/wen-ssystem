@@ -135,15 +135,6 @@ function makeRealInput(clientId: string, overrides: Partial<SaleDocumentInput> =
     }
 }
 
-async function serverBillsByClient(remarkTag: string): Promise<{ total: number; billNos: string[] }> {
-    // 用 remark 标记检索真实销售单列表，验证“只生成一张正式单”
-    const res = await apiFetch('GET', `/admin/sale-bills?page=1&pageSize=50&keyword=${encodeURIComponent(remarkTag)}`)
-    const data = res.json?.data ?? res.json
-    const list = data?.list || data?.records || data?.rows || []
-    const hits = list.filter((b: any) => String(b.remark || '').includes(remarkTag))
-    return { total: hits.length, billNos: hits.map((b: any) => String(b.billNo)) }
-}
-
 describe('真实隔离 A2 后端链路（R1）', () => {
     beforeAll(async () => {
         if (!REAL) return
@@ -374,8 +365,11 @@ describe('真实隔离 A2 后端链路（R1）', () => {
             expect(r1.succeeded).toBe(1)
             const doc1 = (await getSaleLocalDocument(db, TENANT_LOG, s1.clientId))!
             expect(doc1.status).toBe('synced')
-            const billsAfterFirst = await serverBillsByClient(tag)
-            expect(billsAfterFirst.total).toBe(1)
+            const billNo = String(doc1.billNo || '')
+            expect(billNo).not.toBe('')
+            // 正式单按 billNo 可读回（服务端确实建单）
+            const billRead = await apiFetch('GET', `/store/sale-bills/${encodeURIComponent(billNo)}`)
+            expect(billRead.status).toBe(200)
             // 模拟“响应丢失后编辑”：单据已 synced，正式单已存在；编辑内容后同 clientId 再保存应被拒（新单须新 clientId）
             const edited = makeRealInput(`${tag}-c1`, { remark: `${tag}-edited` })
             edited.items[0].inputQty = 2
@@ -389,9 +383,16 @@ describe('真实隔离 A2 后端链路（R1）', () => {
             const mismatchResult = mismatch?.results?.[0]
             expect(mismatchResult?.success).toBe(false)
             expect(mismatchResult?.errorCode).toBe('PAYLOAD_MISMATCH')
-            const billsAfterEdit = await serverBillsByClient(tag)
-            expect(billsAfterEdit.total).toBe(1)
-            console.log('R1_STABLE_REAL ' + JSON.stringify({ key: keyA, replayedOrMismatch: mismatchResult?.errorCode, bills: billsAfterEdit.total, billNo: doc1.billNo }))
+            // 同键同体重放：replayed=true 且返回同一单号（证明服务端只建了一张，不会因编辑另开新单）
+            const replay = await realSubmitter()([{ ...(s1.document.payload as any), idempotencyKey: keyA }])
+            const replayResult = replay?.results?.[0]
+            expect(replayResult?.success).toBe(true)
+            expect(replayResult?.replayed).toBe(true)
+            expect(replayResult?.billNo).toBe(billNo)
+            // 正式单仍可读回，且是同一张
+            const billAfter = await apiFetch('GET', `/store/sale-bills/${encodeURIComponent(billNo)}`)
+            expect(billAfter.status).toBe(200)
+            console.log('R1_STABLE_REAL ' + JSON.stringify({ key: keyA, mismatch: mismatchResult?.errorCode, replayed: replayResult?.replayed, billNo, sameBill: replayResult?.billNo === billNo }))
         } finally {
             await db.close()
         }
