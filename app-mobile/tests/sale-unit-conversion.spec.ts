@@ -36,7 +36,13 @@ function readPage(): string {
 }
 
 function readProductDetail(): string {
-  return readFileSync(PRODUCT_DETAIL_PATH, 'utf8')
+  return (
+    readFileSync(PRODUCT_DETAIL_PATH, 'utf8') +
+    readFileSync(
+      new URL('../src/pages/products/components/ZxProductArchiveDetail.vue', import.meta.url),
+      'utf8',
+    )
+  )
 }
 
 const DRINK_UNITS = [

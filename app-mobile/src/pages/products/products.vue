@@ -85,6 +85,18 @@
                     </view>
                 </view>
 
+                <!-- 真实同步状态：增量同步结果 / 本地待同步数量 / 失败与冲突（ZxFormStateBanner 原生状态条） -->
+                <view class="sync-banner" v-if="syncMessage">
+                    <ZxFormStateBanner
+                        :state="syncState"
+                        :offline="syncOffline"
+                        :pending-count="pendingSyncCount"
+                        :conflict="syncConflict"
+                        :message="syncMessage"
+                        @retry="retrySync"
+                    />
+                </view>
+
                 <!-- 商品列表：分页渲染（弃用 virtual-list——其按 itemSize 强制锁高，卡片实际更高时
              溢出部分被后续 item 透明容器覆盖，导致点击命中错乱"点卡无反应"） -->
                 <scroll-view
@@ -99,57 +111,18 @@
                     @refresherrefresh="onPullDownRefresh"
                 >
                     <view v-if="virtualPadTop > 0" :style="{ height: virtualPadTop + 'px' }"></view>
-                    <view
-                        class="product-card"
+                    <ZxProductArchiveCard
                         v-for="item in renderedProducts"
                         :key="item.id"
-                        :class="{ 'product-card--success': selectionMode && successId === item.id }"
+                        :record="item.archiveRecord"
+                        :selection-mode="selectionMode"
+                        :success="selectionMode && successId === item.id"
+                        :success-count="successCount"
+                        :success-tip="successTipText"
+                        :offline="isOfflineProduct(item)"
+                        :customer-type="customerType"
                         @tap="onProductTap(item)"
-                    >
-                        <view
-                            class="select-success-sweep"
-                            v-if="selectionMode && successId === item.id"
-                            :key="'sweep-' + item.id + '-' + successCount"
-                        ></view>
-                        <view
-                            class="select-success-tip"
-                            v-if="selectionMode && successId === item.id"
-                            :key="'tip-' + item.id + '-' + successCount"
-                        >
-                            {{ successTipText }}
-                        </view>
-                        <view class="product-image-wrap">
-                            <image
-                                v-if="item.image"
-                                class="product-image"
-                                :src="item.image"
-                                mode="aspectFill"
-                                lazy-load
-                            />
-                            <view v-else class="product-image-placeholder">
-                                <text class="placeholder-letter">{{ (item.name || '')[0] }}</text>
-                            </view>
-                            <view class="offline-tag" v-if="isOfflineProduct(item)">
-                                <text class="offline-tag-text">仅线下</text>
-                            </view>
-                        </view>
-                        <view class="product-info">
-                            <text class="product-name">{{ item.name }}</text>
-                            <text class="product-spec">{{ item.specs || '标准规格' }}</text>
-                            <view class="product-meta">
-                                <template v-if="selectionMode">
-                                    <text class="price-tag" :class="isWholesaleCustomer ? 'price-tag--ws' : 'price-tag--rt'">{{ customerPriceLabel }} ¥{{ fmtPrice(priceForCustomer(item)) }}</text>
-                                </template>
-                                <template v-else>
-                                    <text class="price-tag price-tag--ws">批 ¥{{ fmtPrice(item.wholesalePrice ?? item.price ?? 0) }}</text>
-                                    <text class="price-tag price-tag--rt">零 ¥{{ fmtPrice(item.retailPrice ?? item.price ?? 0) }}</text>
-                                </template>
-                                <text class="product-stock" :class="stockClass(item.stock)">
-                                    库 {{ fmtQty(item.stock) }}
-                                </text>
-                            </view>
-                        </view>
-                    </view>
+                    />
 
                     <view class="load-more" v-if="loadingMore">
                         <text class="load-more-text">加载中...</text>
@@ -220,12 +193,21 @@ import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { openOfflineDatabase, closeOfflineDatabase } from '@/offline/db/database'
 import {
-    cacheProductArchiveValues,
     listProductArchiveRecords,
     findProductArchiveByBarcode,
+    type ProductArchiveRecord,
 } from '@/offline/repositories/product-archive'
+import {
+    fetchProductArchivePreview,
+    syncProductsFromServer,
+    flushProductOutbox,
+    getProductOutboxStatus,
+} from '@/offline/sync'
 import { computeVirtualWindow } from '@/zxform/renderer/virtual-list'
 import { PRODUCT_ARCHIVE_DEFINITION } from '@/zxform/templates/product-archive'
+import ZxFormStateBanner from '@/zxform/renderer/ZxFormStateBanner.vue'
+import ZxProductArchiveCard from './components/ZxProductArchiveCard.vue'
+import { archiveRecordToProductInfo, archiveValuesToProductInfo } from './product-archive-mapping'
 import { onShow } from '@dcloudio/uni-app'
 import { productsApi, type ProductInfo, type CategoryInfo } from '@/api/modules/products'
 import AppTabBar from '@/components/app-tab-bar.vue'
@@ -278,7 +260,8 @@ function toggleCategory(categoryId: number) {
 function isCategoryExpanded(categoryId: number): boolean {
   return !!expandedCategories[categoryId]
 }
-const productList = ref<ProductInfo[]>([])
+type ProductListItem = ReturnType<typeof archiveRecordToProductInfo>
+const productList = ref<ProductListItem[]>([])
 // 开单选品只展示已启用且上架销售的商品；商品管理页仍保留全部商品便于维护
 const visibleProducts = computed(() => {
   if (!props.selectionMode) return productList.value
@@ -320,110 +303,41 @@ const virtualPadBottom = computed(() => {
 function onListScroll(event: any): void {
   listScrollTop.value = Number(event?.detail?.scrollTop ?? 0)
 }
-function archiveUnitsOf(product: ProductInfo): Array<Record<string, unknown>> {
-  const base = String(product.baseUnit || product.unit || '')
-  const box = String(product.boxUnit || '')
-  const ratio = Number(product.boxRatio || 1)
-  const units: Array<Record<string, unknown>> = []
-  if (base) units.push({ name: base, baseFactor: 1, isBase: true, isMain: !box })
-  if (box && ratio > 1) units.push({ name: box, baseFactor: ratio, isMain: true })
-  return units
+function previewMatches(values: Record<string, unknown>): boolean {
+    const q = keyword.value.trim().toLowerCase()
+    if (q) {
+        const hay = [
+            values.spuName,
+            values.skuName,
+            values.barcode,
+            values.brandName,
+        ].map((v) => String(v ?? '').toLowerCase())
+        if (!hay.some((text) => text.includes(q))) return false
+    }
+    const cat = activeCategory.value
+    if (cat && cat !== 0 && Number(values.categoryId ?? -1) !== cat) return false
+    return true
 }
-function productInfoToArchiveValues(product: ProductInfo): Record<string, unknown> {
-  return {
-    spuId: Number(product.spuId || 0),
-    skuId: Number(product.skuId || product.id || 0),
-    spuName: String(product.name || ''),
-    skuName: String(product.name || ''),
-    skuCode: String((product as any).skuCode || ''),
-    categoryId: Number(product.categoryId || 0),
-    categoryName: String(product.categoryName || ''),
-    brandName: String(product.brandName || ''),
-    origin: String(product.origin || ''),
-    specs: String(product.specs || ''),
-    mainImage: String(product.image || ''),
-    status: product.status === 'OFF' ? 0 : 1,
-    traceEnabled: Boolean((product as any).traceEnabled),
-    updatedAt: String((product as any).updatedAt || ''),
-    barcode: String(product.barcode || ''),
-    boxBarcode: String((product as any).boxBarcode || ''),
-    baseUnit: String(product.baseUnit || product.unit || ''),
-    boxUnit: String(product.boxUnit || ''),
-    boxRatio: Number(product.boxRatio || 1),
-    volume: '',
-    packaging: '',
-    temperature: 'NORMAL',
-    retailPrice: Number(product.retailPrice ?? product.price ?? 0),
-    wholesalePrice: Number(product.wholesalePrice ?? 0),
-    costPrice: Number(product.costPrice ?? 0),
-    miniappPrice: Number(product.miniappPrice ?? 0),
-    storePrice: Number(product.storePrice ?? 0),
-    availableQty: Number(product.stock ?? 0),
-    warningThreshold: Number(product.safetyStock ?? 0),
-    units: archiveUnitsOf(product),
-  }
-}
-function archiveValuesToProductInfo(values: Record<string, unknown>): ProductInfo {
-  const skuId = Number(values.skuId || 0)
-  return {
-    id: skuId,
-    spuId: Number(values.spuId || 0),
-    skuId,
-    name: String(values.spuName || values.skuName || ''),
-    categoryId: Number(values.categoryId || 0),
-    categoryName: String(values.categoryName || ''),
-    brandName: String(values.brandName || ''),
-    barcode: String(values.barcode || ''),
-    price: Number(values.retailPrice ?? 0),
-    wholesalePrice: Number(values.wholesalePrice ?? 0),
-    retailPrice: Number(values.retailPrice ?? 0),
-    storePrice: Number(values.storePrice ?? 0),
-    miniappPrice: Number(values.miniappPrice ?? 0),
-    costPrice: Number(values.costPrice ?? 0),
-    stock: Number(values.availableQty ?? 0),
-    unit: String(values.baseUnit || ''),
-    baseUnit: String(values.baseUnit || ''),
-    boxUnit: String(values.boxUnit || ''),
-    boxRatio: Number(values.boxRatio || 1),
-    image: String(values.mainImage || ''),
-    specs: String(values.specs || ''),
-    origin: String(values.origin || ''),
-    safetyStock: Number(values.warningThreshold ?? 0),
-    status: Number(values.status ?? 1) === 0 ? 'OFF' : 'ON',
-    enabled: Number(values.status ?? 1) === 0 ? 0 : 1,
-  } as ProductInfo
-}
-async function cacheProductsOffline(list: ProductInfo[]): Promise<void> {
-  if (!list || list.length === 0) return
-  let db: any = null
-  try {
-    db = await openOfflineDatabase()
-    if (!db || db.previewOnly) return
-    const tenantId = currentTenantId()
-    for (const product of list) await cacheProductArchiveValues(db, tenantId, productInfoToArchiveValues(product))
-  } catch {
-    // 离线缓存不可用不影响在线列表
-  } finally {
-    await closeOfflineDatabase(db)
-  }
-}
-async function loadOfflineProducts(): Promise<ProductInfo[] | null> {
-  let db: any = null
-  try {
-    db = await openOfflineDatabase()
-    if (!db || db.previewOnly) return null
-    const records = await listProductArchiveRecords(db, currentTenantId(), {
-      keyword: keyword.value || '',
-      categoryId: activeCategory.value || undefined,
-      limit: 200,
+async function readLocalProducts(db: any, tenantId: string): Promise<ProductListItem[]> {
+    const records = await listProductArchiveRecords(db, tenantId, {
+        keyword: keyword.value || '',
+        categoryId: activeCategory.value || undefined,
+        limit: 10000,
     })
-    if (!records.length) return null
-    return records.map((record) => archiveValuesToProductInfo(record.values as Record<string, unknown>))
-  } catch {
-    return null
-  } finally {
-    await closeOfflineDatabase(db)
-  }
+    return records.map(archiveRecordToProductInfo)
+}
+async function loadOfflineProducts(): Promise<ProductListItem[] | null> {
+    let db: any = null
+    try {
+        db = await openOfflineDatabase()
+        if (!db || db.previewOnly) return null
+        const items = await readLocalProducts(db, currentTenantId())
+        return items.length ? items : null
+    } catch {
+        return null
+    } finally {
+        await closeOfflineDatabase(db)
+    }
 }
 async function findOfflineProductByBarcode(code: string): Promise<ProductInfo | null> {
   let db: any = null
@@ -435,9 +349,16 @@ async function findOfflineProductByBarcode(code: string): Promise<ProductInfo | 
   } catch {
     return null
   } finally {
-    await closeOfflineDatabase(db)
-  }
+        await closeOfflineDatabase(db)
+    }
 }
+
+// ── 真实同步状态（增量同步 / 本地 outbox 待同步 / 失败 / 冲突）──
+const syncState = ref('')
+const syncMessage = ref('')
+const syncOffline = ref(false)
+const syncConflict = ref(false)
+const pendingSyncCount = ref(0)
 const loading = ref(false)
 /** 延迟出现的加载态：避免切换 Tab 时数据很快返回却闪一下“加载中”提示条 */
 const loadingVisible = ref(false)
@@ -599,19 +520,87 @@ async function loadProducts(options: { silent?: boolean } = {}) {
     loadError.value = ''
     if (productList.value.length === 0) scheduleLoadingIndicator()
   }
+  let db: any = null
   try {
-    const result = await productsApi.list({
-      keyword: keyword.value || undefined,
-      categoryId: activeCategory.value || undefined,
-      page: page.value,
-      pageSize
-    })
-    if (seq !== loadSeq) return
-    productList.value = result.list
-    totalCount.value = result.total ?? productList.value.length
-    noMore.value = result.list.length < pageSize
-    listScrollTop.value = 0
-    void cacheProductsOffline(result.list)
+    db = await openOfflineDatabase()
+    const tenantId = currentTenantId()
+    if (!db || db.previewOnly) {
+      // H5 预览：没有 SQLite，只用真实 A2 增量接口做内存预览（明确标记，不冒充离线）
+      syncState.value = 'syncing'
+      syncMessage.value = 'H5 预览：仅内存预览 A2 增量，不提供 SQLite 离线持久化'
+      syncOffline.value = false
+      const preview = await fetchProductArchivePreview()
+      if (seq !== loadSeq) return
+      const items = preview
+        .filter((record) => previewMatches(record.values))
+        .map((record) =>
+          archiveRecordToProductInfo({
+            localId: record.localId,
+            tenantId,
+            formKey: PRODUCT_ARCHIVE_DEFINITION.formKey,
+            templateVersion: PRODUCT_ARCHIVE_DEFINITION.version,
+            values: record.values,
+            status: 'synced',
+          } as ProductArchiveRecord),
+        )
+      productList.value = items
+      totalCount.value = items.length
+      noMore.value = true
+      listScrollTop.value = 0
+      loadError.value = ''
+      syncState.value = 'preview'
+      syncMessage.value = `H5 预览（内存，非离线）：A2 增量 ${items.length} 条；App 端 SQLite 离线需真机验收`
+      pendingSyncCount.value = 0
+      syncConflict.value = false
+      return
+    }
+    try {
+      syncState.value = 'syncing'
+      syncMessage.value = '正在同步商品增量（A2 契约）...'
+      syncOffline.value = false
+      const syncResult = await syncProductsFromServer(db, tenantId)
+      await flushProductOutbox(db, tenantId)
+      if (seq !== loadSeq) return
+      const items = await readLocalProducts(db, tenantId)
+      productList.value = items
+      totalCount.value = items.length
+      noMore.value = true
+      listScrollTop.value = 0
+      loadError.value = ''
+      const outbox = await getProductOutboxStatus(db, tenantId)
+      pendingSyncCount.value = outbox.pending + outbox.sending
+      syncConflict.value = outbox.conflict > 0
+      if (outbox.conflict > 0) {
+        syncState.value = 'conflict'
+        syncMessage.value = `有 ${outbox.conflict} 条本地编辑与服务端冲突，请打开商品详情处理`
+      } else if (outbox.failed > 0) {
+        syncState.value = 'failed'
+        const firstError = outbox.items.find((item) => item.status === 'failed')?.lastError || '未知错误'
+        syncMessage.value = `有 ${outbox.failed} 条本地编辑同步失败：${firstError}`
+      } else if (pendingSyncCount.value > 0) {
+        syncState.value = 'draft'
+        syncMessage.value = `增量已应用（${syncResult.applied} 条），还有 ${pendingSyncCount.value} 条本地编辑待同步`
+      } else {
+        syncState.value = 'synced'
+        syncMessage.value = `商品增量已同步：应用 ${syncResult.applied} 条 / 删除 ${syncResult.deleted} 条 / 冲突 ${syncResult.conflicts} 条`
+      }
+    } catch (syncErr) {
+      if (seq !== loadSeq) return
+      const message = (syncErr as Error)?.message || '商品增量同步失败'
+      const cached = await readLocalProducts(db, tenantId).catch(() => [] as ProductListItem[])
+      if (seq !== loadSeq) return
+      syncState.value = 'failed'
+      syncMessage.value = `商品增量同步失败：${message}`
+      syncOffline.value = cached.length > 0
+      if (cached.length > 0) {
+        productList.value = cached
+        totalCount.value = cached.length
+        noMore.value = true
+        loadError.value = ''
+      } else if (!silent) {
+        loadError.value = message
+      }
+    }
   } catch (err) {
     if (seq !== loadSeq) return
     console.error('加载商品失败:', err)
@@ -627,11 +616,18 @@ async function loadProducts(options: { silent?: boolean } = {}) {
       loadError.value = (err as Error)?.message || '商品加载失败，请重试'
     }
   } finally {
+    await closeOfflineDatabase(db)
     if (seq === loadSeq) {
       loading.value = false
       clearLoadingIndicator()
     }
   }
+}
+
+function retrySync() {
+  page.value = 1
+  noMore.value = false
+  void loadProducts()
 }
 
 async function loadCategories() {
@@ -662,28 +658,8 @@ function isOfflineProduct(product: ProductInfo): boolean {
 
 async function onLoadMore() {
   if (loadingMore.value || noMore.value) return
-  loadingMore.value = true
-  try {
-    page.value++
-    const result = await productsApi.list({
-      keyword: keyword.value || undefined,
-      categoryId: activeCategory.value || undefined,
-      page: page.value,
-      pageSize
-    })
-    if (result.list.length === 0) {
-      noMore.value = true
-      page.value--
-    } else {
-      productList.value = [...productList.value, ...result.list]
-      void cacheProductsOffline(result.list)
-    }
-  } catch (err) {
-    page.value--
-    console.error('加载更多失败:', err)
-  } finally {
-    loadingMore.value = false
-  }
+  // 增量同步后本地 SQLite 已持有完整商品档案（最多 10000 条），无需再按页拉在线 DTO
+  noMore.value = true
 }
 
 async function onPullDownRefresh() {
@@ -691,14 +667,7 @@ async function onPullDownRefresh() {
   page.value = 1
   noMore.value = false
   try {
-    const result = await productsApi.list({
-      keyword: keyword.value || undefined,
-      categoryId: activeCategory.value || undefined,
-      page: 1,
-      pageSize
-    })
-    productList.value = result.list
-    noMore.value = result.list.length < pageSize
+    await loadProducts({ silent: true })
   } catch (err) {
     console.error('刷新失败:', err)
   } finally {

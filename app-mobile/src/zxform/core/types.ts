@@ -17,6 +17,7 @@ export type FormFieldType =
     | 'readonly'
     | 'unitChain'
     | 'lineItems'
+    | 'chips'
 
 /** 下拉选项 */
 export interface FormSelectOption {
@@ -115,6 +116,11 @@ export interface FormUnitInput {
     isMain?: boolean
     barcode?: string
     price?: number
+    /** A2 单位链：完整价格档、排序、状态与单位行 ID（服务端返回时） */
+    id?: number
+    priceTiers?: Record<string, number | null>
+    sortNo?: number
+    status?: number
 }
 
 /** 明细行（同 SKU 可多行，不合并；单价允许 0 元赠送） */

@@ -1,0 +1,1447 @@
+.pd-page {
+  min-height: 100vh;
+  background: transparent;display: flex;
+  flex-direction: column;
+}
+
+/* 页头（原稿 pg-hd：88rpx 行高，已保存/草稿徽标）
+   sticky：H5 整文档滚动，sticky 保证标题栏不随表单滚出视口（与 page-header 组件一致） */
+.pg-hd {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  height: calc(88rpx + var(--safe-top));
+  padding: var(--safe-top) 32rpx 0;
+  background: $uni-bg-color;
+  box-shadow: 0 2rpx 8rpx $zx-black-40;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-shrink: 0;
+}
+
+.hd-title {
+  font-size: $zx-font-title;
+  font-weight: 700;
+  color: $uni-text-color;
+  flex: 1;
+  letter-spacing: -0.6rpx;
+}
+
+/* 已保存/草稿徽标（原稿 hd-status） */
+.hd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 6rpx 20rpx;
+  border-radius: 999rpx;
+  flex-shrink: 0;
+}
+
+.hd-status::before {
+  content: '';
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.hd-status-text {
+  font-size: $zx-font-caption;
+  font-weight: 600;
+}
+
+.hd-status--saved {
+  background: $zx-badge-success-bg;
+  color: $zx-badge-success-strong;
+}
+
+.hd-status--draft {
+  background: $zx-badge-draft-bg;
+  color: $zx-badge-draft-strong;
+}
+
+.hd-status--editing {
+  background: $zx-badge-warning-bg;
+  color: $zx-badge-warning-strong;
+}
+
+/* 内容区 */
+.content-area {
+  flex: 1;
+  min-height: 0;
+}
+
+.content-inner {
+  padding: 28rpx 28rpx 200rpx;
+  animation: zxFadeUp var(--zx-skeleton-fade-duration) var(--zx-ease-out) both;
+}
+
+/* 只读锁定态（原稿 locked：隐藏操作元素 + 输入只读） */
+.content-inner.locked .f-input,
+.content-inner.locked .chip,
+.content-inner.locked .sw,
+.content-inner.locked .tag-input {
+  pointer-events: none;
+}
+
+.content-inner.locked .f-input,
+.content-inner.locked .chip,
+.content-inner.locked .tag-input {
+  color: $uni-text-color-secondary;
+}
+
+.content-inner.locked .f-scan,
+.content-inner.locked .rt-scan,
+.content-inner.locked .rt-del,
+.content-inner.locked .add-unit,
+.content-inner.locked .pd-add,
+.content-inner.locked .tag-item .rm {
+  display: none;
+}
+
+/* 分组（原稿 pd-group / pd-gtitle） */
+.pd-group {
+  background: $uni-bg-color;
+  border-radius: 32rpx;
+  box-shadow: 0 2rpx 8rpx $zx-black-60, 0 2rpx 6rpx $zx-black-40;
+  margin-bottom: 28rpx;
+  overflow: hidden;
+}
+
+.pd-gtitle {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 24rpx 32rpx 16rpx;
+  font-size: $zx-font-caption;
+  font-weight: 700;
+  color: $uni-gray-500;
+}
+
+.gt-bar {
+  width: 6rpx;
+  height: 24rpx;
+  border-radius: 4rpx;
+  background: $uni-color-primary;
+}
+
+.pd-note {
+  margin-left: auto;
+  font-size: $zx-font-micro;
+  font-weight: 400;
+  color: $uni-gray-400;
+}
+
+/* 基本信息：左缩略图 + 右字段（原稿 pd-basic） */
+.pd-image-actions {
+  display: flex;
+  gap: 12rpx;
+  padding: 0 32rpx 20rpx;
+  flex-wrap: wrap;
+}
+.pd-image-action {
+  height: 60rpx;
+  padding: 0 24rpx;
+  border-radius: 30rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-caption;
+  background: $uni-bg-color-page;
+  color: $uni-gray-600;
+}
+.pd-image-action--danger {
+  background: $uni-color-error-soft;
+  color: $uni-color-error;
+}
+.pd-image-link {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 0 32rpx 20rpx;
+}
+.pd-image-link-input {
+  flex: 1;
+  height: 68rpx;
+}
+.pd-image-link-btn {
+  height: 68rpx;
+  padding: 0 24rpx;
+  border-radius: 34rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-caption;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
+}
+.pd-image-link-btn--ghost {
+  background: $uni-bg-color-page;
+  color: $uni-gray-500;
+}
+.pd-basic {
+  display: flex;
+  gap: 28rpx;
+  padding: 8rpx 32rpx 24rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+  align-items: stretch;
+}
+
+.pd-thumb {
+  position: relative;
+  width: 164rpx;
+  flex-shrink: 0;
+  border-radius: 24rpx;
+  background: $uni-gray-50;
+  box-shadow: inset 0 0 0 1rpx $uni-gray-100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pd-thumb .ph {
+  font-size: $zx-font-display;
+  font-weight: 800;
+  letter-spacing: -2rpx;
+}
+
+.pd-thumb-img {
+  width: 100%;
+  height: 100%;
+}
+
+/* 缩略图右下角「+」：极淡字符，点整块缩略图即触发（原稿 pd-add） */
+.pd-add {
+  position: absolute;
+  right: 10rpx;
+  bottom: 2rpx;
+  width: 36rpx;
+  height: 36rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: $zx-font-title;
+  font-weight: 300;
+  line-height: 1;
+  color: $uni-gray-300;
+  opacity: 0.55;
+}
+
+.pd-basic-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pd-basic-fields .f-row {
+  padding: 12rpx 0;
+  border-bottom: none;
+  gap: 12rpx;
+}
+/* 基本信息区：标签按内容收窄，输入框左移贴近标签并左对齐，争取最大展示宽度 */
+.pd-basic-fields .f-label {
+  width: auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+.pd-basic-fields .f-input {
+  text-align: right;
+}
+
+/* 字段行（原稿 f-row：label 定宽 + 右对齐输入） */
+.f-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 24rpx 32rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.f-row:last-child {
+  border-bottom: none;
+}
+
+.f-label {
+  width: 164rpx;
+  font-size: $zx-info-label-font;
+  font-weight: $zx-info-weight;
+  color: $uni-gray-500;
+  flex-shrink: 0;
+}
+
+.f-input {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  text-align: right;
+}
+
+.f-input--mono {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 600;
+}
+
+.f-ph {
+  color: $uni-gray-300;
+}
+
+.f-value {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  text-align: right;
+  font-weight: 500;
+}
+
+.f-value--ph {
+  color: $uni-gray-300;
+  font-weight: 400;
+}
+
+.f-value--mono {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 700;
+}
+
+.f-unit {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  flex-shrink: 0;
+}
+
+/* 下拉箭头（原稿 f-arrow 右 chevron，展开 rotate 90° 变下指 + 变蓝；只读态隐藏） */
+.f-arrow {
+  flex-shrink: 0;
+  width: 16rpx;
+  height: 16rpx;
+  border-right: 4rpx solid $uni-gray-300;
+  border-bottom: 4rpx solid $uni-gray-300;
+  transform: rotate(-45deg);
+  transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1), border-color 0.22s;
+}
+
+.f-arrow--up {
+  transform: rotate(45deg);
+  border-right-color: $uni-color-primary;
+  border-bottom-color: $uni-color-primary;
+}
+
+.content-inner.locked .f-arrow {
+  display: none;
+}
+
+/* 展开中的字段行高亮（原稿 .f-row.open：底灰 + 值变蓝） */
+.f-row--active {
+  background: $uni-gray-50;
+}
+
+.f-row--active .f-value {
+  color: $uni-color-primary;
+}
+
+/* 下拉面板（原稿 f-drop：库列表 + 自定义输入兜底；H5 用 overflow 自滚，scroll-view 内部不滚动） */
+.f-drop {
+  border-top: 1rpx solid $uni-gray-100;
+  background: $uni-bg-color;
+}
+
+.f-drop-list {
+  max-height: 472rpx;
+  overflow-y: auto;
+}
+
+.f-drop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 80rpx;
+  padding: 0 36rpx;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  border-bottom: 1rpx solid $uni-gray-50;
+}
+
+.f-drop-item:active {
+  background: $uni-gray-100;
+}
+
+.f-drop-item--sel {
+  color: $uni-color-primary;
+  font-weight: 700;
+}
+
+/* 已被辅单位占用的单位项：置灰不可选（原稿 .f-drop-item.used） */
+.f-drop-item--used {
+  opacity: 0.45;
+}
+
+.f-drop-ck {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-color-primary;
+  flex-shrink: 0;
+}
+
+.f-drop-used-tag {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  flex-shrink: 0;
+}
+
+.f-drop-empty {
+  padding: 28rpx 36rpx;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.f-drop-custom {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 36rpx 24rpx;
+  background: $uni-gray-50;
+}
+
+.f-drop-custom .f-input {
+  text-align: left;
+  height: 72rpx;
+  padding: 0 20rpx;
+  background: $uni-bg-color;
+  border-radius: 16rpx;
+}
+
+.f-drop-custom-btn {
+  flex-shrink: 0;
+  padding: 14rpx 30rpx;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $ai-bg-page;
+  background: $uni-color-primary;
+  border-radius: 16rpx;
+}
+
+.f-drop-custom-btn:active {
+  opacity: 0.85;
+}
+
+/* 扫码图标（原稿 ICO_SC 四角框 + 扫描线的 CSS 实现） */
+.f-scan {
+  flex-shrink: 0;
+  width: 52rpx;
+  height: 52rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16rpx;
+  color: $uni-color-primary;
+}
+
+.f-scan:active {
+  background: $uni-color-primary-soft;
+}
+
+.scan-ic {
+  position: relative;
+  width: 32rpx;
+  height: 32rpx;
+}
+
+.scan-ic--sm {
+  width: 26rpx;
+  height: 26rpx;
+}
+
+.scan-ic-c {
+  position: absolute;
+  width: 10rpx;
+  height: 10rpx;
+  border-color: currentColor;
+  border-style: solid;
+  border-width: 0;
+}
+
+.scan-ic--sm .scan-ic-c {
+  width: 8rpx;
+  height: 8rpx;
+}
+
+.scan-ic-c--tl {
+  left: 0;
+  top: 0;
+  border-left-width: 3rpx;
+  border-top-width: 3rpx;
+  border-top-left-radius: 4rpx;
+}
+
+.scan-ic-c--tr {
+  right: 0;
+  top: 0;
+  border-right-width: 3rpx;
+  border-top-width: 3rpx;
+  border-top-right-radius: 4rpx;
+}
+
+.scan-ic-c--bl {
+  left: 0;
+  bottom: 0;
+  border-left-width: 3rpx;
+  border-bottom-width: 3rpx;
+  border-bottom-left-radius: 4rpx;
+}
+
+.scan-ic-c--br {
+  right: 0;
+  bottom: 0;
+  border-right-width: 3rpx;
+  border-bottom-width: 3rpx;
+  border-bottom-right-radius: 4rpx;
+}
+
+.scan-ic-line {
+  position: absolute;
+  left: 3rpx;
+  right: 3rpx;
+  top: 50%;
+  height: 3rpx;
+  border-radius: 3rpx;
+  background: currentColor;
+  opacity: 0.9;
+}
+
+.f-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  text-align: right;
+}
+
+/* chips（渠道/状态/标记） */
+.chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 32rpx 24rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.chips-row--last {
+  border-bottom: none;
+}
+
+.chips-label {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  margin-right: 8rpx;
+}
+
+.chip {
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: $zx-font-caption;
+  font-weight: 500;
+  color: $uni-gray-500;
+  background: $uni-gray-50;
+  border: 1rpx solid $uni-gray-100;
+  transition: all 0.15s;
+}
+
+.chip:active {
+  transform: scale(0.94);
+}
+
+.chip--on {
+  background: $uni-color-primary-soft;
+  color: $uni-color-primary;
+  font-weight: 700;
+  border-color: $zx-primary-250;
+}
+
+/* 单位换算（原稿 rt-*） */
+.rt-sub {
+  padding: 16rpx 32rpx 10rpx;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-gray-400;
+  background: $uni-gray-50;
+  border-top: 1rpx solid $uni-gray-100;
+}
+
+.rt-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 18rpx 32rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.rt-row:last-child {
+  border-bottom: none;
+}
+
+.rt-name {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-text-color;
+  flex-shrink: 0;
+  min-width: 52rpx;
+}
+
+/* 双向比值：a 上级 = b 本级（原稿 rt-eq / rt-bu / rt-eqsign） */
+.rt-eq {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  flex-shrink: 0;
+}
+
+.rt-eqsign {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  color: $uni-gray-500;
+  flex-shrink: 0;
+}
+
+.rt-bu {
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+  flex-shrink: 0;
+  max-width: 64rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 比例行内输入（原稿 rt-in） */
+.rt-in {
+  width: 80rpx;
+  flex-shrink: 0;
+  height: 56rpx;
+  border-radius: 12rpx;
+  background: $uni-bg-color-page;
+  border: 1rpx solid $uni-border-color;
+  padding: 0 8rpx;
+  font-size: $zx-font-caption;
+  font-weight: 700;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  color: $uni-text-color;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+/* 只读锁定（原稿 locked）：换算/条码输入禁用置灰 */
+.rt-in:disabled,
+.rt-bc:disabled {
+  color: $uni-gray-400;
+  -webkit-text-fill-color: $uni-gray-400;
+  opacity: 1;
+}
+
+/* 条码框容器（原稿 rt-bcw）+ 内嵌扫码图标（rt-scan） */
+.rt-bcw {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.rt-scan {
+  position: absolute;
+  left: 14rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28rpx;
+  height: 28rpx;
+  color: $uni-gray-400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+.rt-scan:active {
+  color: $uni-color-primary;
+}
+
+/* 辅单位条码输入（原稿 rt-bc：左侧留扫码图标位） */
+.rt-bc {
+  width: 100%;
+  min-width: 0;
+  height: 68rpx;
+  border-radius: 16rpx;
+  background: $uni-gray-50;
+  padding: 0 18rpx 0 56rpx;
+  font-size: $zx-font-caption;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  color: $uni-text-color;
+}
+
+.rt-empty {
+  padding: 36rpx 32rpx;
+  font-size: $zx-font-caption;
+  line-height: 1.7;
+  color: $uni-gray-400;
+  background: $uni-gray-50;
+}
+
+.rt-del {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: $uni-gray-100;
+  color: $uni-gray-500;
+  font-size: $zx-font-subtitle;
+  line-height: 40rpx;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.rt-del:active {
+  background: $zx-badge-danger-bg;
+  color: $zx-badge-danger-strong;
+}
+
+/* 添加辅单位（原稿 add-unit：虚线框按钮） */
+.add-unit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  height: 84rpx;
+  margin: 20rpx 32rpx 28rpx;
+  border: 3rpx dashed $uni-border-color;
+  border-radius: 24rpx;
+  background: $uni-bg-color;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $uni-text-color-secondary;
+}
+
+.add-unit:active {
+  background: $uni-gray-50;
+}
+
+.add-unit-icon {
+  font-size: $zx-font-subtitle;
+  line-height: 1;
+}
+
+.rt-chain {
+  padding: 18rpx 32rpx;
+  font-size: $zx-font-body;
+  color: $uni-gray-400;
+  line-height: 1.6;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  background: $uni-gray-50;
+  border-top: 1rpx solid $uni-gray-100;
+}
+
+/* 价格表格（嵌在价格信息卡片内：不再套第二层圆角卡片，表格宽度跟随卡片自适应） */
+.pt-wrap {
+  padding: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 价格表下方说明（左缘与表格行标题对齐） */
+.pt-note {
+  padding: 18rpx 32rpx 16rpx;
+  font-size: $zx-font-body;
+  color: $uni-gray-400;
+  line-height: 1.6;
+}
+
+.ptable {
+  width: 100%;
+  min-width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.pt-head {
+  border-top: 1rpx solid $uni-gray-100;
+}
+
+.pt-tr {
+  display: flex;
+}
+
+.pt-tr + .pt-tr {
+  border-top: 1rpx solid $uni-gray-100;
+}
+
+.pt-tr:last-child {
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.pt-th,
+.pt-td {
+  flex: 1;
+  min-width: 150rpx;
+  padding: 18rpx 12rpx;
+  text-align: center;
+  font-size: $zx-font-caption;
+  border-left: 1rpx solid $uni-gray-100;
+  box-sizing: border-box;
+}
+
+.pt-th:first-child,
+.pt-td:first-child {
+  border-left: none;
+  flex: 1.2;
+  text-align: left;
+  padding-left: 32rpx;
+  font-weight: 500;
+  color: $uni-gray-500;
+  background: $uni-gray-50;
+}
+
+.pt-head .pt-th {
+  background: $uni-gray-50;
+  font-weight: 600;
+  color: $uni-gray-500;
+}
+
+.pt-utag {
+  display: block;
+  font-size: $zx-font-caption;
+  font-weight: 700;
+  color: $uni-gray-500;
+}
+
+.pt-utag--base {
+  color: $uni-color-primary;
+}
+
+.pt-ubadge {
+  display: block;
+  font-size: $zx-font-micro;
+  font-weight: 600;
+  margin-top: 2rpx;
+  color: $uni-gray-400;
+}
+
+.pt-td {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 600;
+  color: $uni-text-color;
+}
+
+/* 编辑态价格输入（pt-in）：沿用全局输入框中性底色，不使用蓝色输入框 */
+.pt-input {
+  width: 100%;
+  min-width: 0;
+  height: 56rpx;
+  text-align: center;
+  font-size: $zx-font-caption;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 700;
+  color: $uni-text-color;
+  background: $uni-bg-color-page;
+  border-radius: 12rpx;
+  box-sizing: border-box;
+}
+
+.pt-td--ro {
+  color: $uni-gray-400;
+  font-weight: 500;
+}
+
+/* 库存徽标（原稿 pd-badge） */
+.pd-badge {
+  margin-left: auto;
+  font-size: $zx-font-micro;
+  font-weight: 700;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+}
+
+.pd-badge--ok {
+  background: $zx-badge-success-bg;
+  color: $zx-badge-success-strong;
+}
+
+.pd-badge--warn {
+  background: $zx-badge-warning-bg;
+  color: $zx-badge-warning-strong;
+}
+
+.pd-badge--out {
+  background: $zx-badge-danger-bg;
+  color: $zx-badge-danger-strong;
+}
+
+/* 派生数据行（原稿 f-derived） */
+.f-derived {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 32rpx;
+  background: $uni-gray-50;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.f-derived:last-child {
+  border-bottom: none;
+}
+
+.fd-label {
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+}
+
+.fd-value {
+  font-size: $zx-font-body;
+  font-weight: 700;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  color: $uni-text-color;
+}
+
+.fd-value--blue {
+  color: $uni-color-primary;
+}
+
+.fd-value--muted {
+  color: $uni-gray-300;
+}
+
+/* 分组小标题（标签组用） */
+.pd-gtitle--sub {
+  margin-top: 8rpx;
+}
+
+/* 启用追溯码开关（原稿 sw） */
+.sw {
+  position: relative;
+  width: 88rpx;
+  height: 52rpx;
+  border-radius: 999rpx;
+  background: $uni-gray-200;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+
+.sw .sw-knob {
+  position: absolute;
+  top: 4rpx;
+  left: 4rpx;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: $ai-bg-page;
+  box-shadow: 0 2rpx 6rpx $zx-black-180;
+  transition: transform 0.2s;
+}
+
+/* 开关 on 态：原稿为 success 绿 */
+.sw.on {
+  background: $zx-green-600;
+}
+
+.sw.on .sw-knob {
+  transform: translateX(36rpx);
+}
+
+/* 商品标签（原稿 tag-box：标签列表 + 回车添加输入框） */
+.tag-box {
+  padding: 10rpx 32rpx 24rpx;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.tag-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-color-primary;
+  background: $uni-color-primary-soft;
+}
+
+.tag-item .rm {
+  font-size: $zx-font-body;
+  line-height: 1;
+  color: $zx-primary-600;
+}
+
+/* 标签输入（原稿 tag-input：灰底胶囊，回车添加） */
+.tag-input {
+  width: 100%;
+  min-width: 0;
+  height: 68rpx;
+  padding: 0 24rpx;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  background: $uni-gray-50;
+  border-radius: 999rpx;
+  box-sizing: border-box;
+}
+
+.pp-sum-n {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 800;
+  color: $uni-color-primary;
+}
+
+/* 辅单位弹窗（原稿 openUnitPicker） */
+.qa-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: $zx-black-500;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+}
+
+.qa-popup {
+  width: 100%;
+  background: $uni-bg-color;
+  border-radius: 40rpx 40rpx 0 0;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.qa-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 24rpx 32rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+  flex-shrink: 0;
+}
+
+.qa-title {
+  font-size: $zx-font-subtitle;
+  font-weight: 600;
+  color: $uni-text-color;
+}
+
+.qa-close {
+  font-size: $zx-font-display;
+  color: $uni-gray-400;
+  line-height: 1;
+}
+
+.qa-body {
+  padding: 4rpx 0 12rpx;
+}
+
+.qa-field {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 22rpx 40rpx;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.qa-field:last-child {
+  border-bottom: none;
+}
+
+.qa-label {
+  width: 140rpx;
+  font-size: $zx-font-body;
+  color: $uni-gray-500;
+  flex-shrink: 0;
+}
+
+.qa-input {
+  flex: 1;
+  min-width: 0;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  background: transparent;
+  text-align: right;
+}
+
+.qa-actions {
+  display: flex;
+  gap: 20rpx;
+  padding: 28rpx 40rpx calc(28rpx + env(safe-area-inset-bottom));
+  border-top: 1rpx solid $uni-gray-100;
+}
+
+.qa-btn {
+  flex: 1;
+  height: 88rpx;
+  border-radius: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-subtitle;
+  font-weight: 600;
+  background: $uni-color-primary;
+  color: $ai-bg-page;
+  transition: all 0.15s;
+}
+
+.qa-btn:active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+.qa-btn--ghost {
+  background: $uni-gray-50;
+  color: $uni-gray-500;
+  border: 1rpx solid $uni-border-color;
+  font-weight: 500;
+}
+
+/* 分类选择列表（原稿 openPicker('cat')） */
+.qa-list {
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.qa-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28rpx 40rpx;
+  font-size: $zx-font-subtitle;
+  color: $uni-text-color;
+  border-bottom: 1rpx solid $uni-gray-100;
+}
+
+.qa-opt:active {
+  background: $uni-gray-50;
+}
+
+.qa-opt--sel {
+  color: $uni-color-primary;
+  font-weight: 700;
+}
+
+.qa-opt-ck {
+  color: $uni-color-primary;
+  font-size: $zx-font-subtitle;
+  font-weight: 800;
+}
+
+.qa-empty {
+  padding: 48rpx 40rpx;
+  font-size: $zx-font-body;
+  color: $uni-gray-400;
+  text-align: center;
+}
+
+/* 添加辅单位弹层（原稿 openUnitPicker：搜索 + 单位库 chips + 自定义） */
+.qa-tip {
+  font-size: $zx-font-body;
+  color: $uni-gray-400;
+  padding: 20rpx 40rpx 0;
+  line-height: 1.5;
+}
+
+.ul-search {
+  padding: 20rpx 40rpx 0;
+}
+
+.ul-input {
+  width: 100%;
+  height: 84rpx;
+  border-radius: 16rpx;
+  background: $uni-gray-50;
+  border: 1rpx solid $uni-border-color;
+  padding: 0 24rpx;
+  font-size: $zx-font-body;
+  color: $uni-text-color;
+  box-sizing: border-box;
+}
+
+.ul-input--row {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.md-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  padding: 20rpx 40rpx 8rpx;
+}
+
+.ul-chip {
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: $zx-font-caption;
+  font-weight: 500;
+  color: $uni-text-color-secondary;
+  background: $uni-gray-50;
+  border: 1rpx solid $uni-gray-100;
+}
+
+.ul-chip:active {
+  transform: scale(0.94);
+}
+
+/* 已被本商品使用的单位：置灰划线不可选（原稿 .chip.used） */
+.ul-chip--used {
+  opacity: 0.4;
+  text-decoration: line-through;
+  pointer-events: none;
+}
+
+.ul-empty {
+  padding: 32rpx 20rpx;
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  line-height: 1.7;
+  width: 100%;
+}
+
+.md-sep {
+  height: 12rpx;
+  background: $uni-gray-50;
+  border-top: 1rpx solid $uni-gray-100;
+  border-bottom: 1rpx solid $uni-gray-100;
+  margin-top: 16rpx;
+}
+
+.md-subt {
+  font-size: $zx-font-caption;
+  color: $uni-text-color-secondary;
+  font-weight: 600;
+  padding: 20rpx 40rpx 16rpx;
+}
+
+.md-row {
+  display: flex;
+  gap: 16rpx;
+  align-items: center;
+  padding: 0 40rpx 24rpx;
+}
+
+.md-add-btn {
+  flex-shrink: 0;
+  height: 84rpx;
+  padding: 0 40rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  color: $ai-bg-page;
+  background: $uni-color-primary;
+  border-radius: 16rpx;
+}
+
+.md-add-btn:active {
+  opacity: 0.85;
+}
+
+/* 扫码面板（原稿 openScanner：取景框 + 扫描线动画） */
+.sc-cam {
+  position: relative;
+  height: 504rpx;
+  background: $zx-nearblack;
+  overflow: hidden;
+}
+
+.sc-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sc-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 432rpx;
+  height: 236rpx;
+  border: 3rpx solid $zx-white-850;
+  border-radius: 20rpx;
+  overflow: hidden;
+}
+
+.sc-c {
+  position: absolute;
+  width: 32rpx;
+  height: 32rpx;
+  border: 4rpx solid $uni-color-primary;
+  animation: zxCornerBreath 1.5s var(--zx-ease-inout, ease-in-out) infinite;
+}
+
+.sc-c--tl {
+  left: -3rpx;
+  top: -3rpx;
+  border-right: none;
+  border-bottom: none;
+  border-radius: 16rpx 0 0 0;
+}
+
+.sc-c--tr {
+  right: -3rpx;
+  top: -3rpx;
+  border-left: none;
+  border-bottom: none;
+  border-radius: 0 16rpx 0 0;
+}
+
+.sc-c--bl {
+  left: -3rpx;
+  bottom: -3rpx;
+  border-right: none;
+  border-top: none;
+  border-radius: 0 0 0 16rpx;
+}
+
+.sc-c--br {
+  right: -3rpx;
+  bottom: -3rpx;
+  border-left: none;
+  border-top: none;
+  border-radius: 0 0 16rpx 0;
+}
+
+.sc-line {
+  position: absolute;
+  left: 12rpx;
+  right: 12rpx;
+  height: 4rpx;
+  border-radius: 4rpx;
+  background: $uni-color-primary;
+  box-shadow: 0 0 16rpx $uni-color-primary;
+  --zx-scan-from: 12rpx;
+  --zx-scan-to: 212rpx;
+  animation: zxScanLine 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.sc-tip {
+  text-align: center;
+  font-size: $zx-font-caption;
+  color: $uni-gray-400;
+  padding: 26rpx 32rpx 6rpx;
+  line-height: 1.6;
+}
+
+.sc-tip-b {
+  color: $uni-text-color-secondary;
+  font-weight: 600;
+}
+
+/* 底栏（原稿 pp-bar：内容状态 + 取消/修改保存；fixed 固定不随页面滚动） */
+.pp-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  margin: 0 24rpx calc(24rpx + env(safe-area-inset-bottom));
+  background: transparent;
+  box-shadow: none;
+}
+
+.pp-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: 32rpx;
+  background: $uni-bg-color;
+  border-radius: 32rpx;
+  padding: 24rpx 28rpx;
+  box-shadow: 0 8rpx 32rpx $zx-black-90;
+}
+
+.pp-sum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding-left: 4rpx;
+}
+
+.pp-sum-l {
+  font-size: $zx-font-caption;
+  color: $uni-gray-500;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-sum-amt {
+  font-size: $zx-font-title;
+  font-weight: 800;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  color: $uni-color-primary;
+  letter-spacing: -0.6rpx;
+  line-height: 1.2;
+}
+
+.pp-sum-amt--zero {
+  color: $uni-gray-300;
+}
+
+.pp-acts {
+  display: flex;
+  gap: 20rpx;
+  flex-shrink: 0;
+}
+
+.pp-btn {
+  height: 84rpx;
+  padding: 0 40rpx;
+  min-width: 150rpx;
+  border-radius: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: $zx-font-body;
+  font-weight: 600;
+  letter-spacing: 0.6rpx;
+  background: $uni-color-primary;
+  color: $ai-bg-page;
+  box-shadow: 0 8rpx 24rpx $zx-primary-250;
+}
+
+.pp-btn:active {
+  transform: scale(0.96);
+  opacity: 0.85;
+}
+
+.pp-btn--ghost {
+  background: $uni-gray-50;
+  color: $uni-gray-500;
+  box-shadow: none;
+  border: 1rpx solid $uni-border-color;
+}
+
+/* 编辑中无改动：保存置灰不可点（原稿 .pp-btn.dis） */
+.pp-btn--dis {
+  background: $uni-gray-300;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.safe-bottom {
+  height: env(safe-area-inset-bottom);
+}

@@ -46,7 +46,10 @@ describe('真机 UI 修复回归门', () => {
   })
 
   it('商品单位换算输入框使用全局中性输入风格，并在聚焦时归零', () => {
-    const page = read('../src/pages/products/product-detail.vue')
+    const page =
+      read('../src/pages/products/product-detail.vue') +
+      read('../src/pages/products/components/ZxProductArchiveDetail.vue') +
+      read('../src/pages/products/components/product-detail.scss')
     expect(page).toContain('@focus="onSubRatioFocus(i, \'a\')"')
     expect(page).toContain('@focus="onSubRatioFocus(i, \'b\')"')
     expect(page).toContain('function onSubRatioFocus')

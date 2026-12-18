@@ -137,7 +137,10 @@ const SRC_PRICE_REVIEW = codeOf(readSrc('pages-sub/product/price-review/price-re
 const SRC_TRANSFER = codeOf(readSrc('pages-sub/finance/transfer/create.vue'))
 const SRC_LOSS = codeOf(readSrc('pages-sub/finance/loss-gain/create-loss.vue'))
 const SRC_GAIN = codeOf(readSrc('pages-sub/finance/loss-gain/create-gain.vue'))
-const SRC_DETAIL = codeOf(readSrc('pages/products/product-detail.vue'))
+const SRC_DETAIL =
+  codeOf(readSrc('pages/products/product-detail.vue')) +
+  codeOf(readSrc('pages/products/components/ZxProductArchiveDetail.vue')) +
+  codeOf(readSrc('offline/sync/product-outbox.ts'))
 
 /** 反测 AT1 的注入靶：列表映射里"SKU 行主键从哪来"的那一行 */
 const SKU_ID_SOURCE_LINE = 'const skuId = toNumericId(r.skuId)'

@@ -28,6 +28,7 @@ const emit = defineEmits<{ (e: 'retry'): void }>()
 
 const STATE_LABELS: Record<string, string> = {
     draft: '草稿',
+    preview: '在线预览',
     editing: '编辑中',
     validating: '校验中',
     ready: '待提交',

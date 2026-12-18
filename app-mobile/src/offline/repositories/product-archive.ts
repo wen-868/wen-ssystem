@@ -18,6 +18,7 @@ import {
 } from '../../zxform/templates/product-archive'
 
 export interface ProductDeltaUnit {
+    id?: number
     unitName?: string
     name?: string
     ratio?: number
@@ -37,6 +38,7 @@ export interface ProductDeltaInventory {
     storeId?: number
     stockType?: string
     physicalQty?: number
+    lockedQty?: number
     availableQty?: number
     updatedAt?: string
 }
@@ -49,6 +51,7 @@ export interface ProductDeltaData {
     barcode?: string | null
     boxBarcode?: string | null
     skuName?: string
+    spuCode?: string | null
     volume?: string | null
     packaging?: string | null
     baseUnit?: string
@@ -57,9 +60,12 @@ export interface ProductDeltaData {
     temperature?: string
     traceEnabled?: number
     status?: number
+    spuStatus?: string | null
+    spuEnabled?: number | null
     spuName?: string
     categoryId?: number
     categoryName?: string | null
+    brandId?: number | null
     brandName?: string | null
     origin?: string | null
     specs?: string | null
@@ -73,6 +79,8 @@ export interface ProductDeltaData {
     availableQty?: number
     warningThreshold?: number
     updatedAt?: string
+    /** SPU 主单位（权威字段，可为任意单位；缺省时明确标记降级来源） */
+    spuUnit?: string | null
     /** A2 契约：完整单位链（unitName/ratio/baseFactor/isBase/barcode/价格档/排序/状态） */
     units?: ProductDeltaUnit[]
     /** A2 契约：库存快照（每门店一条；storeId 过滤时为该门店） */
@@ -153,7 +161,8 @@ export function productArchiveValuesFromDelta(data: ProductDeltaData, page: Pick
     const baseUnit = strOrNull(data.baseUnit) || ''
     const boxUnit = strOrNull(data.boxUnit) || ''
     const boxRatio = Number(data.boxRatio ?? 1) || 1
-    let units: Array<FormUnitInput & { barcode?: string | null; priceTiers?: Record<string, number | null> }>
+    let units: Array<FormUnitInput & { barcode?: string | null; priceTiers?: Record<string, number | null>; id?: number }>
+    let mainUnitSource: 'spuUnit' | 'baseUnit-fallback' | 'legacy-unit-fallback'
     if (Array.isArray(data.units) && data.units.length > 0) {
         units = data.units.map((unit) => {
             const name = String(unit.unitName ?? unit.name ?? '').trim()
@@ -161,7 +170,7 @@ export function productArchiveValuesFromDelta(data: ProductDeltaData, page: Pick
                 name,
                 baseFactor: Number(unit.ratio ?? unit.baseFactor ?? 1) || 1,
                 isBase: Boolean(unit.isBase),
-                isMain: Boolean(unit.isMain) || name === boxUnit,
+                isMain: false,
                 barcode: unit.barcode ?? null,
                 priceTiers: {
                     retail: numOrNull(unit.retailPrice),
@@ -171,36 +180,71 @@ export function productArchiveValuesFromDelta(data: ProductDeltaData, page: Pick
                 },
                 sortNo: unit.sortNo,
                 status: unit.status,
+                id: unit.id,
             } as never
         })
+        const declaredMain = strOrNull(data.spuUnit)
+        if (declaredMain && units.some((unit) => unit.name === declaredMain)) {
+            mainUnitSource = 'spuUnit'
+        } else {
+            mainUnitSource = 'baseUnit-fallback'
+        }
     } else {
         units = []
         if (baseUnit) units.push({ name: baseUnit, baseFactor: 1, isBase: true, isMain: !boxUnit })
-        if (boxUnit && boxRatio > 1) units.push({ name: boxUnit, baseFactor: boxRatio, isBase: false, isMain: true })
+        if (boxUnit && boxRatio > 1) units.push({ name: boxUnit, baseFactor: boxRatio, isBase: false, isMain: false })
+        mainUnitSource = 'legacy-unit-fallback'
     }
     if (units.length > 0 && !units.some((unit) => unit.isBase)) units[0].isBase = true
-    if (units.length > 0 && !units.some((unit) => unit.isMain)) {
-        const longest = [...units].sort((a, b) => Number(b.baseFactor) - Number(a.baseFactor))[0]
-        longest.isMain = true
-    }
-    const mainUnit = units.find((unit) => unit.isMain)?.name || units[units.length - 1]?.name || baseUnit
+    // 主单位只认商品/SKU 的真实主单位配置（spuUnit），缺失时才明确降级到 baseUnit；
+    // 绝不按单位数组位置/大小推断主单位。
+    const declaredMain = strOrNull(data.spuUnit)
+    const mainUnit =
+        (declaredMain && units.some((unit) => unit.name === declaredMain) ? declaredMain : '') ||
+        (baseUnit && units.some((unit) => unit.name === baseUnit) ? baseUnit : '') ||
+        units[0]?.name ||
+        ''
+    for (const unit of units) unit.isMain = unit.name === mainUnit
     const boxUnitRecord = units.find((unit) => unit.name === boxUnit)
     const boxBarcode = strOrNull(data.boxBarcode) || strOrNull(boxUnitRecord?.barcode) || ''
+    const skuStatus = Number(data.status ?? 1)
+    const spuStatus = strOrNull(data.spuStatus) || (skuStatus === 0 ? 'OFF_SALE' : 'ON_SALE')
+    const spuEnabled =
+        data.spuEnabled === undefined || data.spuEnabled === null
+            ? spuStatus === 'ON_SALE'
+            : Number(data.spuEnabled) !== 0
+    const inventory = inventoryRowsOf(data, page)
+    const availableQty =
+        data.availableQty !== undefined && data.availableQty !== null
+            ? Number(data.availableQty)
+            : inventory.reduce((sum, inv) => sum + Number(inv.availableQty ?? 0), 0)
     return {
         spuId: Number(data.spuId ?? 0),
         skuId: Number(data.skuId ?? 0),
+        spuCode: strOrNull(data.spuCode) || '',
         spuName: String(data.spuName ?? ''),
         skuName: String(data.skuName ?? ''),
         skuCode: String(data.skuCode ?? ''),
         categoryId: Number(data.categoryId ?? 0),
         categoryName: strOrNull(data.categoryName) || '',
+        brandId: numOrNull(data.brandId),
         brandName: strOrNull(data.brandName) || '',
         origin: strOrNull(data.origin) || '',
         specs: strOrNull(data.specs) || '',
         alcoholContent: strOrNull(data.alcoholContent) || '',
         mainImage: strOrNull(data.mainImage) || '',
-        status: Number(data.status ?? 1),
+        status: spuStatus,
+        skuStatus,
+        spuStatus,
+        enabled: spuEnabled,
+        shelfLifeOn: true,
+        batchOn: false,
+        isNew: false,
+        isRecommend: false,
+        saleChannels: [],
+        marketingTags: [],
         traceEnabled: Number(data.traceEnabled ?? 0) === 1,
+        createdAt: '',
         updatedAt: String(data.updatedAt ?? ''),
         barcode: strOrNull(data.barcode) || '',
         boxBarcode,
@@ -215,10 +259,11 @@ export function productArchiveValuesFromDelta(data: ProductDeltaData, page: Pick
         costPrice: Number(data.costPrice ?? 0),
         miniappPrice: Number(data.miniappPrice ?? 0),
         storePrice: Number(data.storePrice ?? 0),
-        availableQty: Number(data.availableQty ?? 0),
+        availableQty,
         warningThreshold: Number(data.warningThreshold ?? 0),
         units,
         mainUnit,
+        mainUnitSource,
         priceTiers: {
             retail: numOrNull(data.retailPrice),
             wholesale: numOrNull(data.wholesalePrice),
@@ -227,17 +272,18 @@ export function productArchiveValuesFromDelta(data: ProductDeltaData, page: Pick
             store: numOrNull(data.storePrice),
         },
         inventoryScope: page.inventoryScope ?? null,
-        inventory: Array.isArray(data.inventory) ? data.inventory : [],
+        inventory,
     }
 }
 
 function inventoryRowsOf(data: ProductDeltaData, page: Pick<ProductDeltaPage, 'inventoryScope' | 'storeId'>): ProductDeltaInventory[] {
-    if (Array.isArray(data.inventory) && data.inventory.length > 0) return data.inventory
+    if (Array.isArray(data.inventory)) return data.inventory
     return [
         {
             storeId: page.storeId ?? 0,
-            stockType: 'OFFLINE',
+            stockType: 'OFFLINE_FALLBACK',
             physicalQty: Number(data.availableQty ?? 0),
+            lockedQty: 0,
             availableQty: Number(data.availableQty ?? 0),
             updatedAt: data.updatedAt,
         },
@@ -270,7 +316,7 @@ async function writeNormalizedProduct(
             String(values.brandName ?? ''),
             String(values.origin ?? ''),
             String(values.specs ?? ''),
-            Number(values.status ?? 1),
+            String(values.spuStatus ?? values.status ?? 'ON_SALE') === 'ON_SALE' ? 1 : 0,
             String(values.updatedAt ?? now),
             String(values.mainImage ?? ''),
             String(values.specs ?? ''),
@@ -280,14 +326,15 @@ async function writeNormalizedProduct(
     await tx.execute(
         `INSERT INTO zx_product_sku
             (tenant_id, sku_id, spu_id, sku_name, barcode, box_barcode, price, status, updated_at, sku_code, volume, packaging,
-             base_unit, box_unit, box_ratio, temperature, trace_enabled, price_tiers_json, warning_threshold)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             base_unit, box_unit, box_ratio, temperature, trace_enabled, price_tiers_json, warning_threshold, main_unit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tenant_id, sku_id) DO UPDATE SET
             spu_id = excluded.spu_id, sku_name = excluded.sku_name, barcode = excluded.barcode, box_barcode = excluded.box_barcode,
             price = excluded.price, status = excluded.status, updated_at = excluded.updated_at, sku_code = excluded.sku_code,
             volume = excluded.volume, packaging = excluded.packaging, base_unit = excluded.base_unit, box_unit = excluded.box_unit,
             box_ratio = excluded.box_ratio, temperature = excluded.temperature, trace_enabled = excluded.trace_enabled,
-            price_tiers_json = excluded.price_tiers_json, warning_threshold = excluded.warning_threshold`,
+            price_tiers_json = excluded.price_tiers_json, warning_threshold = excluded.warning_threshold,
+            main_unit = excluded.main_unit`,
         [
             tenantId,
             skuId,
@@ -296,7 +343,7 @@ async function writeNormalizedProduct(
             strOrNull(values.barcode),
             strOrNull(values.boxBarcode),
             Number(values.retailPrice ?? 0),
-            Number(values.status ?? 1),
+            Number(values.skuStatus ?? (values.status === 'ON_SALE' || Number(values.status) === 1 ? 1 : 0)),
             String(values.updatedAt ?? now),
             String(values.skuCode ?? ''),
             String(values.volume ?? ''),
@@ -308,6 +355,7 @@ async function writeNormalizedProduct(
             values.traceEnabled ? 1 : 0,
             JSON.stringify(values.priceTiers ?? null),
             Number(values.warningThreshold ?? 0),
+            String(values.mainUnit ?? ''),
         ],
     )
     await tx.execute('DELETE FROM zx_product_sku_unit WHERE tenant_id = ? AND sku_id = ?', [tenantId, skuId])
@@ -334,16 +382,18 @@ async function writeNormalizedProduct(
     }
     for (const inv of inventoryRowsOf(data, page)) {
         await tx.execute(
-            `INSERT INTO zx_inventory_snapshot (tenant_id, store_id, sku_id, stock_type, physical_qty, available_qty, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO zx_inventory_snapshot (tenant_id, store_id, sku_id, stock_type, physical_qty, locked_qty, available_qty, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(tenant_id, store_id, sku_id, stock_type) DO UPDATE SET
-                physical_qty = excluded.physical_qty, available_qty = excluded.available_qty, updated_at = excluded.updated_at`,
+                physical_qty = excluded.physical_qty, locked_qty = excluded.locked_qty,
+                available_qty = excluded.available_qty, updated_at = excluded.updated_at`,
             [
                 tenantId,
                 Number(inv.storeId ?? 0),
                 skuId,
                 String(inv.stockType ?? 'OFFLINE'),
                 Number(inv.physicalQty ?? inv.availableQty ?? 0),
+                Number(inv.lockedQty ?? 0),
                 Number(inv.availableQty ?? 0),
                 String(inv.updatedAt ?? values.updatedAt ?? now),
             ],
@@ -620,7 +670,7 @@ export async function saveProductArchiveLocalEdit(
         specs: String(nextValues.specs ?? ''),
         alcoholContent: String(nextValues.alcoholContent ?? ''),
         mainImage: String(nextValues.mainImage ?? ''),
-        status: Number(nextValues.status ?? 1),
+        status: Number(nextValues.skuStatus ?? (nextValues.status === 'ON_SALE' || Number(nextValues.status) === 1 ? 1 : 0)),
         traceEnabled: nextValues.traceEnabled ? 1 : 0,
         updatedAt: String(nextValues.updatedAt ?? ''),
         barcode: strOrNull(nextValues.barcode),
@@ -638,7 +688,9 @@ export async function saveProductArchiveLocalEdit(
         availableQty: Number(nextValues.availableQty ?? 0),
         warningThreshold: Number(nextValues.warningThreshold ?? 0),
         units: Array.isArray(nextValues.units) ? (nextValues.units as ProductDeltaUnit[]) : [],
-        inventory: [],
+        inventory: Array.isArray(existing.values.inventory)
+            ? (existing.values.inventory as ProductDeltaInventory[])
+            : [],
     }
     await db.transaction(async (tx) => {
         await writeNormalizedProduct(tx, tenant, nextValues, deltaForNormalized, { storeId: meta.storeId ?? null, inventoryScope: meta.inventoryScope ?? undefined })
@@ -647,7 +699,10 @@ export async function saveProductArchiveLocalEdit(
     return { ok: true, record: saved }
 }
 
-/** 供页面缓存服务端商品列表/详情（走同一 product.archive 记录结构） */
+/**
+ * 供详情页缓存服务端商品详情（archiveValuesFromDetail 产出的完整 A2 形状），
+ * 走同一 product.archive 记录结构；已有本地脏编辑时绝不覆盖。
+ */
 export async function cacheProductArchiveValues(
     db: LocalDatabase,
     tenantId: string,
@@ -658,10 +713,13 @@ export async function cacheProductArchiveValues(
     if (!Number.isInteger(skuId) || skuId <= 0) return
     const localId = productLocalId(skuId)
     const existing = await getFormRecord(db, tenant, PRODUCT_ARCHIVE_FORM_KEY, localId)
+    if (existing && (existing.values?._sync as ProductArchiveSyncMeta | undefined)?.localDirty) {
+        return
+    }
     const normalized = { ...values }
     if (!normalized._sync) {
         normalized._sync = {
-            action: 'PAGE_CACHE',
+            action: 'DETAIL_CACHE',
             serverUpdatedAt: String(values.updatedAt ?? ''),
             localUpdatedAt: nowIso(),
             localDirty: false,
@@ -682,7 +740,7 @@ export async function cacheProductArchiveValues(
         origin: String(values.origin ?? ''),
         specs: String(values.specs ?? ''),
         mainImage: String(values.mainImage ?? values.image ?? ''),
-        status: Number(values.status ?? 1),
+        status: Number(values.skuStatus ?? (values.status === 'ON_SALE' || Number(values.status) === 1 ? 1 : 0)),
         traceEnabled: values.traceEnabled ? 1 : 0,
         updatedAt: String(values.updatedAt ?? ''),
         barcode: strOrNull(values.barcode),
@@ -697,9 +755,13 @@ export async function cacheProductArchiveValues(
         availableQty: Number(values.availableQty ?? values.stock ?? 0),
         warningThreshold: Number(values.warningThreshold ?? 0),
         units: Array.isArray(values.units) ? (values.units as ProductDeltaUnit[]) : [],
+        inventory: Array.isArray(values.inventory) ? (values.inventory as ProductDeltaInventory[]) : [],
     }
     await db.transaction(async (tx) => {
-        await writeNormalizedProduct(tx, tenant, normalized, delta, { storeId: 0, inventoryScope: 'ALL_STORES' })
+        await writeNormalizedProduct(tx, tenant, normalized, delta, {
+            storeId: (values._sync as ProductArchiveSyncMeta | undefined)?.storeId ?? null,
+            inventoryScope: (values._sync as ProductArchiveSyncMeta | undefined)?.inventoryScope ?? 'ALL_STORES',
+        })
         await saveFormRecord(tx, {
             localId,
             tenantId: tenant,
@@ -712,6 +774,42 @@ export async function cacheProductArchiveValues(
             updatedAt: nowIso(),
         })
     })
+}
+
+/**
+ * 服务端确认同步成功后更新本地记录：清除 localDirty/conflict、写回服务端更新时间。
+ * 只有真实上游成功（outbox done）才调用，不在本地编辑时伪造成已同步。
+ */
+export async function markProductArchiveSynced(
+    db: LocalDatabase,
+    tenantId: string,
+    localId: string,
+    serverUpdatedAt: string,
+): Promise<ProductArchiveRecord | null> {
+    const tenant = assertTenantId(tenantId)
+    const existing = toArchiveRecord(await getFormRecord(db, tenant, PRODUCT_ARCHIVE_FORM_KEY, localId))
+    if (!existing) return null
+    const meta = existing.values?._sync ?? {}
+    const nextValues: Record<string, unknown> = {
+        ...existing.values,
+        updatedAt: serverUpdatedAt || existing.values.updatedAt || '',
+        _sync: {
+            ...meta,
+            localDirty: false,
+            conflict: null,
+            serverUpdatedAt: serverUpdatedAt || meta.serverUpdatedAt || '',
+            localUpdatedAt: nowIso(),
+        } satisfies ProductArchiveSyncMeta,
+    }
+    const saved: ProductArchiveRecord = {
+        ...existing,
+        status: 'synced',
+        serverNo: serverUpdatedAt || existing.serverNo,
+        values: nextValues,
+        updatedAt: nowIso(),
+    }
+    await saveFormRecord(db, saved)
+    return saved
 }
 
 /** 读取某 SKU 本地库存合计（门店聚合） */

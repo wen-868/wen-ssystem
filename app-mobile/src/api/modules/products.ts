@@ -1,4 +1,4 @@
-﻿import { get, post, put, del, buildSecureHeaders } from '../request'
+import { get, post, put, del, buildSecureHeaders } from '../request'
 import { normalizeBaseFactor } from '@zhixiang/calc'
 import { API_BASE_H5, API_BASE_NATIVE } from '../../config/env'
 
@@ -223,10 +223,15 @@ export interface ProductDetail {
   skus: Array<{
     id: number
     skuCode: string
+    skuName?: string
     barcode?: string
+    boxBarcode?: string
     baseUnit: string
     boxUnit?: string
     boxRatio?: number
+    volume?: string | null
+    packaging?: string | null
+    temperature?: string | null
     traceEnabled?: number
     warningThreshold?: number
     costPrice: string
@@ -320,6 +325,20 @@ export interface ProductInfo {
   /** 追溯码开关（开单需录入/扫描追溯码） */
   traceEnabled?: number
   allowOnlineSale?: number
+  /** 商品档案完整字段（来自 product.archive 记录 / A2 增量） */
+  skuCode?: string
+  boxBarcode?: string
+  volume?: string
+  packaging?: string
+  temperature?: string
+  updatedAt?: string
+  mainUnit?: string
+  units?: Array<Record<string, unknown>>
+  inventory?: Array<Record<string, unknown>>
+  isNew?: boolean
+  isRecommend?: boolean
+  saleChannels?: string[]
+  marketingTags?: string[]
 }
 
 export interface ProductListParams {

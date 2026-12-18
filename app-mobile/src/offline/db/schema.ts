@@ -235,9 +235,11 @@ export const SCHEMA_V2_STATEMENTS: readonly string[] = [
     'ALTER TABLE zx_product_sku ADD COLUMN trace_enabled INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE zx_product_sku ADD COLUMN price_tiers_json TEXT',
     'ALTER TABLE zx_product_sku ADD COLUMN warning_threshold REAL',
+    'ALTER TABLE zx_product_sku ADD COLUMN main_unit TEXT',
     'ALTER TABLE zx_product_sku_unit ADD COLUMN price_tiers_json TEXT',
     'ALTER TABLE zx_product_sku_unit ADD COLUMN sort_no INTEGER',
     'ALTER TABLE zx_product_sku_unit ADD COLUMN status INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE zx_inventory_snapshot ADD COLUMN locked_qty REAL NOT NULL DEFAULT 0',
     'CREATE INDEX IF NOT EXISTS idx_zx_product_sku_box_barcode ON zx_product_sku (tenant_id, box_barcode)',
     'CREATE INDEX IF NOT EXISTS idx_zx_product_sku_unit_barcode ON zx_product_sku_unit (tenant_id, unit_barcode)',
 ]

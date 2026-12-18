@@ -26,10 +26,13 @@ import {
     PRODUCT_SYNC_CURSOR_KEY,
     ProductSyncError,
 } from '../src/offline/index'
+import { fetchProductArchivePreview, syncProductsFromServer } from '../src/offline/index'
 import type { ProductDeltaData, ProductDeltaPage } from '../src/offline/index'
 import { FormModel } from '../src/zxform/core/index'
 import { PRODUCT_ARCHIVE_DEFINITION, PRODUCT_ARCHIVE_FORM_KEY } from '../src/zxform/templates/product-archive'
 import { computeVirtualWindow } from '../src/zxform/renderer/virtual-list'
+import { archiveValuesFromDetail, archiveValuesToProductInfo, createEmptyArchiveValues, diffArchiveValues } from '../src/pages/products/product-archive-mapping'
+import type { ProductDetail } from '../src/api/modules/products'
 
 const APP_MOBILE_DIR = fileURLToPath(new URL('..', import.meta.url))
 const TENANT = 'tenant-product'
@@ -39,6 +42,7 @@ function makeDelta(overrides: Partial<ProductDeltaData> = {}): ProductDeltaData 
         skuId: 101,
         spuId: 11,
         skuCode: 'SKU-101',
+        spuCode: 'SPU-011',
         barcode: '6900000000017',
         skuName: '规格A',
         volume: '500ml',
@@ -46,6 +50,9 @@ function makeDelta(overrides: Partial<ProductDeltaData> = {}): ProductDeltaData 
         baseUnit: '支',
         boxUnit: '提',
         boxRatio: 100,
+        spuUnit: '提',
+        spuStatus: 'ON_SALE',
+        spuEnabled: 1,
         temperature: 'NORMAL',
         traceEnabled: 1,
         status: 1,
@@ -109,7 +116,8 @@ describe('product.archive 单模板：一份 FormDefinition 承载 N 条商品�
             'spuId', 'skuId', 'spuName', 'skuName', 'skuCode', 'categoryId', 'categoryName', 'brandName', 'origin', 'specs',
             'alcoholContent', 'mainImage', 'status', 'traceEnabled', 'updatedAt', 'barcode', 'boxBarcode', 'baseUnit', 'boxUnit',
             'boxRatio', 'volume', 'packaging', 'temperature', 'retailPrice', 'wholesalePrice', 'costPrice', 'miniappPrice',
-            'storePrice', 'availableQty', 'warningThreshold', 'units', 'mainUnit',
+            'storePrice', 'availableQty', 'warningThreshold', 'units', 'mainUnit', 'spuCode', 'skuStatus', 'enabled',
+            'shelfLifeOn', 'batchOn', 'isNew', 'isRecommend', 'createdAt', 'saleChannels', 'marketingTags',
         ]) {
             expect(keys, `缺少模板字段 ${key}`).toContain(key)
         }
@@ -126,7 +134,7 @@ describe('product.archive 单模板：一份 FormDefinition 承载 N 条商品�
         expect(modelB.definition).toBe(PRODUCT_ARCHIVE_DEFINITION)
         modelA.setValue('spuName', '只改A')
         expect(modelB.getValue('spuName')).toBe('商品B')
-        expect(PRODUCT_ARCHIVE_DEFINITION.sections.length).toBe(5)
+        expect(PRODUCT_ARCHIVE_DEFINITION.sections.length).toBe(6)
     })
 
     it('1 万条商品记录不一次性生成全部结构：单模板 + 虚拟窗口只渲染少量行', () => {
@@ -157,23 +165,26 @@ describe('商品离线数据层：增量写入 / 完整字段 / 单位链 / 库�
         expect(v).toMatchObject({
             spuId: 11, skuId: 101, spuName: '测试商品', skuName: '规格A', skuCode: 'SKU-101', categoryId: 3,
             categoryName: '白酒', brandName: '测试品牌', origin: '贵州', specs: '500ml*6', alcoholContent: '52%vol',
-            mainImage: 'https://img.example/main.png', status: 1, traceEnabled: true, updatedAt: '2026-12-19T00:00:00.000Z',
+            mainImage: 'https://img.example/main.png', status: 'ON_SALE', skuStatus: 1, spuStatus: 'ON_SALE',
+            enabled: true, traceEnabled: true, updatedAt: '2026-12-19T00:00:00.000Z',
             barcode: '6900000000017', boxBarcode: 'U003', baseUnit: '支', boxUnit: '提', boxRatio: 100, volume: '500ml',
             packaging: '盒装', temperature: 'NORMAL', retailPrice: 199, wholesalePrice: 180, costPrice: 120,
             miniappPrice: 195, storePrice: 190, availableQty: 30, warningThreshold: 5, mainUnit: '提',
+            mainUnitSource: 'spuUnit',
         })
         const units = v.units as Array<Record<string, unknown>>
         expect(units.map((u) => u.name)).toEqual(['支', '盒', '提'])
         expect(units.map((u) => u.barcode)).toEqual(['U001', 'U002', 'U003'])
         expect(units[0].isBase).toBe(true)
         expect(units[2].isMain).toBe(true)
+        expect(units[1].isMain).toBe(false)
         expect(units[2].priceTiers).toMatchObject({ retail: 199, wholesale: 180, store: 190, miniapp: 195 })
         expect(record!.status).toBe('synced')
         // 归一化表：SPU/SKU/单位链/库存
         const spu = await db.query<any>('SELECT * FROM zx_product_spu WHERE tenant_id = ? AND spu_id = 11', [TENANT])
         expect(spu[0]).toMatchObject({ name: '测试商品', brand: '测试品牌', origin: '贵州', main_image: 'https://img.example/main.png', specs: '500ml*6', alcohol_content: '52%vol' })
         const sku = await db.query<any>('SELECT * FROM zx_product_sku WHERE tenant_id = ? AND sku_id = 101', [TENANT])
-        expect(sku[0]).toMatchObject({ sku_code: 'SKU-101', barcode: '6900000000017', box_barcode: 'U003', base_unit: '支', box_unit: '提', box_ratio: 100, trace_enabled: 1, warning_threshold: 5 })
+        expect(sku[0]).toMatchObject({ sku_code: 'SKU-101', barcode: '6900000000017', box_barcode: 'U003', base_unit: '支', box_unit: '提', box_ratio: 100, trace_enabled: 1, warning_threshold: 5, main_unit: '提' })
         expect(JSON.parse(sku[0].price_tiers_json)).toMatchObject({ retail: 199, wholesale: 180, cost: 120, miniapp: 195, store: 190 })
         const unitRows = await db.query<any>('SELECT * FROM zx_product_sku_unit WHERE tenant_id = ? AND sku_id = 101 ORDER BY sort_no ASC', [TENANT])
         expect(unitRows).toHaveLength(3)
@@ -187,14 +198,40 @@ describe('商品离线数据层：增量写入 / 完整字段 / 单位链 / 库�
         expect(await getProductArchiveAvailableQty(db, TENANT, 101)).toBe(38)
     })
 
-    it('字段兼容回退：增量未带 units/inventory 时按 baseUnit/boxUnit/boxRatio 与 availableQty 归一', () => {
-        const values = productArchiveValuesFromDelta(makeDelta({ units: undefined, inventory: undefined, skuId: 201, boxUnit: '箱', boxRatio: 24, baseUnit: '瓶' }))
+    it('字段兼容回退：增量未带 units/inventory 时按 baseUnit/boxUnit/boxRatio 归一，并明确标记降级来源', () => {
+        const values = productArchiveValuesFromDelta(makeDelta({ units: undefined, inventory: undefined, spuUnit: undefined, skuId: 201, boxUnit: '箱', boxRatio: 24, baseUnit: '瓶' }))
         const units = values.units as Array<Record<string, unknown>>
         expect(units.map((u) => [u.name, u.baseFactor, u.isBase, u.isMain])).toEqual([
-            ['瓶', 1, true, false],
-            ['箱', 24, false, true],
+            ['瓶', 1, true, true],
+            ['箱', 24, false, false],
         ])
-        expect(values.mainUnit).toBe('箱')
+        expect(values.mainUnit).toBe('瓶')
+        expect(values.mainUnitSource).toBe('legacy-unit-fallback')
+    })
+
+    it('R3 主单位读取真实 spuUnit 配置：主单位可为中间单位，不按数组位置/大小推断', () => {
+        const mid = productArchiveValuesFromDelta(makeDelta({ spuUnit: '盒', baseUnit: '支', boxUnit: '提' }))
+        expect(mid.mainUnit).toBe('盒')
+        expect(mid.mainUnitSource).toBe('spuUnit')
+        expect((mid.units as Array<Record<string, unknown>>).map((u) => [u.name, u.isMain])).toEqual([
+            ['支', false],
+            ['盒', true],
+            ['提', false],
+        ])
+        const reversed = productArchiveValuesFromDelta(makeDelta({
+            spuUnit: '支',
+            units: [
+                { unitName: '提', ratio: 100, isBase: false, barcode: 'U3' },
+                { unitName: '盒', ratio: 10, isBase: false, barcode: 'U2' },
+                { unitName: '支', ratio: 1, isBase: true, barcode: 'U1' },
+            ],
+        }))
+        expect(reversed.mainUnit).toBe('支')
+        expect((reversed.units as Array<Record<string, unknown>>).map((u) => [u.name, u.isMain])).toEqual([
+            ['提', false],
+            ['盒', false],
+            ['支', true],
+        ])
     })
 
     it('同步适配：按 since/until/hasMore 游标翻页，持久化游标，形状非法 fail-closed', async () => {
@@ -304,9 +341,11 @@ describe('商品离线数据层：增量写入 / 完整字段 / 单位链 / 库�
         expect(updated.applied).toBe(1)
         expect((await getProductArchiveRecord(db, TENANT, productLocalId(101)))?.values.spuName).toBe('服务端改名')
         await applyProductDeltaPage(db, TENANT, makePage([
-            { action: 'STATUS_CHANGE', skuId: 101, spuId: 11, data: makeDelta({ updatedAt: '2026-12-19T03:00:00.000Z', status: 0 }) },
+            { action: 'STATUS_CHANGE', skuId: 101, spuId: 11, data: makeDelta({ updatedAt: '2026-12-19T03:00:00.000Z', status: 0, spuStatus: 'OFF_SALE', spuEnabled: 0 }) },
         ], '2026-12-19T03:00:00.000Z'))
-        expect(Number((await getProductArchiveRecord(db, TENANT, productLocalId(101)))?.values.status)).toBe(0)
+        const statusChanged = await getProductArchiveRecord(db, TENANT, productLocalId(101))
+        expect(statusChanged?.values.status).toBe('OFF_SALE')
+        expect(Number(statusChanged?.values.skuStatus)).toBe(0)
         const deleted = await applyProductDeltaPage(db, TENANT, makePage([{ action: 'DELETE', skuId: 101, spuId: 11 }], '2026-12-19T04:00:00.000Z'))
         expect(deleted.deleted).toBe(1)
         expect(await getProductArchiveRecord(db, TENANT, productLocalId(101))).toBeNull()
@@ -373,25 +412,196 @@ describe('商品离线数据层：增量写入 / 完整字段 / 单位链 / 库�
     })
 })
 
-describe('商品页 ZXForm 接线与反测静态约束', () => {
-    const products = readFileSync(join(APP_MOBILE_DIR, 'src/pages/products/products.vue'), 'utf8')
-    const detail = readFileSync(join(APP_MOBILE_DIR, 'src/pages/products/product-detail.vue'), 'utf8')
-    const repo = readFileSync(join(APP_MOBILE_DIR, 'src/offline/repositories/product-archive.ts'), 'utf8')
-    const template = readFileSync(join(APP_MOBILE_DIR, 'src/zxform/templates/product-archive.ts'), 'utf8')
+describe('R1 运行时接线：真实调用 A2 增量并落 SQLite / 预览明确标记非离线', () => {
+    let db: NodeSqliteTestDb
+    beforeEach(async () => {
+        db = (await openLocalDatabaseWithMigrations(createTestDb())).db as NodeSqliteTestDb
+    })
+    afterEach(async () => {
+        await db.close()
+    })
 
-    it('products.vue：ZXForm 单模板 + 虚拟窗口 + 离线 SQLite 缓存/回退 + 精确条码兜底；既有视觉/权限/入口不破坏', () => {
-        expect(products).toContain('PRODUCT_ARCHIVE_DEFINITION')
+    it('syncProductsFromServer：经 fetcher 拉增量 → 写 SQLite 商品/单位链/库存 → 游标持久化', async () => {
+        const calls: string[] = []
+        const page: ProductDeltaPage = makePage([
+            { action: 'UPDATE', skuId: 101, spuId: 11, data: makeDelta({ spuUnit: '盒' }) },
+        ], '2026-12-19T00:00:10.000Z')
+        const result = await syncProductsFromServer(db, TENANT, {
+            fetchPage: async (params) => {
+                calls.push(params.since)
+                return page
+            },
+        })
+        expect(calls).toEqual(['1970-01-01T00:00:00.000Z'])
+        expect(result).toMatchObject({ applied: 1, pages: 1, cursor: '2026-12-19T00:00:10.000Z' })
+        expect(await getSyncCursor(db, TENANT, PRODUCT_SYNC_CURSOR_KEY)).toBe('2026-12-19T00:00:10.000Z')
+        const record = await getProductArchiveRecord(db, TENANT, productLocalId(101))
+        expect(record?.values.mainUnit).toBe('盒')
+        expect(record?.values.units).toHaveLength(3)
+    })
+
+    it('fetchProductArchivePreview：无 SQLite 时仍走同一 A2 增量归一（内存预览，DELETE 生效，不落库）', async () => {
+        const pages: ProductDeltaPage[] = [
+            makePage([
+                { action: 'UPDATE', skuId: 101, spuId: 11, data: makeDelta({ spuUnit: '盒' }) },
+                { action: 'UPDATE', skuId: 102, spuId: 12, data: makeDelta({ skuId: 102, spuId: 12, spuUnit: '提' }) },
+            ], '2026-12-19T00:00:01.000Z', true),
+            makePage([{ action: 'DELETE', skuId: 102, spuId: 12 }], '2026-12-19T00:00:02.000Z', false),
+        ]
+        let index = 0
+        const records = await fetchProductArchivePreview({ fetchPage: async () => pages[index++] })
+        expect(records.map((r) => r.values.skuId)).toEqual([101])
+        expect(records[0].values.mainUnit).toBe('盒')
+        expect(records[0].values.units).toHaveLength(3)
+        expect(await countProductArchiveRecords(db, TENANT)).toBe(0)
+    })
+
+    it('运行时生产 fetcher 真调用 syncApi.getProductsDelta（源码约束）', () => {
+        const runtime = readFileSync(join(APP_MOBILE_DIR, 'src/offline/sync/product-runtime.ts'), 'utf8')
+        expect(runtime).toContain("from '@/api/modules/sync'")
+        expect(runtime).toContain('syncApi.getProductsDelta')
+        expect(runtime).toContain('syncProductArchiveDelta')
+        expect(runtime).toContain('since: params.since')
+        expect(runtime).toContain('pageSize: params.pageSize')
+        expect(runtime).toContain('storeId: params.storeId')
+    })
+})
+
+describe('R2/R3 完整字段与权威主单位：详情映射 → SQLite 落库 → 读回', () => {
+    function makeDetail(overrides: Partial<ProductDetail> = {}): ProductDetail {
+        return {
+            id: 11,
+            name: '测试商品',
+            categoryId: 3,
+            categoryName: '白酒',
+            brandName: '测试品牌',
+            unit: '盒',
+            specs: '500ml*6',
+            origin: '贵州',
+            alcoholContent: '52%vol',
+            mainImage: 'https://img.example/main.png',
+            status: 'ON_SALE',
+            marketingTags: ['新品'],
+            saleChannels: ['STORE_RETAIL'],
+            createdAt: '2026-12-18T00:00:00.000Z',
+            updatedAt: '2026-12-19T00:00:00.000Z',
+            skus: [{
+                id: 101,
+                skuCode: 'SKU-101',
+                skuName: '规格A',
+                barcode: '6900000000017',
+                boxBarcode: 'U003',
+                baseUnit: '支',
+                boxUnit: '提',
+                boxRatio: 100,
+                traceEnabled: 1,
+                warningThreshold: 5,
+                costPrice: '120',
+                retailPrice: '199',
+                wholesalePrice: '180',
+                miniappPrice: '195',
+                storePrice: '190',
+                availableQty: 30,
+                units: [
+                    { id: 1, unitName: '支', ratio: '1', barcode: 'U001', retailPrice: '2', wholesalePrice: '1.5', miniappPrice: '2', storePrice: '2', isBase: 1 },
+                    { id: 2, unitName: '盒', ratio: '10', barcode: 'U002', retailPrice: '20', wholesalePrice: '18', miniappPrice: '19.5', storePrice: '19', isBase: 0 },
+                    { id: 3, unitName: '提', ratio: '100', barcode: 'U003', retailPrice: '199', wholesalePrice: '180', miniappPrice: '195', storePrice: '190', isBase: 0 },
+                ],
+            }],
+            ...overrides,
+        }
+    }
+
+    it('主单位为中间单位「盒」：详情映射 → cacheProductArchiveValues → SQLite 读回完整单位链/条码/价格档/列表字段', async () => {
+        const db = (await openLocalDatabaseWithMigrations(createTestDb())).db as NodeSqliteTestDb
+        try {
+            const detail = makeDetail()
+            const values = archiveValuesFromDetail(detail)
+            expect(values.mainUnit).toBe('盒')
+            expect(values.mainUnitSource).toBe('spuUnit')
+            expect(values.unitSource).toBe('spu-units')
+            expect((values.units as Array<Record<string, any>>).map((u) => [u.name, u.isBase, u.isMain, u.barcode])).toEqual([
+                ['支', true, false, 'U001'],
+                ['盒', false, true, 'U002'],
+                ['提', false, false, 'U003'],
+            ])
+            expect((values.units as Array<Record<string, any>>)[1].priceTiers).toEqual({ retail: 20, wholesale: 18, miniapp: 19.5, store: 19 })
+            await cacheProductArchiveValues(db, TENANT, values)
+            const record = await getProductArchiveRecord(db, TENANT, productLocalId(101))
+            expect(record?.values.mainUnit).toBe('盒')
+            expect(record?.values.mainUnitSource).toBe('spuUnit')
+            expect((record?.values.units as Array<Record<string, any>>).map((u) => u.barcode)).toEqual(['U001', 'U002', 'U003'])
+            const skuRow = await db.query<any>('SELECT * FROM zx_product_sku WHERE tenant_id = ? AND sku_id = 101', [TENANT])
+            expect(skuRow[0].main_unit).toBe('盒')
+            const unitRows = await db.query<any>('SELECT * FROM zx_product_sku_unit WHERE tenant_id = ? AND sku_id = 101 ORDER BY sort_no ASC', [TENANT])
+            expect(unitRows.map((u) => [u.unit_name, u.unit_barcode, u.is_base, u.is_main])).toEqual([
+                ['支', 'U001', 1, 0],
+                ['盒', 'U002', 0, 1],
+                ['提', 'U003', 0, 0],
+            ])
+            expect((await findProductArchiveByBarcode(db, TENANT, 'U002'))?.values.skuId).toBe(101)
+            const info = archiveValuesToProductInfo(record!.values as Record<string, unknown>)
+            expect(info).toMatchObject({ skuId: 101, spuId: 11, mainUnit: '盒', baseUnit: '支', boxUnit: '提', boxRatio: 100 })
+            expect(info.units).toHaveLength(3)
+            expect(info.units?.[1]).toMatchObject({ name: '盒', barcode: 'U002', isMain: true })
+            expect(info.marketingTags).toEqual(['新品'])
+            expect(info.saleChannels).toEqual(['STORE_RETAIL'])
+        } finally {
+            await db.close()
+        }
+    })
+
+    it('详情接口明确缺 units[] 时才降级并标记来源（不覆盖正常 A2 units[]）', () => {
+        const detail = makeDetail()
+        detail.skus[0].units = []
+        const values = archiveValuesFromDetail(detail)
+        expect(values.unitSource).toBe('legacy-unit-fallback')
+        expect(values.mainUnit).toBe('盒')
+        expect((values.units as Array<Record<string, any>>).map((u) => u.name)).toEqual(['支'])
+        const normal = archiveValuesFromDetail(makeDetail())
+        expect(normal.unitSource).toBe('spu-units')
+    })
+
+    it('diffArchiveValues 区分基础五档价 / 主数据 / 单位增删（逐动作权限门判据）', () => {
+        const base = createEmptyArchiveValues()
+        base.retailPrice = 10
+        base.units = [{ name: '支', baseFactor: 1, isBase: true, priceTiers: { retail: 10 } }]
+        expect(diffArchiveValues(base, { ...base, retailPrice: 12 })).toMatchObject({ basePriceChanged: true, dataChanged: false, any: true })
+        expect(diffArchiveValues(base, { ...base, spuName: '改名' })).toMatchObject({ basePriceChanged: false, dataChanged: true, any: true })
+        const added = { ...base, units: [...(base.units as any[]), { name: '盒', baseFactor: 10, priceTiers: { retail: 100 } }] }
+        expect(diffArchiveValues(base, added)).toMatchObject({ addedUnits: true, removedUnits: false, dataChanged: true })
+        const removed = { ...base, units: [] }
+        expect(diffArchiveValues(base, removed)).toMatchObject({ addedUnits: false, removedUnits: true, dataChanged: true })
+    })
+})
+
+describe('R5 商品列表/详情主渲染路径：ZXForm 原生组件（非附加展示区）', () => {
+    const readSrc = (rel: string) => readFileSync(join(APP_MOBILE_DIR, rel), 'utf8')
+    const products = readSrc('src/pages/products/products.vue')
+    const detail = readSrc('src/pages/products/product-detail.vue')
+    const card = readSrc('src/pages/products/components/ZxProductArchiveCard.vue')
+    const editor = readSrc('src/pages/products/components/ZxProductArchiveDetail.vue')
+    const mapping = readSrc('src/pages/products/product-archive-mapping.ts')
+    const repo = readSrc('src/offline/repositories/product-archive.ts')
+    const template = readSrc('src/zxform/templates/product-archive.ts')
+    const outbox = readSrc('src/offline/sync/product-outbox.ts')
+
+    it('products.vue：列表卡片由 product.archive 驱动 ZXProductArchiveCard 渲染，增量同步真实接入，无旧 DTO 缓存', () => {
+        expect(products).toContain("import ZxProductArchiveCard from './components/ZxProductArchiveCard.vue'")
+        expect(products).toContain('<ZxProductArchiveCard')
+        expect(products).toContain(':record="item.archiveRecord"')
+        expect(products).toContain('const syncResult = await syncProductsFromServer(db, tenantId)')
+        expect(products).toContain('fetchProductArchivePreview')
+        expect(products).toContain('await flushProductOutbox(db, tenantId)')
+        expect(products).toContain('getProductOutboxStatus')
+        expect(products).toContain('<ZxFormStateBanner')
+        expect(products).not.toContain('archiveUnitsOf')
+        expect(products).not.toContain('productInfoToArchiveValues')
+        expect(products).not.toContain('cacheProductsOffline')
+        expect(products).not.toContain('copiedProductTemplates')
+        expect(products).not.toMatch(/productsApi\.list\(/)
         expect(products).toContain('computeVirtualWindow')
         expect(products).toContain('renderedProducts')
-        // 禁止按商品数量复制模板定义（一份 product.archive 承载 N 条记录）
-        expect(products).not.toContain('copiedProductTemplates')
-        expect(products).not.toMatch(/visibleProducts\.value\.map\(\(\) => \(\{ \.\.\.PRODUCT_ARCHIVE_DEFINITION \}\)\)/)
-        expect(products).toContain('cacheProductsOffline')
-        expect(products).toContain('loadOfflineProducts')
-        expect(products).toContain('findOfflineProductByBarcode')
-        expect(products).toContain('openOfflineDatabase')
-        expect(products).not.toContain('v-for="item in visibleProducts"')
-        expect(products).toContain('v-for="item in renderedProducts"')
         expect(products).toContain(':key="item.id"')
         expect(products).toContain('@tap="onProductTap(item)"')
         expect(products).toContain('goDetail(product.spuId)')
@@ -404,26 +614,70 @@ describe('商品页 ZXForm 接线与反测静态约束', () => {
         expect(products).not.toContain('<iframe')
     })
 
-    it('product-detail.vue：ZxFormHost + product.archive 模型 + 本地 SQLite 保存；既有权限门/单位链/主题不破坏', () => {
-        expect(detail).toContain('ZxFormHost')
+    it('ZxProductArchiveCard.vue：用 product.archive 模板构建 FormModel/FormView 渲染商品卡片', () => {
+        expect(card).toContain('PRODUCT_ARCHIVE_DEFINITION')
+        expect(card).toContain('new FormModel(')
+        expect(card).toContain('buildFormView(')
+        expect(card).toContain('data-zxform-component="ZxProductArchiveCard"')
+        expect(card).toContain(':data-zxform-template="templateTag"')
+        expect(card).toContain('class="product-card"')
+        expect(card).toContain('fields.spuName')
+        expect(card).not.toContain('v-for="item in visibleProducts"')
+    })
+
+    it('product-detail.vue：主渲染为 ZxProductArchiveDetail（product.archive）而非附加 ZxFormHost；保存走本地 outbox 闭环', () => {
+        expect(detail).toContain("import ZxProductArchiveDetail from './components/ZxProductArchiveDetail.vue'")
+        expect(detail).toContain('<ZxProductArchiveDetail')
+        expect(detail).toContain(':model="archiveModel"')
         expect(detail).toContain('PRODUCT_ARCHIVE_DEFINITION')
         expect(detail).toContain('archiveModel')
-        expect(detail).toContain('onArchiveSubmit')
         expect(detail).toContain('saveProductArchiveLocalEdit')
-        expect(detail).toContain('loadOfflineArchiveBySpu')
-        expect(detail).toContain('cacheArchivesOffline')
-        expect(detail).toContain('const gateGoodsCreate = buttonGate([\'goods:create\'])')
-        expect(detail).toContain('const gateGoodsEdit = buttonGate([\'goods:edit\'])')
-        expect(detail).toContain('const gateGoodsPrice = buttonGate([\'goods:price\'])')
-        expect(detail).toContain('const gateGoodsDelete = buttonGate([\'goods:delete\'])')
+        expect(detail).toContain('const enq = await enqueueProductArchiveUpdate(db, tenantId, saveResult.record)')
+        expect(detail).toContain('await flushProductOutbox(db, tenantId, { submit: productSubmitter })')
+        expect(detail).toContain('getProductOutboxStatus')
+        expect(detail).toContain('const result = await syncProductsFromServer(db, tenantId)')
+        expect(detail).toContain('<ZxFormStateBanner')
+        expect(detail).not.toContain('<ZxFormHost')
+        expect(detail).not.toContain('onArchiveSubmit')
+        expect(detail).toContain("const gateGoodsCreate = buttonGate(['goods:create'])")
+        expect(detail).toContain("const gateGoodsEdit = buttonGate(['goods:edit'])")
+        expect(detail).toContain("const gateGoodsPrice = buttonGate(['goods:price'])")
+        expect(detail).toContain("const gateGoodsDelete = buttonGate(['goods:delete'])")
         expect(detail).toContain('function gateOrHint')
-        expect(detail).toContain('@focus="onSubRatioFocus(i, \'a\')"')
-        expect(detail).toContain('function onSubRatioFocus')
-        expect(detail).toContain('@focus="onPriceFocus(row.key)"')
-        expect(detail).toContain('@focus="onUnitCellFocus(si, row.key)"')
         expect(detail).toContain('var(--zx-skeleton-shimmer-duration, 1200ms)')
         expect(detail).toContain('var(--zx-skeleton-fade-duration, 180ms)')
         expect(detail).not.toContain('<web-view')
+    })
+
+    it('ZxProductArchiveDetail.vue：模板分区/字段驱动渲染（basic/codes/units/prices/stock/marketing），保留单位链与五档价格编辑', () => {
+        expect(editor).toContain('PRODUCT_ARCHIVE_DEFINITION')
+        expect(editor).toContain('buildFormView(props.model)')
+        expect(editor).toContain('data-zxform-component="ZxProductArchiveDetail"')
+        expect(editor).toContain(':data-zxform-template="templateTag"')
+        expect(editor).toContain('hasSection(')
+        expect(editor).toContain('hasField(')
+        expect(editor).toContain('@focus="onSubRatioFocus(i, \'a\')"')
+        expect(editor).toContain('@focus="onSubRatioFocus(i, \'b\')"')
+        expect(editor).toContain('function onSubRatioFocus')
+        expect(editor).toContain('@focus="onPriceFocus(row.key)"')
+        expect(editor).toContain('@focus="onUnitCellFocus(si, row.key)"')
+        expect(editor).toContain('SYSTEM_PRICE_TYPES')
+        expect(editor).toContain('unitChain')
+        expect(editor).not.toContain('localStorage')
+        expect(editor).not.toContain('<web-view')
+        expect(editor).not.toContain('<iframe')
+    })
+
+    it('R2/R3 映射：详情映射使用真实 units[]/价格档/条码，主单位读 d.unit，不按数组位置/大小推断', () => {
+        expect(mapping).toContain('skuItem.units')
+        expect(mapping).toContain('priceTiers')
+        expect(mapping).toContain('barcode')
+        expect(mapping).toContain('d.unit')
+        expect(mapping).not.toContain('index === list.length - 1')
+        expect(mapping).not.toContain('list.length - 1')
+        expect(mapping).not.toContain('archiveUnitsOf')
+        expect(mapping).toContain('legacy-unit-fallback')
+        expect(mapping).toContain('unitSource')
     })
 
     it('离线仓库真实走 SQLite：无 localStorage 假离线；条码仅精确匹配（无 LIKE/无名称兜底）；单位链动态', () => {
@@ -436,30 +690,33 @@ describe('商品页 ZXForm 接线与反测静态约束', () => {
         expect(template).toContain("type: 'unitChain'")
         expect(template).not.toContain("name: '瓶'")
         expect(template).not.toContain("name: '箱'")
-        // 模板本身不存商品数据
         expect(template).not.toContain('6900000000017')
         expect(repo).toContain('zx_product_sku_unit')
         expect(repo).toContain('price_tiers_json')
+        expect(repo).toContain('main_unit')
+        expect(repo).toContain('locked_qty')
     })
 
-    it('cacheProductArchiveValues 让列表页缓存走同一记录结构（服务端数据落 SQLite 后可离线读回）', async () => {
-        const db = (await openLocalDatabaseWithMigrations(createTestDb())).db as NodeSqliteTestDb
-        try {
-            await cacheProductArchiveValues(db, TENANT, {
-                spuId: 11, skuId: 101, spuName: '缓存商品', skuName: '缓存商品', categoryId: 3, categoryName: '白酒',
-                brandName: '品牌', origin: '贵州', specs: '500ml', mainImage: 'img', status: 1, traceEnabled: false,
-                updatedAt: '2026-12-19T00:00:00.000Z', barcode: '6900000000017', boxBarcode: '', baseUnit: '瓶', boxUnit: '箱',
-                boxRatio: 24, retailPrice: 100, wholesalePrice: 90, costPrice: 50, miniappPrice: 95, storePrice: 98,
-                availableQty: 12, warningThreshold: 2,
-                units: [{ name: '瓶', baseFactor: 1, isBase: true, isMain: false }, { name: '箱', baseFactor: 24, isMain: true }],
-            })
-            const record = await getProductArchiveRecord(db, TENANT, productLocalId(101))
-            expect(record?.values.spuName).toBe('缓存商品')
-            expect((record?.values.units as unknown[]).length).toBe(2)
-            expect((await findProductArchiveByBarcode(db, TENANT, '6900000000017'))?.values.skuId).toBe(101)
-            expect(PRODUCT_ARCHIVE_FORM_KEY).toBe('product.archive')
-        } finally {
-            await db.close()
-        }
+    it('R4 outbox 闭环：真实商品更新接口 + 冲突判定 + 失败/冲突状态 + 不伪造已同步', () => {
+        expect(outbox).toContain('getProductDetail')
+        expect(outbox).toContain("from '@/api/modules/products'")
+        expect(outbox).toContain('updateProduct(')
+        expect(outbox).toContain('updateSkuPrice(')
+        expect(outbox).toContain('updateSku(')
+        expect(outbox).toContain('updateSkuBarcode(')
+        expect(outbox).toContain('addSkuUnit(')
+        expect(outbox).toContain('updateSkuUnit(')
+        expect(outbox).toContain('deleteSkuUnit(')
+        expect(outbox).toContain('enqueueOutbox(')
+        expect(outbox).toContain('flushOutbox(')
+        expect(outbox).toContain('markProductArchiveSynced(')
+        expect(outbox).toContain("conflictCode: 'PRODUCT_CHANGED'")
+        expect(outbox).toContain('OUTBOX_SERVER_IDEMPOTENCY_VERIFIED')
+        expect(repo).toContain('markProductArchiveSynced')
+        expect(products).toContain('flushProductOutbox')
+        expect(detail).toContain('enqueueProductArchiveUpdate')
+        expect(detail).toContain('flushProductOutbox')
+        expect(detail).toContain('已保存到本地')
+        expect(detail).toContain('经服务端确认同步')
     })
 })
