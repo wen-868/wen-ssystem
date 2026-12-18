@@ -41,6 +41,10 @@ function readProductDetail(): string {
     readFileSync(
       new URL('../src/pages/products/components/ZxProductArchiveDetail.vue', import.meta.url),
       'utf8',
+    ) +
+    readFileSync(
+      new URL('../src/pages/products/product-archive-bridge.ts', import.meta.url),
+      'utf8',
     )
   )
 }

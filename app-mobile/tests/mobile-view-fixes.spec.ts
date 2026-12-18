@@ -46,15 +46,19 @@ describe('真机 UI 修复回归门', () => {
   })
 
   it('商品单位换算输入框使用全局中性输入风格，并在聚焦时归零', () => {
+    // R5 返工：渲染在通用 ZxFormUnitChain/ZxFormField，逻辑/样式在通用层
     const page =
       read('../src/pages/products/product-detail.vue') +
       read('../src/pages/products/components/ZxProductArchiveDetail.vue') +
-      read('../src/pages/products/components/product-detail.scss')
-    expect(page).toContain('@focus="onSubRatioFocus(i, \'a\')"')
-    expect(page).toContain('@focus="onSubRatioFocus(i, \'b\')"')
+      read('../src/zxform/renderer/ZxFormUnitChain.vue') +
+      read('../src/zxform/renderer/ZxFormField.vue') +
+      read('../src/zxform/renderer/zxform-archive-fields.scss') +
+      read('../src/pages/products/product-archive-bridge.ts')
+    expect(page).toContain('@focus="onAbFocus(index, \'a\')"')
+    expect(page).toContain('@focus="onAbFocus(index, \'b\')"')
     expect(page).toContain('function onSubRatioFocus')
-    expect(page).toContain('@focus="onPriceFocus(row.key)"')
-    expect(page).toContain('@focus="onUnitCellFocus(si, row.key)"')
+    expect(page).toContain('@focus="priceFocus(row.key)"')
+    expect(page).toContain('@focus="unitCellFocus(si, row.key)"')
     expect(page).toMatch(/\.rt-in\s*\{[\s\S]*?background:\s*\$uni-bg-color-page;/)
   })
 

@@ -134,7 +134,7 @@ describe('product.archive 单模板：一份 FormDefinition 承载 N 条商品�
         expect(modelB.definition).toBe(PRODUCT_ARCHIVE_DEFINITION)
         modelA.setValue('spuName', '只改A')
         expect(modelB.getValue('spuName')).toBe('商品B')
-        expect(PRODUCT_ARCHIVE_DEFINITION.sections.length).toBe(6)
+        expect(PRODUCT_ARCHIVE_DEFINITION.sections.length).toBe(8)
     })
 
     it('1 万条商品记录不一次性生成全部结构：单模板 + 虚拟窗口只渲染少量行', () => {
@@ -649,23 +649,45 @@ describe('R5 商品列表/详情主渲染路径：ZXForm 原生组件（非附�
         expect(detail).not.toContain('<web-view')
     })
 
-    it('ZxProductArchiveDetail.vue：模板分区/字段驱动渲染（basic/codes/units/prices/stock/marketing），保留单位链与五档价格编辑', () => {
-        expect(editor).toContain('PRODUCT_ARCHIVE_DEFINITION')
-        expect(editor).toContain('buildFormView(props.model)')
+    it('ZxProductArchiveDetail.vue：薄壳由 product.archive 模板字段驱动通用 ZxFormSection/ZxFormField/ZxFormUnitChain（无逐字段模板、无页面专属表单 SCSS）', () => {
+        const section = readSrc('src/zxform/renderer/ZxFormSection.vue')
+        const field = readSrc('src/zxform/renderer/ZxFormField.vue')
+        const unitChain = readSrc('src/zxform/renderer/ZxFormUnitChain.vue')
+        const sharedScss = readSrc('src/zxform/renderer/zxform-archive-fields.scss')
+        const bridge = readSrc('src/pages/products/product-archive-bridge.ts')
+        // 页面是薄壳：只循环模板分区，调用通用渲染组件
+        expect(editor).toContain('import ZxFormSection')
+        expect(editor).toContain('<ZxFormSection')
+        expect(editor).toContain('v-for="section in view.sections"')
+        expect(editor).toContain(':section="section"')
+        expect(editor).toContain(':bridge="bridge"')
         expect(editor).toContain('data-zxform-component="ZxProductArchiveDetail"')
         expect(editor).toContain(':data-zxform-template="templateTag"')
-        expect(editor).toContain('hasSection(')
-        expect(editor).toContain('hasField(')
-        expect(editor).toContain('@focus="onSubRatioFocus(i, \'a\')"')
-        expect(editor).toContain('@focus="onSubRatioFocus(i, \'b\')"')
-        expect(editor).toContain('function onSubRatioFocus')
-        expect(editor).toContain('@focus="onPriceFocus(row.key)"')
-        expect(editor).toContain('@focus="onUnitCellFocus(si, row.key)"')
-        expect(editor).toContain('SYSTEM_PRICE_TYPES')
-        expect(editor).toContain('unitChain')
+        expect(editor).toContain('buildFormView(props.model)')
+        expect(editor).toContain('PRODUCT_ARCHIVE_DEFINITION')
+        expect(editor).toContain('zxf-fields')
+        // 页面不得再逐字段手写渲染器
+        expect(editor).not.toContain('hasSection(')
+        expect(editor).not.toContain('hasField(')
+        expect(editor).not.toContain("onSubRatioFocus(i, 'a')")
+        expect(editor).not.toContain('onPriceFocus(row.key)')
+        expect(editor).not.toContain('product-detail.scss')
         expect(editor).not.toContain('localStorage')
         expect(editor).not.toContain('<web-view')
         expect(editor).not.toContain('<iframe')
+        // 通用层承载字段渲染与共享样式
+        expect(section).toContain('ZxFormField')
+        expect(section).toContain('ZxFormUnitChain')
+        expect(section).toContain("@import './zxform-archive-fields.scss'")
+        expect(field).toContain("field.type === 'priceMatrix'")
+        expect(field).toContain("field.type === 'image'")
+        expect(field).toContain("field.type === 'chips'")
+        expect(unitChain).toContain('rich')
+        expect(sharedScss).toContain('.zxf-fields')
+        // 业务逻辑保留在字段桥接器（字段扩展），不在页面模板里
+        expect(bridge).toContain('function onSubRatioFocus')
+        expect(bridge).toContain('SYSTEM_PRICE_TYPES')
+        expect(bridge).toContain('function unitFactor')
     })
 
     it('R2/R3 映射：详情映射使用真实 units[]/价格档/条码，主单位读 d.unit，不按数组位置/大小推断', () => {

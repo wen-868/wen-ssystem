@@ -25,6 +25,7 @@ export interface FormViewField {
     suffix?: string
     span?: number
     hint?: string
+    widget?: Record<string, unknown>
 }
 
 export interface FormViewSection {
@@ -32,6 +33,7 @@ export interface FormViewSection {
     title?: string
     description?: string
     fields: FormViewField[]
+    widget?: Record<string, unknown>
 }
 
 export interface FormView {
@@ -59,14 +61,15 @@ export function buildFormView(model: FormModel, extras: FormViewExtras = {}): Fo
         key: section.key,
         title: section.title,
         description: section.description,
+        widget: section.widget,
         fields: (section.fields || [])
-            .filter((field) => ruleState.visible[field.key] !== false)
+            .filter((field) => !field.hidden && ruleState.visible[field.key] !== false)
             .map((field) => ({
                 key: field.key,
                 label: field.label,
                 type: field.type,
                 value: model.getValue(field.key),
-                visible: ruleState.visible[field.key] !== false,
+                visible: !field.hidden && ruleState.visible[field.key] !== false,
                 required: Boolean(ruleState.required[field.key]) || Boolean(field.required),
                 disabled: Boolean(ruleState.disabled[field.key]) || Boolean(field.disabled),
                 readonly: Boolean(ruleState.readonly[field.key]) || Boolean(field.readonly),
@@ -76,6 +79,7 @@ export function buildFormView(model: FormModel, extras: FormViewExtras = {}): Fo
                 suffix: field.suffix,
                 span: field.span,
                 hint: field.hint,
+                widget: field.widget,
             })),
     }))
     const rowsByField: Record<string, FormLineItem[]> = {}

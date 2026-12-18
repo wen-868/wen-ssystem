@@ -1,3 +1,9 @@
+/**
+ * ZXForm 通用商品字段样式（命名空间 .zxf-fields）。
+ * 来源：product.archive 首个替换试点；任何使用 ZxFormSection/ZxFormField 的表单共用本文件。
+ * 主题令牌化：无硬编码颜色/时长；长动画时长由宿主通过 --zx-archive-* 自定义属性提供。
+ */
+.zxf-fields {
 .pd-page {
   min-height: 100vh;
   background: transparent;display: flex;
@@ -323,7 +329,7 @@
   border-right: 4rpx solid $uni-gray-300;
   border-bottom: 4rpx solid $uni-gray-300;
   transform: rotate(-45deg);
-  transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1), border-color 0.22s;
+  transition: transform var(--zx-motion-base) cubic-bezier(0.22, 0.61, 0.36, 1), border-color var(--zx-motion-base);
 }
 
 .f-arrow--up {
@@ -550,7 +556,7 @@
   color: $uni-gray-500;
   background: $uni-gray-50;
   border: 1rpx solid $uni-gray-100;
-  transition: all 0.15s;
+  transition: all var(--zx-motion-micro);
 }
 
 .chip:active {
@@ -927,7 +933,7 @@
   height: 52rpx;
   border-radius: 999rpx;
   background: $uni-gray-200;
-  transition: background 0.2s;
+  transition: background var(--zx-motion-base);
   flex-shrink: 0;
 }
 
@@ -940,7 +946,7 @@
   border-radius: 50%;
   background: $ai-bg-page;
   box-shadow: 0 2rpx 6rpx $zx-black-180;
-  transition: transform 0.2s;
+  transition: transform var(--zx-motion-base);
 }
 
 /* 开关 on 态：原稿为 success 绿 */
@@ -1094,7 +1100,7 @@
   font-weight: 600;
   background: $uni-color-primary;
   color: $ai-bg-page;
-  transition: all 0.15s;
+  transition: all var(--zx-motion-micro);
 }
 
 .qa-btn:active {
@@ -1287,7 +1293,7 @@
   width: 32rpx;
   height: 32rpx;
   border: 4rpx solid $uni-color-primary;
-  animation: zxCornerBreath 1.5s var(--zx-ease-inout, ease-in-out) infinite;
+  animation: zxCornerBreath var(--zx-archive-breath) var(--zx-ease-inout, ease-in-out) infinite;
 }
 
 .sc-c--tl {
@@ -1332,7 +1338,7 @@
   box-shadow: 0 0 16rpx $uni-color-primary;
   --zx-scan-from: 12rpx;
   --zx-scan-to: 212rpx;
-  animation: zxScanLine 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: zxScanLine var(--zx-archive-scanline) cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .sc-tip {
@@ -1444,4 +1450,6 @@
 
 .safe-bottom {
   height: env(safe-area-inset-bottom);
+}
+
 }

@@ -18,6 +18,18 @@ export type FormFieldType =
     | 'unitChain'
     | 'lineItems'
     | 'chips'
+    /** 图片选择（主图/附件）：由通用 ZxFormField 渲染，宿主经字段桥接器处理上传 */
+    | 'image'
+    /** 带基础库候选 + 自定义输入的下拉（品牌/分类/规格/主单位/产地） */
+    | 'selectCustom'
+    /** 条码输入 + 扫码入口 */
+    | 'scanInput'
+    /** 标签增删（营销标签） */
+    | 'tags'
+    /** 五档价 × 单位换算矩阵 */
+    | 'priceMatrix'
+    /** 派生只读展示（毛利/库存金额/换算链等） */
+    | 'derived'
 
 /** 下拉选项 */
 export interface FormSelectOption {
@@ -48,6 +60,10 @@ export interface FormField {
     span?: number
     /** 纯展示用辅助说明（不参与计算/校验） */
     hint?: string
+    /** 通用组件变体配置（控件专属选项/来源标记，不含记录数据） */
+    widget?: Record<string, unknown>
+    /** 模板层隐藏（内部标识字段，不进入主渲染视图；数据仍在记录里） */
+    hidden?: boolean
 }
 
 /** 分区 */
@@ -56,6 +72,8 @@ export interface FormSection {
     title?: string
     description?: string
     fields: FormField[]
+    /** 分区级布局变体（由通用 ZxFormSection 解释，如 basic=缩略图+字段栈） */
+    widget?: Record<string, unknown>
 }
 
 /** 规则效果 */
