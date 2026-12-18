@@ -49,6 +49,9 @@ interface LibrarySpuListRow extends RowDataPacket {
   name: string;
   brandId: number | null;
   brandName: string | null;
+  categoryName: string | null;
+  categoryPath: string | null;
+  origin: string | null;
   specs: string | null;
   unit: string | null;
   mainImage: string | null;
@@ -65,6 +68,18 @@ interface LibrarySpuDetailRow extends RowDataPacket {
   name: string;
   brandId: number | null;
   brandName: string | null;
+  categoryName: string | null;
+  categoryPath: string | null;
+  origin: string | null;
+  alcoholContent: string | null;
+  saleChannels: unknown;
+  marketingTags: unknown;
+  sortNo: number | null;
+  isNew: number;
+  isRecommend: number;
+  enabled: number;
+  shelfLifeOn: number;
+  batchOn: number;
   specs: string | null;
   unit: string | null;
   mainImage: string | null;
@@ -82,6 +97,7 @@ interface LibrarySkuRow extends RowDataPacket {
   spuId: number;
   skuCode: string;
   barcode: string | null;
+  boxBarcode: string | null;
   skuName: string;
   volume: string | null;
   packaging: string | null;
@@ -89,6 +105,30 @@ interface LibrarySkuRow extends RowDataPacket {
   boxUnit: string | null;
   boxRatio: number | null;
   skuImage: string | null;
+  temperature: string | null;
+  traceEnabled: number | null;
+  warningThreshold: number | null;
+  safetyStock: number | null;
+  costPrice: number | string | null;
+  retailPrice: number | string | null;
+  wholesalePrice: number | string | null;
+  storePrice: number | string | null;
+  miniappPrice: number | string | null;
+  units?: LibrarySkuUnitRow[];
+}
+
+interface LibrarySkuUnitRow extends RowDataPacket {
+  id: number;
+  skuId: number;
+  unitName: string;
+  ratio: number | string;
+  barcode: string | null;
+  retailPrice: number | string | null;
+  wholesalePrice: number | string | null;
+  storePrice: number | string | null;
+  miniappPrice: number | string | null;
+  isBase: number | string | null;
+  sortNo: number | string | null;
 }
 
 interface CopySourceSpuRow extends RowDataPacket {
@@ -96,6 +136,18 @@ interface CopySourceSpuRow extends RowDataPacket {
   spuCode: string;
   name: string;
   brandId: number | null;
+  categoryName: string | null;
+  origin: string | null;
+  categoryPath: string | null;
+  alcoholContent: string | null;
+  saleChannels: unknown;
+  marketingTags: unknown;
+  sortNo: number | string | null;
+  isNew: number | string | null;
+  isRecommend: number | string | null;
+  enabled: number | string | null;
+  shelfLifeOn: number | string | null;
+  batchOn: number | string | null;
   specs: string | null;
   unit: string | null;
   mainImage: string | null;
@@ -105,9 +157,13 @@ interface CopySourceSpuRow extends RowDataPacket {
   suggestedRetailPrice: string | number | null;
 }
 
-interface BrandNameRow extends RowDataPacket {
+interface LibraryBrandRow extends RowDataPacket {
   id: number;
   name: string;
+  logo: string | null;
+  description: string | null;
+  sortNo: number | null;
+  status: number | null;
 }
 
 interface CopyMappingRow extends RowDataPacket {
@@ -131,6 +187,10 @@ interface CountRow extends RowDataPacket {
   total: number | string;
 }
 
+interface IdRow extends RowDataPacket {
+  id: number;
+}
+
 // ─── 结果类型 ──────────────────────────────────────────────────
 
 export interface LibrarySpuListItem {
@@ -139,6 +199,9 @@ export interface LibrarySpuListItem {
   name: string;
   brandId: number | null;
   brandName: string;
+  categoryName: string;
+  categoryPath: string;
+  origin: string;
   specs: string;
   unit: string;
   mainImage: string;
@@ -187,7 +250,7 @@ interface CopyOutcome {
 interface CopyOneOptions {
   conn: PoolConnection;
   source: CopySourceSpuRow;
-  brandMap: Map<number, string>;
+  brandMap: Map<number, LibraryBrandRow>;
   tenantId: string;
   operatorId: number | null;
   operatorName: string | null;
@@ -222,23 +285,204 @@ function isDuplicateEntry(err: unknown): boolean {
   );
 }
 
+function normalizeTextArray(raw: unknown): string[] | null {
+  if (raw === null || raw === undefined) return null;
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item ?? "").trim()).filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map((item) => String(item ?? "").trim()).filter(Boolean);
+      return parsed === null || parsed === "" ? null : [String(parsed).trim()].filter(Boolean);
+    } catch {
+      return text.split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
+    }
+  }
+  return [String(raw).trim()].filter(Boolean);
+}
+
+function jsonArrayParam(raw: unknown, fallback: string[] | null = null): string | null {
+  const list = normalizeTextArray(raw);
+  const value = list ?? fallback;
+  return value === null ? null : JSON.stringify(value);
+}
+
+function boolInt(raw: unknown): 0 | 1 {
+  if (raw === null || raw === undefined || raw === "") return 0;
+  if (typeof raw === "string") {
+    const text = raw.trim().toLowerCase();
+    if (["0", "false", "off", "no"].includes(text)) return 0;
+    if (["1", "true", "on", "yes"].includes(text)) return 1;
+  }
+  return Number(raw) ? 1 : 0;
+}
+
+function numberOrNull(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function categoryPathSegments(categoryName: string | null | undefined, categoryPath: string | null | undefined): string[] {
+  const raw = String(categoryPath || categoryName || "").trim();
+  if (!raw) return [];
+  return raw
+    .split(/\s*\/\s*/)
+    .map((item) => item.trim().slice(0, 64))
+    .filter(Boolean);
+}
+
+async function findOrCreateTenantCategory(
+  conn: PoolConnection,
+  tenantId: string,
+  name: string,
+  parentId: number | null,
+): Promise<number> {
+  const existing = parentId === null
+    ? await connQueryOne<IdRow>(
+      conn,
+      "SELECT id FROM t_product_category WHERE tenant_id = ? AND name = ? AND parent_id IS NULL LIMIT 1",
+      [tenantId, name],
+    )
+    : await connQueryOne<IdRow>(
+      conn,
+      "SELECT id FROM t_product_category WHERE tenant_id = ? AND name = ? AND parent_id = ? LIMIT 1",
+      [tenantId, name, parentId],
+    );
+  if (existing?.id) return Number(existing.id);
+
+  const [result] = await connExecute<ResultSetHeader>(
+    conn,
+    `INSERT INTO t_product_category
+       (name, parent_id, sort_no, allow_online_sale, status, tenant_id)
+     VALUES (?, ?, 0, 1, 1, ?)`,
+    [name, parentId, tenantId],
+  );
+  return Number(result.insertId);
+}
+
+/** 解析租户分类：按平台商品库的完整类目路径逐级还原分类，不存在则创建 */
+async function resolveTenantCategoryId(
+  conn: PoolConnection,
+  tenantId: string,
+  categoryName: string | null | undefined,
+  categoryPath?: string | null,
+): Promise<number> {
+  const segments = categoryPathSegments(categoryName, categoryPath);
+  if (segments.length === 0) return 0;
+
+  let parentId: number | null = null;
+  let categoryId = 0;
+  for (const segment of segments) {
+    categoryId = await findOrCreateTenantCategory(conn, tenantId, segment, parentId);
+    parentId = categoryId;
+  }
+  return categoryId;
+}
+
+async function resolveTenantBrandId(
+  conn: PoolConnection,
+  tenantId: string,
+  brand: LibraryBrandRow | null | undefined,
+): Promise<number | null> {
+  const name = String(brand?.name || "").trim().slice(0, 64);
+  if (!name) return null;
+  const existing = await connQueryOne<IdRow>(
+    conn,
+    "SELECT id FROM t_brand WHERE tenant_id = ? AND name = ? LIMIT 1",
+    [tenantId, name],
+  );
+  if (existing?.id) return Number(existing.id);
+
+  const [result] = await connExecute<ResultSetHeader>(
+    conn,
+    `INSERT INTO t_brand (name, logo, description, sort_no, status, tenant_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      name,
+      brand?.logo ?? null,
+      brand?.description ?? null,
+      Number(brand?.sortNo ?? 0),
+      brand?.status == null ? 1 : boolInt(brand.status),
+      tenantId,
+    ],
+  );
+  return Number(result.insertId);
+}
+
+async function loadUnitsForSkuIds(skuIds: number[]): Promise<Map<number, LibrarySkuUnitRow[]>> {
+  const map = new Map<number, LibrarySkuUnitRow[]>();
+  if (skuIds.length === 0) return map;
+  const placeholders = skuIds.map(() => "?").join(",");
+  const units = await query<LibrarySkuUnitRow>(
+    `SELECT id, sku_id AS skuId, unit_name AS unitName, ratio, barcode,
+            retail_price AS retailPrice, wholesale_price AS wholesalePrice,
+            store_price AS storePrice, miniapp_price AS miniappPrice,
+            is_base AS isBase, sort_no AS sortNo
+     FROM t_library_sku_unit
+     WHERE sku_id IN (${placeholders})
+     ORDER BY is_base DESC, sort_no ASC, id ASC`,
+    skuIds,
+  );
+  for (const unit of units) {
+    const key = Number(unit.skuId);
+    const list = map.get(key) || [];
+    list.push(unit);
+    map.set(key, list);
+  }
+  return map;
+}
+
 /** 取该平台 SPU 下本次要复制的 SKU（未指定 skuSelection ⇒ 全部 APPROVED；指定则取交集，顺序按库内 id） */
 async function loadChosenSkus(
   conn: PoolConnection,
   librarySpuId: number,
   requestedSkuIds?: number[]
 ): Promise<LibrarySkuRow[]> {
-  const skus = await connQuery<LibrarySkuRow[]>(
+  const allSkus = await connQuery<LibrarySkuRow[]>(
     conn,
-    `SELECT id, spu_id AS spuId, sku_code AS skuCode, barcode, sku_name AS skuName,
-            volume, packaging, base_unit AS baseUnit, box_unit AS boxUnit, box_ratio AS boxRatio
+    `SELECT id, spu_id AS spuId, sku_code AS skuCode, barcode, box_barcode AS boxBarcode,
+            sku_name AS skuName, volume, packaging, base_unit AS baseUnit,
+            box_unit AS boxUnit, box_ratio AS boxRatio, sku_image AS skuImage,
+            temperature, trace_enabled AS traceEnabled, warning_threshold AS warningThreshold,
+            safety_stock AS safetyStock,
+            cost_price AS costPrice, retail_price AS retailPrice,
+            wholesale_price AS wholesalePrice, store_price AS storePrice,
+            miniapp_price AS miniappPrice
      FROM t_library_sku
      WHERE spu_id = ? AND status = 'APPROVED'
      ORDER BY id ASC`,
     [librarySpuId]
   );
-  if (!requestedSkuIds) return skus;
-  return skus.filter((sku) => requestedSkuIds.includes(Number(sku.id)));
+  const skus = requestedSkuIds
+    ? allSkus.filter((sku) => requestedSkuIds.includes(Number(sku.id)))
+    : allSkus;
+  if (skus.length === 0) return skus;
+
+  const ids = skus.map((sku) => Number(sku.id));
+  const placeholders = ids.map(() => "?").join(",");
+  const units = await connQuery<LibrarySkuUnitRow[]>(
+    conn,
+    `SELECT id, sku_id AS skuId, unit_name AS unitName, ratio, barcode,
+            retail_price AS retailPrice, wholesale_price AS wholesalePrice,
+            store_price AS storePrice, miniapp_price AS miniappPrice,
+            is_base AS isBase, sort_no AS sortNo
+     FROM t_library_sku_unit
+     WHERE sku_id IN (${placeholders})
+     ORDER BY is_base DESC, sort_no ASC, id ASC`,
+    ids,
+  );
+  const unitMap = new Map<number, LibrarySkuUnitRow[]>();
+  for (const unit of units) {
+    const key = Number(unit.skuId);
+    const list = unitMap.get(key) || [];
+    list.push(unit);
+    unitMap.set(key, list);
+  }
+  return skus.map((sku) => ({ ...sku, units: unitMap.get(Number(sku.id)) || [] }));
 }
 
 /**
@@ -257,22 +501,45 @@ async function insertCopiedSku(
 ): Promise<void> {
   const { newSpuId, sku, retailPrice, tenantId, warnings } = params;
   const barcode = sku.barcode && String(sku.barcode).trim() ? String(sku.barcode) : null;
+  const boxBarcode = sku.boxBarcode && String(sku.boxBarcode).trim() ? String(sku.boxBarcode) : null;
+  const baseUnit = (sku.units || []).find((unit) => Number(unit.isBase) === 1);
+  const resolvedRetail = numberOrNull(sku.retailPrice)
+    ?? numberOrNull(baseUnit?.retailPrice)
+    ?? numberOrNull(retailPrice)
+    ?? 0;
+  const resolvedWholesale = numberOrNull(sku.wholesalePrice)
+    ?? numberOrNull(baseUnit?.wholesalePrice);
+  const resolvedStore = numberOrNull(sku.storePrice)
+    ?? numberOrNull(baseUnit?.storePrice);
+  const resolvedMiniapp = numberOrNull(sku.miniappPrice)
+    ?? numberOrNull(baseUnit?.miniappPrice);
+  let degradedBarcode: string | null = null;
   const insertSku = async (barcodeValue: string | null): Promise<number> => {
     const [result] = await connExecute<ResultSetHeader>(
       conn,
-      `INSERT INTO t_product_sku (spu_id, sku_code, barcode, sku_name, volume, packaging,
-       base_unit, box_unit, box_ratio, tenant_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO t_product_sku
+         (spu_id, sku_code, barcode, box_barcode, sku_name, name, volume, packaging,
+          base_unit, box_unit, unit, box_ratio, temperature, trace_enabled,
+          warning_threshold, safety_stock, image, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         newSpuId,
         makeBizNo("SKU"),
         barcodeValue,
+        boxBarcode,
+        sku.skuName,
         sku.skuName,
         sku.volume ?? null,
         sku.packaging ?? null,
         sku.baseUnit ?? "瓶",
         sku.boxUnit ?? "箱",
+        sku.baseUnit ?? "瓶",
         Number(sku.boxRatio ?? 1),
+        sku.temperature ?? "NORMAL",
+        boolInt(sku.traceEnabled),
+        numberOrNull(sku.warningThreshold) ?? 0,
+        numberOrNull(sku.safetyStock) ?? 0,
+        sku.skuImage ?? null,
         tenantId,
       ]
     );
@@ -284,16 +551,55 @@ async function insertCopiedSku(
     skuId = await insertSku(barcode);
   } catch (err) {
     if (!isDuplicateEntry(err)) throw err;
+    degradedBarcode = barcode;
     skuId = await insertSku(null);
     warnings.push(`条码 ${barcode} 已被其他商品占用，SKU「${sku.skuName}」已降级为不带条码（可稍后在商品详情补录）`);
   }
 
   await connExecute<ResultSetHeader>(
     conn,
-    `INSERT INTO t_product_price (sku_id, cost_price, retail_price, tenant_id)
-     VALUES (?, 0.00, ?, ?)`,
-    [skuId, retailPrice ?? 0, tenantId]
+    `INSERT INTO t_product_price
+       (sku_id, cost_price, retail_price, wholesale_price, miniapp_price, store_price, tenant_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      skuId,
+      numberOrNull(sku.costPrice) ?? 0,
+      resolvedRetail,
+      resolvedWholesale,
+      resolvedMiniapp,
+      resolvedStore,
+      tenantId,
+    ]
   );
+
+  for (const unit of sku.units || []) {
+    const unitName = String(unit.unitName || "").trim();
+    if (!unitName) continue;
+    const isBase = Number(unit.isBase) === 1 ? 1 : 0;
+    const unitBarcodeRaw = unit.barcode && String(unit.barcode).trim() ? String(unit.barcode).trim() : null;
+    const unitBarcode = degradedBarcode && unitBarcodeRaw === degradedBarcode ? null : unitBarcodeRaw;
+    const unitRetail = unit.retailPrice ?? (isBase ? resolvedRetail : null);
+    await connExecute<ResultSetHeader>(
+      conn,
+      `INSERT INTO t_product_sku_unit
+         (sku_id, unit_name, ratio, barcode, retail_price, wholesale_price,
+          store_price, miniapp_price, is_base, sort_no, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        skuId,
+        unitName,
+        Number(unit.ratio ?? 1),
+        unitBarcode,
+        unitRetail,
+        unit.wholesalePrice ?? null,
+        unit.storePrice ?? null,
+        unit.miniappPrice ?? null,
+        isBase,
+        Number(unit.sortNo ?? 0),
+        tenantId,
+      ],
+    );
+  }
 }
 
 async function copyOneLibrarySpu(options: CopyOneOptions): Promise<CopyOutcome> {
@@ -344,22 +650,46 @@ async function copyOneLibrarySpu(options: CopyOneOptions): Promise<CopyOutcome> 
     };
   }
 
-  const brandName = source.brandId == null ? null : brandMap.get(Number(source.brandId)) ?? null;
+  const brand = source.brandId == null ? null : brandMap.get(Number(source.brandId)) ?? null;
+  const brandName = brand?.name ?? null;
+  const brandId = await resolveTenantBrandId(conn, tenantId, brand);
+  const categoryId = await resolveTenantCategoryId(
+    conn,
+    tenantId,
+    source.categoryName,
+    source.categoryPath,
+  );
   const [spuResult] = await connExecute<ResultSetHeader>(
     conn,
-    `INSERT INTO t_product_spu (spu_code, name, category_id, brand_id, brand, unit, specs,
-     main_image, image_urls, sale_channels, description, detail, status, tenant_id)
-     VALUES (?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO t_product_spu
+       (spu_code, name, category_id, brand_id, brand, unit, specs, origin,
+        alcohol_content, sale_channels, marketing_tags, sort_no, is_new, is_recommend,
+        enabled, shelf_life_on, batch_on, main_image, image_urls, description, detail,
+        status, tenant_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?,
+             ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?,
+             ?, ?, ?, ?, CAST(? AS JSON), ?, ?,
+             ?, ?)`,
     [
       makeBizNo("SPU"),
       source.name,
+      categoryId,
+      brandId,
       brandName,
       source.unit ?? null,
       source.specs ?? null,
+      source.origin ?? null,
+      source.alcoholContent ?? null,
+      jsonArrayParam(source.saleChannels, ["MINIAPP", "STORE"]),
+      jsonArrayParam(source.marketingTags),
+      numberOrNull(source.sortNo) ?? 0,
+      boolInt(source.isNew),
+      boolInt(source.isRecommend),
+      source.enabled == null ? 1 : boolInt(source.enabled),
+      source.shelfLifeOn == null ? 1 : boolInt(source.shelfLifeOn),
+      boolInt(source.batchOn),
       source.mainImage ?? null,
       imageUrlsParam(source.imageUrls),
-      // t_product_spu.sale_channels 为 NOT NULL 且本库无默认值；与种子口径一致默认双渠道
-      JSON.stringify(["MINIAPP", "STORE"]),
       source.description ?? null,
       source.detail ?? null,
       COPIED_SPU_STATUS,
@@ -434,13 +764,40 @@ export async function listLibrarySpus(params: {
   const whereParams: unknown[] = [];
 
   if (keyword) {
-    conditions.push("(s.name LIKE ? OR s.spu_code LIKE ? OR EXISTS (SELECT 1 FROM t_library_sku k WHERE k.spu_id = s.id AND k.barcode LIKE ? AND k.status = 'APPROVED'))");
+    conditions.push(
+      `(
+        s.name LIKE ? OR s.spu_code LIKE ? OR s.category_name LIKE ? OR s.origin LIKE ?
+        OR EXISTS (
+          SELECT 1 FROM t_library_sku k
+          WHERE k.spu_id = s.id AND k.status = 'APPROVED'
+            AND (k.barcode LIKE ? OR k.box_barcode LIKE ?)
+        )
+        OR EXISTS (
+          SELECT 1 FROM t_library_sku ku
+          INNER JOIN t_library_sku_unit kuu ON kuu.sku_id = ku.id
+          WHERE ku.spu_id = s.id AND ku.status = 'APPROVED' AND kuu.barcode LIKE ?
+        )
+      )`
+    );
     const like = `%${keyword}%`;
-    whereParams.push(like, like, like);
+    whereParams.push(like, like, like, like, like, like, like);
   }
   if (barcode) {
-    conditions.push("EXISTS (SELECT 1 FROM t_library_sku k WHERE k.spu_id = s.id AND k.barcode = ? AND k.status = 'APPROVED')");
-    whereParams.push(barcode);
+    conditions.push(
+      `(
+        EXISTS (
+          SELECT 1 FROM t_library_sku k
+          WHERE k.spu_id = s.id AND k.status = 'APPROVED'
+            AND (k.barcode = ? OR k.box_barcode = ?)
+        )
+        OR EXISTS (
+          SELECT 1 FROM t_library_sku ku
+          INNER JOIN t_library_sku_unit kuu ON kuu.sku_id = ku.id
+          WHERE ku.spu_id = s.id AND ku.status = 'APPROVED' AND kuu.barcode = ?
+        )
+      )`
+    );
+    whereParams.push(barcode, barcode, barcode);
   }
   if (brandId) {
     conditions.push("s.brand_id = ?");
@@ -459,6 +816,7 @@ export async function listLibrarySpus(params: {
   );
   const records = await query<LibrarySpuListRow>(
     `SELECT s.id, s.spu_code AS spuCode, s.name, s.brand_id AS brandId, b.name AS brandName,
+            s.category_name AS categoryName, s.category_path AS categoryPath, s.origin,
             s.specs, s.unit, s.main_image AS mainImage,
             s.suggested_retail_price AS suggestedRetailPrice, s.status, s.created_at AS createdAt,
             CASE WHEN c.id IS NULL THEN 0 ELSE 1 END AS copied,
@@ -482,6 +840,9 @@ export async function listLibrarySpus(params: {
       name: row.name,
       brandId: row.brandId ?? null,
       brandName: row.brandName ?? "",
+      categoryName: row.categoryName ?? "",
+      categoryPath: row.categoryPath ?? row.categoryName ?? "",
+      origin: row.origin ?? "",
       specs: row.specs ?? "",
       unit: row.unit ?? "",
       mainImage: row.mainImage ?? "",
@@ -499,7 +860,12 @@ export async function listLibrarySpus(params: {
 export async function getLibrarySpuPreview(librarySpuId: number, tenantId: string) {
   const spu = await queryOne<LibrarySpuDetailRow>(
     `SELECT s.id, s.spu_code AS spuCode, s.name, s.brand_id AS brandId, b.name AS brandName,
-            s.specs, s.unit, s.main_image AS mainImage, s.image_urls AS imageUrls, s.properties,
+            s.category_name AS categoryName, s.category_path AS categoryPath, s.origin,
+            s.alcohol_content AS alcoholContent, s.sale_channels AS saleChannels,
+            s.marketing_tags AS marketingTags, s.sort_no AS sortNo, s.is_new AS isNew,
+            s.is_recommend AS isRecommend, s.enabled, s.shelf_life_on AS shelfLifeOn,
+            s.batch_on AS batchOn, s.specs, s.unit, s.main_image AS mainImage,
+            s.image_urls AS imageUrls, s.properties,
             s.description, s.detail, s.suggested_retail_price AS suggestedRetailPrice,
             s.status, s.created_at AS createdAt
      FROM t_library_spu s
@@ -512,14 +878,20 @@ export async function getLibrarySpuPreview(librarySpuId: number, tenantId: strin
   }
 
   const skus = await query<LibrarySkuRow>(
-    `SELECT id, spu_id AS spuId, sku_code AS skuCode, barcode, sku_name AS skuName,
+    `SELECT id, spu_id AS spuId, sku_code AS skuCode, barcode, box_barcode AS boxBarcode, sku_name AS skuName,
             volume, packaging, base_unit AS baseUnit, box_unit AS boxUnit,
-            box_ratio AS boxRatio, sku_image AS skuImage
+            box_ratio AS boxRatio, sku_image AS skuImage, temperature,
+            trace_enabled AS traceEnabled, warning_threshold AS warningThreshold,
+            safety_stock AS safetyStock,
+            cost_price AS costPrice, retail_price AS retailPrice,
+            wholesale_price AS wholesalePrice, store_price AS storePrice,
+            miniapp_price AS miniappPrice
      FROM t_library_sku
      WHERE spu_id = ? AND status = 'APPROVED'
      ORDER BY id ASC`,
     [librarySpuId]
   );
+  const unitMap = await loadUnitsForSkuIds(skus.map((sku) => Number(sku.id)));
   const mapping = await queryOne<CopyMappingRow>(
     `SELECT id, spu_id FROM t_tenant_library_copy WHERE tenant_id = ? AND library_spu_id = ?`,
     [tenantId, librarySpuId]
@@ -532,6 +904,18 @@ export async function getLibrarySpuPreview(librarySpuId: number, tenantId: strin
     name: spu.name,
     brandId: spu.brandId ?? null,
     brandName: spu.brandName ?? "",
+    categoryName: spu.categoryName ?? "",
+    categoryPath: spu.categoryPath ?? spu.categoryName ?? "",
+    origin: spu.origin ?? "",
+    alcoholContent: spu.alcoholContent ?? "",
+    saleChannels: normalizeTextArray(spu.saleChannels) ?? [],
+    marketingTags: normalizeTextArray(spu.marketingTags) ?? [],
+    sortNo: numberOrNull(spu.sortNo) ?? 0,
+    isNew: boolInt(spu.isNew) === 1,
+    isRecommend: boolInt(spu.isRecommend) === 1,
+    enabled: spu.enabled == null ? true : boolInt(spu.enabled) === 1,
+    shelfLifeOn: spu.shelfLifeOn == null ? true : boolInt(spu.shelfLifeOn) === 1,
+    batchOn: boolInt(spu.batchOn) === 1,
     specs: spu.specs ?? "",
     unit: spu.unit ?? "",
     mainImage: spu.mainImage ?? "",
@@ -547,6 +931,7 @@ export async function getLibrarySpuPreview(librarySpuId: number, tenantId: strin
       spuId: Number(sku.spuId),
       skuCode: sku.skuCode,
       barcode: sku.barcode ?? "",
+      boxBarcode: sku.boxBarcode ?? "",
       skuName: sku.skuName,
       volume: sku.volume ?? "",
       packaging: sku.packaging ?? "",
@@ -554,6 +939,27 @@ export async function getLibrarySpuPreview(librarySpuId: number, tenantId: strin
       boxUnit: sku.boxUnit ?? "",
       boxRatio: Number(sku.boxRatio ?? 1),
       skuImage: sku.skuImage ?? "",
+      temperature: sku.temperature ?? "NORMAL",
+      traceEnabled: boolInt(sku.traceEnabled) === 1,
+      warningThreshold: numberOrNull(sku.warningThreshold) ?? 0,
+      safetyStock: numberOrNull(sku.safetyStock) ?? 0,
+      costPrice: sku.costPrice,
+      retailPrice: sku.retailPrice,
+      wholesalePrice: sku.wholesalePrice,
+      storePrice: sku.storePrice,
+      miniappPrice: sku.miniappPrice,
+      units: (unitMap.get(Number(sku.id)) || []).map((unit) => ({
+        id: Number(unit.id),
+        unitName: unit.unitName,
+        ratio: Number(unit.ratio ?? 1),
+        barcode: unit.barcode ?? "",
+        retailPrice: unit.retailPrice,
+        wholesalePrice: unit.wholesalePrice,
+        storePrice: unit.storePrice,
+        miniappPrice: unit.miniappPrice,
+        isBase: Number(unit.isBase) === 1,
+        sortNo: Number(unit.sortNo ?? 0),
+      })),
     })),
     copied: !!mapping,
     copiedSpuId: mapping ? Number(mapping.spu_id) : null,
@@ -575,7 +981,12 @@ export async function copyLibrarySpus(input: {
 
   // ① 主数据预检：任一 id 不存在/非 APPROVED ⇒ 整体 404（不静默跳过，不写任何行）
   const sources = await query<CopySourceSpuRow>(
-    `SELECT id, spu_code AS spuCode, name, brand_id AS brandId, specs, unit,
+    `SELECT id, spu_code AS spuCode, name, brand_id AS brandId,
+            category_name AS categoryName, category_path AS categoryPath,
+            origin, alcohol_content AS alcoholContent, sale_channels AS saleChannels,
+            marketing_tags AS marketingTags, sort_no AS sortNo, is_new AS isNew,
+            is_recommend AS isRecommend, enabled, shelf_life_on AS shelfLifeOn,
+            batch_on AS batchOn, specs, unit,
             main_image AS mainImage, image_urls AS imageUrls, description, detail,
             suggested_retail_price AS suggestedRetailPrice
      FROM t_library_spu
@@ -588,12 +999,16 @@ export async function copyLibrarySpus(input: {
     throw new AppError(`商品库商品不存在或未上架：${missing.join("、")}`, 404);
   }
 
-  // ② 品牌名快照（平台品牌 id 与租户品牌表 t_brand 不是同一域，故只带名称、不带 id）
+  // ② 品牌快照：平台品牌 id 与租户品牌表 t_brand 不是同一域，复制时按名称在租户内查重建档。
   const brandIds = [...new Set(sources.map((row) => Number(row.brandId)).filter((id) => Number.isFinite(id) && id > 0))];
-  const brandMap = new Map<number, string>();
+  const brandMap = new Map<number, LibraryBrandRow>();
   if (brandIds.length > 0) {
-    const brands = await query<BrandNameRow>(`SELECT id, name FROM t_library_brand WHERE id IN (?)`, [brandIds]);
-    for (const brand of brands) brandMap.set(Number(brand.id), brand.name);
+    const brands = await query<LibraryBrandRow>(
+      `SELECT id, name, logo, description, sort_no AS sortNo, status
+       FROM t_library_brand WHERE id IN (?)`,
+      [brandIds],
+    );
+    for (const brand of brands) brandMap.set(Number(brand.id), brand);
   }
 
   const callType = uniqueIds.length === 1 ? LIBRARY_CALL_TYPES.COPY : LIBRARY_CALL_TYPES.BATCH_COPY;
@@ -640,7 +1055,12 @@ export async function syncApprovedLibraryProductsToTenant(
   const { tenantId, operatorId = null, operatorName = "系统初始化" } = input;
   const sources = await connQuery<CopySourceSpuRow[]>(
     conn,
-    `SELECT id, spu_code AS spuCode, name, brand_id AS brandId, specs, unit,
+    `SELECT id, spu_code AS spuCode, name, brand_id AS brandId,
+            category_name AS categoryName, category_path AS categoryPath,
+            origin, alcohol_content AS alcoholContent, sale_channels AS saleChannels,
+            marketing_tags AS marketingTags, sort_no AS sortNo, is_new AS isNew,
+            is_recommend AS isRecommend, enabled, shelf_life_on AS shelfLifeOn,
+            batch_on AS batchOn, specs, unit,
             main_image AS mainImage, image_urls AS imageUrls, description, detail,
             suggested_retail_price AS suggestedRetailPrice
      FROM t_library_spu
@@ -656,17 +1076,15 @@ export async function syncApprovedLibraryProductsToTenant(
         .filter((id) => Number.isFinite(id) && id > 0)
     ),
   ];
-  const brandMap = new Map<number, string>();
+  const brandMap = new Map<number, LibraryBrandRow>();
   if (brandIds.length > 0) {
-    // mysql2 execute（connQuery 底层）不会展开数组参数，IN (?) 传数组会报
-    // "Incorrect arguments to mysqld_stmt_execute"；展开为与 brandIds 等长的占位符。
-    const brandPlaceholders = brandIds.map(() => "?").join(", ");
-    const brands = await connQuery<BrandNameRow[]>(
+    const brands = await connQuery<LibraryBrandRow[]>(
       conn,
-      `SELECT id, name FROM t_library_brand WHERE id IN (${brandPlaceholders})`,
-      brandIds
+      `SELECT id, name, logo, description, sort_no AS sortNo, status
+       FROM t_library_brand WHERE id IN (?)`,
+      [brandIds]
     );
-    for (const brand of brands) brandMap.set(Number(brand.id), brand.name);
+    for (const brand of brands) brandMap.set(Number(brand.id), brand);
   }
 
   let created = 0;
