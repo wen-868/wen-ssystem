@@ -93,7 +93,7 @@ async function handleRegister() {
       admin_real_name: form.mobile,
       sms_code: "",
     });
-    ElMessage.success("注册申请已提交，等待平台审核");
+    ElMessage.success("注册成功，可用新账号登录");
     setTimeout(() => router.push("/login"), 1500);
   } catch (e: any) {
     ElMessage.error(e.response?.data?.msg || "注册失败，请重试");

@@ -72,7 +72,7 @@ async function handleRegister() {
       adminPassword: form.password,
       adminRealName: form.mobile,
     })
-    ElMessage.success(res?.data?.msg || '注册申请已提交，等待平台审核')
+    ElMessage.success(res?.data?.message || '注册成功，可用新账号登录')
     setTimeout(() => router.push('/login'), 1500)
   } catch {
     // 错误由拦截器统一提示

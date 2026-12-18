@@ -26,7 +26,13 @@ export async function handleSendRegisterSmsCode(req: any, res: any) {
 
 export async function handleApplyTenantRegister(req: any, res: any) {
   const result = await applyTenantRegister(req.body);
-  res.json(ok({ applicationId: result.applicationId, message: "申请已提交，等待平台管理员审核" }));
+  res.json(ok({
+    applicationId: result.applicationId,
+    tenantId: result.tenantId,
+    adminUsername: result.adminUsername,
+    loginReady: result.loginReady,
+    message: "注册成功，可用新账号登录",
+  }));
 }
 
 export async function handleListApplications(req: any, res: any) {
