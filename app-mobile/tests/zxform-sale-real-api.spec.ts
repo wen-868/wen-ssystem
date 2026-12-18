@@ -358,37 +358,40 @@ describe('真实隔离 A2 后端链路（R1）', () => {
         }
     }, 60000)
 
-    it('R4 真实链路：离线排队后编辑同一 clientId 再提交→只生成一张正式单', async () => {
+    it('门2-R1 真实链路：服务端已建单后编辑同一 clientId 用同键重提→PAYLOAD_MISMATCH conflict，数据库只一张正式单', async () => {
         if (!REAL) { expect(true).toBe(true); return }
         const db = (await openLocalDatabaseWithMigrations(createTestDb())).db as any
         try {
-            const tag = `real-edit-${Date.now()}`
+            const tag = `real-stable-${Date.now()}`
             const first = makeRealInput(`${tag}-c1`, { remark: tag })
             const s1 = await saveSaleLocalDocument(db, TENANT_LOG, first)
             await enqueueSaleOutbox(db, TENANT_LOG, s1.document)
+            // 第一次真实提交：服务端按稳定键建成一张正式单
+            const firstSent: string[] = []
+            const r1 = await flushSaleOutbox(db, TENANT_LOG, {
+                submitOfflineOrders: async (orders) => { firstSent.push(String(orders[0].idempotencyKey)); return realSubmitter()(orders) },
+            })
+            expect(r1.succeeded).toBe(1)
+            const doc1 = (await getSaleLocalDocument(db, TENANT_LOG, s1.clientId))!
+            expect(doc1.status).toBe('synced')
+            const billsAfterFirst = await serverBillsByClient(tag)
+            expect(billsAfterFirst.total).toBe(1)
+            // 模拟“响应丢失后编辑”：单据已 synced，正式单已存在；编辑内容后同 clientId 再保存应被拒（新单须新 clientId）
             const edited = makeRealInput(`${tag}-c1`, { remark: `${tag}-edited` })
             edited.items[0].inputQty = 2
-            edited.items[0].bottleQty = 2
-            edited.items[0].baseQty = edited.items[0].inputFactor * 2
-            edited.items[0].amount = Number(edited.items[0].unitPrice) * 2
-            const s2 = await saveSaleLocalDocument(db, TENANT_LOG, edited)
-            expect(s2.idempotencyKey).not.toBe(s1.idempotencyKey)
-            await enqueueSaleOutbox(db, TENANT_LOG, s2.document)
-            const rows = await db.query('SELECT idempotency_key FROM zx_outbox WHERE tenant_id = ? AND action = ?', [TENANT_LOG, 'sale.create'])
-            expect(rows).toHaveLength(1)
-            expect(rows[0].idempotency_key).toBe(s2.idempotencyKey)
-            const sent: string[] = []
-            const report = await flushSaleOutbox(db, TENANT_LOG, {
-                submitOfflineOrders: async (orders) => {
-                    sent.push(String(orders[0].idempotencyKey))
-                    return realSubmitter()(orders)
-                },
-            })
-            expect(report.succeeded).toBe(1)
-            expect(sent).toEqual([s2.idempotencyKey])
-            const doc = await getSaleLocalDocument(db, TENANT_LOG, s1.clientId)
-            expect(doc!.status).toBe('synced')
-            console.log('R4_REAL ' + JSON.stringify({ oldKey: s1.idempotencyKey, newKey: s2.idempotencyKey, sentKeys: sent.length, billNo: doc!.billNo }))
+            await expect(saveSaleLocalDocument(db, TENANT_LOG, edited)).rejects.toThrow(/已同步/)
+            // 稳定键：同 clientId 内容不同 → 键相同（不得换键改发）
+            const keyA = s1.idempotencyKey
+            const keyB = (await import('../src/offline/repositories/sale-documents')).makeSaleIdempotencyKey(TENANT_LOG, s1.clientId, { different: true })
+            expect(keyB).toBe(keyA)
+            // 同键不同体直接打真实服务端：应返回 PAYLOAD_MISMATCH（不得新建正式单）
+            const mismatch = await realSubmitter()([{ ...(s1.document.payload as any), idempotencyKey: keyB, items: [{ ...(s1.document.payload as any).items[0], inputQty: 2 }] }])
+            const mismatchResult = mismatch?.results?.[0]
+            expect(mismatchResult?.success).toBe(false)
+            expect(mismatchResult?.errorCode).toBe('PAYLOAD_MISMATCH')
+            const billsAfterEdit = await serverBillsByClient(tag)
+            expect(billsAfterEdit.total).toBe(1)
+            console.log('R1_STABLE_REAL ' + JSON.stringify({ key: keyA, replayedOrMismatch: mismatchResult?.errorCode, bills: billsAfterEdit.total, billNo: doc1.billNo }))
         } finally {
             await db.close()
         }

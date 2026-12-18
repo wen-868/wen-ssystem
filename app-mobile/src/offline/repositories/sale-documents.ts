@@ -68,14 +68,19 @@ export function newSaleClientId(): string {
     return `sale-${Date.now().toString(36)}-${rand}-${Math.floor(Math.random() * 0xffffff).toString(16)}`
 }
 
-/** 稳定幂等键：同租户 + 销售单 clientId + 订单内容 → 同键（与 outbox 键完全一致） */
-export function makeSaleIdempotencyKey(tenantId: string, clientId: string, orderPayload: Record<string, unknown>): string {
+/**
+ * 稳定幂等键：仅由 租户 + 动作 + 本地单据 clientId 决定，与订单内容无关。
+ * 目的：同一 clientId 生命周期内键恒定——服务端已建单但响应丢失时，
+ * 客户端编辑后再重试仍用同键；内容变化将由 A2 返回 PAYLOAD_MISMATCH 落为
+ * 可见 conflict，绝不删旧键改发新键造成重复开单（门2 R1）。
+ * 若业务上确需「编辑后作为新单」，必须显式新建 clientId/本地单据。
+ */
+export function makeSaleIdempotencyKey(tenantId: string, clientId: string, _orderPayload?: Record<string, unknown>): string {
     const material = stableStringify({
         tenantId: assertTenantId(tenantId),
         action: 'sale.create',
         entityType: SALE_DOC_TYPE,
         entityId: clientId,
-        payload: orderPayload,
     })
     return `zx-op-${hashText(material)}`
 }
@@ -144,7 +149,7 @@ export async function saveSaleLocalDocument(
     // 已同步的本地单据不可再用同一 clientId 重开一张正式单（如需修改须新建单据）
     const existing = await getLocalDocument(db, tenant, clientId)
     if (existing && existing.status === 'synced') {
-        throw new LocalDbError('TENANT_SCOPE_VIOLATION', `本地单据 ${clientId} 已同步（正式单号 ${existing.billNo || '-'}），不可再编辑重提，请新建单据`)
+        throw new LocalDbError('DOCUMENT_ALREADY_SYNCED', `本地单据 ${clientId} 已同步（正式单号 ${existing.billNo || '-'}），不可再编辑重提，请新建单据`)
     }
     const orderPayload = buildSaleOrderPayload(input, clientId)
     const idempotencyKey = makeSaleIdempotencyKey(tenant, clientId, orderPayload)

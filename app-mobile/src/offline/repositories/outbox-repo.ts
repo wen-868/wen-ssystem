@@ -161,6 +161,8 @@ export interface OutboxPatch {
     errorCode?: string | null
     serverNo?: string | null
     serverId?: string | null
+    /** 仅同键内容更新场景使用：覆盖待发送负载，让服务端按同键不同体返回 PAYLOAD_MISMATCH */
+    payload?: Record<string, unknown>
 }
 
 export async function updateOutboxRow(
@@ -172,11 +174,12 @@ export async function updateOutboxRow(
     const tenant = assertTenantId(tenantId)
     const existing = await getOutboxRow(db, tenant, idempotencyKey)
     if (!existing) return false
-    if (patch.status === undefined && patch.attempts === undefined && patch.nextRetryAt === undefined) {
+    if (patch.status === undefined && patch.attempts === undefined && patch.nextRetryAt === undefined && patch.payload === undefined) {
         throw new LocalDbError('INVALID_TENANT', 'outbox 更新缺少可更新字段')
     }
+    if (patch.payload !== undefined) assertNoLocalSecrets(patch.payload)
     await db.execute(
-        `UPDATE zx_outbox SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?, error_code = ?, server_no = ?, server_id = ?, updated_at = ?
+        `UPDATE zx_outbox SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?, error_code = ?, server_no = ?, server_id = ?, payload_json = ?, updated_at = ?
          WHERE tenant_id = ? AND idempotency_key = ?`,
         [
             patch.status ?? existing.status,
@@ -186,6 +189,7 @@ export async function updateOutboxRow(
             patch.errorCode === undefined ? existing.errorCode : patch.errorCode,
             patch.serverNo === undefined ? existing.serverNo : patch.serverNo,
             patch.serverId === undefined ? existing.serverId : patch.serverId,
+            patch.payload === undefined ? JSON.stringify(existing.payload) : JSON.stringify(patch.payload),
             nowIso(),
             tenant,
             idempotencyKey,

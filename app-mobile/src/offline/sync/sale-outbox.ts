@@ -23,7 +23,7 @@ import {
     type OutboxFlushReport,
     type OutboxTransportOutcome,
 } from './outbox'
-import { deleteOutboxRow, listOutboxRows, type OutboxRow } from '../repositories/outbox-repo'
+import { listOutboxRows, updateOutboxRow, type OutboxRow } from '../repositories/outbox-repo'
 
 export const SALE_OUTBOX_ACTION = 'sale.create'
 export const SALE_OUTBOX_ENTITY = 'sale_order'
@@ -74,47 +74,56 @@ export const SALE_CONFLICT_CODES = [
 ]
 
 /**
- * 同一 clientId 只保留一条可提交的 outbox 负载：新编辑取代旧 pending/failed/conflict 行，
- * sending 与 done 行保留（sending 中不重复入队；已完成的不再重开一张正式单）。
+ * 把本地销售单入队。
+ *
+ * 幂等键由本地单据提供（makeSaleIdempotencyKey，仅 tenantId+clientId，与内容无关），
+ * 同一 clientId 生命周期内恒定：
+ *  - 已有 sending/done 行：不改不发（发送中不重复入队；已完成的不重开正式单）；
+ *  - 已有 pending/failed/conflict 行且内容变化：同键覆盖 payload 并重置为 pending，
+ *    下次 flush 以同键新体提交，由 A2 返回 PAYLOAD_MISMATCH → 本地落 conflict，
+ *    绝不删除旧键改发新键规避冲突（门2 R1）。
  */
-async function supersedeSaleOutbox(
-    db: LocalDatabase,
-    tenantId: string,
-    clientId: string,
-    keepKey: string,
-): Promise<void> {
-    const rows = await listOutboxRows(db, tenantId)
-    for (const row of rows) {
-        if (row.action !== SALE_OUTBOX_ACTION || row.entityType !== SALE_OUTBOX_ENTITY || row.entityId !== clientId) continue
-        if (row.status === 'done' || row.status === 'sending') continue
-        if (row.idempotencyKey === keepKey) continue
-        await deleteOutboxRow(db, tenantId, row.idempotencyKey)
-    }
-}
-
-/** 把本地销售单入队（同 clientId 旧 pending/failed/conflict 负载被新编辑取代，sending 期间返回原行） */
 export async function enqueueSaleOutbox(
     db: LocalDatabase,
     tenantId: string,
     doc: LocalDocument,
 ): Promise<EnqueueResult> {
-    const rows = await listOutboxRows(db, tenantId)
-    const inFlight = rows.find(
+    const stableKey = doc.idempotencyKey
+    const existing = (await listOutboxRows(db, tenantId)).find(
         (row) =>
             row.action === SALE_OUTBOX_ACTION &&
             row.entityType === SALE_OUTBOX_ENTITY &&
             row.entityId === doc.clientId &&
-            (row.status === 'sending' || row.status === 'done'),
+            row.idempotencyKey === stableKey,
     )
-    if (inFlight) return { inserted: false, idempotencyKey: inFlight.idempotencyKey, row: inFlight }
-    const enq = await enqueueOutbox(db, {
-        tenantId,
-        action: SALE_OUTBOX_ACTION,
-        entityType: SALE_OUTBOX_ENTITY,
-        entityId: doc.clientId,
-        payload: doc.payload,
-    })
-    await supersedeSaleOutbox(db, tenantId, doc.clientId, enq.idempotencyKey)
+    if (existing && (existing.status === 'sending' || existing.status === 'done')) {
+        return { inserted: false, idempotencyKey: existing.idempotencyKey, row: existing }
+    }
+    const enq = await enqueueOutbox(
+        db,
+        {
+            tenantId,
+            action: SALE_OUTBOX_ACTION,
+            entityType: SALE_OUTBOX_ENTITY,
+            entityId: doc.clientId,
+            payload: doc.payload,
+        },
+        { idempotencyKey: stableKey },
+    )
+    // 同键已存在（pending/failed/conflict）时覆盖为新内容并重置为 pending：
+    // 保持幂等键不变，交由服务端按“同键不同体”判 PAYLOAD_MISMATCH。
+    if (!enq.inserted && enq.row.status !== 'sending' && enq.row.status !== 'done') {
+        await updateOutboxRow(db, tenantId, stableKey, {
+            payload: doc.payload,
+            status: 'pending',
+            attempts: 0,
+            nextRetryAt: null,
+            lastError: null,
+            errorCode: null,
+        })
+        const refreshed = (await listOutboxRows(db, tenantId)).find((r) => r.idempotencyKey === stableKey) ?? enq.row
+        return { inserted: false, idempotencyKey: stableKey, row: refreshed }
+    }
     return enq
 }
 
@@ -247,7 +256,8 @@ export async function retrySaleOutboxFailures(
 }
 
 export async function getSaleOutboxStatus(db: LocalDatabase, tenantId: string) {
-    const counts = await outboxCounts(db, tenantId)
+    // 只统计 sale.create：商品等其他 action 的 outbox 不得混入销售同步状态条（门2 R2）
+    const counts = await outboxCounts(db, tenantId, [SALE_OUTBOX_ACTION])
     const rows = (await listOutboxRows(db, tenantId)).filter((row) => row.action === SALE_OUTBOX_ACTION)
     return { ...counts, total: rows.length, items: rows }
 }

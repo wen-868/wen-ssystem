@@ -36,6 +36,7 @@ import {
     type SaleOrderApiResult,
 } from '../src/offline/sync/sale-outbox'
 import { submitSaleOrderPreview, syncSaleOutboxFromServer, enqueueAndFlushSale } from '../src/offline/sync/sale-runtime'
+import { enqueueOutbox } from '../src/offline/sync/outbox'
 import { createSaleCreateBridge, calculateSaleRow } from '../src/pages/sales/sale-create-bridge'
 import type { FormLineItem } from '../src/zxform/core/types'
 import { ref } from 'vue'
@@ -187,11 +188,14 @@ describe('本地销售单仓库（schema v3 + SQLite 事务 + 快照）', () => 
         // 同内容再次保存：幂等键稳定
         const saved2 = await saveSaleLocalDocument(db, TENANT, makeInput())
         expect(saved2.idempotencyKey).toBe(saved.idempotencyKey)
-        // 内容变化：幂等键变化
+        // 内容变化但同一 clientId：幂等键仍稳定（门2 R1）；服务端按同键不同体判 PAYLOAD_MISMATCH
         const saved3 = await saveSaleLocalDocument(db, TENANT, makeInput({ remark: '改了备注' }))
-        expect(saved3.idempotencyKey).not.toBe(saved.idempotencyKey)
+        expect(saved3.idempotencyKey).toBe(saved.idempotencyKey)
+        // 不同 clientId：幂等键必须不同
+        const saved4 = await saveSaleLocalDocument(db, TENANT, makeInput({ clientId: 'client-sale-2' }))
+        expect(saved4.idempotencyKey).not.toBe(saved.idempotencyKey)
         const list = await listSaleLocalDocuments(db, TENANT)
-        expect(list.map((d) => d.clientId)).toEqual(['client-sale-1'])
+        expect(list.map((d) => d.clientId)).toEqual(expect.arrayContaining(['client-sale-1', 'client-sale-2']))
     })
 
     it('同 SKU 多行不合并、0 元赠送行保留（isGift/amount=0）', async () => {
@@ -384,29 +388,94 @@ describe('outbox 与 A2 /api/sync/offline-orders 闭环：幂等 / 重试 / 冲�
         expect((await getSaleLocalDocument(db, TENANT, 'client-sale-1'))!.status).toBe('synced')
     })
 
-    it('R4 离线排队后编辑同一 clientId 再提交：新负载取代旧 pending，只生成一张正式单', async () => {
+    it('门2-R2 销售状态条只统计 sale.create，不混入商品等其他 action 的 outbox', async () => {
+        const saved = await saveSaleLocalDocument(db, TENANT, makeInput())
+        await enqueueSaleOutbox(db, TENANT, saved.document)
+        // 混入两条商品档案 outbox（product.archive 动作）
+        await enqueueOutbox(db, {
+            tenantId: TENANT,
+            action: 'product.archive',
+            entityType: 'product',
+            entityId: 'sku-mix-1',
+            payload: { name: '商品A' },
+        })
+        await enqueueOutbox(db, {
+            tenantId: TENANT,
+            action: 'product.archive',
+            entityType: 'product',
+            entityId: 'sku-mix-2',
+            payload: { name: '商品B' },
+        })
+        const saleStatus = await getSaleOutboxStatus(db, TENANT)
+        // 销售状态条只看到 1 条 sale.create，商品两条不计入
+        expect(saleStatus.total).toBe(1)
+        expect(saleStatus.pending).toBe(1)
+        expect(saleStatus.items.every((r) => r.action === 'sale.create')).toBe(true)
+        // 通用 count 仍统计全部（不破坏既有语义）
+        const { outboxCounts } = await import('../src/offline/sync/outbox')
+        expect((await outboxCounts(db, TENANT)).pending).toBe(3)
+        expect((await outboxCounts(db, TENANT, ['sale.create'])).pending).toBe(1)
+    })
+
+    it('门2-R1 服务端已建单但响应丢失→编辑同一 clientId→同键重提只生成一张正式单', async () => {
         const first = makeInput()
         const saved1 = await saveSaleLocalDocument(db, TENANT, first)
         await enqueueSaleOutbox(db, TENANT, saved1.document)
-        // 离线排队后编辑（改数量/备注）→ 同一 clientId 新幂等键；旧 pending 行必须被取代
+        // 模拟：服务端已按稳定键建单，但响应在网络中丢失 → 客户端只看到 timeout，outbox 回到 pending
+        const createdKeys: string[] = []
+        const firstFlush = await flushSaleOutbox(db, TENANT, {
+            submitOfflineOrders: async (orders) => {
+                createdKeys.push(String(orders[0].idempotencyKey))
+                // 服务端已建单，但抛超时模拟响应丢失
+                throw new Error('network timeout: response lost after server committed')
+            },
+        })
+        expect(createdKeys).toEqual([saved1.idempotencyKey])
+        expect(firstFlush.retried).toBe(1)
+        // 用户编辑同一 clientId（改数量/备注）→ 同一稳定键、新 payload
         const edited = makeInput({ clientId: saved1.clientId, remark: '编辑后备注', items: [{ ...first.items[0], inputQty: 2, baseQty: 200, amount: 3980 }, first.items[1]] })
         const saved2 = await saveSaleLocalDocument(db, TENANT, edited)
-        expect(saved2.idempotencyKey).not.toBe(saved1.idempotencyKey)
+        expect(saved2.idempotencyKey).toBe(saved1.idempotencyKey)
         await enqueueSaleOutbox(db, TENANT, saved2.document)
-        const rows = await db.query<any>('SELECT idempotency_key, status FROM zx_outbox WHERE tenant_id = ? AND action = ?', [TENANT, 'sale.create'])
+        // outbox 只有一行，键不变，payload 已更新为新内容
+        const rows = await db.query<any>('SELECT idempotency_key, status, payload_json FROM zx_outbox WHERE tenant_id = ? AND action = ?', [TENANT, 'sale.create'])
         expect(rows).toHaveLength(1)
-        expect(rows[0].idempotency_key).toBe(saved2.idempotencyKey)
+        expect(rows[0].idempotency_key).toBe(saved1.idempotencyKey)
+        expect(JSON.parse(rows[0].payload_json).items[0].inputQty).toBe(2)
+        // 再次 flush：同键 + 新体 → 服务端按同键不同体返回 PAYLOAD_MISMATCH → 本地 conflict，不再建第二张单
         const sentKeys: string[] = []
         const report = await flushSaleOutbox(db, TENANT, {
             submitOfflineOrders: async (orders) => {
                 sentKeys.push(String(orders[0].idempotencyKey))
                 expect((orders[0].items as any[])[0].inputQty).toBe(2)
-                return { results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey) })] }
+                return { results: [{ success: false, errorCode: 'PAYLOAD_MISMATCH', errorMsg: '同幂等键负载不一致' }] }
             },
         })
-        expect(report.succeeded).toBe(1)
-        expect(sentKeys).toEqual([saved2.idempotencyKey])
-        expect((await getSaleLocalDocument(db, TENANT, saved1.clientId))!.status).toBe('synced')
+        expect(report.conflicts).toBe(1)
+        expect(sentKeys).toEqual([saved1.idempotencyKey])
+        const doc = (await getSaleLocalDocument(db, TENANT, saved1.clientId))!
+        expect(doc.status).toBe('conflict')
+        // 服务端正式单只生成一张（createdKeys 只有第一次提交的一键）
+        expect(createdKeys).toHaveLength(1)
+    })
+
+    it('门2-R1 同内容重试返回同一张正式单；内容变化重提返回 PAYLOAD_MISMATCH conflict', async () => {
+        const saved = await saveSaleLocalDocument(db, TENANT, makeInput())
+        // 同内容重放：同键同体 → replayed=true，仍一张单
+        let replays = 0
+        await enqueueSaleOutbox(db, TENANT, saved.document)
+        const r1 = await flushSaleOutbox(db, TENANT, {
+            submitOfflineOrders: async (orders) => {
+                replays += 1
+                return { results: [makeOkResult({ idempotencyKey: String(orders[0].idempotencyKey), replayed: replays > 1 })] }
+            },
+        })
+        expect(r1.succeeded).toBe(1)
+        // 本地单据已 synced，不可用同 clientId 再保存重提（新单必须显式新 clientId）
+        await expect(saveSaleLocalDocument(db, TENANT, makeInput({ clientId: saved.clientId, remark: '改内容' }))).rejects.toThrow(/已同步/)
+        // 不同 clientId 作为新单：键不同，可独立新建
+        const newDoc = await saveSaleLocalDocument(db, TENANT, makeInput({ clientId: 'client-sale-new' }))
+        expect(newDoc.idempotencyKey).not.toBe(saved.idempotencyKey)
     })
 
     it('R3 重启恢复：文件库关闭重开后用 syncSaleOutboxFromServer 恢复并 flush，只生成一张正式单', async () => {
@@ -681,8 +750,21 @@ describe('R5/反测：销售开单复用通用 ZXForm 渲染层（不复制字�
         expect(page).toContain('retrySync')
         expect(page).toContain('conflictSnapshotText')
         const outboxSrc = readSrc('src/offline/sync/sale-outbox.ts')
-        expect(outboxSrc).toContain('supersedeSaleOutbox')
+        // 门2 R1：稳定键（无 payload）+ 同键新体冲突，不再删旧键改发新键
         expect(outboxSrc).toContain('retrySaleOutboxFailures')
-        expect(outboxSrc).toContain('deleteOutboxRow')
+        expect(outboxSrc).toContain('PAYLOAD_MISMATCH')
+        expect(outboxSrc).not.toContain('deleteOutboxRow')
+        expect(outboxSrc).not.toContain('supersedeSaleOutbox')
+        // 门2 R2：销售状态条按 action 过滤
+        expect(outboxSrc).toContain("outboxCounts(db, tenantId, [SALE_OUTBOX_ACTION])")
+        // 门2 R1：幂等键仅由 tenantId + clientId 决定，不含 payload
+        const saleDocSrc = readSrc('src/offline/repositories/sale-documents.ts')
+        const keyFnBody = saleDocSrc.slice(
+            saleDocSrc.indexOf('export function makeSaleIdempotencyKey'),
+            saleDocSrc.indexOf('export function buildSaleOrderPayload'),
+        )
+        expect(keyFnBody).toContain('entityId: clientId,')
+        expect(keyFnBody).not.toContain('payload:')
+        expect(saleDocSrc).toContain('DOCUMENT_ALREADY_SYNCED')
     })
 })

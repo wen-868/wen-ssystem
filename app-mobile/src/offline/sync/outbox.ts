@@ -89,11 +89,13 @@ export interface EnqueueResult {
 export async function enqueueOutbox(
     db: LocalDatabase,
     operation: OutboxOperationInput,
-    options: { now?: Date } = {},
+    options: { now?: Date; idempotencyKey?: string } = {},
 ): Promise<EnqueueResult> {
     const tenantId = assertTenantId(operation.tenantId)
     assertNoLocalSecrets(operation.payload)
-    const idempotencyKey = makeStableIdempotencyKey({ ...operation, tenantId })
+    // 销售单等需要“按 clientId 稳定、与内容无关”的幂等键时可显式传入；
+    // 不传则维持通用 makeStableIdempotencyKey（含 payload）行为，商品 outbox 不受影响。
+    const idempotencyKey = options.idempotencyKey || makeStableIdempotencyKey({ ...operation, tenantId })
     const existing = await getOutboxRow(db, tenantId, idempotencyKey)
     if (existing) return { inserted: false, idempotencyKey, row: existing }
     const nowIso = (options.now ?? new Date()).toISOString()
@@ -320,15 +322,20 @@ export async function resetOutboxOperation(db: LocalDatabase, tenantId: string, 
     })
 }
 
-/** 某租户待同步/发送中/冲突/失败数量（状态条用） */
+/**
+ * 某租户待同步/发送中/冲突/失败数量（状态条用）。
+ * 可选 actions 过滤：销售状态条只统计 sale.create，避免混入商品 outbox（门2 R2）。
+ */
 export async function outboxCounts(
     db: LocalDatabase,
     tenantId: string,
+    actions?: string[],
 ): Promise<Record<'pending' | 'sending' | 'done' | 'failed' | 'conflict', number>> {
     const tenant = assertTenantId(tenantId)
     const rows = await listOutboxRows(db, tenant)
     const counts = { pending: 0, sending: 0, done: 0, failed: 0, conflict: 0 }
     for (const row of rows) {
+        if (actions && actions.length > 0 && !actions.includes(row.action)) continue
         if (row.status in counts) counts[row.status] += 1
     }
     return counts
