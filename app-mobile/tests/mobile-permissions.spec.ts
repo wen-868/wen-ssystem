@@ -159,6 +159,6 @@ describe('QODER-16 · 隐私权限配置门', () => {
     expect(manifest['app-plus'].distribute.payment, '不得新增支付配置').toBeUndefined()
     expect(manifest['app-plus'].distribute.unipush, '不得新增推送配置').toBeUndefined()
     expect(manifest['app-plus'].modules && Object.keys(manifest['app-plus'].modules).sort())
-      .toEqual(['Barcode', 'Share', 'Speech'])
+      .toEqual(['Barcode', 'SQLite', 'Share', 'Speech'])
   })
 })

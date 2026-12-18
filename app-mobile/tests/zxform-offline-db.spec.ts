@@ -93,10 +93,10 @@ describe('schema v1 与迁移器（node:sqlite 真 SQL 适配器）', () => {
         await db.close()
     })
 
-    it('全新库迁移到 v1：版本号=1，必备表齐全', async () => {
+    it('全新库迁移到最新版本 v2：版本号=2，v1 必备表齐全', async () => {
         const result = await runMigrations(db)
-        expect(result).toEqual({ from: 0, to: 1, applied: [1] })
-        expect(await getSchemaVersion(db)).toBe(1)
+        expect(result).toEqual({ from: 0, to: 2, applied: [1, 2] })
+        expect(await getSchemaVersion(db)).toBe(2)
         const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
         const names = tables.map((row) => row.name)
         for (const table of SCHEMA_V1_TABLES) expect(names).toContain(table)
@@ -106,8 +106,8 @@ describe('schema v1 与迁移器（node:sqlite 真 SQL 适配器）', () => {
     it('重复运行迁移幂等（applied 为空，版本不变）', async () => {
         await runMigrations(db)
         const again = await runMigrations(db)
-        expect(again).toEqual({ from: 1, to: 1, applied: [] })
-        expect(await getSchemaVersion(db)).toBe(1)
+        expect(again).toEqual({ from: 2, to: 2, applied: [] })
+        expect(await getSchemaVersion(db)).toBe(2)
     })
 
     it('未知高版本必须失败关闭（UNKNOWN_SCHEMA_VERSION）', async () => {
@@ -117,7 +117,7 @@ describe('schema v1 与迁移器（node:sqlite 真 SQL 适配器）', () => {
     })
 
     it('非法目标版本（超出已知/负数/非整数）→ MIGRATION_TARGET_INVALID', async () => {
-        await expectDbError(() => runMigrations(db, { targetVersion: 2 }), 'MIGRATION_TARGET_INVALID')
+        await expectDbError(() => runMigrations(db, { targetVersion: 3 }), 'MIGRATION_TARGET_INVALID')
         await expectDbError(() => runMigrations(db, { targetVersion: -1 }), 'MIGRATION_TARGET_INVALID')
         await expectDbError(() => runMigrations(db, { targetVersion: 1.5 }), 'MIGRATION_TARGET_INVALID')
     })
@@ -128,8 +128,8 @@ describe('schema v1 与迁移器（node:sqlite 真 SQL 适配器）', () => {
         const badMigrations = [
             ...MIGRATIONS,
             {
-                version: 2,
-                name: 'bad-v2',
+                version: 3,
+                name: 'bad-v3',
                 statements: [
                     'CREATE TABLE zx_partial_v2 (id INTEGER PRIMARY KEY, note TEXT)',
                     'INSERT INTO zx_partial_v2 (id, note) VALUES (1, \'partial\')',
@@ -138,7 +138,7 @@ describe('schema v1 与迁移器（node:sqlite 真 SQL 适配器）', () => {
             },
         ]
         await expectDbError(() => runMigrations(db, { migrations: badMigrations }), 'MIGRATION_FAILED')
-        expect(await getSchemaVersion(db)).toBe(1)
+        expect(await getSchemaVersion(db)).toBe(2)
         const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'zx_partial_v2'")
         expect(tables).toHaveLength(0)
         const kept = await getFormRecord(db, 'tenant-a', 'zxform.engine.fixture', 'rec-1')
@@ -218,7 +218,7 @@ describe('文件库重开持久化（自动化层：非 localStorage）', () => 
 
         const db2 = new NodeSqliteTestDb(file, 'zxform_offline')
         await db2.open()
-        expect(await getSchemaVersion(db2)).toBe(1)
+        expect(await getSchemaVersion(db2)).toBe(2)
         expect((await runMigrations(db2)).applied).toEqual([])
         const record = await getFormRecord(db2, 'tenant-a', 'zxform.engine.fixture', 'rec-persist')
         expect(record?.values.name).toBe('持久化记录')
@@ -498,7 +498,7 @@ describe('APP-PLUS SQLite 驱动探测与失败关闭（自动化层，不代表
         expect(records.open[0]).toMatchObject({ name: 'zxform_offline', path: '_doc/zxform_offline.db' })
         expect('location' in records.open[0]).toBe(false)
         const migration = await runMigrations(driver)
-        expect(migration.to).toBe(1)
+        expect(migration.to).toBe(2)
         expect(records.execute.length).toBeGreaterThan(0)
         for (const options of records.execute) {
             expect('args' in options).toBe(false)
@@ -545,7 +545,7 @@ describe('APP-PLUS SQLite 驱动探测与失败关闭（自动化层，不代表
         const { runtime } = createOfficialPlusSqliteRuntime(backing)
         const appDriver = new AppSqliteDriver({ name: 'zxform_offline', runtime })
         await openOfflineDatabase({ driver: appDriver })
-        expect(await getSchemaVersion(appDriver)).toBe(1)
+        expect(await getSchemaVersion(appDriver)).toBe(2)
         await appDriver.close()
         await backing.close()
     })

@@ -443,12 +443,23 @@
             </view>
         </view>
 
+        <!-- ZXForm 商品档案（product.archive 模板 · 离线 SQLite） -->
+        <view class="zx-archive-host" v-if="archiveModel">
+            <ZxFormHost
+                :model="archiveModel"
+                title="商品档案（ZXForm 离线）"
+                :offline="archiveOffline"
+                :message="archiveMessage"
+                @submit="onArchiveSubmit"
+            />
+        </view>
+
         <view class="safe-bottom"></view>
     </view>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 // ⚠️ 禁止从 @dcloudio/uni-app 导入 onUnload（实测结论，勿按 TS 报错猜测回滚）：
 // App 端运行时（@dcloudio/uni-app-plus 的 uni.runtime.esm.js）不导出 onUnload，
 // import 得到 undefined，setup 执行 onUnload(...) 抛 TypeError → 页面 render 中止 →
@@ -458,6 +469,16 @@ import { onLoad, onHide } from '@dcloudio/uni-app'
 // S3-230 入口权限门：底栏「修改/保存」按码显隐（注册表 goods-detail-edit）
 import { usePermissionGate } from '@/composables/usePermissionGate'
 import BackButton from '@/components/back-button.vue'
+import { useUserStore } from '@/stores/user'
+import ZxFormHost from '@/zxform/renderer/ZxFormHost.vue'
+import { FormModel } from '@/zxform/core/model'
+import { PRODUCT_ARCHIVE_DEFINITION } from '@/zxform/templates/product-archive'
+import { openOfflineDatabase, closeOfflineDatabase } from '@/offline/db/database'
+import {
+  cacheProductArchiveValues,
+  listProductArchiveRecords,
+  saveProductArchiveLocalEdit,
+} from '@/offline/repositories/product-archive'
 
 const { canEntry, buttonGate } = usePermissionGate()
 // MOBILE-32F2：逐按钮/逐分支门控，码一律取后端路由实证（backend/src/routes/admin-product.routes.ts）
@@ -572,6 +593,157 @@ const form = reactive({
   batchOn: false,
   mainImage: '',
 })
+
+// ── ZXForm 商品档案模型（product.archive 单模板 + 本地 SQLite 记录） ──
+const archiveUserStore = useUserStore()
+const archiveModel = shallowRef<FormModel | null>(null)
+const archiveOffline = ref(false)
+const archiveMessage = ref('')
+const archiveLocalId = ref('')
+const archiveBaseUpdatedAt = ref('')
+function archiveTenantId(): string {
+  const u = archiveUserStore.user as unknown as { tenantId?: string } | null
+  return String(u?.tenantId || 'default')
+}
+function archiveValuesFromDetail(d: ProductDetail): Record<string, unknown> {
+  const skuItem = d.skus?.[0]
+  const units = (skuItem?.units || []).map((u, index, list) => {
+    const factor = normalizeBaseFactor(u.ratio)
+    const isBase = Number(u.isBase) === 1
+    return {
+      name: String(u.unitName || ''),
+      baseFactor: Number(factor) || 1,
+      isBase,
+      isMain: index === list.length - 1 && list.length > 1,
+      barcode: u.barcode || '',
+      priceTiers: {
+        retail: u.retailPrice ?? null,
+        wholesale: u.wholesalePrice ?? null,
+        miniapp: u.miniappPrice ?? null,
+        store: u.storePrice ?? null,
+      },
+    }
+  })
+  const boxUnitRow = units.find((u) => u.name === (skuItem?.boxUnit || ''))
+  return {
+    spuId: Number(d.id || 0),
+    skuId: Number(skuItem?.id || 0),
+    spuName: String(d.name || ''),
+    skuName: String((skuItem as any)?.skuName || d.name || ''),
+    skuCode: String(skuItem?.skuCode || ''),
+    categoryId: Number(d.categoryId || 0),
+    categoryName: String(d.categoryName || ''),
+    brandName: String(d.brandName || ''),
+    origin: String(d.origin || ''),
+    specs: String(d.specs || ''),
+    alcoholContent: String(d.alcoholContent || ''),
+    mainImage: String(d.mainImage || ''),
+    status: Number((d as any).enabled ?? 1) === 0 ? 0 : 1,
+    traceEnabled: Number(skuItem?.traceEnabled ?? 0) === 1,
+    updatedAt: String(d.updatedAt || ''),
+    barcode: String(skuItem?.barcode || ''),
+    boxBarcode: String(boxUnitRow?.barcode || (skuItem as any)?.boxBarcode || ''),
+    baseUnit: String(skuItem?.baseUnit || d.unit || ''),
+    boxUnit: String(skuItem?.boxUnit || ''),
+    boxRatio: Number(skuItem?.boxRatio || 1),
+    volume: '',
+    packaging: '',
+    temperature: 'NORMAL',
+    retailPrice: Number(skuItem?.retailPrice ?? 0),
+    wholesalePrice: Number(skuItem?.wholesalePrice ?? 0),
+    costPrice: Number(skuItem?.costPrice ?? 0),
+    miniappPrice: Number(skuItem?.miniappPrice ?? 0),
+    storePrice: Number(skuItem?.storePrice ?? 0),
+    availableQty: Number(skuItem?.availableQty ?? 0),
+    warningThreshold: Number(skuItem?.warningThreshold ?? 0),
+    units,
+    mainUnit: units.find((u) => u.isMain)?.name || units[units.length - 1]?.name || String(skuItem?.baseUnit || d.unit || ''),
+  }
+}
+function setArchiveModelFromValues(values: Record<string, unknown>, offline: boolean): void {
+  const skuId = Number(values.skuId || 0)
+  archiveLocalId.value = `product-${skuId}`
+  archiveBaseUpdatedAt.value = String(values.updatedAt || '')
+  archiveModel.value = new FormModel({
+    definition: PRODUCT_ARCHIVE_DEFINITION,
+    tenantId: archiveTenantId(),
+    localId: archiveLocalId.value,
+    values,
+  })
+  archiveOffline.value = offline
+}
+function applyArchiveValuesToForm(values: Record<string, unknown>): void {
+  form.name = String(values.spuName || form.name || '')
+  form.brandName = String(values.brandName || '')
+  form.categoryName = String(values.categoryName || form.categoryName || '')
+  form.categoryId = Number(values.categoryId || form.categoryId || 0)
+  form.unit = String(values.baseUnit || form.unit || '')
+  form.specs = String(values.specs || '')
+  form.origin = String(values.origin || '')
+  form.alcoholContent = String(values.alcoholContent || '')
+  form.mainImage = String(values.mainImage || '')
+  form.barcode = String(values.barcode || '')
+  priceForm.costPrice = toPriceFormValue(values.costPrice)
+  priceForm.retailPrice = toPriceFormValue(values.retailPrice)
+  priceForm.wholesalePrice = toPriceFormValue(values.wholesalePrice)
+  priceForm.miniappPrice = toPriceFormValue(values.miniappPrice)
+  priceForm.storePrice = toPriceFormValue(values.storePrice)
+}
+async function cacheArchivesOffline(values: Record<string, unknown>): Promise<void> {
+  let db: any = null
+  try {
+    db = await openOfflineDatabase()
+    if (!db || db.previewOnly) return
+    await cacheProductArchiveValues(db, archiveTenantId(), values)
+  } catch {
+    // 离线缓存不可用不影响在线详情
+  } finally {
+    await closeOfflineDatabase(db)
+  }
+}
+async function loadOfflineArchiveBySpu(spuIdValue: number): Promise<Record<string, unknown> | null> {
+  let db: any = null
+  try {
+    db = await openOfflineDatabase()
+    if (!db || db.previewOnly) return null
+    const records = await listProductArchiveRecords(db, archiveTenantId(), { limit: 500 })
+    const hit = records.find((record) => Number(record.values.spuId || 0) === Number(spuIdValue))
+    return hit ? (hit.values as Record<string, unknown>) : null
+  } catch {
+    return null
+  } finally {
+    await closeOfflineDatabase(db)
+  }
+}
+async function onArchiveSubmit(): Promise<void> {
+  const model = archiveModel.value
+  if (!model) return
+  const values: Record<string, unknown> = { ...model.values }
+  delete values._sync
+  let db: any = null
+  try {
+    db = await openOfflineDatabase()
+    if (!db || db.previewOnly) {
+      archiveMessage.value = '当前离线环境无 SQLite 能力，未写入本地（H5 预览不作为离线通过依据）'
+      return
+    }
+    const result = await saveProductArchiveLocalEdit(db, archiveTenantId(), archiveLocalId.value, {
+      values,
+      expectedServerUpdatedAt: archiveBaseUpdatedAt.value,
+    })
+    if (result.ok) {
+      archiveMessage.value = '已保存到本地 SQLite（待同步）'
+      archiveOffline.value = false
+      if (result.record) applyArchiveValuesToForm(result.record.values as Record<string, unknown>)
+    } else {
+      archiveMessage.value = result.message || (result.code === 'VALIDATION' ? '商品档案校验未通过' : '保存冲突，请先同步')
+    }
+  } catch (err: any) {
+    archiveMessage.value = err?.message || '本地离线保存失败'
+  } finally {
+    await closeOfflineDatabase(db)
+  }
+}
 
 // 商品标签（PUT /admin/products/:spuId/marketing-tags）
 const tags = ref<string[]>([])
@@ -935,6 +1107,15 @@ async function loadDetail(id: number, silent = false) {
     editable.value = false
   } catch (err: any) {
     console.error('加载商品详情失败:', err)
+    const offlineValues = await loadOfflineArchiveBySpu(id)
+    if (offlineValues) {
+      applyArchiveValuesToForm(offlineValues)
+      setArchiveModelFromValues(offlineValues, true)
+      archiveMessage.value = '离线数据（本地 SQLite），网络恢复后可重新同步'
+      resetDirty()
+      editable.value = false
+      return
+    }
     if (!silent) uni.showToast({ title: err?.message || '加载失败', icon: 'none' })
   } finally {
     loading.value = false
@@ -954,6 +1135,10 @@ function toPriceFormValue(v: unknown): string {
 
 function applyDetail(d: ProductDetail) {
   const skuItem = d.skus?.[0]
+  const archiveValues = archiveValuesFromDetail(d)
+  setArchiveModelFromValues(archiveValues, false)
+  archiveMessage.value = ''
+  void cacheArchivesOffline(archiveValues)
   spuId.value = d.id
   form.name = d.name || ''
   form.brandName = d.brandName || ''

@@ -89,16 +89,19 @@
              溢出部分被后续 item 透明容器覆盖，导致点击命中错乱"点卡无反应"） -->
                 <scroll-view
                     class="product-scroll"
+                    :data-archive-template="archiveTemplateVersion"
                     scroll-y
                     :show-scrollbar="false"
                     :refresher-enabled="true"
                     :refresher-triggered="refresherTriggered"
                     @scrolltolower="onLoadMore"
+                    @scroll="onListScroll"
                     @refresherrefresh="onPullDownRefresh"
                 >
+                    <view v-if="virtualPadTop > 0" :style="{ height: virtualPadTop + 'px' }"></view>
                     <view
                         class="product-card"
-                        v-for="item in visibleProducts"
+                        v-for="item in renderedProducts"
                         :key="item.id"
                         :class="{ 'product-card--success': selectionMode && successId === item.id }"
                         @tap="onProductTap(item)"
@@ -151,6 +154,7 @@
                     <view class="load-more" v-if="loadingMore">
                         <text class="load-more-text">加载中...</text>
                     </view>
+                    <view v-if="virtualPadBottom > 0" :style="{ height: virtualPadBottom + 'px' }"></view>
                     <view class="select-bottom-space" v-if="selectionMode"></view>
                 </scroll-view>
 
@@ -211,8 +215,17 @@
 
 <script setup lang="ts">
 import { scanCode } from '@/native/scan'
-import { findProductByBarcode } from '@/utils/barcode-lookup'
+import { normalizeBarcode, findProductByBarcode } from '@/utils/barcode-lookup'
 import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
+import { useUserStore } from '@/stores/user'
+import { openOfflineDatabase, closeOfflineDatabase } from '@/offline/db/database'
+import {
+    cacheProductArchiveValues,
+    listProductArchiveRecords,
+    findProductArchiveByBarcode,
+} from '@/offline/repositories/product-archive'
+import { computeVirtualWindow } from '@/zxform/renderer/virtual-list'
+import { PRODUCT_ARCHIVE_DEFINITION } from '@/zxform/templates/product-archive'
 import { onShow } from '@dcloudio/uni-app'
 import { productsApi, type ProductInfo, type CategoryInfo } from '@/api/modules/products'
 import AppTabBar from '@/components/app-tab-bar.vue'
@@ -271,6 +284,160 @@ const visibleProducts = computed(() => {
   if (!props.selectionMode) return productList.value
   return productList.value.filter((item) => Number(item.enabled ?? 1) !== 0 && item.status !== 'OFF')
 })
+// ── ZXForm 商品档案离线 + 等价虚拟窗口（一份 product.archive 模板，承载 N 条 SQLite 记录）──
+const userStore = useUserStore()
+const archiveTemplateVersion = computed(() => `${PRODUCT_ARCHIVE_DEFINITION.formKey}@${PRODUCT_ARCHIVE_DEFINITION.version}`)
+const listScrollTop = ref(0)
+const LIST_ITEM_HEIGHT_PX = 96
+const LIST_VIEWPORT_PX = 560
+const VIRTUAL_THRESHOLD = 40
+function currentTenantId(): string {
+  const u = userStore.user as unknown as { tenantId?: string } | null
+  return String(u?.tenantId || 'default')
+}
+const listWindow = computed(() =>
+  computeVirtualWindow({
+    total: visibleProducts.value.length,
+    itemHeight: LIST_ITEM_HEIGHT_PX,
+    viewportHeight: LIST_VIEWPORT_PX,
+    scrollTop: listScrollTop.value,
+    overscan: 4,
+  }),
+)
+const renderedProducts = computed(() => {
+  const list = visibleProducts.value
+  if (list.length <= VIRTUAL_THRESHOLD) return list
+  const w = listWindow.value
+  return list.slice(w.startIndex, w.endIndex)
+})
+const virtualPadTop = computed(() => (visibleProducts.value.length > VIRTUAL_THRESHOLD ? listWindow.value.offsetTop : 0))
+const virtualPadBottom = computed(() => {
+  const list = visibleProducts.value
+  if (list.length <= VIRTUAL_THRESHOLD) return 0
+  const w = listWindow.value
+  return Math.max(0, w.totalHeight - w.offsetTop - w.visibleCount * LIST_ITEM_HEIGHT_PX)
+})
+function onListScroll(event: any): void {
+  listScrollTop.value = Number(event?.detail?.scrollTop ?? 0)
+}
+function archiveUnitsOf(product: ProductInfo): Array<Record<string, unknown>> {
+  const base = String(product.baseUnit || product.unit || '')
+  const box = String(product.boxUnit || '')
+  const ratio = Number(product.boxRatio || 1)
+  const units: Array<Record<string, unknown>> = []
+  if (base) units.push({ name: base, baseFactor: 1, isBase: true, isMain: !box })
+  if (box && ratio > 1) units.push({ name: box, baseFactor: ratio, isMain: true })
+  return units
+}
+function productInfoToArchiveValues(product: ProductInfo): Record<string, unknown> {
+  return {
+    spuId: Number(product.spuId || 0),
+    skuId: Number(product.skuId || product.id || 0),
+    spuName: String(product.name || ''),
+    skuName: String(product.name || ''),
+    skuCode: String((product as any).skuCode || ''),
+    categoryId: Number(product.categoryId || 0),
+    categoryName: String(product.categoryName || ''),
+    brandName: String(product.brandName || ''),
+    origin: String(product.origin || ''),
+    specs: String(product.specs || ''),
+    mainImage: String(product.image || ''),
+    status: product.status === 'OFF' ? 0 : 1,
+    traceEnabled: Boolean((product as any).traceEnabled),
+    updatedAt: String((product as any).updatedAt || ''),
+    barcode: String(product.barcode || ''),
+    boxBarcode: String((product as any).boxBarcode || ''),
+    baseUnit: String(product.baseUnit || product.unit || ''),
+    boxUnit: String(product.boxUnit || ''),
+    boxRatio: Number(product.boxRatio || 1),
+    volume: '',
+    packaging: '',
+    temperature: 'NORMAL',
+    retailPrice: Number(product.retailPrice ?? product.price ?? 0),
+    wholesalePrice: Number(product.wholesalePrice ?? 0),
+    costPrice: Number(product.costPrice ?? 0),
+    miniappPrice: Number(product.miniappPrice ?? 0),
+    storePrice: Number(product.storePrice ?? 0),
+    availableQty: Number(product.stock ?? 0),
+    warningThreshold: Number(product.safetyStock ?? 0),
+    units: archiveUnitsOf(product),
+  }
+}
+function archiveValuesToProductInfo(values: Record<string, unknown>): ProductInfo {
+  const skuId = Number(values.skuId || 0)
+  return {
+    id: skuId,
+    spuId: Number(values.spuId || 0),
+    skuId,
+    name: String(values.spuName || values.skuName || ''),
+    categoryId: Number(values.categoryId || 0),
+    categoryName: String(values.categoryName || ''),
+    brandName: String(values.brandName || ''),
+    barcode: String(values.barcode || ''),
+    price: Number(values.retailPrice ?? 0),
+    wholesalePrice: Number(values.wholesalePrice ?? 0),
+    retailPrice: Number(values.retailPrice ?? 0),
+    storePrice: Number(values.storePrice ?? 0),
+    miniappPrice: Number(values.miniappPrice ?? 0),
+    costPrice: Number(values.costPrice ?? 0),
+    stock: Number(values.availableQty ?? 0),
+    unit: String(values.baseUnit || ''),
+    baseUnit: String(values.baseUnit || ''),
+    boxUnit: String(values.boxUnit || ''),
+    boxRatio: Number(values.boxRatio || 1),
+    image: String(values.mainImage || ''),
+    specs: String(values.specs || ''),
+    origin: String(values.origin || ''),
+    safetyStock: Number(values.warningThreshold ?? 0),
+    status: Number(values.status ?? 1) === 0 ? 'OFF' : 'ON',
+    enabled: Number(values.status ?? 1) === 0 ? 0 : 1,
+  } as ProductInfo
+}
+async function cacheProductsOffline(list: ProductInfo[]): Promise<void> {
+  if (!list || list.length === 0) return
+  let db: any = null
+  try {
+    db = await openOfflineDatabase()
+    if (!db || db.previewOnly) return
+    const tenantId = currentTenantId()
+    for (const product of list) await cacheProductArchiveValues(db, tenantId, productInfoToArchiveValues(product))
+  } catch {
+    // 离线缓存不可用不影响在线列表
+  } finally {
+    await closeOfflineDatabase(db)
+  }
+}
+async function loadOfflineProducts(): Promise<ProductInfo[] | null> {
+  let db: any = null
+  try {
+    db = await openOfflineDatabase()
+    if (!db || db.previewOnly) return null
+    const records = await listProductArchiveRecords(db, currentTenantId(), {
+      keyword: keyword.value || '',
+      categoryId: activeCategory.value || undefined,
+      limit: 200,
+    })
+    if (!records.length) return null
+    return records.map((record) => archiveValuesToProductInfo(record.values as Record<string, unknown>))
+  } catch {
+    return null
+  } finally {
+    await closeOfflineDatabase(db)
+  }
+}
+async function findOfflineProductByBarcode(code: string): Promise<ProductInfo | null> {
+  let db: any = null
+  try {
+    db = await openOfflineDatabase()
+    if (!db || db.previewOnly) return null
+    const record = await findProductArchiveByBarcode(db, currentTenantId(), normalizeBarcode(code))
+    return record ? archiveValuesToProductInfo(record.values as Record<string, unknown>) : null
+  } catch {
+    return null
+  } finally {
+    await closeOfflineDatabase(db)
+  }
+}
 const loading = ref(false)
 /** 延迟出现的加载态：避免切换 Tab 时数据很快返回却闪一下“加载中”提示条 */
 const loadingVisible = ref(false)
@@ -443,10 +610,22 @@ async function loadProducts(options: { silent?: boolean } = {}) {
     productList.value = result.list
     totalCount.value = result.total ?? productList.value.length
     noMore.value = result.list.length < pageSize
+    listScrollTop.value = 0
+    void cacheProductsOffline(result.list)
   } catch (err) {
     if (seq !== loadSeq) return
     console.error('加载商品失败:', err)
-    if (!silent) loadError.value = (err as Error)?.message || '商品加载失败，请重试'
+    const cached = await loadOfflineProducts()
+    if (seq !== loadSeq) return
+    if (cached && cached.length > 0) {
+      productList.value = cached
+      totalCount.value = cached.length
+      noMore.value = true
+      loadError.value = ''
+      listScrollTop.value = 0
+    } else if (!silent) {
+      loadError.value = (err as Error)?.message || '商品加载失败，请重试'
+    }
   } finally {
     if (seq === loadSeq) {
       loading.value = false
@@ -497,6 +676,7 @@ async function onLoadMore() {
       page.value--
     } else {
       productList.value = [...productList.value, ...result.list]
+      void cacheProductsOffline(result.list)
     }
   } catch (err) {
     page.value--
@@ -576,7 +756,8 @@ async function onScan() {
     const code = result?.code
     if (!code) return
     uni.showLoading({ title: '查询商品...' })
-    const matched = await findProductByBarcode(code)
+    let matched = await findProductByBarcode(code).catch(() => null)
+    if (!matched) matched = await findOfflineProductByBarcode(code)
     uni.hideLoading()
     if (matched) {
       // 扫码进详情同样是 SPU 维度（详情接口只认 spuId）

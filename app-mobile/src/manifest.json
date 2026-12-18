@@ -21,7 +21,8 @@
             "Speech" : {},
             "Share" : {
                 "description" : "分享"
-            }
+            },
+            "SQLite" : {}
         },
         "distribute" : {
             "android" : {

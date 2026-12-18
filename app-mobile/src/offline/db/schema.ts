@@ -8,7 +8,7 @@
  *  - 模板与记录分离：zx_form_record 一表承载 N 条记录（一份模板 + N 条数据）。
  */
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 /** 所有携带 tenant_id 的业务表（用于租户清理与静态审计） */
 export const TENANT_SCOPED_TABLES: readonly string[] = [
@@ -220,6 +220,28 @@ export const SCHEMA_V1_STATEMENTS: readonly string[] = [
     )`,
 ]
 
+/** schema v2：商品档案完整字段扩展（主图/规格/酒精度/五档价格档/单位链排序状态/箱条码与单位条码索引） */
+export const SCHEMA_V2_STATEMENTS: readonly string[] = [
+    'ALTER TABLE zx_product_spu ADD COLUMN main_image TEXT',
+    'ALTER TABLE zx_product_spu ADD COLUMN specs TEXT',
+    'ALTER TABLE zx_product_spu ADD COLUMN alcohol_content TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN sku_code TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN volume TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN packaging TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN base_unit TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN box_unit TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN box_ratio REAL',
+    'ALTER TABLE zx_product_sku ADD COLUMN temperature TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN trace_enabled INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE zx_product_sku ADD COLUMN price_tiers_json TEXT',
+    'ALTER TABLE zx_product_sku ADD COLUMN warning_threshold REAL',
+    'ALTER TABLE zx_product_sku_unit ADD COLUMN price_tiers_json TEXT',
+    'ALTER TABLE zx_product_sku_unit ADD COLUMN sort_no INTEGER',
+    'ALTER TABLE zx_product_sku_unit ADD COLUMN status INTEGER NOT NULL DEFAULT 1',
+    'CREATE INDEX IF NOT EXISTS idx_zx_product_sku_box_barcode ON zx_product_sku (tenant_id, box_barcode)',
+    'CREATE INDEX IF NOT EXISTS idx_zx_product_sku_unit_barcode ON zx_product_sku_unit (tenant_id, unit_barcode)',
+]
+
 export interface SchemaMigration {
     version: number
     name: string
@@ -228,6 +250,7 @@ export interface SchemaMigration {
 
 export const MIGRATIONS: readonly SchemaMigration[] = [
     { version: 1, name: 'zxform-schema-v1', statements: SCHEMA_V1_STATEMENTS },
+    { version: 2, name: 'zxform-schema-v2-product-archive', statements: SCHEMA_V2_STATEMENTS },
 ]
 
 /** schema v1 表清单（测试与文档用） */
