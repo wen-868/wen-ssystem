@@ -1,17 +1,24 @@
 /**
- * ZXForm 离线层 · APP-PLUS 真实 SQLite 驱动
+ * ZXForm 离线层 · APP-PLUS 真实 SQLite 驱动（按 DCloud 官方 plus.sqlite API 契约实现）
  *
- * 运行时探测优先 plus.sqlite（openDatabase/executeSql/selectSql/transaction），
- * 其次 uni.openDatabase 返回的 database 对象；探测不可用必须明确失败（SqliteUnavailableError），
- * 绝不静默降级到 localStorage / uni.setStorageSync。
+ * 官方契约（@dcloudio/types@3.4.28 html5plus/plus.d.ts）：
+ *  - openDatabase({ name, path, success, fail })：必须传本地可写路径（推荐 _doc/x.db），无 location；
+ *  - executeSql({ name, sql, success, fail })：无 args，成功回调无返回参数（不能依赖 rowsAffected/insertId）；
+ *  - selectSql({ name, sql, success, fail })：无 args，成功回调返回行 JSON 数组；
+ *  - transaction({ name, operation: begin|commit|rollback, success, fail })；closeDatabase({ name, success, fail })。
+ *
+ * 参数执行：plus.sqlite 不支持参数绑定，本驱动用 buildSqlWithParams 生成安全 SQL 字面量后再发送。
+ * 影响行数：官方成功回调不返回，本驱动 execute 返回 void；仓库成功判据改为事务内查询/预读校验。
+ * 运行时通道：只认官方 plus.sqlite；未证实的其它数据库接口不作为通道，探测不到即 SQLITE_UNAVAILABLE。
  *
  * 说明：当前自动化环境（Node/Vitest）无法运行 APP-PLUS 真机运行时，
  * 真机 SQLite 打开/迁移/重开/清理验收如实记 BLOCKED/UNVERIFIED；
- * 本驱动逻辑可用注入 runtime 的适配器在自动化层验证（不代表真机通过）。
+ * 注入“官方形状”fake 的自动化只验证驱动逻辑，不代表真机通过。
  */
-import { LocalDbError, nowIso, normalizeSqlParams, type LocalDatabase, type LocalExecuteResult, type SqlValue } from './types'
+import { LocalDbError, nowIso, type LocalDatabase, type SqlValue } from './types'
+import { buildSqlWithParams } from './sql-literal'
 
-export type AppSqliteRuntimeKind = 'plus.sqlite' | 'uni.openDatabase'
+export type AppSqliteRuntimeKind = 'plus.sqlite'
 
 export interface AppSqliteRuntimeProbe {
     kind: AppSqliteRuntimeKind | null
@@ -19,11 +26,35 @@ export interface AppSqliteRuntimeProbe {
     reason?: string
 }
 
+const DB_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+const DB_PATH_RE = /^_doc\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.db$/
+
 function isFunction(value: unknown): value is (...args: any[]) => unknown {
     return typeof value === 'function'
 }
 
-/** 探测 APP-PLUS SQLite 运行时（不访问 localStorage） */
+/** 数据库名校验：禁止路径分隔符/空白/.. 等，避免路径穿越与非法文件名 */
+export function assertValidDatabaseName(name: unknown): string {
+    if (typeof name !== 'string' || !DB_NAME_RE.test(name)) {
+        throw new LocalDbError(
+            'INVALID_DB_NAME',
+            `非法数据库名（仅允许字母数字开头，字母数字/_/-，1-64 字符；禁止路径分隔符、空白与 ..）: ${String(name)}`,
+        )
+    }
+    return name
+}
+
+/** 解析并校验官方要求的本地可写路径：默认 _doc/<name>.db；只接受 _doc/<safe>.db */
+export function resolveDatabasePath(name: unknown, path?: unknown): string {
+    const safeName = assertValidDatabaseName(name)
+    if (path === undefined || path === null || path === '') return `_doc/${safeName}.db`
+    if (typeof path !== 'string' || !DB_PATH_RE.test(path)) {
+        throw new LocalDbError('INVALID_DB_NAME', `非法数据库路径（必须为 _doc/<name>.db，禁止路径穿越）: ${String(path)}`)
+    }
+    return path
+}
+
+/** 探测 APP-PLUS 官方 SQLite 运行时（plus.sqlite）；不访问 localStorage，不认未证实的其它接口 */
 export function probeAppSqliteRuntime(scope: unknown = globalThis): AppSqliteRuntimeProbe {
     const root = scope as Record<string, any> | null | undefined
     const plusSqlite = root?.plus?.sqlite
@@ -31,89 +62,37 @@ export function probeAppSqliteRuntime(scope: unknown = globalThis): AppSqliteRun
         plusSqlite &&
         isFunction(plusSqlite.openDatabase) &&
         isFunction(plusSqlite.executeSql) &&
-        isFunction(plusSqlite.selectSql)
+        isFunction(plusSqlite.selectSql) &&
+        isFunction(plusSqlite.transaction)
     ) {
         return { kind: 'plus.sqlite', available: true }
-    }
-    const uniApi = root?.uni
-    if (uniApi && isFunction(uniApi.openDatabase)) {
-        return { kind: 'uni.openDatabase', available: true }
     }
     return {
         kind: null,
         available: false,
-        reason: '未探测到 APP-PLUS SQLite 运行时（plus.sqlite / uni.openDatabase）',
+        reason: '未探测到 APP-PLUS 官方 plus.sqlite 运行时（openDatabase/executeSql/selectSql/transaction）',
     }
-}
-
-/** 兼容回调与 Promise 两种形态的运行时调用 */
-function callRuntime<T>(invoke: (success: (value: T) => void, fail: (error: unknown) => void) => unknown): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-        let settled = false
-        const done = (value: T): void => {
-            if (settled) return
-            settled = true
-            resolve(value)
-        }
-        const fail = (error: unknown): void => {
-            if (settled) return
-            settled = true
-            reject(error)
-        }
-        try {
-            const returned = invoke(done, fail)
-            if (returned && typeof (returned as Promise<T>).then === 'function') {
-                const promise = returned as Promise<T>
-                promise.then(done, fail)
-            }
-        } catch (error) {
-            fail(error)
-        }
-    })
-}
-
-function unwrapRows(result: unknown): unknown[] {
-    if (Array.isArray(result)) return result
-    if (result && typeof result === 'object') {
-        const obj = result as Record<string, unknown>
-        if (Array.isArray(obj.rows)) return obj.rows
-        if (Array.isArray(obj.result)) return obj.result
-        if (Array.isArray(obj.data)) return obj.data
-    }
-    return []
 }
 
 export interface AppSqliteDriverOptions {
     name?: string
-    location?: string
+    /** 官方本地路径，默认 `_doc/<name>.db`；只接受 `_doc/<safe>.db` */
+    path?: string
     /** 可注入运行时（测试/适配）；默认从 globalThis 探测 */
     runtime?: unknown
 }
 
-interface UniDatabaseHandle {
-    executeSql?: (sql: string, args: SqlValue[], success: (res: unknown) => void, fail: (err: unknown) => void) => void
-    selectSql?: (sql: string, args: SqlValue[], success: (res: unknown) => void, fail: (err: unknown) => void) => void
-    transaction?: (
-        fn: (tx: unknown) => void,
-        success: (res?: unknown) => void,
-        fail: (err: unknown) => void,
-    ) => void
-    close?: () => void
-}
-
 export class AppSqliteDriver implements LocalDatabase {
     readonly name: string
+    readonly path: string
     readonly driver = 'app-sqlite' as const
     readonly previewOnly = false
-    private readonly location: string
     private readonly runtimeScope: unknown
-    private kind: AppSqliteRuntimeKind | null = null
     private opened = false
-    private uniDb: UniDatabaseHandle | null = null
 
     constructor(options: AppSqliteDriverOptions = {}) {
-        this.name = options.name || 'zxform_offline'
-        this.location = options.location || 'default'
+        this.name = assertValidDatabaseName(options.name ?? 'zxform_offline')
+        this.path = resolveDatabasePath(this.name, options.path)
         this.runtimeScope = options.runtime ?? globalThis
     }
 
@@ -128,151 +107,80 @@ export class AppSqliteDriver implements LocalDatabase {
     async open(): Promise<void> {
         if (this.opened) return
         const probe = probeAppSqliteRuntime(this.runtimeScope)
-        if (!probe.available || !probe.kind) {
+        if (!probe.available || probe.kind !== 'plus.sqlite') {
             throw new LocalDbError(
                 'SQLITE_UNAVAILABLE',
                 `APP-PLUS SQLite 运行时不可用：${probe.reason || '未探测到'}（不会降级到 localStorage）`,
             )
         }
-        const root = this.runtime()
-        if (probe.kind === 'plus.sqlite') {
-            const sqlite = root.plus.sqlite
-            try {
-                await callRuntime<unknown>((success, fail) => {
-                    const ret = sqlite.openDatabase({
-                        name: this.name,
-                        location: this.location,
-                        success,
-                        fail,
-                    })
-                    return ret
-                })
-            } catch (error) {
-                throw new LocalDbError('SQLITE_UNAVAILABLE', `plus.sqlite.openDatabase 失败: ${errorMessage(error)}`)
-            }
-            this.kind = 'plus.sqlite'
-            this.opened = true
-            return
-        }
-        // uni.openDatabase 形态：返回 database 对象（含 executeSql/selectSql）
-        const uniApi = root.uni
+        const sqlite = this.runtime().plus.sqlite
         try {
-            const db = await callRuntime<UniDatabaseHandle>((success, fail) => {
-                const ret = uniApi.openDatabase({
-                    name: this.name,
-                    path: `_doc/${this.name}.db`,
-                    success: (handle: UniDatabaseHandle) => success(handle),
-                    fail,
-                })
-                return ret
-            })
-            if (!db || !isFunction(db.executeSql) || !isFunction(db.selectSql)) {
-                throw new Error('uni.openDatabase 未返回可用的 database 对象（缺少 executeSql/selectSql）')
-            }
-            this.uniDb = db
-            this.kind = 'uni.openDatabase'
-            this.opened = true
+            await this.invokeVoid((success, fail) =>
+                sqlite.openDatabase({ name: this.name, path: this.path, success, fail }),
+            )
         } catch (error) {
-            throw new LocalDbError('SQLITE_UNAVAILABLE', `uni.openDatabase 失败: ${errorMessage(error)}`)
+            throw new LocalDbError('SQLITE_UNAVAILABLE', `plus.sqlite.openDatabase 失败: ${errorMessage(error)}`)
         }
+        this.opened = true
     }
 
     async close(): Promise<void> {
         if (!this.opened) return
-        const root = this.runtime()
+        const sqlite = this.runtime().plus.sqlite
         try {
-            if (this.kind === 'plus.sqlite') {
-                const sqlite = root.plus.sqlite
-                if (isFunction(sqlite.closeDatabase)) {
-                    await callRuntime<unknown>((success, fail) => sqlite.closeDatabase({ name: this.name, success, fail }))
-                }
-            } else if (this.uniDb && isFunction(this.uniDb.close)) {
-                const handle = this.uniDb
-                if (handle && isFunction(handle.close)) handle.close()
+            if (isFunction(sqlite.closeDatabase)) {
+                await this.invokeVoid((success, fail) => sqlite.closeDatabase({ name: this.name, success, fail }))
             }
         } catch {
             // 关闭失败不掩盖已打开的连接状态；标记为已关闭由下次 open 重新建立
         }
-        this.uniDb = null
         this.opened = false
-        this.kind = null
     }
 
-    async execute(sql: string, params?: SqlValue[]): Promise<LocalExecuteResult> {
+    /**
+     * 执行增删改 SQL：参数经 buildSqlWithParams 安全内联为字面量，不向官方 API 传 args；
+     * 官方 executeSql 成功回调无返回参数，因此返回 void（不依赖 rowsAffected/insertId）。
+     */
+    async execute(sql: string, params?: SqlValue[]): Promise<void> {
         this.assertOpen()
-        const args = normalizeSqlParams(params)
-        if (this.kind === 'plus.sqlite') {
-            const sqlite = this.runtime().plus.sqlite
-            const result = await this.invokePlus((success, fail) =>
-                sqlite.executeSql({ name: this.name, sql, args, success, fail }),
-            )
-            return {
-                rowsAffected: Number((result as Record<string, any> | undefined)?.rowsAffected ?? 0),
-                insertId: (result as Record<string, any> | undefined)?.insertId,
-            }
-        }
-        const db = this.uniDb
-        if (!db || !isFunction(db.executeSql)) throw new LocalDbError('DB_NOT_OPEN', 'uni database 对象未就绪')
-        const result = await callRuntime<unknown>((success, fail) => {
-            const ret = db.executeSql!(sql, args, success, fail)
-            return ret
-        })
-        return {
-            rowsAffected: Number((result as Record<string, any> | undefined)?.rowsAffected ?? 0),
-            insertId: (result as Record<string, any> | undefined)?.insertId,
-        }
+        const boundSql = buildSqlWithParams(sql, params)
+        const sqlite = this.runtime().plus.sqlite
+        await this.invokeVoid((success, fail) =>
+            sqlite.executeSql({ name: this.name, sql: boundSql, success, fail }),
+        )
     }
 
+    /** 执行查询 SQL：参数安全内联；官方 selectSql 成功回调返回行 JSON 数组 */
     async query<T = Record<string, unknown>>(sql: string, params?: SqlValue[]): Promise<T[]> {
         this.assertOpen()
-        const args = normalizeSqlParams(params)
-        if (this.kind === 'plus.sqlite') {
-            const sqlite = this.runtime().plus.sqlite
-            const result = await this.invokePlus((success, fail) =>
-                sqlite.selectSql({ name: this.name, sql, args, success, fail }),
-            )
-            return unwrapRows(result) as T[]
-        }
-        const db = this.uniDb
-        if (!db || !isFunction(db.selectSql)) throw new LocalDbError('DB_NOT_OPEN', 'uni database 对象未就绪')
-        const result = await callRuntime<unknown>((success, fail) => db.selectSql!(sql, args, success, fail))
-        return unwrapRows(result) as T[]
+        const boundSql = buildSqlWithParams(sql, params)
+        const sqlite = this.runtime().plus.sqlite
+        const rows = await this.invokeRows((success, fail) =>
+            sqlite.selectSql({ name: this.name, sql: boundSql, success, fail }),
+        )
+        return rows as T[]
     }
 
     async transaction<T>(fn: (tx: LocalDatabase) => Promise<T>): Promise<T> {
         this.assertOpen()
-        if (this.kind === 'plus.sqlite') {
-            const sqlite = this.runtime().plus.sqlite
-            if (!isFunction(sqlite.transaction)) {
-                throw new LocalDbError('SQLITE_UNAVAILABLE', 'plus.sqlite.transaction 不可用，无法保证事务回滚')
-            }
-            await this.invokePlus((success, fail) => sqlite.transaction({ name: this.name, operation: 'begin', success, fail }))
-            try {
-                const result = await fn(this)
-                await this.invokePlus((success, fail) =>
-                    sqlite.transaction({ name: this.name, operation: 'commit', success, fail }),
-                )
-                return result
-            } catch (error) {
-                try {
-                    await this.invokePlus((success, fail) =>
-                        sqlite.transaction({ name: this.name, operation: 'rollback', success, fail }),
-                    )
-                } catch {
-                    // 回滚失败时保留原始错误
-                }
-                throw error
-            }
+        const sqlite = this.runtime().plus.sqlite
+        if (!isFunction(sqlite.transaction)) {
+            throw new LocalDbError('SQLITE_UNAVAILABLE', 'plus.sqlite.transaction 不可用，无法保证事务回滚')
         }
-        // uni.openDatabase：通过 SQL 事务语句保证回滚
-        await this.execute('BEGIN')
+        await this.invokeVoid((success, fail) =>
+            sqlite.transaction({ name: this.name, operation: 'begin', success, fail }),
+        )
         try {
             const result = await fn(this)
-            await this.execute('COMMIT')
+            await this.invokeVoid((success, fail) =>
+                sqlite.transaction({ name: this.name, operation: 'commit', success, fail }),
+            )
             return result
         } catch (error) {
             try {
-                await this.execute('ROLLBACK')
+                await this.invokeVoid((success, fail) =>
+                    sqlite.transaction({ name: this.name, operation: 'rollback', success, fail }),
+                )
             } catch {
                 // 回滚失败时保留原始错误
             }
@@ -280,8 +188,63 @@ export class AppSqliteDriver implements LocalDatabase {
         }
     }
 
-    private invokePlus<T>(invoke: (success: (value: T) => void, fail: (error: unknown) => void) => unknown): Promise<T> {
-        return callRuntime<T>(invoke)
+    /** 官方成功回调无返回参数；忽略任何 success 参数，也不要求运行时返回 Promise */
+    private invokeVoid(invoke: (success: () => void, fail: (error: unknown) => void) => unknown): Promise<void> {
+        return new Promise<void>((resolve, reject) => {
+            let settled = false
+            const done = (): void => {
+                if (settled) return
+                settled = true
+                resolve()
+            }
+            const fail = (error: unknown): void => {
+                if (settled) return
+                settled = true
+                reject(error)
+            }
+            try {
+                const returned = invoke(done, fail)
+                if (returned && typeof (returned as Promise<unknown>).then === 'function') {
+                    const promise = returned as Promise<unknown>
+                    promise.then(
+                        () => done(),
+                        fail,
+                    )
+                }
+            } catch (error) {
+                fail(error)
+            }
+        })
+    }
+
+    /** 官方 selectSql 成功回调参数必须是行数组（JSON 对象数组），否则 fail-closed */
+    private invokeRows(invoke: (success: (rows: unknown) => void, fail: (error: unknown) => void) => unknown): Promise<unknown[]> {
+        return new Promise<unknown[]>((resolve, reject) => {
+            let settled = false
+            const done = (rows: unknown): void => {
+                if (settled) return
+                settled = true
+                if (!Array.isArray(rows)) {
+                    reject(new Error('plus.sqlite.selectSql 成功回调必须返回行数组'))
+                    return
+                }
+                resolve(rows)
+            }
+            const fail = (error: unknown): void => {
+                if (settled) return
+                settled = true
+                reject(error)
+            }
+            try {
+                const returned = invoke(done, fail)
+                if (returned && typeof (returned as Promise<unknown>).then === 'function') {
+                    const promise = returned as Promise<unknown>
+                    promise.then(done, fail)
+                }
+            } catch (error) {
+                fail(error)
+            }
+        })
     }
 
     private assertOpen(): void {

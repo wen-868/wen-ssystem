@@ -4,7 +4,7 @@
  * 明确标记 previewOnly=true：不持久化、不执行 SQL、不写 localStorage。
  * H5 预览只能用于渲染器/表单模型的界面预览，不能作为离线验收依据。
  */
-import { LocalDbError, type LocalDatabase, type LocalExecuteResult, type SqlValue } from './types'
+import { LocalDbError, type LocalDatabase, type SqlValue } from './types'
 
 export const H5_PREVIEW_NOTE = 'H5 仅开发预览：不提供本地 SQLite 业务库持久化，不得作为离线验收依据'
 
@@ -26,7 +26,7 @@ export class H5PreviewDriver implements LocalDatabase {
         this.opened = false
     }
 
-    async execute(_sql: string, _params?: SqlValue[]): Promise<LocalExecuteResult> {
+    async execute(_sql: string, _params?: SqlValue[]): Promise<void> {
         throw new LocalDbError('PREVIEW_ONLY', `${H5_PREVIEW_NOTE}；请使用 APP-PLUS 真实 SQLite 驱动`)
     }
 

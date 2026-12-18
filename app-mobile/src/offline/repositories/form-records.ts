@@ -137,10 +137,18 @@ export async function countFormRecords(db: LocalDatabase, tenantId: string, form
 
 export async function deleteFormRecord(db: LocalDatabase, tenantId: string, formKey: string, localId: string): Promise<boolean> {
     const tenant = assertTenantId(tenantId)
-    const result = await db.execute('DELETE FROM zx_form_record WHERE tenant_id = ? AND form_key = ? AND local_id = ?', [
-        tenant,
-        formKey,
-        localId,
-    ])
-    return Number(result.rowsAffected ?? 0) > 0
+    // 官方 executeSql 成功回调无返回参数：在事务内查询确认存在后再删除，用查询结果判断是否删除成功
+    return db.transaction(async (tx) => {
+        const rows = await tx.query<{ local_id: string }>(
+            'SELECT local_id FROM zx_form_record WHERE tenant_id = ? AND form_key = ? AND local_id = ?',
+            [tenant, formKey, localId],
+        )
+        if (!rows || rows.length === 0) return false
+        await tx.execute('DELETE FROM zx_form_record WHERE tenant_id = ? AND form_key = ? AND local_id = ?', [
+            tenant,
+            formKey,
+            localId,
+        ])
+        return true
+    })
 }

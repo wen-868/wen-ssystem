@@ -75,35 +75,44 @@ function toOutboxRow(row: OutboxDbRow): OutboxRow {
 const SELECT_COLUMNS = `idempotency_key, tenant_id, action, entity_type, entity_id, payload_json, status, attempts, next_retry_at,
     last_error, error_code, server_no, server_id, created_at, updated_at`
 
-/** 插入待同步操作（同 idempotency_key 冲突即忽略，返回是否真正插入） */
+/**
+ * 插入待同步操作（同 idempotency_key 已存在则不插入，返回是否真正插入）。
+ * 官方 executeSql 成功回调无返回参数：在事务内先查询再插入，用查询结果判断 inserted，不依赖 rowsAffected。
+ */
 export async function insertOutboxRow(db: LocalDatabase, row: OutboxRow): Promise<boolean> {
     const tenantId = assertTenantId(row.tenantId)
     assertNoLocalSecrets(row.payload)
     const now = nowIso()
-    const result = await db.execute(
-        `INSERT INTO zx_outbox
-            (idempotency_key, tenant_id, action, entity_type, entity_id, payload_json, status, attempts, next_retry_at, last_error, error_code, server_no, server_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(idempotency_key) DO NOTHING`,
-        [
-            row.idempotencyKey,
-            tenantId,
-            row.action,
-            row.entityType,
-            row.entityId,
-            JSON.stringify(row.payload ?? {}),
-            row.status,
-            row.attempts,
-            row.nextRetryAt ?? null,
-            row.lastError ?? null,
-            row.errorCode ?? null,
-            row.serverNo ?? null,
-            row.serverId ?? null,
-            row.createdAt || now,
-            row.updatedAt || now,
-        ],
-    )
-    return Number(result.rowsAffected ?? 0) > 0
+    return db.transaction(async (tx) => {
+        const existing = await tx.query<{ idempotency_key: string }>(
+            'SELECT idempotency_key FROM zx_outbox WHERE idempotency_key = ?',
+            [row.idempotencyKey],
+        )
+        if (existing && existing.length > 0) return false
+        await tx.execute(
+            `INSERT INTO zx_outbox
+                (idempotency_key, tenant_id, action, entity_type, entity_id, payload_json, status, attempts, next_retry_at, last_error, error_code, server_no, server_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                row.idempotencyKey,
+                tenantId,
+                row.action,
+                row.entityType,
+                row.entityId,
+                JSON.stringify(row.payload ?? {}),
+                row.status,
+                row.attempts,
+                row.nextRetryAt ?? null,
+                row.lastError ?? null,
+                row.errorCode ?? null,
+                row.serverNo ?? null,
+                row.serverId ?? null,
+                row.createdAt || now,
+                row.updatedAt || now,
+            ],
+        )
+        return true
+    })
 }
 
 export async function getOutboxRow(db: LocalDatabase, tenantId: string, idempotencyKey: string): Promise<OutboxRow | null> {
@@ -166,7 +175,7 @@ export async function updateOutboxRow(
     if (patch.status === undefined && patch.attempts === undefined && patch.nextRetryAt === undefined) {
         throw new LocalDbError('INVALID_TENANT', 'outbox 更新缺少可更新字段')
     }
-    const result = await db.execute(
+    await db.execute(
         `UPDATE zx_outbox SET status = ?, attempts = ?, next_retry_at = ?, last_error = ?, error_code = ?, server_no = ?, server_id = ?, updated_at = ?
          WHERE tenant_id = ? AND idempotency_key = ?`,
         [
@@ -182,11 +191,19 @@ export async function updateOutboxRow(
             idempotencyKey,
         ],
     )
-    return Number(result.rowsAffected ?? 0) > 0
+    // 已通过预读确认行存在；官方无 rowsAffected，返回 true 表示更新已执行
+    return true
 }
 
 export async function deleteOutboxRow(db: LocalDatabase, tenantId: string, idempotencyKey: string): Promise<boolean> {
     const tenant = assertTenantId(tenantId)
-    const result = await db.execute('DELETE FROM zx_outbox WHERE tenant_id = ? AND idempotency_key = ?', [tenant, idempotencyKey])
-    return Number(result.rowsAffected ?? 0) > 0
+    return db.transaction(async (tx) => {
+        const rows = await tx.query<{ idempotency_key: string }>(
+            'SELECT idempotency_key FROM zx_outbox WHERE tenant_id = ? AND idempotency_key = ?',
+            [tenant, idempotencyKey],
+        )
+        if (!rows || rows.length === 0) return false
+        await tx.execute('DELETE FROM zx_outbox WHERE tenant_id = ? AND idempotency_key = ?', [tenant, idempotencyKey])
+        return true
+    })
 }

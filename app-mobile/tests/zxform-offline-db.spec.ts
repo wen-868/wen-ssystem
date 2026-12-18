@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NodeSqliteTestDb, createTestDb } from './helpers/test-db'
+import { createOfficialPlusSqliteRuntime } from './helpers/official-plus-sqlite'
 import {
     APP_SQLITE_DRIVER_NAME,
     AppSqliteDriver,
@@ -464,55 +465,45 @@ describe('APP-PLUS SQLite 驱动探测与失败关闭（自动化层，不代表
         expect(typeof (globalThis as Record<string, unknown>).localStorage).toBe('undefined')
     })
 
-    it('运行时探测：plus.sqlite 优先，其次 uni.openDatabase', () => {
-        const plusProbe = probeAppSqliteRuntime({ plus: { sqlite: { openDatabase() {}, executeSql() {}, selectSql() {} } } })
+    it('运行时探测：只认官方 plus.sqlite（含 transaction）；未证实的 uni.openDatabase 不得作为通道', () => {
+        const plusProbe = probeAppSqliteRuntime({ plus: { sqlite: { openDatabase() {}, executeSql() {}, selectSql() {}, transaction() {} } } })
         expect(plusProbe).toMatchObject({ kind: 'plus.sqlite', available: true })
+        // 缺少官方必需 transaction → 视为不可用（fail-closed）
+        expect(probeAppSqliteRuntime({ plus: { sqlite: { openDatabase() {}, executeSql() {}, selectSql() {} } } })).toMatchObject({
+            kind: null,
+            available: false,
+        })
+        // uni.openDatabase 不在项目锁定 @dcloudio/types 官方声明中，不作为已证 APP-PLUS 通道
         const uniProbe = probeAppSqliteRuntime({ uni: { openDatabase() {} } })
-        expect(uniProbe).toMatchObject({ kind: 'uni.openDatabase', available: true })
+        expect(uniProbe).toMatchObject({ kind: null, available: false })
         const resolvePreview = resolveOfflineDriver({})
         expect(resolvePreview.previewOnly).toBe(true)
         expect(resolvePreview.driver).toBe('h5-preview')
-        const resolveApp = resolveOfflineDriver({ plus: { sqlite: { openDatabase() {}, executeSql() {}, selectSql() {} } } })
+        expect(resolveOfflineDriver({ uni: { openDatabase() {} } }).previewOnly).toBe(true)
+        const resolveApp = resolveOfflineDriver({ plus: { sqlite: { openDatabase() {}, executeSql() {}, selectSql() {}, transaction() {} } } })
         expect(resolveApp.previewOnly).toBe(false)
         expect(resolveApp.driver).toBe('app-sqlite')
     })
 
-    it('注入假 plus.sqlite 运行时（node:sqlite 后端）：open/迁移/执行/查询/事务回滚/关闭全链路', async () => {
+    it('注入官方形状 fake plus.sqlite 运行时（node:sqlite 后端）：open/迁移/执行/查询/事务回滚/关闭全链路', async () => {
         const backing = createTestDb()
-        const runtime = {
-            plus: {
-                sqlite: {
-                    openDatabase(options: any) {
-                        options.success?.()
-                        return Promise.resolve()
-                    },
-                    executeSql(options: any) {
-                        return backing.execute(options.sql, options.args || [])
-                    },
-                    selectSql(options: any) {
-                        return backing.query(options.sql, options.args || [])
-                    },
-                    transaction(options: any) {
-                        const op = options.operation
-                        backing.execRaw(op === 'begin' ? 'BEGIN' : op === 'commit' ? 'COMMIT' : 'ROLLBACK')
-                        options.success?.()
-                        return Promise.resolve()
-                    },
-                    closeDatabase(options: any) {
-                        options.success?.()
-                        return Promise.resolve()
-                    },
-                },
-            },
-        }
+        const { runtime, records } = createOfficialPlusSqliteRuntime(backing)
         await backing.open()
         const driver = new AppSqliteDriver({ name: 'zxform_offline', runtime })
         expect(AppSqliteDriver.probe(runtime)).toMatchObject({ kind: 'plus.sqlite', available: true })
         expect(driver.driver).toBe('app-sqlite')
         expect(driver.previewOnly).toBe(false)
         await driver.open()
+        // 官方形状：openDatabase 收到 name+path、无 location；executeSql 不收 args
+        expect(records.open[0]).toMatchObject({ name: 'zxform_offline', path: '_doc/zxform_offline.db' })
+        expect('location' in records.open[0]).toBe(false)
         const migration = await runMigrations(driver)
         expect(migration.to).toBe(1)
+        expect(records.execute.length).toBeGreaterThan(0)
+        for (const options of records.execute) {
+            expect('args' in options).toBe(false)
+            expect(typeof options.sql).toBe('string')
+        }
         await saveFormRecord(driver, makeRecord({ localId: 'driver-rec', values: { name: '驱动记录' } }))
         const loaded = await getFormRecord(driver, 'tenant-a', 'zxform.engine.fixture', 'driver-rec')
         expect(loaded?.values.name).toBe('驱动记录')
@@ -548,26 +539,10 @@ describe('APP-PLUS SQLite 驱动探测与失败关闭（自动化层，不代表
         await expectDbError(() => opened.transaction(async () => 1), 'PREVIEW_ONLY')
         await opened.close()
 
-        // 用假运行时走 APP 驱动：openOfflineDatabase 自动跑迁移
+        // 用官方形状 fake 运行时走 APP 驱动：openOfflineDatabase 自动跑迁移
         const backing = createTestDb()
         await backing.open()
-        const runtime = {
-            plus: {
-                sqlite: {
-                    openDatabase: (o: any) => {
-                        o.success?.()
-                        return Promise.resolve()
-                    },
-                    executeSql: (o: any) => backing.execute(o.sql, o.args || []),
-                    selectSql: (o: any) => backing.query(o.sql, o.args || []),
-                    transaction: (o: any) => {
-                        backing.execRaw(o.operation === 'begin' ? 'BEGIN' : o.operation === 'commit' ? 'COMMIT' : 'ROLLBACK')
-                        o.success?.()
-                        return Promise.resolve()
-                    },
-                },
-            },
-        }
+        const { runtime } = createOfficialPlusSqliteRuntime(backing)
         const appDriver = new AppSqliteDriver({ name: 'zxform_offline', runtime })
         await openOfflineDatabase({ driver: appDriver })
         expect(await getSchemaVersion(appDriver)).toBe(1)
@@ -593,12 +568,13 @@ describe('APP-PLUS SQLite 驱动探测与失败关闭（自动化层，不代表
             expect(text).not.toMatch(/uni\.getStorageSync\s*\(/)
             expect(text).not.toMatch(/\/\/\s*#ifdef\s+H5/)
         }
-        // 真实驱动必须调用 plus.sqlite / uni.openDatabase
+        // 真实驱动只走官方 plus.sqlite；不再以未证实的 uni.openDatabase 兜底
         const driverSource = readFileSync(join(APP_MOBILE_DIR, 'src/offline/db/app-sqlite-driver.ts'), 'utf8')
         expect(driverSource).toContain('plus.sqlite')
         expect(driverSource).toContain('executeSql')
         expect(driverSource).toContain('selectSql')
-        expect(driverSource).toContain('uni.openDatabase')
+        expect(driverSource).not.toContain('uni.openDatabase')
+        expect(driverSource).toContain('buildSqlWithParams')
         expect(driverSource).not.toMatch(/localStorage\s*\./)
     })
 })

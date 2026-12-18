@@ -135,11 +135,19 @@ export async function resolveConflict(
     resolution: unknown = { handled: true },
 ): Promise<boolean> {
     const tenant = assertTenantId(tenantId)
-    const result = await db.execute(
-        "UPDATE zx_conflict SET status = 'resolved', resolution_json = ?, updated_at = ? WHERE tenant_id = ? AND idempotency_key = ?",
-        [JSON.stringify(resolution ?? { handled: true }), nowIso(), tenant, idempotencyKey],
-    )
-    return Number(result.rowsAffected ?? 0) > 0
+    // 官方 executeSql 成功回调无返回参数：事务内先查询存在性，再更新并返回是否处理成功
+    return db.transaction(async (tx) => {
+        const rows = await tx.query<{ idempotency_key: string }>(
+            'SELECT idempotency_key FROM zx_conflict WHERE tenant_id = ? AND idempotency_key = ?',
+            [tenant, idempotencyKey],
+        )
+        if (!rows || rows.length === 0) return false
+        await tx.execute(
+            "UPDATE zx_conflict SET status = 'resolved', resolution_json = ?, updated_at = ? WHERE tenant_id = ? AND idempotency_key = ?",
+            [JSON.stringify(resolution ?? { handled: true }), nowIso(), tenant, idempotencyKey],
+        )
+        return true
+    })
 }
 
 // ====================== 本地 ID → 服务端 ID / 正式单号 映射 ======================

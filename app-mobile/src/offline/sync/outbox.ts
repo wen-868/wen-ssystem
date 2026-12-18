@@ -203,10 +203,12 @@ async function runFlush(
             report.items.push({ idempotencyKey: listed.idempotencyKey, outcome: 'not_pending', status: fresh?.status ?? 'failed' })
             continue
         }
-        const claimed = await updateOutboxRow(db, tenantId, fresh.idempotencyKey, { status: 'sending' })
-        if (!claimed) {
+        const updated = await updateOutboxRow(db, tenantId, fresh.idempotencyKey, { status: 'sending' })
+        // 官方 executeSql 无 rowsAffected：更新后用真实查询回读确认已进入 sending，再发送
+        const claimedRow = updated ? await getOutboxRow(db, tenantId, fresh.idempotencyKey) : null
+        if (!claimedRow || claimedRow.status !== 'sending') {
             report.skipped += 1
-            report.items.push({ idempotencyKey: fresh.idempotencyKey, outcome: 'claim_failed', status: fresh.status })
+            report.items.push({ idempotencyKey: fresh.idempotencyKey, outcome: 'claim_failed', status: claimedRow?.status ?? fresh.status })
             continue
         }
         report.attempted += 1

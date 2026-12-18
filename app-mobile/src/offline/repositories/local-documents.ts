@@ -276,7 +276,7 @@ export async function updateLocalDocumentStatus(
     const existing = await getLocalDocument(db, tenant, clientId)
     if (!existing) return false
     const now = nowIso()
-    const result = await db.execute(
+    await db.execute(
         `UPDATE zx_local_document SET status = ?, bill_no = ?, row_version = ?, server_snapshot_json = ?, error_code = ?, updated_at = ?
          WHERE tenant_id = ? AND client_id = ?`,
         [
@@ -294,5 +294,6 @@ export async function updateLocalDocumentStatus(
             clientId,
         ],
     )
-    return Number(result.rowsAffected ?? 0) > 0
+    // 已通过预读确认单据存在；官方 executeSql 无 rowsAffected，返回 true 表示更新已执行
+    return true
 }

@@ -5,7 +5,7 @@
  * 注意：这是自动化层真 SQL 引擎验证，不代表 APP-PLUS 真机运行时通过（真机 BLOCKED/UNVERIFIED）。
  */
 import { DatabaseSync } from 'node:sqlite'
-import type { LocalDatabase, LocalExecuteResult, SqlValue } from '../../src/offline/db/types'
+import type { LocalDatabase, SqlValue } from '../../src/offline/db/types'
 
 function norm(params?: SqlValue[]): Array<string | number | null | Uint8Array> {
     return (params || []).map((value) => {
@@ -48,13 +48,9 @@ export class NodeSqliteTestDb implements LocalDatabase {
         this.db = null
     }
 
-    async execute(sql: string, params?: SqlValue[]): Promise<LocalExecuteResult> {
+    async execute(sql: string, params?: SqlValue[]): Promise<void> {
         const db = this.requireDb()
-        const info = db.prepare(sql).run(...norm(params))
-        return {
-            rowsAffected: Number(info?.changes ?? 0),
-            insertId: info?.lastInsertRowid === undefined ? undefined : Number(info.lastInsertRowid),
-        }
+        db.prepare(sql).run(...norm(params))
     }
 
     async query<T = Record<string, unknown>>(sql: string, params?: SqlValue[]): Promise<T[]> {
