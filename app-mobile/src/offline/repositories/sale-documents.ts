@@ -134,7 +134,8 @@ export interface SaveSaleLocalResult {
 
 /**
  * 保存销售单到本地 SQLite（新建或按 clientId 更新草稿；主表+明细同一事务）。
- * 同一 clientId 再次保存 IdempotencyKey 是否变化：内容不变则键不变（重试同键）。
+ * 同一 clientId 再次保存幂等键恒定（仅由 tenantId+clientId 决定，与内容是否变化无关）；
+ * 内容变化后同键重提由 A2 判 PAYLOAD_MISMATCH，须显式新建 clientId 才算新单。
  */
 export async function saveSaleLocalDocument(
     db: LocalDatabase,

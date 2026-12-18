@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -89,6 +90,22 @@ function realSubmitter(token = auth.token) {
         }
         return data
     }
+}
+
+/** 只读 SQL 统计服务端正式单数（真实隔离 MariaDB 3309；命令与原始输出打印进 raw 日志） */
+function serverBillCountByRemark(remark: string): { count: number; raw: string } {
+    const cli = process.env.SALE_MYSQL_CLI || 'D:/Users/ZXQL/ZXQL-OPS/tools/mariadb/mariadb-11.4.5-winx64/bin/mariadb.exe'
+    const db = process.env.SALE_DB_NAME || 'zxql_product_h5_evidence'
+    const port = process.env.SALE_DB_PORT || '3309'
+    const safe = String(remark).replace(/'/g, "''")
+    const sql = `SELECT COUNT(*) AS cnt FROM ${db}.t_sale_bill WHERE remark='${safe}';`
+    const args = ['-h', '127.0.0.1', '-P', port, '-u', 'root', '--skip-ssl', '-N', '-B', '-e', sql]
+    const res = spawnSync(cli, args, { encoding: 'utf8' })
+    const raw = `${res.stdout || ''}${res.stderr || ''}`.trim()
+    const count = Number((res.stdout || '').trim().split(/\s+/)[0] || 'NaN')
+    console.log('R5_DB_COUNT_CMD ' + JSON.stringify({ cli, args }))
+    console.log('R5_DB_COUNT_OUT ' + JSON.stringify({ sql, count, raw: raw.slice(0, 400) }))
+    return { count, raw }
 }
 
 function unitOf(): { name: string; ratio: number } {
@@ -349,50 +366,77 @@ describe('真实隔离 A2 后端链路（R1）', () => {
         }
     }, 60000)
 
-    it('门2-R1 真实链路：服务端已建单后编辑同一 clientId 用同键重提→PAYLOAD_MISMATCH conflict，数据库只一张正式单', async () => {
+    it('门2-R5 真实链路：服务端已建单→响应丢失→编辑同 clientId→同键重试→PAYLOAD_MISMATCH conflict，DB正式单数=1', async () => {
         if (!REAL) { expect(true).toBe(true); return }
         const db = (await openLocalDatabaseWithMigrations(createTestDb())).db as any
         try {
-            const tag = `real-stable-${Date.now()}`
+            const tag = `real-r5-${Date.now()}`
             const first = makeRealInput(`${tag}-c1`, { remark: tag })
             const s1 = await saveSaleLocalDocument(db, TENANT_LOG, first)
             await enqueueSaleOutbox(db, TENANT_LOG, s1.document)
-            // 第一次真实提交：服务端按稳定键建成一张正式单
-            const firstSent: string[] = []
+            // ① 首次用注入 submitter 真实 POST 到 A2（服务端建单成功），随后抛 timeout 模拟响应丢失
+            let serverBillNo = ''
             const r1 = await flushSaleOutbox(db, TENANT_LOG, {
-                submitOfflineOrders: async (orders) => { firstSent.push(String(orders[0].idempotencyKey)); return realSubmitter()(orders) },
+                submitOfflineOrders: async (orders) => {
+                    const envelope = await realSubmitter()(orders)
+                    const res = envelope?.results?.[0]
+                    expect(res?.success).toBe(true)
+                    serverBillNo = String(res?.billNo || '')
+                    throw new Error('timeout: response lost after server committed')
+                },
             })
-            expect(r1.succeeded).toBe(1)
-            const doc1 = (await getSaleLocalDocument(db, TENANT_LOG, s1.clientId))!
-            expect(doc1.status).toBe('synced')
-            const billNo = String(doc1.billNo || '')
-            expect(billNo).not.toBe('')
-            // 正式单按 billNo 可读回（服务端确实建单）
-            const billRead = await apiFetch('GET', `/store/sale-bills/${encodeURIComponent(billNo)}`)
-            expect(billRead.status).toBe(200)
-            // 模拟“响应丢失后编辑”：单据已 synced，正式单已存在；编辑内容后同 clientId 再保存应被拒（新单须新 clientId）
-            const edited = makeRealInput(`${tag}-c1`, { remark: `${tag}-edited` })
+            expect(serverBillNo).not.toBe('')
+            // 本地 outbox 回到 pending、本地单据不是 synced（仍可编辑）
+            const afterLost = await getSaleLocalDocument(db, TENANT_LOG, s1.clientId)
+            expect(afterLost!.status).not.toBe('synced')
+            expect(afterLost!.status).toBe('failed')
+            const rowAfterLost = await db.query('SELECT status, attempts FROM zx_outbox WHERE tenant_id = ? AND idempotency_key = ?', [TENANT_LOG, s1.idempotencyKey])
+            expect(rowAfterLost[0].status).toBe('pending')
+            expect(r1.retried).toBe(1)
+            // 服务端已建一张正式单（只读 SQL 计数 = 1）
+            const countAfterLost = serverBillCountByRemark(tag)
+            expect(countAfterLost.count).toBe(1)
+            console.log('R5_AFTER_LOST ' + JSON.stringify({ key: s1.idempotencyKey, serverBillNo, localStatus: afterLost!.status, outboxStatus: rowAfterLost[0].status, dbCount: countAfterLost.count }))
+            // ② 编辑同一 clientId → 保存 → 同键覆盖 payload
+            const edited = makeRealInput(`${tag}-c1`, { remark: tag })
             edited.items[0].inputQty = 2
-            await expect(saveSaleLocalDocument(db, TENANT_LOG, edited)).rejects.toThrow(/已同步/)
-            // 稳定键：同 clientId 内容不同 → 键相同（不得换键改发）
-            const keyA = s1.idempotencyKey
-            const keyB = (await import('../src/offline/repositories/sale-documents')).makeSaleIdempotencyKey(TENANT_LOG, s1.clientId, { different: true })
-            expect(keyB).toBe(keyA)
-            // 同键不同体直接打真实服务端：应返回 PAYLOAD_MISMATCH（不得新建正式单）
-            const mismatch = await realSubmitter()([{ ...(s1.document.payload as any), idempotencyKey: keyB, items: [{ ...(s1.document.payload as any).items[0], inputQty: 2 }] }])
-            const mismatchResult = mismatch?.results?.[0]
-            expect(mismatchResult?.success).toBe(false)
-            expect(mismatchResult?.errorCode).toBe('PAYLOAD_MISMATCH')
-            // 同键同体重放：replayed=true 且返回同一单号（证明服务端只建了一张，不会因编辑另开新单）
-            const replay = await realSubmitter()([{ ...(s1.document.payload as any), idempotencyKey: keyA }])
-            const replayResult = replay?.results?.[0]
-            expect(replayResult?.success).toBe(true)
-            expect(replayResult?.replayed).toBe(true)
-            expect(replayResult?.billNo).toBe(billNo)
-            // 正式单仍可读回，且是同一张
-            const billAfter = await apiFetch('GET', `/store/sale-bills/${encodeURIComponent(billNo)}`)
-            expect(billAfter.status).toBe(200)
-            console.log('R1_STABLE_REAL ' + JSON.stringify({ key: keyA, mismatch: mismatchResult?.errorCode, replayed: replayResult?.replayed, billNo, sameBill: replayResult?.billNo === billNo }))
+            edited.items[0].bottleQty = 2
+            edited.items[0].baseQty = Number(edited.items[0].inputFactor) * 2
+            edited.items[0].amount = Number(edited.items[0].unitPrice) * 2
+            const s2 = await saveSaleLocalDocument(db, TENANT_LOG, edited)
+            expect(s2.idempotencyKey).toBe(s1.idempotencyKey)
+            await enqueueSaleOutbox(db, TENANT_LOG, s2.document)
+            const rows = await db.query('SELECT idempotency_key, status, payload_json FROM zx_outbox WHERE tenant_id = ? AND action = ?', [TENANT_LOG, 'sale.create'])
+            expect(rows).toHaveLength(1)
+            expect(rows[0].idempotency_key).toBe(s1.idempotencyKey)
+            expect(JSON.parse(rows[0].payload_json).items[0].inputQty).toBe(2)
+            // 真实 flush：同键新体 → A2 PAYLOAD_MISMATCH → 本地 conflict + zx_conflict
+            const mismatchReport = await flushSaleOutbox(db, TENANT_LOG, { submitOfflineOrders: realSubmitter() })
+            expect(mismatchReport.conflicts).toBe(1)
+            const docConflict = (await getSaleLocalDocument(db, TENANT_LOG, s1.clientId))!
+            expect(docConflict.status).toBe('conflict')
+            expect(docConflict.errorCode).toBe('PAYLOAD_MISMATCH')
+            const conflicts = await db.query('SELECT idempotency_key, conflict_code, status FROM zx_conflict WHERE tenant_id = ? AND idempotency_key = ?', [TENANT_LOG, s1.idempotencyKey])
+            expect(conflicts.length).toBeGreaterThan(0)
+            expect(conflicts[0].conflict_code).toBe('PAYLOAD_MISMATCH')
+            console.log('R5_CONFLICT ' + JSON.stringify({ key: s1.idempotencyKey, localStatus: docConflict.status, errorCode: docConflict.errorCode, zxConflict: conflicts.map((c: any) => ({ conflictCode: c.conflict_code, status: c.status })) }))
+            // ③ 数据库正式单计数 = 1（只读 SQL，命令与原始输出入 raw 日志）
+            const countAfterConflict = serverBillCountByRemark(tag)
+            expect(countAfterConflict.count).toBe(1)
+            console.log('R5_DB_COUNT ' + JSON.stringify({ tag, count: countAfterConflict.count, sqlRaw: countAfterConflict.raw.slice(0, 200) }))
+            // ④ 同键同体重放：replayed=true 且返回同一 billNo（证明服务端只有这一张）
+            const replay = await realSubmitter()([{ ...(s1.document.payload as any), idempotencyKey: s1.idempotencyKey }])
+            const replayRes = replay?.results?.[0]
+            expect(replayRes?.success).toBe(true)
+            expect(replayRes?.replayed).toBe(true)
+            expect(replayRes?.billNo).toBe(serverBillNo)
+            // 重放后 DB 仍为 1
+            const countAfterReplay = serverBillCountByRemark(tag)
+            expect(countAfterReplay.count).toBe(1)
+            // 正式单可读回
+            const billRead = await apiFetch('GET', `/store/sale-bills/${encodeURIComponent(serverBillNo)}`)
+            expect(billRead.status).toBe(200)
+            console.log('R5_REPLAY ' + JSON.stringify({ key: s1.idempotencyKey, replayed: replayRes?.replayed, billNo: replayRes?.billNo, sameBill: replayRes?.billNo === serverBillNo, dbCount: countAfterReplay.count }))
         } finally {
             await db.close()
         }
