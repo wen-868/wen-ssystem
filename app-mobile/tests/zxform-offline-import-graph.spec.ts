@@ -87,6 +87,8 @@ describe('裸驱动 AST 导入图与构建期守卫', () => {
 
         // 正样本：直接导入裸驱动、从 database 误导入解析函数并调用、相对路径访问内部工厂
         expect(scanSourceText('src/pages/demo.ts', "import { AppSqliteDriver } from '@/offline/db/app-sqlite-driver'").length).toBeGreaterThan(0)
+        // 仅按目标模块判定（导入的是非裸驱动符号名的类型，只有 import-forbidden-target 规则能抓到）
+        expect(scanSourceText('src/pages/demo.ts', "import type { AppSqliteDriverOptions } from '@/offline/db/app-sqlite-driver'\nexport type Opts = AppSqliteDriverOptions").some((v: any) => v.rule === 'static-forbidden-target')).toBe(true)
         expect(scanSourceText('src/pages/demo.ts', "import { resolveOfflineDriver } from '@/offline/db/database'\nresolveOfflineDriver(globalThis)").length).toBeGreaterThan(0)
         expect(scanSourceText('src/pages/demo.ts', "import { resolveOfflineDriver } from '../offline/db/driver-factory'\nexport const f = resolveOfflineDriver").length).toBeGreaterThan(0)
         expect(scanSourceText('src/pages/demo.ts', "import { AppSqliteDriver } from '../offline/db/app-sqlite-driver'\nvoid AppSqliteDriver").length).toBeGreaterThan(0)
