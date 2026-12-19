@@ -68,6 +68,16 @@ const customersApi = {
     return post('/admin/members', data)
   },
 
+  /**
+   * 会员管理页新增（member-detail.vue 同款真实契约）：
+   * POST /store/members/manage，权限 customer:create；
+   * 字段：name/mobile/customerType(RETAIL|WHOLESALE)/address/cardNo/contact/
+   * gender/birthday/province/city/district/tags/remark。
+   */
+  async createMemberManage(data: Record<string, unknown>): Promise<{ id: number; name?: string }> {
+    return post('/store/members/manage', data)
+  },
+
   async stats(id: number): Promise<{
     totalOrders: number
     totalAmount: number

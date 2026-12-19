@@ -87,10 +87,19 @@ describe('8 个模板族：一份模板定义 + 通用 ZXForm 渲染', () => {
         const fieldOf = (def: typeof customer, key: string) => def.sections.flatMap((s) => s.fields).find((f) => f.key === key)!
         expect(customer.variant).toBe('customer')
         expect(supplier.variant).toBe('supplier')
-        expect(fieldOf(customer, 'contactPerson').hidden).toBe(true)
-        expect(fieldOf(supplier, 'priceTier').hidden).toBe(true)
-        expect(fieldOf(customer, 'category').label).toBe('客户分类')
-        expect(fieldOf(supplier, 'category').label).toBe('供应商分类')
+        // 客户变体（/store/members/manage 契约）：mobile 必填，供应商字段隐藏
+        expect(fieldOf(customer, 'mobile').hidden).toBe(false)
+        expect(fieldOf(customer, 'mobile').required).toBe(true)
+        expect(fieldOf(customer, 'supplyType').hidden).toBe(true)
+        expect(fieldOf(customer, 'contactMobile').hidden).toBe(true)
+        expect(fieldOf(customer, 'settlementType').hidden).toBe(true)
+        expect(Boolean(fieldOf(customer, 'customerType').hidden)).toBe(false)
+        // 供应商变体（/admin/suppliers 契约）：mobile/customerType 隐藏，supplyType/contactMobile 可见
+        expect(fieldOf(supplier, 'mobile').hidden).toBe(true)
+        expect(fieldOf(supplier, 'customerType').hidden).toBe(true)
+        expect(Boolean(fieldOf(supplier, 'supplyType').hidden)).toBe(false)
+        expect(Boolean(fieldOf(supplier, 'contactMobile').hidden)).toBe(false)
+        expect(Boolean(fieldOf(supplier, 'settlementType').hidden)).toBe(false)
     })
 
     it('页面薄壳不含页面私有字段模板：通用页经 ZxFormSection → ZxFormField/ZxFormLineItems 渲染', () => {

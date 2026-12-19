@@ -88,6 +88,28 @@
                 <view class="fs-empty" v-if="!filteredProducts.length">{{ productsLoading ? '加载商品中...' : '没有匹配的本地商品' }}</view>
             </view>
         </view>
+
+        <!-- 门店 / 供应商 / 客户选择弹层（通用选择器，选项来自真实接口） -->
+        <view class="fs-mask" v-if="pickerKind" @tap="closePicker">
+            <view class="fs-popup" @tap.stop>
+                <view class="fs-popup-head">
+                    <text class="fs-popup-title">{{ pickerTitle }}</text>
+                    <text class="fs-popup-close" @tap="closePicker">×</text>
+                </view>
+                <input class="fs-search" v-model="pickerKeyword" :placeholder="'搜索' + pickerTitle + '名称/手机号'" confirm-type="search" />
+                <view class="fs-option" v-for="opt in filteredPickerOptions" :key="opt.id" @tap="pickOption(opt)">
+                    <view class="fs-option-main">
+                        <text class="fs-option-name">{{ opt.name || ('#' + opt.id) }}</text>
+                        <text class="fs-option-spec">{{ opt.mobile || opt.type || ('ID ' + opt.id) }}</text>
+                    </view>
+                    <text class="fs-option-meta">选择</text>
+                </view>
+                <view class="fs-empty" v-if="!filteredPickerOptions.length">
+                    <text>{{ pickerLoading ? '加载中...' : ('未加载到' + pickerTitle) }}</text>
+                    <text class="fs-option-meta" @tap="reloadPicker">重新加载</text>
+                </view>
+            </view>
+        </view>
     </view>
 </template>
 
@@ -97,6 +119,9 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import BackButton from '@/components/back-button.vue'
 import { usePermissionGate } from '@/composables/usePermissionGate'
 import { useUserStore } from '@/stores/user'
+import { storesApi } from '@/api/modules/stores'
+import { supplierApi } from '@/api/modules/suppliers'
+import { customersApi } from '@/api/modules/customers'
 import { FormModel } from '@/zxform/core/model'
 import { buildFormView } from '@/zxform/renderer/view'
 import { resolveFormSetDefinition, type FormSetKey } from '@/zxform/templates/form-set'
@@ -106,6 +131,8 @@ import {
     createFormSetBridge,
     buildFormSetPayload,
     formSetValuesFromPayload,
+    resolveInitialStore,
+    type FormSetPartyOption,
     type FormSetProductOption,
 } from '@/zxform/formset-bridge'
 import { businessSettingsState, formatPriceNumber, formatQuantityNumber } from '@/utils/business-settings'
@@ -145,6 +172,9 @@ const pageTitle = computed(() => props.title || definition.value.title || props.
 const tenantId = computed(() => String((userStore.user as any)?.tenantId || 'default'))
 const hasItemsField = computed(() => definition.value.sections.some((s) => s.fields.some((f) => f.type === 'lineItems')))
 const hasLocalDocs = computed(() => hasItemsField.value || ['party.master', 'inventory.adjust'].includes(props.formKey))
+const needsStore = computed(() => ['purchase.create', 'purchase.inbound', 'sale.return', 'purchase.return', 'inventory.adjust'].includes(props.formKey))
+const needsSupplier = computed(() => ['purchase.create', 'purchase.inbound', 'purchase.return', 'finance.payment'].includes(props.formKey))
+const needsCustomer = computed(() => ['sale.return', 'finance.receipt'].includes(props.formKey))
 
 const editable = ref(true)
 const tick = ref(0)
@@ -152,12 +182,18 @@ const submitting = ref(false)
 const clientId = ref(newFormSetClientId(props.formKey))
 
 function makeModel(id: string, values: Record<string, unknown> = {}): FormModel {
-    return new FormModel({
+    const m = new FormModel({
         definition: definition.value,
         tenantId: tenantId.value,
         localId: id,
         values: { clientId: id, idempotencyKey: '', ...values },
     })
+    const hasCountField = definition.value.sections.some((s) => s.fields.some((f) => f.key === 'itemCount' && f.type === 'derived'))
+    if (hasCountField) {
+        const rows = Array.isArray(values.items) ? values.items.length : 0
+        m.setValue('itemCount', rows)
+    }
+    return m
 }
 const model = shallowRef<FormModel>(makeModel(clientId.value))
 
@@ -167,6 +203,11 @@ watch(
         clientId.value = newFormSetClientId(props.formKey)
         model.value = makeModel(clientId.value)
         tick.value += 1
+        storeOptions.value = []
+        supplierOptions.value = []
+        customerOptions.value = []
+        pickerKind.value = ''
+        void loadPartyOptions()
     },
 )
 
@@ -182,6 +223,7 @@ const editor = createFormSetBridge({
     onNeedEdit: () => { editable.value = true },
     openProductPicker: () => { productPicker.value = true },
     openScanAdd: () => { void scanAdd() },
+    openPicker: (kind) => { openPicker(kind) },
 })
 const bridge = editor.bridge
 
@@ -297,6 +339,108 @@ async function scanAdd(): Promise<void> {
     if (!product) product = products.value.find((p) => String(p.barcode || '') === barcode)
     if (!product) { uni.showToast({ title: `本地商品库未找到条码 ${barcode}`, icon: 'none' }); return }
     editor.addProduct(product)
+}
+
+// ── 门店 / 供应商 / 客户选择（选项来自真实接口；门店不写死 1） ──
+const storeOptions = ref<FormSetPartyOption[]>([])
+const supplierOptions = ref<FormSetPartyOption[]>([])
+const customerOptions = ref<FormSetPartyOption[]>([])
+const pickerKind = ref<'' | 'store' | 'supplier' | 'customer'>('')
+const pickerKeyword = ref('')
+const pickerLoading = ref(false)
+const pickerTitle = computed(() => {
+    if (pickerKind.value === 'store') return '门店'
+    if (pickerKind.value === 'supplier') return '供应商'
+    if (pickerKind.value === 'customer') return '客户'
+    return ''
+})
+const pickerSource = computed<FormSetPartyOption[]>(() => {
+    if (pickerKind.value === 'store') return storeOptions.value
+    if (pickerKind.value === 'supplier') return supplierOptions.value
+    if (pickerKind.value === 'customer') return customerOptions.value
+    return []
+})
+const filteredPickerOptions = computed(() => {
+    const kw = pickerKeyword.value.trim().toLowerCase()
+    const list = pickerSource.value
+    if (!kw) return list.slice(0, 200)
+    return list
+        .filter((o) => [o.name, o.mobile, o.type].filter(Boolean).join(' ').toLowerCase().includes(kw))
+        .slice(0, 200)
+})
+
+function openPicker(kind: 'store' | 'supplier' | 'customer'): void {
+    if (!editable.value || submitting.value) return
+    pickerKind.value = kind
+    pickerKeyword.value = ''
+    const source = kind === 'store' ? storeOptions.value : kind === 'supplier' ? supplierOptions.value : customerOptions.value
+    if (source.length === 0) void loadPartyOptions()
+}
+function closePicker(): void { pickerKind.value = '' }
+function reloadPicker(): void { void loadPartyOptions() }
+
+function pickOption(opt: FormSetPartyOption): void {
+    if (pickerKind.value === 'store') {
+        bridge.set('storeId', opt.id)
+        bridge.set('storeName', opt.name)
+    } else if (pickerKind.value === 'supplier') {
+        bridge.set('supplierId', opt.id)
+        bridge.set('supplierName', opt.name)
+    } else if (pickerKind.value === 'customer') {
+        bridge.set('customerId', opt.id)
+        bridge.set('customerName', opt.name)
+    }
+    pickerKind.value = ''
+}
+
+/** 初始化门店归属：当前用户门店优先，其次门店列表首项；双缺失保持 0 由校验阻断（绝不默认 1） */
+function initializeStore(): void {
+    if (!needsStore.value) return
+    const curId = Number(model.value.getValue('storeId') || 0)
+    const curName = String(model.value.getValue('storeName') || '')
+    if (curId > 0 && curName) return
+    const initial = resolveInitialStore((userStore.user as any)?.storeId, storeOptions.value)
+    if (initial.storeId > 0) {
+        if (curId <= 0) model.value.setValue('storeId', initial.storeId)
+        if (!curName) model.value.setValue('storeName', initial.storeName)
+    }
+    tick.value += 1
+}
+
+async function loadPartyOptions(): Promise<void> {
+    pickerLoading.value = true
+    try {
+        if (needsStore.value) {
+            try {
+                const res: any = await storesApi.list({ page: 1, pageSize: 100 })
+                const rows = res?.list || res?.result?.list || res?.records || res?.result?.records || []
+                storeOptions.value = rows
+                    .map((s: any) => ({ id: Number(s.id), name: String(s.name || '') }))
+                    .filter((s: { id: number }) => s.id > 0)
+            } catch { storeOptions.value = [] }
+            initializeStore()
+        }
+        if (needsSupplier.value) {
+            try {
+                const res: any = await supplierApi.getList({ page: 1, pageSize: 100 })
+                const rows = res?.records || res?.result?.records || res?.list || []
+                supplierOptions.value = rows
+                    .map((s: any) => ({ id: Number(s.id), name: String(s.name || ''), mobile: String(s.contactMobile || ''), type: String(s.supplyType || '') }))
+                    .filter((s: { id: number }) => s.id > 0)
+            } catch { supplierOptions.value = [] }
+        }
+        if (needsCustomer.value) {
+            try {
+                const res: any = await customersApi.list({ page: 1, pageSize: 100 })
+                const rows = res?.list || res?.result?.records || res?.records || []
+                customerOptions.value = rows
+                    .map((c: any) => ({ id: Number(c.id), name: String(c.name || ''), mobile: String(c.phone || c.mobile || ''), type: String(c.type || '') }))
+                    .filter((c: { id: number }) => c.id > 0)
+            } catch { customerOptions.value = [] }
+        }
+    } finally {
+        pickerLoading.value = false
+    }
 }
 
 function buildItemsForLocal(rows: FormLineItem[]): LocalDocumentItemInput[] {
@@ -535,6 +679,7 @@ onShow(async () => {
 
 onMounted(() => {
     void loadLocalProducts()
+    void loadPartyOptions()
     if (typeof uni !== 'undefined' && typeof (uni as any).onNetworkStatusChange === 'function') {
         networkHandler = (res: { isConnected?: boolean }) => {
             if (res && res.isConnected === false) return

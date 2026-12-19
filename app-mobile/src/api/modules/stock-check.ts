@@ -92,8 +92,12 @@ const stockCheckApi = {
     }
   },
 
-  /** 新建盘点单 */
-  async create(data: { title: string; productIds?: number[]; categoryIds?: number[]; remark?: string }): Promise<any> {
+  /**
+   * 新建盘点单
+   * 后端 POST /admin/stock-checks 真实 zod 契约 = { storeId(必填正整数), remark }；
+   * title/productIds/categoryIds 为历史调用方遗留字段（后端不接收，保留类型以兼容旧页）。
+   */
+  async create(data: { storeId?: number; title?: string; productIds?: number[]; categoryIds?: number[]; remark?: string }): Promise<any> {
     return post('/admin/stock-checks', data)
   },
 

@@ -70,9 +70,11 @@ const inventoryApi = {
     }
   },
 
-  async adjust(productId: number, quantity: number, reason: string, type: string): Promise<void> {
+  async adjust(productId: number, quantity: number, reason: string, type: string, storeId?: number): Promise<void> {
     // R94-03：后端无 /admin/inventory/adjust，改为 /store/inventory/adjust（store-inventory.routes.ts），字段对齐 skuId/change/stockType
-    return post('/store/inventory/adjust', { skuId: productId, change: quantity, remark: reason, stockType: type })
+    const body: Record<string, unknown> = { skuId: productId, change: quantity, remark: reason, stockType: type }
+    if (storeId !== undefined && Number(storeId) > 0) body.storeId = Number(storeId)
+    return post('/store/inventory/adjust', body)
   },
 
   async logs(params?: { page?: number; pageSize?: number }): Promise<any> {

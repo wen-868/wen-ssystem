@@ -1,5 +1,5 @@
 <template>
-  <ZxFormSetPage v-if="zxform" form-key="inventory.adjust" title="库存调整/盘点" :gate-codes="['inventory:adjust']" />
+  <ZxFormSetPage v-if="zxform" form-key="inventory.adjust" title="库存调整/盘点" :gate-codes="['inventory:create', 'inventory:adjust']" />
   <create-check-legacy v-else />
 </template>
 

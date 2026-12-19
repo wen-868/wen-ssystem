@@ -4,6 +4,9 @@
  * 8 个模板族共用同一套 ZxFormSection / ZxFormField / ZxFormLineItems：
  * 业务差异只在模板定义与这里的目标单据类型/载荷映射，页面不含逐字段模板。
  * 金额与单位换算统一走 @zhixiang/calc；同商品多行不合并、0 元赠送保留、手填价不覆盖。
+ *
+ * 门店/往来主档：模板选择器通过 bridge.call('pick-store'|'pick-supplier'|'pick-customer')
+ * 交给通用薄壳弹出真实接口加载的选项；载荷不再把 storeId 静默默认成 1。
  */
 import type { Ref } from 'vue'
 import { FormModel } from '@/zxform/core/model'
@@ -31,10 +34,41 @@ export interface FormSetProductOption {
     [key: string]: unknown
 }
 
+/** 门店/往来主档选择项（页面从真实接口加载后传入桥接器） */
+export interface FormSetPartyOption {
+    id: number
+    name: string
+    mobile?: string
+    /** 供应商分类 / 客户类型等展示辅助 */
+    type?: string
+}
+
 function toNumber(value: unknown, fallback = 0): number {
     if (value === null || value === undefined || value === '') return fallback
     const n = Number(value)
     return Number.isFinite(n) ? n : fallback
+}
+
+/**
+ * 初始门店解析（R1）：
+ * 1) 当前用户门店（userStore.user.storeId）有效则优先；
+ * 2) 否则取门店列表首项；
+ * 3) 二者皆无 → { storeId: 0 }（由模板规则/提交器阻断，绝不静默默认 1）。
+ */
+export function resolveInitialStore(
+    userStoreId: unknown,
+    stores: Array<{ id: number | string; name?: string }>,
+): { storeId: number; storeName: string } {
+    const list = (Array.isArray(stores) ? stores : [])
+        .map((s) => ({ id: toNumber(s?.id, 0), name: String(s?.name || '') }))
+        .filter((s) => s.id > 0)
+    const uid = toNumber(userStoreId, 0)
+    if (uid > 0) {
+        const hit = list.find((s) => s.id === uid)
+        return { storeId: uid, storeName: hit ? hit.name : `门店 ${uid}` }
+    }
+    if (list.length > 0) return { storeId: list[0].id, storeName: list[0].name }
+    return { storeId: 0, storeName: '' }
 }
 
 /** 计算单行（全部走 @zhixiang/calc）：输入因子/基准数量/主单位/主单位因子/行金额 */
@@ -61,6 +95,8 @@ export interface FormSetBridgeDeps {
     onNeedEdit: () => void
     openProductPicker: () => void
     openScanAdd: () => void
+    /** 打开门店/供应商/客户选择弹层（通用选择器，不写逐字段模板） */
+    openPicker?: (kind: 'store' | 'supplier' | 'customer') => void
 }
 
 export function createFormSetBridge(deps: FormSetBridgeDeps) {
@@ -85,11 +121,20 @@ export function createFormSetBridge(deps: FormSetBridgeDeps) {
             amount: calc.amount,
             isGift: Boolean(row.isGift || toNumber(row.unitPrice, 0) === 0),
         } as Partial<FormLineItem>)
+        syncDerivedCount()
         return model().getRows('items').find((r) => r.id === row.id) || row
+    }
+
+    /** 同步模板可见/规则依赖的派生计数（itemCount 是模板字段，规则表达式只能读记录值） */
+    function syncDerivedCount(): void {
+        const def = model().definition
+        const hasCountField = (def.sections || []).some((s) => s.fields.some((f) => f.key === 'itemCount' && f.type === 'derived'))
+        if (hasCountField) model().setValue('itemCount', model().getRows('items').length)
     }
 
     function recalcAll(): void {
         for (const row of [...rows()]) refreshRow(row)
+        syncDerivedCount()
     }
 
     function addProduct(product: FormSetProductOption): FormLineItem {
@@ -165,8 +210,12 @@ export function createFormSetBridge(deps: FormSetBridgeDeps) {
             case 'open-product-picker':
             case 'line-add': deps.openProductPicker(); return undefined
             case 'scan': deps.openScanAdd(); return undefined
+            case 'pick-store': deps.openPicker?.('store'); return undefined
+            case 'pick-supplier': deps.openPicker?.('supplier'); return undefined
+            case 'pick-customer': deps.openPicker?.('customer'); return undefined
             case 'line-remove': {
                 model().removeRow('items', String(args[0] ?? ''))
+                syncDerivedCount()
                 deps.bump()
                 return undefined
             }
@@ -247,9 +296,15 @@ export interface FormSetBuiltPayload {
     items: LocalDocumentItemInput[]
 }
 
+function withText(out: Record<string, unknown>, key: string, value: unknown): void {
+    const s = String(value ?? '').trim()
+    if (s) out[key] = s
+}
+
 /**
  * 模板值 + 明细行 → 本地单据载荷 + 明细快照（各单据族按既有 API 契约映射）。
  * 业务差异只在模板与这里，页面薄壳不复制字段结构。
+ * 约定：storeName 等本地展示辅助字段由提交器剔除，不进入后端 API 载荷。
  */
 export function buildFormSetPayload(
     formKey: FormSetDocKey,
@@ -257,26 +312,36 @@ export function buildFormSetPayload(
     rows: FormLineItem[],
     options: { partyKind?: string } = {},
 ): FormSetBuiltPayload {
-    const items = buildFormSetItems(rows)
     const v = values
+    const isCheckMode = formKey === 'inventory.adjust' && String(v.adjustMode || 'CHECK') !== 'ADJUST'
+    // CHECK 盘点创建接口不支持明细：不把隐藏行写入载荷/快照（避免静默丢弃与误导恢复）
+    const payloadRows = isCheckMode ? [] : rows
+    const items = buildFormSetItems(payloadRows)
+
     if (formKey === 'purchase.create') {
+        const taxIncluded = Boolean(v.taxIncluded)
+        const taxRate = taxIncluded ? toNumber(v.taxRate, 0) / 100 : 0
         return {
             items,
             payload: {
                 supplierId: toNumber(v.supplierId, 0),
                 supplierName: String(v.supplierName || ''),
-                storeId: toNumber(v.storeId, 1),
-                orderDate: String(v.orderDate || ''),
+                storeId: toNumber(v.storeId, 0),
+                storeName: String(v.storeName || ''),
+                expectedDate: String(v.orderDate || ''),
+                discountAmount: 0,
                 remark: String(v.remark || ''),
                 items: rows.map((row) => ({
                     skuId: Number(row.skuId),
                     skuName: row.skuName || row.productName || '',
+                    barcode: String(row.barcode || ''),
                     boxQty: 0,
                     bottleQty: toNumber(row.inputQty, 0),
                     inputUnit: row.inputUnit,
                     inputQty: toNumber(row.inputQty, 0),
+                    mainUnit: String(row.mainUnit || ''),
                     unitPrice: toNumber(row.unitPrice, 0),
-                    taxRate: 0,
+                    taxRate,
                 })),
             },
         }
@@ -287,8 +352,9 @@ export function buildFormSetPayload(
             payload: {
                 supplier_id: toNumber(v.supplierId, 0),
                 supplier_name: String(v.supplierName || ''),
-                store_id: toNumber(v.storeId, 1),
-                orderNo: String(v.orderNo || ''),
+                store_id: toNumber(v.storeId, 0),
+                storeName: String(v.storeName || ''),
+                order_no: String(v.orderNo || ''),
                 remark: String(v.remark || ''),
                 items: rows.map((row) => ({
                     sku_id: Number(row.skuId),
@@ -297,19 +363,22 @@ export function buildFormSetPayload(
                     bottle_qty: toNumber(row.inputQty, 0),
                     input_unit: row.inputUnit,
                     input_qty: toNumber(row.inputQty, 0),
+                    main_unit: String(row.mainUnit || ''),
                     unit_price: toNumber(row.unitPrice, 0),
                 })),
             },
         }
     }
     if (formKey === 'sale.return') {
+        const customerId = toNumber(v.customerId, 0)
         return {
             items,
             payload: {
                 sourceBillNo: String(v.sourceBillNo || '') || undefined,
-                storeId: toNumber(v.storeId, 1),
-                customerId: toNumber(v.customerId, 0) || undefined,
-                customerName: String(v.customerName || '散客'),
+                storeId: toNumber(v.storeId, 0),
+                storeName: String(v.storeName || ''),
+                customerId: customerId > 0 ? customerId : undefined,
+                customerName: String(v.customerName || '') || '散客',
                 remark: String(v.remark || ''),
                 items: rows.map((row) => ({
                     skuId: Number(row.skuId),
@@ -330,7 +399,8 @@ export function buildFormSetPayload(
                 order_no: String(v.orderNo || ''),
                 supplier_id: toNumber(v.supplierId, 0),
                 supplier_name: String(v.supplierName || ''),
-                store_id: toNumber(v.storeId, 1),
+                store_id: toNumber(v.storeId, 0),
+                storeName: String(v.storeName || ''),
                 remark: String(v.remark || ''),
                 items: rows.map((row) => ({
                     sku_id: Number(row.skuId),
@@ -373,15 +443,17 @@ export function buildFormSetPayload(
         }
     }
     if (formKey === 'inventory.adjust') {
+        const adjustMode = String(v.adjustMode || 'CHECK')
         return {
             items,
             payload: {
-                adjustMode: String(v.adjustMode || 'CHECK'),
+                adjustMode,
                 title: String(v.title || ''),
-                storeId: toNumber(v.storeId, 1),
-                reason: String(v.reason || ''),
+                storeId: toNumber(v.storeId, 0),
+                storeName: String(v.storeName || ''),
+                reason: adjustMode === 'ADJUST' ? String(v.reason || '') : '',
                 remark: String(v.remark || ''),
-                items: rows.map((row) => ({
+                items: payloadRows.map((row) => ({
                     skuId: Number(row.skuId),
                     skuName: row.skuName || row.productName || '',
                     change: toNumber(row.inputQty, 0),
@@ -392,20 +464,39 @@ export function buildFormSetPayload(
             },
         }
     }
-    // party.master：客户/会员与供应商按模板变体承载
+
+    // party.master：partyKind 仅用于提交器路由（提交器会剥离，不发送给后端）
     const partyKind = String(options.partyKind || 'customer')
-    const base: Record<string, unknown> = {
-        partyKind,
-        name: String(v.name || ''),
-        mobile: String(v.mobile || ''),
-        category: String(v.category || ''),
-        contactPerson: String(v.contactPerson || ''),
-        address: String(v.address || ''),
-        remark: String(v.remark || ''),
+    if (partyKind === 'supplier') {
+        const out: Record<string, unknown> = {
+            partyKind,
+            name: String(v.name || '').trim(),
+        }
+        for (const key of ['shortName', 'supplyType', 'contactPerson', 'contactMobile', 'province', 'city', 'district', 'address', 'bankName', 'bankAccount', 'bankAccountName', 'remark']) {
+            withText(out, key, v[key])
+        }
+        const st = String(v.settlementType || 'CASH')
+        if (st === 'CASH' || st === 'MONTHLY' || st === 'QUARTERLY') out.settlementType = st
+        const day = toNumber(v.settlementDay, 0)
+        if (day > 0) out.settlementDay = day
+        const taxRate = toNumber(v.taxRate, 0)
+        if (taxRate > 0) out.taxRate = taxRate
+        if (toNumber(v.serverId, 0) > 0) out.id = toNumber(v.serverId, 0)
+        return { items: [], payload: out }
     }
-    if (partyKind === 'customer') base.priceTier = String(v.priceTier || 'RETAIL')
-    if (toNumber(v.serverId, 0) > 0) base.id = toNumber(v.serverId, 0)
-    return { items: [], payload: base }
+    // 客户：/store/members/manage 真实契约
+    const customerType = String(v.customerType || 'RETAIL').toUpperCase() === 'WHOLESALE' ? 'WHOLESALE' : 'RETAIL'
+    const out: Record<string, unknown> = {
+        partyKind: 'customer',
+        name: String(v.name || '').trim(),
+        mobile: String(v.mobile || '').trim(),
+        customerType,
+    }
+    for (const key of ['contact', 'address', 'cardNo', 'gender', 'birthday', 'province', 'city', 'district', 'tags', 'remark']) {
+        withText(out, key, v[key])
+    }
+    if (toNumber(v.serverId, 0) > 0) out.id = toNumber(v.serverId, 0)
+    return { items: [], payload: out }
 }
 
 /** 本地单据载荷 → 模板表单值（恢复草稿/回溯编辑用） */
@@ -415,8 +506,11 @@ export function formSetValuesFromPayload(formKey: FormSetDocKey, payload: Record
         return {
             supplierId: p.supplierId ?? 0,
             supplierName: p.supplierName ?? '',
-            storeId: p.storeId ?? 1,
-            orderDate: p.orderDate ?? '',
+            storeId: p.storeId ?? 0,
+            storeName: p.storeName ?? '',
+            orderDate: p.expectedDate ?? p.orderDate ?? '',
+            taxIncluded: Boolean(p.taxIncluded),
+            taxRate: p.taxRate ?? 0,
             remark: p.remark ?? '',
         }
     }
@@ -424,15 +518,17 @@ export function formSetValuesFromPayload(formKey: FormSetDocKey, payload: Record
         return {
             supplierId: p.supplier_id ?? 0,
             supplierName: p.supplier_name ?? '',
-            storeId: p.store_id ?? 1,
-            orderNo: p.orderNo ?? '',
+            storeId: p.store_id ?? 0,
+            storeName: p.storeName ?? '',
+            orderNo: p.order_no ?? p.orderNo ?? '',
             remark: p.remark ?? '',
         }
     }
     if (formKey === 'sale.return') {
         return {
             sourceBillNo: p.sourceBillNo ?? '',
-            storeId: p.storeId ?? 1,
+            storeId: p.storeId ?? 0,
+            storeName: p.storeName ?? '',
             customerId: p.customerId ?? 0,
             customerName: p.customerName ?? '',
             remark: p.remark ?? '',
@@ -440,10 +536,11 @@ export function formSetValuesFromPayload(formKey: FormSetDocKey, payload: Record
     }
     if (formKey === 'purchase.return') {
         return {
-            orderNo: p.order_no ?? '',
+            orderNo: p.order_no ?? p.orderNo ?? '',
             supplierId: p.supplier_id ?? 0,
             supplierName: p.supplier_name ?? '',
-            storeId: p.store_id ?? 1,
+            storeId: p.store_id ?? 0,
+            storeName: p.storeName ?? '',
             remark: p.remark ?? '',
         }
     }
@@ -473,7 +570,8 @@ export function formSetValuesFromPayload(formKey: FormSetDocKey, payload: Record
         return {
             adjustMode: p.adjustMode ?? 'CHECK',
             title: p.title ?? '',
-            storeId: p.storeId ?? 1,
+            storeId: p.storeId ?? 0,
+            storeName: p.storeName ?? '',
             reason: p.reason ?? '',
             remark: p.remark ?? '',
         }
@@ -482,9 +580,25 @@ export function formSetValuesFromPayload(formKey: FormSetDocKey, payload: Record
         serverId: p.id ?? 0,
         name: p.name ?? '',
         mobile: p.mobile ?? '',
-        category: p.category ?? '',
-        priceTier: p.priceTier ?? 'RETAIL',
+        customerType: p.customerType ?? 'RETAIL',
+        contact: p.contact ?? '',
+        cardNo: p.cardNo ?? '',
+        gender: p.gender ?? '',
+        birthday: p.birthday ?? '',
+        tags: p.tags ?? '',
+        shortName: p.shortName ?? '',
+        supplyType: p.supplyType ?? '',
         contactPerson: p.contactPerson ?? '',
+        contactMobile: p.contactMobile ?? '',
+        settlementType: p.settlementType ?? 'CASH',
+        settlementDay: p.settlementDay ?? '',
+        taxRate: p.taxRate ?? 0,
+        bankName: p.bankName ?? '',
+        bankAccount: p.bankAccount ?? '',
+        bankAccountName: p.bankAccountName ?? '',
+        province: p.province ?? '',
+        city: p.city ?? '',
+        district: p.district ?? '',
         address: p.address ?? '',
         remark: p.remark ?? '',
     }
