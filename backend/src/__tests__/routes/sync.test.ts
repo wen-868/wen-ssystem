@@ -38,6 +38,12 @@ vi.mock("../../middleware/tenant", () => ({
   getTenantId: (req: any) => req.tenantId || "default",
 }));
 
+// MS-TOTAL-OFFLINE-SYNC-CONTRACT-01：POST /offline-orders 挂路由级 requirePermission("sale:create")；
+// 路由单测关注控制器入参/响应，权限中间件行为由真实环境 403/200 矩阵与 RBAC 守卫覆盖。
+vi.mock("../../middleware/rbac-auth", () => ({
+  requirePermission: (_perm: string) => (_req: any, _res: any, next: any) => next(),
+}));
+
 import * as priceSyncSvc from "../../services/sync/price-sync.service";
 import * as productSyncSvc from "../../services/sync/product-sync.service";
 import * as deltaSyncSvc from "../../services/sync/delta-sync.service";
@@ -291,6 +297,21 @@ describe("routes/sync 集成测试", () => {
       const res = await request(app).get("/api/sync/products/delta");
       expect(res.status).toBe(500);
     });
+
+    it("storeId 合法时透传给服务层（第 5 参数）", async () => {
+      (deltaSyncSvc.getProductDelta as any).mockResolvedValue({
+        since: "", until: "", hasMore: false, changes: [],
+      });
+      const res = await request(app).get("/api/sync/products/delta?storeId=26");
+      expect(res.status).toBe(200);
+      expect(deltaSyncSvc.getProductDelta).toHaveBeenCalledWith("", "test-tenant", 1, 100, { storeId: 26 });
+    });
+
+    it("storeId 非法时返回 400 且不调用服务层", async () => {
+      const res = await request(app).get("/api/sync/products/delta?storeId=abc");
+      expect(res.status).toBe(400);
+      expect(deltaSyncSvc.getProductDelta).not.toHaveBeenCalled();
+    });
   });
 
   // ==================== R51-04 增量同步：库存 ====================
@@ -451,7 +472,11 @@ describe("routes/sync 集成测试", () => {
       const res = await request(app).post("/api/sync/offline-orders").send({ orders });
       expect(res.status).toBe(200);
       expect(res.body.code).toBe("0");
-      expect(deltaSyncSvc.submitOfflineOrders).toHaveBeenCalledWith(orders, "test-tenant", 1);
+      expect(deltaSyncSvc.submitOfflineOrders).toHaveBeenCalledWith(orders, "test-tenant", 1, {
+        storeId: null,
+        username: "testadmin",
+        realName: "测试管理员",
+      });
       expect(res.body.data.successCount).toBe(2);
     });
 

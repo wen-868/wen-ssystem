@@ -83,11 +83,25 @@ export async function getProductLastSync(req: any, res: any) {
 
 // ==================== R51-04 增量同步端点 ====================
 
-/** 增量商品变更 — GET /api/sync/products/delta?since=&page=1&pageSize=100 */
+/** 可选 storeId 解析：缺省返回 null，非正整数返回 400 */
+function parseOptionalStoreId(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new AppError("storeId 参数非法", 400);
+  }
+  return n;
+}
+
+/** 增量商品变更 — GET /api/sync/products/delta?since=&page=1&pageSize=100&storeId= */
 export async function getProductsDelta(req: any, res: any) {
   const since = validateSince(req.query.since);
   const { page, pageSize } = parsePaging(req.query);
-  const result = await deltaSyncSvc.getProductDelta(since, req.tenantId, page, pageSize);
+  const storeId = parseOptionalStoreId(req.query.storeId);
+  const result =
+    storeId === null
+      ? await deltaSyncSvc.getProductDelta(since, req.tenantId, page, pageSize)
+      : await deltaSyncSvc.getProductDelta(since, req.tenantId, page, pageSize, { storeId });
   res.json(ok(result));
 }
 
@@ -107,7 +121,8 @@ export async function getMembersDelta(req: any, res: any) {
   res.json(ok(result));
 }
 
-/** 批量提交离线销售单 — POST /api/sync/offline-orders */
+/** 批量提交离线销售单 — POST /api/sync/offline-orders
+ * 租户/操作人/门店只取认证上下文（req.tenantId / req.user），不信任客户端提交。 */
 export async function submitOfflineOrders(req: any, res: any) {
   const operatorId = Number(req.user?.id);
   if (!operatorId || Number.isNaN(operatorId)) {
@@ -117,6 +132,11 @@ export async function submitOfflineOrders(req: any, res: any) {
   if (orders.length === 0) {
     throw new AppError("orders 不能为空", 400);
   }
-  const result = await deltaSyncSvc.submitOfflineOrders(orders, req.tenantId, operatorId);
+  const storeId = req.user?.storeId != null ? Number(req.user.storeId) : null;
+  const result = await deltaSyncSvc.submitOfflineOrders(orders, req.tenantId, operatorId, {
+    storeId,
+    username: req.user?.username ?? null,
+    realName: req.user?.realName ?? null,
+  });
   res.json(ok(result));
 }

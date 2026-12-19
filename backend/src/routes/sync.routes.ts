@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { RouteConfig } from "../shared/auto-routes";
 import { asyncHandler } from "../middleware/async-handler";
+import { requirePermission } from "../middleware/rbac-auth";
 import * as controller from "../controllers/admin/sync.controller";
 
 const router = Router();
@@ -24,8 +25,9 @@ router.get("/products/delta", asyncHandler(controller.getProductsDelta));
 router.get("/inventory/delta", asyncHandler(controller.getInventoryDelta));
 // 增量客户变更
 router.get("/members/delta", asyncHandler(controller.getMembersDelta));
-// 批量提交离线销售单（错误隔离 + 事务原子性）
-router.post("/offline-orders", asyncHandler(controller.submitOfflineOrders));
+// 批量提交离线销售单（错误隔离 + 幂等 + 复用真实销售开单领域服务）
+// 路由级授权与在线销售开单 POST /api/store/sale-bills 同码：sale:create（READONLY/无码 403）
+router.post("/offline-orders", requirePermission("sale:create"), asyncHandler(controller.submitOfflineOrders));
 
 export default router;
 

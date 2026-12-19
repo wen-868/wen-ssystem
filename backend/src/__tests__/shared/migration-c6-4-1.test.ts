@@ -74,7 +74,11 @@ const FILE_191 = `191_${MIG_191}`;
 // APP-UPDATE-INTEGRITY（2026-12-14）：新增 `210_app_version_package_integrity.sql`
 // （t_app_version 增加 package_sha256/package_size，为移动端 .wgt 自动安装提供摘要与大小）。
 // ⇒ 最高编号 209 → 210。判据本身未变，只同步编号期望值。
-const EXPECTED_MAX_MIGRATION = 213;
+// MS-TOTAL-OFFLINE-SYNC-CONTRACT-INTEGRATION-01（2026-12-20，集成 A2 b9dcb995）：
+//   新增 `217_sync_idempotency.sql`（t_sync_idempotency，唯一键 (tenant_id, action, idempotency_key)，
+//   CREATE TABLE IF NOT EXISTS 幂等）。当前基线已有 210/212/213（历史缺口 211/214-216 允许，未复用更高编号）
+//   ⇒ 最高编号 213 → 217。判据本身未变（190/191 各一号 + 最高编号唯一），只同步编号期望值。
+const EXPECTED_MAX_MIGRATION = 217;
 
 const mig190 = readSql(MIG_190);
 const mig191 = readSql(FILE_191);
