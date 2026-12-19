@@ -1,131 +1,47 @@
 #!/usr/bin/env node
 /**
- * MS-MOB-ZXFORM-DB-DRIVER-BYPASS-02 · 离线数据库单入口（受守护打开）静态 fail-closed 守卫
+ * MS-MOB-ZXFORM-DB-IMPORT-GRAPH-03 · 离线数据库单入口 AST / 模块导入图守卫
  *
- * 目标：生产代码只能经 openOfflineDatabase 获得受句柄生命周期守卫的代理；
- * 裸 SQLite 驱动类/工厂/解析函数/测试专用打开函数不得从公共导出入口暴露，
- * 生产 src（排除 src/offline/db 内部实现）不得直接导入 app-sqlite-driver、调用
- * resolveOfflineDriver / openLocalDatabaseWithMigrations / 构造 AppSqliteDriver。
+ * 由纯文本扫描升级为 TypeScript AST + 模块导入图 fail-closed 守卫
+ * （实现见 scripts/offline-import-graph.mjs）：
+ *  - 静态 import / export ... from / import=require / require() / 动态 import()；
+ *  - 动态 import：字符串字面量、可静态折叠常量表达式（+ 拼接、模板、const 绑定）、
+ *    非字面量动态表达式一律违规；
+ *  - 相对路径 / `@/` 别名解析到真实模块，间接 barrel / helper 重导出泄漏按导出污点传播识别；
+ *  - 裸驱动依赖只允许白名单边（driver-factory→app-sqlite-driver、database→driver-factory、
+ *    test-only→内部模块）；test-only 不得进入生产图；
+ *  - 公共 barrel 仅显式命名导出安全能力（禁止 `export * from './database'`）。
  *
- * 规则：
- *  A) 公共 barrel（src/offline/index.ts、src/offline/db/index.ts）不得出现绕过符号
- *     （AppSqliteDriver / createAppSqliteDriver / resolveOfflineDriver /
- *       openLocalDatabaseWithMigrations / probeAppSqliteRuntime / app-sqlite-driver /
- *       test-only / driver-factory），db/index.ts 不得用通配 `export * from './database'`；
- *  B) 扫描 src/**\/*.{ts,vue}（排除 src/offline/db/**）：禁止直接导入 app-sqlite-driver /
- *     test-only / driver-factory 路径，禁止出现裸驱动构造/解析/迁移打开符号。
- *
+ * 旧规则名（self-test 兼容）：import-app-sqlite-driver / import-test-only-entry / bypass-symbol。
  * 用法：
- *   node scripts/guard-offline-driver.mjs          扫描本仓 src（含 --src 同义）
- *   node scripts/guard-offline-driver.mjs --self-test  正负样本自检（证扫描器有分辨力）
+ *   node scripts/guard-offline-driver.mjs            扫描 src 全量 AST 导入图
+ *   node scripts/guard-offline-driver.mjs --self-test  正负样本自检
  * 退出码：0 = 零违规且自检通过；1 = 有违规或自检失败。
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve, relative } from 'node:path'
+import {
+  BYPASS_SYMBOLS,
+  scanBarrelText,
+  scanSourceText,
+  scanRepo,
+  analyzeVirtualRepo,
+  formatViolation,
+} from './offline-import-graph.mjs'
 import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const APP_MOBILE = resolve(HERE, '..')
-const SRC_ROOT = join(APP_MOBILE, 'src')
-
-export const BYPASS_SYMBOLS = [
-  'AppSqliteDriver',
-  'createAppSqliteDriver',
-  'resolveOfflineDriver',
-  'openLocalDatabaseWithMigrations',
-  'probeAppSqliteRuntime',
-]
-
-const FORBIDDEN_PATH_TOKENS = ['app-sqlite-driver', 'db/test-only', 'test-only', 'driver-factory']
-
-const BARRELS = ['src/offline/index.ts', 'src/offline/db/index.ts']
-
-function lineOf(text, index) {
-  let line = 1
-  for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line += 1
-  return line
-}
-
-function pushMatches(violations, relPath, text, patterns) {
-  for (const [rule, regex] of patterns) {
-    regex.lastIndex = 0
-    let m
-    while ((m = regex.exec(text)) !== null) {
-      violations.push({ file: relPath, rule, line: lineOf(text, m.index), snippet: m[0].slice(0, 80) })
-      if (m[0].length === 0) regex.lastIndex += 1
-    }
-  }
-}
-
-/**
- * 检查公共 barrel 文本是否暴露绕过入口。
- * relPath 为相对 app-mobile 的路径，如 src/offline/index.ts。
- */
-export function scanBarrelText(relPath, text) {
-  const violations = []
-  const normalized = relPath.replace(/\\/g, '/')
-  if (!BARRELS.includes(normalized)) return violations
-  pushMatches(violations, normalized, text, [
-    ['barrel-bypass-symbol', /\b(?:AppSqliteDriver|createAppSqliteDriver|resolveOfflineDriver|openLocalDatabaseWithMigrations|probeAppSqliteRuntime)\b/g],
-    ['barrel-bypass-path', /(?:app-sqlite-driver|test-only|driver-factory)/g],
-  ])
-  if (normalized === 'src/offline/db/index.ts') {
-    pushMatches(violations, normalized, text, [
-      ['barrel-wildcard-database', /export\s+\*\s+from\s+['"]\.\/database['"]/g],
-    ])
-  }
-  return violations
-}
-
-/** 检查生产源码文本（非 barrel 文件）是否绕过受守护入口 */
-export function scanSourceText(relPath, text) {
-  const violations = []
-  const normalized = relPath.replace(/\\/g, '/')
-  if (normalized.startsWith('src/offline/db/')) return violations
-  if (BARRELS.includes(normalized)) {
-    // barrel 自身按 barrel 规则判定（同时仍不允许裸驱动路径/符号）
-  }
-  // 禁止的导入路径
-  pushMatches(violations, normalized, text, [
-    ['import-app-sqlite-driver', /from\s+['"][^'"]*app-sqlite-driver[^'"]*['"]/g],
-    ['import-test-only-entry', /from\s+['"][^'"]*(?:test-only|driver-factory)[^'"]*['"]/g],
-  ])
-  // 禁止的绕过符号 / 裸驱动构造
-  pushMatches(violations, normalized, text, [
-    ['bypass-symbol', /\b(?:AppSqliteDriver|createAppSqliteDriver|resolveOfflineDriver|openLocalDatabaseWithMigrations|probeAppSqliteRuntime)\b/g],
-  ])
-  return violations
-}
-
-function walkSrc(dir, out = []) {
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name)
-    const st = statSync(full)
-    if (st.isDirectory()) walkSrc(full, out)
-    else out.push(full)
-  }
-  return out
-}
-
-/** 扫描本仓 src（生产入口与业务源码） */
-export function scanRepo(srcRoot = SRC_ROOT) {
-  const violations = []
-  for (const file of walkSrc(srcRoot)) {
-    if (!/\.(?:ts|vue|tsx|js|jsx|mjs)$/.test(file)) continue
-    const rel = relative(join(srcRoot, '..'), file).replace(/\\/g, '/')
-    const text = readFileSync(file, 'utf8')
-    if (rel.startsWith('src/offline/db/')) {
-      // 内部实现由公共 barrel 规则约束其对外暴露面；其自身允许导入裸驱动
-      for (const v of scanBarrelText(rel, text)) violations.push(v)
-      continue
-    }
-    for (const v of scanBarrelText(rel, text)) violations.push(v)
-    for (const v of scanSourceText(rel, text)) violations.push(v)
-  }
-  return { ok: violations.length === 0, scanned: walkSrc(srcRoot).length, violations }
-}
+export { BYPASS_SYMBOLS, scanBarrelText, scanSourceText, scanRepo, analyzeVirtualRepo }
 
 function selfTest() {
+  const graphFiles = (extra) => new Map(Object.entries({
+    'src/offline/db/types.ts': 'export interface LocalDatabase { open(): Promise<void> }',
+    'src/offline/db/app-sqlite-driver.ts': "import type { LocalDatabase } from './types'\nexport class AppSqliteDriver implements LocalDatabase { async open() {} }\nexport function probeAppSqliteRuntime() { return { available: false } }\nexport function createAppSqliteDriver() { return new AppSqliteDriver() }",
+    'src/offline/db/driver-factory.ts': "import { AppSqliteDriver, probeAppSqliteRuntime } from './app-sqlite-driver'\nexport function resolveOfflineDriver() { probeAppSqliteRuntime(); return new AppSqliteDriver() }",
+    'src/offline/db/test-only.ts': "export * from './app-sqlite-driver'\nexport { resolveOfflineDriver } from './driver-factory'\nexport async function openLocalDatabaseWithMigrations() {}",
+    'src/offline/db/database.ts': "import { resolveOfflineDriver } from './driver-factory'\nexport async function openOfflineDatabase() { return resolveOfflineDriver() }",
+    'src/offline/db/index.ts': "export { openOfflineDatabase } from './database'",
+    'src/pages/demo.ts': "import { openOfflineDatabase } from '@/offline/db/database'\nexport async function load() { return openOfflineDatabase() }",
+    ...extra,
+  }))
   const cases = [
     {
       name: 'barrel re-export AppSqliteDriver',
@@ -177,6 +93,54 @@ function selfTest() {
       violations: scanSourceText('src/offline/db/app-sqlite-driver.ts', 'export class AppSqliteDriver {}'),
       expectHit: false,
     },
+    {
+      name: 'dynamic import folded concat to raw driver',
+      violations: scanSourceText('src/pages/demo.ts', "export async function load() { return import('@/offline/db/app-' + 'sqlite-driver') }"),
+      expectHit: true,
+    },
+    {
+      name: 'dynamic import template const to test-only',
+      violations: scanSourceText('src/pages/demo.ts', "const DIR = '@/offline/db/'\nexport async function load() { return import(`${DIR}test-only`) }"),
+      expectHit: true,
+    },
+    {
+      name: 'dynamic import non-static expression fail-closed',
+      violations: scanSourceText('src/pages/demo.ts', 'export async function load(name: string) { return import(name) }'),
+      expectHit: true,
+    },
+    {
+      name: 'dynamic import relative alias to driver-factory',
+      violations: scanSourceText('src/pages/demo.ts', "export async function load() { return import('../offline/db/driver-factory') }"),
+      expectHit: true,
+    },
+    {
+      name: 'require raw driver',
+      violations: scanSourceText('src/pages/demo.ts', "export const raw = require('@/offline/db/app-sqlite-driver')"),
+      expectHit: true,
+    },
+    {
+      name: 'helper export * from test-only leakage',
+      violations: analyzeVirtualRepo(graphFiles({ 'src/offline/db/helper.ts': "export * from './test-only'" })).violations,
+      expectHit: true,
+    },
+    {
+      name: 'indirect helper re-export chain leakage',
+      violations: analyzeVirtualRepo(graphFiles({
+        'src/offline/db/helper.ts': "export { resolveOfflineDriver as safeName } from './driver-factory'",
+        'src/offline/db/indirect.ts': "export * from './helper'",
+      })).violations,
+      expectHit: true,
+    },
+    {
+      name: 'clean virtual repo sanctioned chain',
+      violations: analyzeVirtualRepo(graphFiles({})).violations,
+      expectHit: false,
+    },
+    {
+      name: 'safe dynamic import of app module',
+      violations: scanSourceText('src/pages/demo.ts', "export async function load() { return import('@/native/print') }"),
+      expectHit: false,
+    },
   ]
   let passed = 0
   for (const c of cases) {
@@ -196,10 +160,9 @@ if (isMain) {
     process.exit(st.ok ? 0 : 1)
   }
   const result = scanRepo()
+  console.log(`GUARD_OFFLINE_IMPORT_GRAPH engine=typescript-ast scanned=${result.scanned} violations=${result.violations.length}`)
   console.log(`GUARD_OFFLINE_DRIVER scanned=${result.scanned} violations=${result.violations.length}`)
-  for (const v of result.violations) {
-    console.log(`VIOLATION ${v.file}:${v.line} rule=${v.rule} snippet=${v.snippet}`)
-  }
+  for (const v of result.violations) console.log(formatViolation(v))
   const st = selfTest()
   console.log(`GUARD_OFFLINE_DRIVER_SELF_TEST ${st.passed}/${st.total}`)
   const ok = result.ok && st.ok

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
 import path from 'path'
 import fs from 'node:fs'
+import { offlineImportGraphPlugin } from './scripts/vite-plugin-offline-import-graph.mjs'
 
 // HBuilderX / Windows 下系统 %TEMP% 常被安全软件锁定，esbuild 清理临时文件会 Access denied。
 // 统一把构建临时目录落到项目内，避免系统临时目录权限问题。
@@ -40,6 +41,9 @@ export default defineConfig({
     },
   },
   plugins: [
+    // MS-MOB-ZXFORM-DB-IMPORT-GRAPH-03：H5/App/MP 构建期真实模块图 fail-closed 红线
+    // （裸驱动只允许白名单边；违规令对应构建 EXIT 非 0，源码 AST 守卫同周期执行）
+    offlineImportGraphPlugin(),
     // 替换 @dcloudio/uni-h5 运行时中硬编码的 CDN shadow-grey.png 为本地透明像素
     {
       name: 'ache:replace-shadow-grey-cdn',
