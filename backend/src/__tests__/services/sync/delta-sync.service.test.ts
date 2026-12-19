@@ -582,9 +582,21 @@ describe("delta-sync.service - submitOfflineOrders（复用真实开单服务 + 
     mocks.queryWithTenant.mockImplementation(async (sql: string, params: any[]) => {
       const s = String(sql);
       // 集成适配：离线开单提交层库存前置校验（同租户/同门店）——默认库存充足；允许负库存配置默认关闭
+      // 前置校验现复用真实 loadSkuUnitContexts/resolveSkuLine：这里提供覆盖旧测试 unit 字段与移动端
+      // inputUnit=inputUnit/inputQty 的单位链（支/瓶=1、盒=10、箱/件=120，主单位盒）；
+      // 自定义单位链的真实 resolveSkuLine/createSaleBill 回归见 offline-order-unit-chain.test.ts。
       if (s.includes("FROM t_sys_config")) return [];
-      if (s.includes("FROM t_product_sku") && s.includes("box_ratio AS boxRatio")) {
-        return params.slice(1).map((id) => ({ skuId: Number(id), boxRatio: 1 }));
+      if (s.includes("LEFT JOIN t_product_sku_unit")) {
+        return params.slice(0, -1).flatMap((rawId) => {
+          const skuId = Number(rawId);
+          return [
+            { skuId, skuName: "示例白酒", baseUnit: "支", boxUnit: "箱", boxRatio: 120, unitName: "支", ratio: 1, isBase: 0, sortNo: 1 },
+            { skuId, skuName: "示例白酒", baseUnit: "支", boxUnit: "箱", boxRatio: 120, unitName: "瓶", ratio: 1, isBase: 0, sortNo: 2 },
+            { skuId, skuName: "示例白酒", baseUnit: "支", boxUnit: "箱", boxRatio: 120, unitName: "盒", ratio: 10, isBase: 1, sortNo: 0 },
+            { skuId, skuName: "示例白酒", baseUnit: "支", boxUnit: "箱", boxRatio: 120, unitName: "箱", ratio: 120, isBase: 0, sortNo: 4 },
+            { skuId, skuName: "示例白酒", baseUnit: "支", boxUnit: "箱", boxRatio: 120, unitName: "件", ratio: 120, isBase: 0, sortNo: 3 },
+          ];
+        });
       }
       if (s.includes("FROM t_inventory_balance") && s.includes("COALESCE(SUM(available_qty)")) {
         return params.slice(2).map((id) => ({ skuId: Number(id), availableQty: 999999 }));
@@ -846,6 +858,53 @@ describe("delta-sync.service - submitOfflineOrders（复用真实开单服务 + 
     expect(arg.items[0]).toMatchObject({ unit: "箱", boxQty: 1, bottleQty: 0, unitPrice: 100, totalBottleQty: 0 });
     expect(arg.items[1]).toMatchObject({ unit: "瓶", boxQty: 0, bottleQty: 1, unitPrice: 0, totalBottleQty: 0 });
     expect(res.results[0].receivableAmount).toBe(650);
+  });
+
+  it("移动端真实 payload：inputUnit/inputQty 原样透传给 createSaleBill（不被 quantity 覆盖或丢弃）", async () => {
+    // 复刻 app-mobile buildSaleOrderPayload()：unit=inputUnit、quantity=inputQty、bottleQty 同值，
+    // 另带客户端 inputFactor/mainUnit/mainFactor/baseQty/amount/totalBottleQty 假快照（服务端不得信任）。
+    const mobilePayloadItem = {
+      skuId: 1,
+      unit: "件",
+      boxQty: 0,
+      bottleQty: 5,
+      quantity: 5,
+      unitPrice: 50,
+      priceType: "RETAIL",
+      spec: "",
+      barcode: "",
+      remark: "",
+      traceCodes: [],
+      inputUnit: "件",
+      inputQty: 5,
+      inputFactor: 1,
+      mainUnit: "盒",
+      mainFactor: 1,
+      baseQty: 1,
+      amount: 1,
+      isGift: false,
+      totalBottleQty: 1,
+      subtotalAmount: 1,
+    };
+    const order = buildOrder({ idempotencyKey: "IDEM-MOBILE-UNIT", items: [mobilePayloadItem] });
+    const res = await submitOfflineOrders([order], TENANT_A, 1, { storeId: 26 });
+    expect(res.results[0].success).toBe(true);
+    const arg = mocks.createSaleBill.mock.calls[0][0];
+    expect(arg.items[0]).toMatchObject({
+      skuId: 1,
+      unit: "件",
+      inputUnit: "件",
+      inputQty: 5,
+      boxQty: 0,
+      bottleQty: 5,
+      unitPrice: 50,
+      totalBottleQty: 0,
+    });
+    // 客户端假快照（mainFactor/baseQty/amount/subtotalAmount）不进入落账入参
+    expect((arg.items[0] as any).mainFactor).toBeUndefined();
+    expect((arg.items[0] as any).baseQty).toBeUndefined();
+    expect((arg.items[0] as any).inputFactor).toBeUndefined();
+    expect((arg.items[0] as any).subtotalAmount).toBeUndefined();
   });
 
   it("空订单列表 — 返回 totalCount=0", async () => {

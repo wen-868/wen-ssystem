@@ -22,6 +22,7 @@ import { rowErrorMessage } from "../../shared/db-error-message";
 import logger from "../../shared/logger";
 import type { RowDataPacket } from "mysql2";
 import { createSaleBill } from "../store/sale-bill.service";
+import { loadSkuUnitContexts, resolveSkuLine } from "../../shared/unit-calc";
 import {
   executeSyncIdempotent,
   hashSyncPayload,
@@ -250,6 +251,10 @@ export interface OfflineOrderItem {
     skuName?: string;
     /** 录入单位（基础单位或该 SKU 已配置的辅单位，如 箱/件/提） */
     unit?: string;
+    /** 移动端原始录入单位（与 unit 同值；服务端单位链换算优先使用 inputUnit + inputQty） */
+    inputUnit?: string;
+    /** 移动端原始录入数量（不得被 quantity 别名覆盖/丢弃） */
+    inputQty?: number;
     boxQty?: number;
     bottleQty?: number;
     /** bottleQty 的兼容别名；与 bottleQty 同时存在时优先取 quantity */
@@ -325,6 +330,14 @@ export interface OfflineOrderResult {
         subtotalAmount: number;
         unit?: string | null;
         priceType?: string;
+        /** R1：服务端按数据库完整单位链重算后的原始录入单位/数量与主单位/基准数量快照 */
+        inputUnit?: string | null;
+        inputQty?: number;
+        baseQty?: number;
+        mainUnit?: string | null;
+        mainFactor?: number;
+        factorSnapshot?: number;
+        units?: Array<{ name: string; baseFactor: number; isBase: boolean; isMain: boolean }>;
     }>;
     /** 失败时稳定错误码（PAYLOAD_MISMATCH / INSUFFICIENT_STOCK / SKU_UNAVAILABLE 等） */
     errorCode?: string;
@@ -956,7 +969,17 @@ function normalizeOfflineOrderItems(order: OfflineOrder) {
         if (!Number.isInteger(skuId) || skuId <= 0) {
             throw new AppError("SKU 参数不合法", 400);
         }
-        const bottleQty = item.quantity !== undefined ? item.quantity : item.bottleQty;
+        // 保留移动端真实录入单位与数量：createSaleBill/resolveSkuLine 优先按 inputUnit+inputQty
+        // 从 t_product_sku_unit 动态单位链换算；缺省时回退旧版 unit+quantity/boxQty+bottleQty 兼容字段。
+        const rawInputUnit = item.inputUnit !== undefined && item.inputUnit !== null ? item.inputUnit : item.unit;
+        const inputUnit =
+            typeof rawInputUnit === "string" && rawInputUnit.trim() ? rawInputUnit.trim() : undefined;
+        const rawInputQty = item.inputQty !== undefined && item.inputQty !== null ? item.inputQty : item.quantity;
+        const inputQty =
+            rawInputQty !== undefined && rawInputQty !== null && Number.isFinite(Number(rawInputQty))
+                ? Number(rawInputQty)
+                : undefined;
+        const bottleQty = item.bottleQty !== undefined && item.bottleQty !== null ? item.bottleQty : item.quantity;
         const unitPrice =
             item.unitPrice === undefined || item.unitPrice === null ? undefined : Number(item.unitPrice);
         if (unitPrice !== undefined && (!Number.isFinite(unitPrice) || unitPrice < 0)) {
@@ -972,6 +995,8 @@ function normalizeOfflineOrderItems(order: OfflineOrder) {
             priceType: item.priceType,
             spec: item.spec,
             unit: item.unit,
+            inputUnit,
+            inputQty,
             barcode: item.barcode,
             remark: item.remark,
             discount: item.discount,
@@ -984,10 +1009,12 @@ function normalizeOfflineOrderItems(order: OfflineOrder) {
  * 离线开单库存前置校验（集成适配）：当前基线 createSaleBill 把库存校验/扣减放在收款出库
  * （offlinePayment / paymentOnSaleBill），开单阶段不再校验库存；为保持离线同步契约
  * 「库存不足零副作用（不落单、不占幂等记录）」在同步提交层先按同租户+认证门店校验可用库存。
- * 命中 allow_negative_stock_sale=1/true 时跳过；库存要求按 SKU 汇总（箱数×box_ratio + 瓶数）。
+ * 命中 allow_negative_stock_sale=1/true 时跳过；库存要求复用共享单位链
+ * （loadSkuUnitContexts + resolveSkuLine）按 t_product_sku_unit 动态换算每行基准数量后按 SKU 汇总，
+ * 与 createSaleBill 使用同一套 resolveSkuLine 算法，不得再用遗留 box_ratio 硬算。
  */
 async function assertOfflineOrderStock(
-    items: Array<{ skuId: number; boxQty: number; bottleQty: number }>,
+    items: Array<{ skuId: number; boxQty: number; bottleQty: number; inputUnit?: string; inputQty?: number; unit?: string }>,
     tenantId: string,
     storeId: number
 ): Promise<void> {
@@ -1000,21 +1027,18 @@ async function assertOfflineOrderStock(
     if (settingValue === "1" || settingValue === "true") return;
     const skuIds = [...new Set(items.map((it) => Number(it.skuId)))].filter((id) => Number.isFinite(id) && id > 0);
     if (skuIds.length === 0) return;
+    // fallbackMissing:false —— 本租户不存在的 SKU 不在前置校验报库存不足，交 createSaleBill 抛 SKU_UNAVAILABLE
+    const unitContexts = await loadSkuUnitContexts(skuIds, tenantId, { fallbackMissing: false });
+    if (unitContexts.size === 0) return;
     const placeholders = skuIds.map(() => "?").join(",");
-    const ratioRows = await queryWithTenant<{ skuId?: number | string; boxRatio?: number | string | null }>(
-        `SELECT id AS skuId, box_ratio AS boxRatio FROM t_product_sku WHERE tenant_id = ? AND id IN (${placeholders})`,
-        [tenantId, ...skuIds],
-        tenantId
-    );
-    const ratioMap = new Map((ratioRows ?? []).map((r) => [Number(r.skuId), Number(r.boxRatio) || 1]));
-    const knownSkuIds = new Set(ratioMap.keys());
     const required = new Map<number, number>();
     for (const it of items) {
         const skuId = Number(it.skuId);
-        // 本租户不存在的 SKU 不在此处报库存不足，交 createSaleBill 抛 SKU_UNAVAILABLE（保持契约错误码）
-        if (!knownSkuIds.has(skuId)) continue;
-        const per = Number(it.boxQty || 0) * (ratioMap.get(skuId) || 1) + Number(it.bottleQty || 0);
-        required.set(skuId, (required.get(skuId) ?? 0) + per);
+        const ctx = unitContexts.get(skuId);
+        if (!ctx) continue;
+        // 与 createSaleBill 相同的共享换算函数：优先 inputUnit+inputQty，主单位价无关（传 0 只取基准数量）
+        const resolved = resolveSkuLine(ctx, it, 0);
+        required.set(skuId, (required.get(skuId) ?? 0) + resolved.baseQty);
     }
     const stockRows = await queryWithTenant<{ skuId?: number | string; availableQty?: number | string | null }>(
         `SELECT sku_id AS skuId, COALESCE(SUM(available_qty), 0) AS availableQty
@@ -1146,6 +1170,20 @@ export async function submitOfflineOrders(
                             subtotalAmount: Number(it.subtotalAmount ?? 0),
                             unit: it.unit ?? null,
                             priceType: it.priceType,
+                            inputUnit: it.inputUnit ?? null,
+                            inputQty: it.inputQty !== undefined && it.inputQty !== null ? Number(it.inputQty) : undefined,
+                            baseQty: it.baseQty !== undefined && it.baseQty !== null ? Number(it.baseQty) : undefined,
+                            mainUnit: it.mainUnit ?? null,
+                            mainFactor: it.mainFactor !== undefined && it.mainFactor !== null ? Number(it.mainFactor) : undefined,
+                            factorSnapshot: it.factorSnapshot !== undefined && it.factorSnapshot !== null ? Number(it.factorSnapshot) : undefined,
+                            units: Array.isArray(it.units)
+                                ? it.units.map((u: any) => ({
+                                    name: String(u.name ?? ""),
+                                    baseFactor: Number(u.baseFactor ?? 1),
+                                    isBase: !!u.isBase,
+                                    isMain: !!u.isMain,
+                                }))
+                                : undefined,
                         })),
                     };
                 },

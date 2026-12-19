@@ -95,4 +95,19 @@ describe("集成守卫 · 离线同步必须走真实领域服务与幂等/单�
     expect(src).toContain('requirePermission("sale:create")');
     expect(src).toMatch(/router\.post\(\s*"\/offline-orders"\s*,\s*requirePermission\("sale:create"\)/);
   });
+
+  it("R1：离线明细保留 inputUnit/inputQty；库存前置校验复用 loadSkuUnitContexts+resolveSkuLine 动态单位链，不再按 box_ratio 硬算", () => {
+    const src = read(DELTA_SRC);
+    const normalizeFn = src.slice(src.indexOf("function normalizeOfflineOrderItems"), src.indexOf("async function assertOfflineOrderStock"));
+    expect(normalizeFn).toContain("inputUnit");
+    expect(normalizeFn).toContain("inputQty");
+    expect(normalizeFn).toContain("rawInputUnit");
+    expect(normalizeFn).toContain("rawInputQty");
+    expect(src).toContain('import { loadSkuUnitContexts, resolveSkuLine } from "../../shared/unit-calc"');
+    const stockFn = src.slice(src.indexOf("async function assertOfflineOrderStock"), src.indexOf("export async function submitOfflineOrders"));
+    expect(stockFn).toContain("loadSkuUnitContexts(skuIds, tenantId, { fallbackMissing: false })");
+    expect(stockFn).toContain("resolveSkuLine(ctx, it, 0)");
+    expect(stockFn).not.toMatch(/box_ratio|boxRatio/);
+    expect(stockFn).not.toMatch(/Number\(it\.boxQty/);
+  });
 });
