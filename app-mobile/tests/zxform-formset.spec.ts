@@ -281,6 +281,7 @@ describe('业务表单族本地仓库与通用 outbox', () => {
         await enqueueOutbox(db, { tenantId: TENANT, action: 'product.archive', entityType: 'product', entityId: 'sku-x', payload: { name: '商品X' } })
         const status = await getFormOutboxStatus(db, TENANT, 'sale.return')
         expect(status.total).toBe(1)
+        expect(status.pending).toBe(1)
         expect(status.items.every((r) => r.action === 'sale.return')).toBe(true)
     })
 })
