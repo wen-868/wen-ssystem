@@ -1,5 +1,9 @@
 <template>
-    <ZxFormSetPage v-if="zxformCustomer" form-key="party.master" variant="customer" title="客户/会员" :gate-codes="['customer:create']" />
+    <!-- 根节点用 view 承接页面路由 attrs（避免查询串里的 intent 属性与确认卡 props.intent 同名覆盖） -->
+    <view v-if="aiCustomerIntent" class="ai-customer-entry">
+        <AiFormConfirmCard :intent="aiCustomerIntent" @done="onAiCustomerDone" />
+    </view>
+    <ZxFormSetPage v-else-if="zxformCustomer" form-key="party.master" variant="customer" title="客户/会员" :gate-codes="['customer:create']" />
     <view v-else class="member-detail-page">
         <page-header :title="isNew ? '新增客户' : '客户详情'" @back="goBack" />
 
@@ -333,7 +337,15 @@ import { memberLevelApi, type MemberLevel } from '@/api/modules/member-levels'
 import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 import DocPage, { type DocRow } from '@/components/DocPage.vue'
 import { usePermissionGate } from '@/composables/usePermissionGate'
+import { useUserStore } from '@/stores/user'
 import ZxFormSetPage from '@/components/ZxFormSetPage.vue'
+import AiFormConfirmCard from '@/components/AiFormConfirmCard.vue'
+import {
+    buildEntryAiIntent,
+    consumeAiFormIntent,
+    decodeAiIntentParam,
+    type AiActionIntent,
+} from '@/zxform/ai-form-bridge'
 
 interface MemberDetail {
   id: number
@@ -380,6 +392,11 @@ const { canEntry, buttonGate } = usePermissionGate()
 // 新增与编辑是同端点不同码的两个真实按钮，分别独立声明；点击（模板 enabled 短路）与
 // handler（saveEdit/toggleStatus/confirmDlg 首行预检）双层 fail-closed。
 const zxformCustomer = ref(false)
+const userStore = useUserStore()
+const aiCustomerIntent = ref<AiActionIntent | null>(null)
+function onAiCustomerDone(): void {
+  /* AI 确认卡结果由 audit/submitted 事件消费；不影响人工客户详情页状态 */
+}
 const gateMemberCreate = buttonGate(['customer:create'])
 const gateMemberUpdate = buttonGate(['customer:edit'])
 const gateMemberStatus = buttonGate(['customer:edit'])
@@ -857,6 +874,19 @@ async function loadLevels() {
 
 onLoad((query: any) => {
   void loadBusinessSettings()
+  // AI 往来主档写入入口（?ai=1）：复用统一确认卡与同一 FormModel；默认/既有 zxform 路径不变
+  if (String(query?.ai ?? '') === '1') {
+    const raw = decodeAiIntentParam(String(query?.intent ?? '')) || consumeAiFormIntent()
+    if (raw) {
+      try {
+        const normalized = buildEntryAiIntent(raw, { tenantId: String((userStore.user as any)?.tenantId || '') })
+        if (normalized.formKey === 'party.master' && (normalized.variant || 'customer') === 'customer') {
+          aiCustomerIntent.value = normalized
+          return
+        }
+      } catch { /* AI 意图无效时回退既有页面，不阻断人工 */ }
+    }
+  }
   zxformCustomer.value = String(query?.zxform || '') === '1'
   if (zxformCustomer.value) return
   if (query?.new === '1') {
