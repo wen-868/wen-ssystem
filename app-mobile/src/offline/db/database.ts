@@ -1,19 +1,17 @@
 /**
  * ZXForm 离线层 · 数据库打开/驱动选择/迁移/租户清理入口
  */
-import { AppSqliteDriver, probeAppSqliteRuntime } from './app-sqlite-driver'
-import { H5PreviewDriver } from './h5-preview-driver'
-import { runMigrations, type MigrationResult } from './migrations'
+import { runMigrations } from './migrations'
 import { TENANT_SCOPED_TABLES } from './schema'
 import { LocalDbError, type LocalDatabase } from './types'
 import { assertTenantId, assertTenantOwnership } from '../session-scope'
 import { cleanupLegacySaleOutboxKeys } from '../sync/legacy-outbox'
 import { waitForPendingTenantCleanup } from '../cleanup/pending-cleanup'
 import {
-    registerOpen,
     wrapDatabase,
     getCurrentDbTenantId,
 } from './db-handle-registry'
+import { resolveOfflineDriver } from './driver-factory'
 
 export interface OpenOfflineDatabaseOptions {
     driver?: LocalDatabase
@@ -24,17 +22,6 @@ export interface OpenOfflineDatabaseOptions {
     skipPendingCleanup?: boolean
     /** 显式绑定的租户；不提供时使用当前会话租户 setCurrentDbTenantId */
     tenantId?: string | null
-}
-
-/**
- * 选择离线驱动：
- *  - 探测到 APP-PLUS SQLite 运行时 → AppSqliteDriver（真实驱动）；
- *  - 否则 → H5PreviewDriver（previewOnly=true，仅开发预览，不得当作离线通过）。
- */
-export function resolveOfflineDriver(runtime: unknown = globalThis): LocalDatabase {
-    const probe = probeAppSqliteRuntime(runtime)
-    if (probe.available) return new AppSqliteDriver({ runtime })
-    return new H5PreviewDriver()
 }
 
 /**
@@ -57,19 +44,6 @@ export async function openOfflineDatabase(options: OpenOfflineDatabaseOptions = 
     // skipPendingCleanup 标记的是内部清理等特权操作，跳过守卫以避免跨租户并存检查阻断旧租户清理。
     if (driver.previewOnly || options.skipPendingCleanup) return driver
     return wrapDatabase(driver, options.tenantId ?? getCurrentDbTenantId())
-}
-
-/** 打开由测试/适配器提供的 LocalDatabase 并迁移（APP 驱动语义） */
-export async function openLocalDatabaseWithMigrations(
-    db: LocalDatabase,
-    options: { targetVersion?: number } = {},
-): Promise<{ db: LocalDatabase; migration: MigrationResult }> {
-    await db.open()
-    const migration = await runMigrations(db, { targetVersion: options.targetVersion })
-    if (options.targetVersion === undefined) {
-        await cleanupLegacySaleOutboxKeys(db)
-    }
-    return { db, migration }
 }
 
 /** 关闭数据库（失败不抛出，避免阻断退出） */

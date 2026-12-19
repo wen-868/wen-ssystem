@@ -18,8 +18,8 @@ import { createTestDb, type NodeSqliteTestDb } from './helpers/test-db'
 import {
     openOfflineDatabase,
     closeOfflineDatabase,
-    openLocalDatabaseWithMigrations,
 } from '../src/offline/db/database'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import {
     invalidateAllHandles,
     setCurrentDbTenantId,

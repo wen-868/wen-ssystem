@@ -12,7 +12,6 @@ import { join } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import { createTestDb, type NodeSqliteTestDb } from './helpers/test-db'
 import {
-    openLocalDatabaseWithMigrations,
     applyProductDeltaPage,
     saveSaleLocalDocument,
     enqueueSaleOutbox,
@@ -22,6 +21,7 @@ import {
     type ProductDeltaPage,
     type SaleDocumentInput,
 } from '../src/offline/index'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import {
     clearTenantLocalData,
     listTenantCleanupAudit,

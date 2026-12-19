@@ -10,8 +10,6 @@ import { fileURLToPath } from 'node:url'
 import { NodeSqliteTestDb, createTestDb } from './helpers/test-db'
 import { createOfficialPlusSqliteRuntime } from './helpers/official-plus-sqlite'
 import {
-    APP_SQLITE_DRIVER_NAME,
-    AppSqliteDriver,
     H5PreviewDriver,
     LocalDbError,
     MIGRATIONS,
@@ -19,15 +17,19 @@ import {
     TENANT_SCOPED_TABLES,
     clearTenantData,
     countTenantRows,
-    createAppSqliteDriver,
     createH5PreviewDriver,
     getSchemaVersion,
-    openLocalDatabaseWithMigrations,
     openOfflineDatabase,
-    probeAppSqliteRuntime,
-    resolveOfflineDriver,
     runMigrations,
 } from '../src/offline/db/index'
+import {
+    APP_SQLITE_DRIVER_NAME,
+    AppSqliteDriver,
+    createAppSqliteDriver,
+    openLocalDatabaseWithMigrations,
+    probeAppSqliteRuntime,
+    resolveOfflineDriver,
+} from '../src/offline/db/test-only'
 import type { LocalDatabase } from '../src/offline/db/index'
 import {
     assertNoLocalSecrets,

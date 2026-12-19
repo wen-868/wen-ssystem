@@ -15,13 +15,11 @@ import { fileURLToPath } from 'node:url'
 import { performance } from 'node:perf_hooks'
 import { createTestDb, type NodeSqliteTestDb } from './helpers/test-db'
 import {
-    openLocalDatabaseWithMigrations,
     getSchemaVersion,
     clearTenantData,
     countTenantRows,
     TENANT_SCOPED_TABLES,
     H5PreviewDriver,
-    resolveOfflineDriver,
     applyProductDeltaPage,
     listProductArchiveRecords,
     countProductArchiveRecords,
@@ -46,6 +44,7 @@ import {
     type SaleOrderApiResult,
     type ProductArchiveRecord,
 } from '../src/offline/index'
+import { openLocalDatabaseWithMigrations, resolveOfflineDriver } from '../src/offline/db/test-only'
 import { PRODUCT_ARCHIVE_FORM_KEY, PRODUCT_ARCHIVE_FORM_VERSION } from '../src/zxform/templates/product-archive'
 import { computeVirtualWindow } from '../src/zxform/renderer/virtual-list'
 import {

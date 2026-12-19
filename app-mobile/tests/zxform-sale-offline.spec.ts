@@ -10,12 +10,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createTestDb, type NodeSqliteTestDb } from './helpers/test-db'
 import {
-    openLocalDatabaseWithMigrations,
     getSchemaVersion,
     clearTenantData,
     countTenantRows,
     SCHEMA_VERSION,
 } from '../src/offline/db/index'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import { FormModel } from '../src/zxform/core/index'
 import { SALE_CREATE_DEFINITION, SALE_CREATE_FORM_KEY } from '../src/zxform/templates/sale-create'
 import {

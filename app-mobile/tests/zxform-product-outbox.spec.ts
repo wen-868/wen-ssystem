@@ -11,7 +11,6 @@ import {
     listConflicts,
     listProductArchiveRecords,
     listOutboxRows,
-    openLocalDatabaseWithMigrations,
     productLocalId,
     saveProductArchiveLocalEdit,
     enqueueProductArchiveUpdate,
@@ -24,6 +23,7 @@ import {
     PRODUCT_OUTBOX_ENTITY_TYPE,
     PRODUCT_SYNC_CURSOR_KEY,
 } from '../src/offline/index'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import type { ProductDeltaData, ProductDeltaPage } from '../src/offline/index'
 import type { ProductArchiveRecord } from '../src/offline/repositories/product-archive'
 import * as productsApi from '@/api/modules/products'

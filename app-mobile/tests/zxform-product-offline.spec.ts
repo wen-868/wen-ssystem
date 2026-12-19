@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createTestDb, type NodeSqliteTestDb } from './helpers/test-db'
-import { openLocalDatabaseWithMigrations, getSchemaVersion, runMigrations, clearTenantData, countTenantRows, SCHEMA_V2_STATEMENTS, SCHEMA_VERSION } from '../src/offline/db/index'
+import { getSchemaVersion, runMigrations, clearTenantData, countTenantRows, SCHEMA_V2_STATEMENTS, SCHEMA_VERSION } from '../src/offline/db/index'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import {
     applyProductDeltaPage,
     cacheProductArchiveValues,

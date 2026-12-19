@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createTestDb } from './helpers/test-db'
-import { openLocalDatabaseWithMigrations, getSchemaVersion } from '../src/offline/db/index'
+import { getSchemaVersion } from '../src/offline/db/index'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import {
     saveSaleLocalDocument,
     getSaleLocalDocument,

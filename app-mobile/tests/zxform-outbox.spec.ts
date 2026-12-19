@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTestDb, type NodeSqliteTestDb } from './helpers/test-db'
-import { openLocalDatabaseWithMigrations } from '../src/offline/db/index'
+import { openLocalDatabaseWithMigrations } from '../src/offline/db/test-only'
 import {
     DEFAULT_MAX_ATTEMPTS,
     OUTBOX_SERVER_IDEMPOTENCY_VERIFIED,

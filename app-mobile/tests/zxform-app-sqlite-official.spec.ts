@@ -12,16 +12,19 @@ import { join } from 'node:path'
 import { createTestDb } from './helpers/test-db'
 import { createOfficialPlusSqliteRuntime } from './helpers/official-plus-sqlite'
 import {
-    APP_SQLITE_DRIVER_NAME,
-    AppSqliteDriver,
     LocalDbError,
     buildSqlWithParams,
     formatSqlLiteral,
     getSchemaVersion,
-    probeAppSqliteRuntime,
-    resolveOfflineDriver,
     runMigrations,
 } from '../src/offline/db/index'
+import {
+    APP_SQLITE_DRIVER_NAME,
+    AppSqliteDriver,
+    probeAppSqliteRuntime,
+    resolveOfflineDriver,
+    openLocalDatabaseWithMigrations,
+} from '../src/offline/db/test-only'
 import type { SqlValue } from '../src/offline/db/index'
 import {
     deleteFormRecord,
@@ -32,7 +35,6 @@ import {
     getOutboxRow,
     insertOutboxRow,
     listConflicts,
-    openLocalDatabaseWithMigrations,
     recordConflict,
     resolveConflict,
     saveFormRecord,
