@@ -1,5 +1,6 @@
 <template>
-    <view class="member-detail-page">
+    <ZxFormSetPage v-if="zxformCustomer" form-key="party.master" variant="customer" title="客户/会员" :gate-codes="['customer:create']" />
+    <view v-else class="member-detail-page">
         <page-header :title="isNew ? '新增客户' : '客户详情'" @back="goBack" />
 
         <view v-if="loading" class="loading-overlay">
@@ -332,6 +333,7 @@ import { memberLevelApi, type MemberLevel } from '@/api/modules/member-levels'
 import { businessSettingsState, formatMoneyNumber, loadBusinessSettings } from '@/utils/business-settings'
 import DocPage, { type DocRow } from '@/components/DocPage.vue'
 import { usePermissionGate } from '@/composables/usePermissionGate'
+import ZxFormSetPage from '@/components/ZxFormSetPage.vue'
 
 interface MemberDetail {
   id: number
@@ -377,6 +379,7 @@ const { canEntry, buttonGate } = usePermissionGate()
 // MOBILE-32F4F1：六个写动作全部接真实 buttonGate（权限映射与 manifest/backend 实证逐字一致）；
 // 新增与编辑是同端点不同码的两个真实按钮，分别独立声明；点击（模板 enabled 短路）与
 // handler（saveEdit/toggleStatus/confirmDlg 首行预检）双层 fail-closed。
+const zxformCustomer = ref(false)
 const gateMemberCreate = buttonGate(['customer:create'])
 const gateMemberUpdate = buttonGate(['customer:edit'])
 const gateMemberStatus = buttonGate(['customer:edit'])
@@ -854,6 +857,8 @@ async function loadLevels() {
 
 onLoad((query: any) => {
   void loadBusinessSettings()
+  zxformCustomer.value = String(query?.zxform || '') === '1'
+  if (zxformCustomer.value) return
   if (query?.new === '1') {
     // 新增模式（对齐原稿 openNew）：详情页直接以可编辑空表单呈现，无弹窗
     isNew.value = true

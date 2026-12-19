@@ -7,6 +7,7 @@ import { runMigrations, type MigrationResult } from './migrations'
 import { TENANT_SCOPED_TABLES } from './schema'
 import { LocalDbError, type LocalDatabase } from './types'
 import { assertTenantId, assertTenantOwnership } from '../session-scope'
+import { cleanupLegacySaleOutboxKeys } from '../sync/legacy-outbox'
 
 export interface OpenOfflineDatabaseOptions {
     driver?: LocalDatabase
@@ -36,6 +37,8 @@ export async function openOfflineDatabase(options: OpenOfflineDatabaseOptions = 
     await driver.open()
     if (!driver.previewOnly && options.runMigrations !== false) {
         await runMigrations(driver)
+        // MS-MOB-ZXFORM-FORM-SET-02 前置：幂等清理旧版内容相关幂等键残留（不影响 sending/done/其他 action/其他租户）
+        await cleanupLegacySaleOutboxKeys(driver)
     }
     return driver
 }
@@ -47,6 +50,9 @@ export async function openLocalDatabaseWithMigrations(
 ): Promise<{ db: LocalDatabase; migration: MigrationResult }> {
     await db.open()
     const migration = await runMigrations(db, { targetVersion: options.targetVersion })
+    if (options.targetVersion === undefined) {
+        await cleanupLegacySaleOutboxKeys(db)
+    }
     return { db, migration }
 }
 

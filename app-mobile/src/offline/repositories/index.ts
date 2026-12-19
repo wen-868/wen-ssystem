@@ -6,3 +6,5 @@ export * from './sync-repo'
 export * from './master-data'
 export * from './product-archive'
 export * from './sale-documents'
+
+export * from './form-documents'

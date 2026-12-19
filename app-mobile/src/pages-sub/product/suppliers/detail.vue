@@ -1,5 +1,6 @@
 <template>
-  <view class="supplier-detail-page">
+  <ZxFormSetPage v-if="zxformSupplier" form-key="party.master" variant="supplier" title="供应商" :gate-codes="null" />
+  <view v-else class="supplier-detail-page">
     <page-header :title="pageTitle" @back="goBack" />
 
     <view v-if="loading" class="loading-overlay">
@@ -254,9 +255,11 @@ import { purchaseApi } from '@/api/modules/purchase'
 import { purchaseReturnApi } from '@/api/modules/returns'
 import DocPage, { type DocRow } from '@/components/DocPage.vue'
 import BanksCard, { type BankAccount } from '@/components/BanksCard.vue'
+import ZxFormSetPage from '@/components/ZxFormSetPage.vue'
 
 const detail = ref<Supplier | null>(null)
 const supplierId = ref<number>(0)
+const zxformSupplier = ref(false)
 // 新增模式（列表「新增」→ detail?id=new）：保存走 POST
 const isNewSupplier = ref(false)
 const pageTitle = computed(() => {
@@ -659,6 +662,8 @@ async function loadReturns() {
 
 onLoad((query: any) => {
   void loadBusinessSettings()
+  zxformSupplier.value = String(query?.zxform || '') === '1'
+  if (zxformSupplier.value) return
   if (query?.id === 'new') {
     // 新增供应商（对齐原稿 openNew）：详情页承接空表单，直接进入编辑态，保存走 POST
     isNewSupplier.value = true
