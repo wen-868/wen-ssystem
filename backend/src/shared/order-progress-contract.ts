@@ -24,8 +24,13 @@ export type OrderFamily = (typeof ORDER_FAMILIES)[number];
 
 /** §三 各族阶段值域（本卡只启用 sale_bill 全量；其余族先建壳，事件写入由各族实现卡接入） */
 export const FAMILY_STAGES: Record<OrderFamily, readonly string[]> = {
-  // 与 t_sale_bill.business_status DDL 值域一致（docs/init_database.sql:717：DRAFT/CREATED/COMPLETED/VOIDED/RETURNED）
-  sale_bill: ["DRAFT", "CREATED", "COMPLETED", "VOIDED", "RETURNED"],
+  // 基础 business_status 值域（docs/init_database.sql:717：DRAFT/CREATED/COMPLETED/VOIDED/RETURNED）
+  // + MS-TOTAL-SALE-FULFILLMENT-FLOW-01 销售单统一履约阶段（t_sale_bill.fulfillment_status，迁移 215）
+  sale_bill: [
+    "DRAFT", "CREATED", "COMPLETED", "VOIDED", "RETURNED",
+    "WAREHOUSE_PENDING", "PICKING", "DELIVERY_PENDING", "DELIVERY_ASSIGNED",
+    "DELIVERING", "COLLECTION_PENDING",
+  ],
   // TOTAL-ORDER-PROGRESS-04：REJECTED 正式入域（门店拒收写点 store/order.service.ts rejectOrder；
   // 终态集合 §4.4 原本已含 REJECTED；事件名 order.progress.miniapp_retail.rejected，
   // 不冒充 CANCELLED——两者是不同业务事实，各有独立事件）

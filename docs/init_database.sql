@@ -617,6 +617,8 @@ CREATE TABLE IF NOT EXISTS t_trace_code (
   warehouse_id INT DEFAULT NULL,
   order_id INT DEFAULT NULL,
   supplier_id INT DEFAULT NULL COMMENT '供应商ID',
+  sale_bill_no VARCHAR(64) DEFAULT NULL COMMENT '占用该追溯码的销售单号',
+  sale_bill_occupied_at DATETIME DEFAULT NULL COMMENT '销售单占用追溯码时间',
   quality_check_result ENUM('PASS','FAIL','PENDING') DEFAULT 'PENDING',
   first_scan_at DATETIME DEFAULT NULL,
   first_scan_ip VARCHAR(45) DEFAULT NULL,
@@ -630,6 +632,7 @@ CREATE TABLE IF NOT EXISTS t_trace_code (
   KEY idx_trace_code_batch (batch_no),
   KEY idx_trace_code_status (current_status),
   KEY idx_trace_code_store (store_id),
+  KEY idx_trace_code_sale_bill (sale_bill_no),
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='追溯码表';
 
@@ -716,6 +719,19 @@ CREATE TABLE IF NOT EXISTS t_sale_bill (
   sale_type VARCHAR(32) NOT NULL DEFAULT 'CASH' COMMENT '销售类型：CASH(现销)/CREDIT(赊销)',
   business_status VARCHAR(32) NOT NULL DEFAULT 'CREATED' COMMENT '业务状态：DRAFT/CREATED/COMPLETED/VOIDED/RETURNED',
   collection_status VARCHAR(32) NOT NULL DEFAULT 'UNPAID' COMMENT '收款状态：UNPAID/PENDING/SHARED/PARTIAL/PAID/OVERDUE/CLOSED',
+  fulfillment_status VARCHAR(32) DEFAULT NULL COMMENT '履约状态：WAREHOUSE_PENDING/PICKING/DELIVERY_PENDING/DELIVERY_ASSIGNED/DELIVERING/COLLECTION_PENDING/COMPLETED/VOIDED；历史存量 NULL=NOT_TRACKED',
+  warehouse_received_at DATETIME DEFAULT NULL COMMENT '仓库收单时间',
+  picking_completed_at DATETIME DEFAULT NULL COMMENT '拣货完成时间',
+  delivery_assigned_at DATETIME DEFAULT NULL COMMENT '配送派单时间',
+  delivery_started_at DATETIME DEFAULT NULL COMMENT '开始配送时间',
+  delivered_at DATETIME DEFAULT NULL COMMENT '送达时间',
+  warehouse_operator_id BIGINT UNSIGNED DEFAULT NULL COMMENT '仓库收单操作人',
+  picker_operator_id BIGINT UNSIGNED DEFAULT NULL COMMENT '拣货操作人',
+  dispatcher_id BIGINT UNSIGNED DEFAULT NULL COMMENT '配送调度人',
+  delivery_person_id BIGINT UNSIGNED DEFAULT NULL COMMENT '配送员ID',
+  delivery_person_name VARCHAR(64) DEFAULT NULL COMMENT '配送员姓名快照',
+  delivery_person_phone VARCHAR(32) DEFAULT NULL COMMENT '配送员电话快照',
+  delivery_remark VARCHAR(255) DEFAULT NULL COMMENT '配送备注',
   due_date DATE DEFAULT NULL COMMENT '应收截止日期（赊销时）',
   statement_id BIGINT UNSIGNED DEFAULT NULL COMMENT '关联对账单ID',
   goods_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '商品金额',
@@ -737,6 +753,8 @@ CREATE TABLE IF NOT EXISTS t_sale_bill (
   PRIMARY KEY (id),
   UNIQUE KEY uk_sale_bill_no (bill_no),
   KEY idx_sale_bill_store_status (store_id, business_status, collection_status),
+  KEY idx_sale_bill_fulfillment (tenant_id, store_id, fulfillment_status),
+  KEY idx_sale_bill_delivery_person (tenant_id, delivery_person_id, fulfillment_status),
   KEY idx_sale_bill_customer_id (customer_id),
   KEY idx_sale_bill_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='线下销售单表';
@@ -1357,6 +1375,10 @@ CREATE TABLE IF NOT EXISTS t_notification (
   type ENUM('SYSTEM','ORDER','PAYMENT','ALERT','CREDIT','RECALL') NOT NULL DEFAULT 'SYSTEM' COMMENT '通知类型',
   related_id BIGINT DEFAULT NULL COMMENT '关联业务ID',
   related_type VARCHAR(50) DEFAULT NULL COMMENT '关联业务类型',
+  related_no VARCHAR(64) DEFAULT NULL COMMENT '关联业务单号（如销售单号）',
+  biz_stage VARCHAR(32) DEFAULT NULL COMMENT '业务阶段（通知幂等维度）',
+  push_status VARCHAR(16) DEFAULT NULL COMMENT '外部推送状态：PENDING/SENT/FAILED',
+  push_error VARCHAR(255) DEFAULT NULL COMMENT '外部推送失败原因',
   is_read TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已读',
   sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发送时间',
   read_at DATETIME DEFAULT NULL COMMENT '阅读时间',
@@ -1365,6 +1387,8 @@ CREATE TABLE IF NOT EXISTS t_notification (
   KEY idx_notification_type (type),
   KEY idx_notification_is_read (is_read),
   KEY idx_notification_sent_at (sent_at),
+  UNIQUE KEY uk_notification_sale_bill_stage (tenant_id, related_type, related_no, biz_stage, recipient_id),
+  KEY idx_notification_related_no (tenant_id, related_type, related_no),
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统通知表';
 

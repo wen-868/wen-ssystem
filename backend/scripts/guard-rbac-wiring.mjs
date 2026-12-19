@@ -104,6 +104,29 @@ const PERM_CALL_RE = /\brequirePermission\s*\(/;
  * 若不识别平台机制，平台域接线后本门禁会把已接线的端点继续报成"无权限检查"（台账失真）。
  */
 const PLATFORM_PERM_CALL_RE = /\brequirePlatformPermission\s*\(/;
+/**
+ * MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01：身份绑定 / 调度权限双通道授权门。
+ * 配送员本人可能不持任何权限码，故 start-delivery / complete-delivery 使用
+ * `requireAssignedDeliveryOrPermission(<permCode>)`：具备调度权限者直通，否则按认证上下文做
+ * 「被指派配送员本人 + 同租户 + 同门店」失败关闭身份绑定。本脚本把它显式建模为 authForm="identity-binding"，
+ * 并校验中间件实现文件存在且包含租户过滤/配送员本人断言（实现缺失或退化 ⇒ 不享受该形态，端点回落 gaps 判红）。
+ */
+const IDENTITY_OR_PERM_CALL_RE = /\brequireAssignedDeliveryOrPermission\s*\(/;
+const IDENTITY_MW_PATH = resolve(HERE, "..", "src", "middleware", "sale-fulfillment-auth.ts");
+const IDENTITY_BINDING_IMPL_OK = (() => {
+  if (!existsSync(IDENTITY_MW_PATH)) return false;
+  try {
+    const s = readFileSync(IDENTITY_MW_PATH, "utf8");
+    return (
+      /export\s+function\s+requireAssignedDeliveryOrPermission\s*\(/.test(s) &&
+      /FROM\s+t_sale_bill\s+WHERE\s+bill_no\s*=\s*\?\s+AND\s+tenant_id\s*=\s*\?/.test(s) &&
+      /delivery_person_id/.test(s) &&
+      /identity\.status/.test(s)
+    );
+  } catch {
+    return false;
+  }
+})();
 /** 任一机制命中即记为「有权限检查」（判据的唯一入口，供挂载判定与端点判定共用） */
 const ANY_PERM_CALL_RE = new RegExp(
   `(?:${PERM_CALL_RE.source})|(?:${PLATFORM_PERM_CALL_RE.source})`
@@ -327,14 +350,22 @@ const ROLE_PERMISSIONS_SEED = {
     "finance:payment",
     "goods:price",
     "finance:daily-settle",
+    "sale:fulfillment-receive",
+    "sale:fulfillment-pick",
+    "sale:fulfillment-dispatch",
+    "sale:fulfillment-deliver",
   ],
-  STORE_OPERATOR: ["sale:create", "sale:view", "inventory:view", "dashboard:view", "sale:return", "finance:daily-settle"],
+  // MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01：STORE_OPERATOR 持履约仓库段两码（不持派单/配送调度码）
+  STORE_OPERATOR: ["sale:create", "sale:view", "inventory:view", "dashboard:view", "sale:return", "finance:daily-settle", "sale:fulfillment-receive", "sale:fulfillment-pick"],
   SALES_STAFF: ["sale:create", "sale:view", "customer:view", "customer:visit", "dashboard:view"],
   PURCHASE_STAFF: ["purchase:*", "supplier:*", "inventory:inbound", "report:purchase"],
-  WAREHOUSE_STAFF: ["inventory:*", "trace:*", "transfer:*", "stock-check:*"],
+  // MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01：WAREHOUSE_STAFF 增履约仓库段两码（原 inventory:/trace:/transfer:/stock-check: 不含销售码）
+  WAREHOUSE_STAFF: ["inventory:*", "trace:*", "transfer:*", "stock-check:*", "sale:fulfillment-receive", "sale:fulfillment-pick"],
   FINANCE_STAFF: ["finance:*", "report:*", "customer:statement", "supplier:statement", "dashboard:view"],
   CUSTOMER_SERVICE: ["customer:view", "aftersale:*", "miniapp:*", "notification:view"],
   READONLY: ["*:view"],
+  // MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01：STORE_ADMIN 按 099 种子底权 + 履约四码（迁移 216 幂等追加）
+  STORE_ADMIN: ["product:read", "order:read", "order:write", "inventory:read", "inventory:write", "sale:fulfillment-receive", "sale:fulfillment-pick", "sale:fulfillment-dispatch", "sale:fulfillment-deliver"],
 };
 
 /** 与 `services/admin/rbac.service.ts` 的 `matchPermission` 逐行同义（`*` / `dom:*` / `*:action` / 精确码） */
@@ -566,6 +597,9 @@ function scanFile(file, src, declaredAuth = new Map()) {
       (x) => x.consumerProtected && x.scope && x.line < lineNo && covers(x.scope, routePath)
     );
     const hasPerm = inlinePerm || coveringPermMounts.length > 0;
+    const inlineIdentity =
+      IDENTITY_BINDING_IMPL_OK &&
+      (IDENTITY_OR_PERM_CALL_RE.test(call) || IDENTITY_OR_PERM_CALL_RE.test(lines[lineNo - 1] || ""));
     // S3-227 B：声明式消费者端（只对**声明了该 auth 值的那个 router 变量**生效，不按文件白名单）
     const declarativeAuth = declaredAuth.get(m[1]) ?? null;
     const declarativeConsumer =
@@ -581,14 +615,17 @@ function scanFile(file, src, declaredAuth = new Map()) {
           ? "挂载：router.use(scope, …) 覆盖"
           : `声明式：routeConfig.auth="${declarativeAuth}"（auto-routes.getAuthMiddlewares 成对）`;
     /** inline = 内联权限码 ／ use-mount = 被 `router.use(scope, …, requirePermission())` 覆盖 ／
+     *  identity-binding = requireAssignedDeliveryOrPermission（调度权限码 + 被指派配送员本人失败关闭身份绑定）／
      *  consumer = 消费者端保护形态（认证 + CSRF，不适用商家权限码）／ none = 无授权形态（真缺口） */
     const authForm = hasPerm
       ? inlinePerm
         ? "inline"
         : "use-mount"
-      : consumerProtected
-        ? "consumer"
-        : "none";
+      : inlineIdentity
+        ? "identity-binding"
+        : consumerProtected
+          ? "consumer"
+          : "none";
     out.push({
       file,
       line: lineNo,
@@ -693,15 +730,18 @@ if (JSON_MODE) {
 const gaps = all.filter((r) => r.authForm === "none");
 const consumerEndpoints = all.filter((r) => r.authForm === "consumer");
 const readOnlyPosts = all.filter((r) => r.authForm === "read-only");
-const wired = all.filter((r) => r.authForm === "inline" || r.authForm === "use-mount");
+const identityEndpoints = all.filter((r) => r.authForm === "identity-binding");
+const wired = all.filter((r) => r.authForm === "inline" || r.authForm === "use-mount" || r.authForm === "identity-binding");
 const gapFiles = [...new Set(gaps.map((r) => r.file))].sort();
 const consumerFiles = [...new Set(consumerEndpoints.map((r) => r.file))].sort();
 const readOnlyFiles = [...new Set(readOnlyPosts.map((r) => r.file))].sort();
+const identityFiles = [...new Set(identityEndpoints.map((r) => r.file))].sort();
 const unknownPrefix = all.filter((r) => r.prefix === "?" || r.routePath === "?").map((r) => `${r.file}:${r.line}`);
 
 console.log(`[guard:rbac-wiring] 扫描 ${files.length} 个路由文件 · ${all.length} 个写端点`);
 console.log(
-  `[guard:rbac-wiring] 已接线（权限码）${wired.length} 处 ／ 消费者端保护形态 ${consumerEndpoints.length} 处` +
+  `[guard:rbac-wiring] 已接线（权限码 ${wired.length - identityEndpoints.length} 处 + 身份绑定 ${identityEndpoints.length} 处 = ${wired.length} 处）` +
+    ` ／ 消费者端保护形态 ${consumerEndpoints.length} 处` +
     ` ／ 查询型 POST（已登记）${readOnlyPosts.length} 处` +
     ` ／ **无授权形态 ${gaps.length} 处**（分布在 ${gapFiles.length} 个文件）`
 );
@@ -728,6 +768,16 @@ for (const f of gapFiles) {
   const rows = gaps.filter((r) => r.file === f);
   console.log(`\n${f}  (${rows.length} 处)`);
   for (const r of rows) console.log(`   L${r.line}: ${r.method} ${r.path} ⇒ 无授权形态`);
+}
+
+console.log(
+  `\n—— 身份绑定 / 调度权限双通道授权形态（requireAssignedDeliveryOrPermission，失败关闭：调度权限码 或 被指派配送员本人 + 同租户 + 同门店）——`
+);
+if (identityEndpoints.length === 0) console.log("   （0 处）");
+for (const f of identityFiles) {
+  const rows = identityEndpoints.filter((r) => r.file === f);
+  console.log(`\n${f}  (${rows.length} 处)`);
+  for (const r of rows) console.log(`   L${r.line}: ${r.method} ${r.path} ⇒ identity-binding`);
 }
 
 console.log(

@@ -76,7 +76,9 @@ const EXPECTED_URLS: readonly string[] = [
   "GET /api/store/receivables",
   "GET /api/store/refund-orders",
   "GET /api/store/sale-bills",
+  "GET /api/store/sale-bills/fulfillment/queue",
   "GET /api/store/sale-bills/:billNo",
+  "GET /api/store/sale-bills/:billNo/fulfillment",
   "GET /api/store/sale-bills/overdue",
   "GET /api/store/sale-bills/overdue/check",
   "GET /api/store/search/hot",
@@ -105,6 +107,11 @@ const EXPECTED_URLS: readonly string[] = [
   "POST /api/store/receivables/:receivableNo/payment",
   "POST /api/store/sale-bills",
   "POST /api/store/sale-bills/:billNo/collection-link",
+  "POST /api/store/sale-bills/:billNo/fulfillment/receive",
+  "POST /api/store/sale-bills/:billNo/fulfillment/picking-complete",
+  "POST /api/store/sale-bills/:billNo/fulfillment/assign-delivery",
+  "POST /api/store/sale-bills/:billNo/fulfillment/start-delivery",
+  "POST /api/store/sale-bills/:billNo/fulfillment/complete-delivery",
   "POST /api/store/sale-bills/:billNo/offline-payment",
   "POST /api/store/sale-bills/:billNo/pay-by-code",
   "POST /api/store/sale-bills/:billNo/payment",
@@ -145,7 +152,7 @@ function urlsOfConfigs(): string[] {
 }
 
 describe("S3-195 门店路由根前缀收窄", () => {
-  it("对外 URL 与收窄前逐字相同（76 条：不增、不减、不重复）", () => {
+  it("对外 URL 与收窄前逐字相同（原 76 条 + 履约 7 条 = 83 条：不增、不减、不重复）", () => {
     const urls = urlsOfConfigs();
     expect(urls.length).toBe(EXPECTED_URLS.length);
     expect(new Set(urls).size).toBe(EXPECTED_URLS.length);

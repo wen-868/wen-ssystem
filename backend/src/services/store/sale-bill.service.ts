@@ -9,7 +9,13 @@ import { sendNotificationWithPush } from "../admin/notification-sender.service";
 import { appendOrderProgressEvent, saleBillEvent } from "../../shared/order-progress-events";
 import { AppError } from "../../shared/app-error";
 import logger from "../../shared/logger";
-import type { RowDataPacket } from "mysql2";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import {
+  queueWarehouseNotificationOnConn,
+  markSaleBillTraceCodesSoldOnConn,
+  fulfillmentStageForPaymentEvent,
+} from "./sale-bill-fulfillment.service";
+import { dispatchSaleNotifications, type SaleNotificationTask } from "./sale-bill-notify.service";
 
 // ─── 类型定义 ─────────────────────────────────────────────────
 
@@ -44,6 +50,7 @@ interface SaleBillConnRow extends RowDataPacket {
   unreceived_amount?: number;
   collection_status: string;
   storeId?: number;
+  fulfillment_status?: string | null;
 }
 
 /** 库存台账行（事务查询用） */
@@ -93,6 +100,19 @@ interface SaleBillDetailRow {
   auditorName: string | null;
   salesmanId: number | null;
   salesmanName: string | null;
+  fulfillmentStatus?: string | null;
+  warehouseReceivedAt?: Date | string | null;
+  pickingCompletedAt?: Date | string | null;
+  deliveryAssignedAt?: Date | string | null;
+  deliveryStartedAt?: Date | string | null;
+  deliveredAt?: Date | string | null;
+  warehouseOperatorId?: number | null;
+  pickerOperatorId?: number | null;
+  dispatcherId?: number | null;
+  deliveryPersonId?: number | null;
+  deliveryPersonName?: string | null;
+  deliveryPersonPhone?: string | null;
+  deliveryRemark?: string | null;
 }
 
 /** 销售单项行 */
@@ -225,7 +245,14 @@ export async function getSaleBillDetail(billNo: string, tenantId: string) {
             due_date AS dueDate, remark, created_at AS createdAt,
             operator_id AS operatorId, operator_name AS operatorName,
             auditor_id AS auditorId, auditor_name AS auditorName,
-            salesman_id AS salesmanId, salesman_name AS salesmanName
+            salesman_id AS salesmanId, salesman_name AS salesmanName,
+            fulfillment_status AS fulfillmentStatus, warehouse_received_at AS warehouseReceivedAt,
+            picking_completed_at AS pickingCompletedAt, delivery_assigned_at AS deliveryAssignedAt,
+            delivery_started_at AS deliveryStartedAt, delivered_at AS deliveredAt,
+            warehouse_operator_id AS warehouseOperatorId, picker_operator_id AS pickerOperatorId,
+            dispatcher_id AS dispatcherId, delivery_person_id AS deliveryPersonId,
+            delivery_person_name AS deliveryPersonName, delivery_person_phone AS deliveryPersonPhone,
+            delivery_remark AS deliveryRemark
      FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ?`,
     [billNo, tenantId],
     tenantId
@@ -268,7 +295,7 @@ export async function createSaleBill(params: {
     operatorId, operatorName, auditorId, auditorName, salesmanId, salesmanName } = params;
   // 服务端按数据库完整单位链独立重算数量与金额，前端因子/快照仅作展示参考
   const unitContexts = await loadSkuUnitContexts(items.map((it) => it.skuId), tenantId);
-  return transaction(async (conn) => {
+  const out = await transaction(async (conn) => {
     const billNo = makeBizNo("XS");
     const member = customerId
       ? await queryOneWithTenant<MemberRow>("SELECT id, name, mobile, customer_type FROM t_member WHERE id = ? AND tenant_id = ?", [customerId, tenantId], tenantId)
@@ -285,6 +312,10 @@ export async function createSaleBill(params: {
       traceCodes?: string[];
     }> = [];
     for (const item of items) {
+      // 同 SKU 多行独立开单：显式 unitPrice=0 为赠送价（合法），负数/非有限值必须拒绝
+      if (item.unitPrice !== undefined && (!Number.isFinite(item.unitPrice) || item.unitPrice < 0)) {
+        throw new AppError("单价不能为负数", 400);
+      }
       const price = await queryOneWithTenant<ProductPriceRow>(
         `SELECT s.sku_name, s.volume, s.packaging, s.base_unit, s.barcode,
                 pp.retail_price, pp.wholesale_price, pp.store_price
@@ -328,12 +359,13 @@ export async function createSaleBill(params: {
       });
     }
     const receivableAmount = Math.max(0, goodsAmount - discountAmount - roundingAmount);
-    await conn.execute(
+    const billInsertRaw: unknown = await conn.execute<ResultSetHeader>(
       `INSERT INTO t_sale_bill (bill_no, store_id, customer_id, customer_name, customer_mobile, customer_type,
                               sale_type, business_status, collection_status, goods_amount, discount_amount, rounding_amount,
                               receivable_amount, received_amount, unreceived_amount, due_date, operator_id, operator_name,
-                              auditor_id, auditor_name, salesman_id, salesman_name, remark, internal_remark, tenant_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'CREATED', 'UNPAID', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              auditor_id, auditor_name, salesman_id, salesman_name, remark, internal_remark, tenant_id,
+                              fulfillment_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'CREATED', 'UNPAID', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'WAREHOUSE_PENDING')`,
       [
         billNo, storeId, customerId ?? null, member?.name ?? customerName ?? null, member?.mobile ?? customerMobile ?? null,
         member?.customer_type ?? "RETAIL", saleType, goodsAmount, discountAmount, roundingAmount, receivableAmount, receivableAmount,
@@ -342,6 +374,8 @@ export async function createSaleBill(params: {
         remark ?? null, internalRemark ?? null, tenantId
       ]
     );
+    const billInsert = (Array.isArray(billInsertRaw) ? billInsertRaw[0] : billInsertRaw) as ResultSetHeader | undefined;
+    const billId = Number(billInsert?.insertId ?? 0);
     for (const item of itemSnapshots) {
       await conn.execute(
         `INSERT INTO t_sale_bill_item (bill_no, sku_id, sku_name, sku_spec, unit, barcode,
@@ -382,9 +416,11 @@ export async function createSaleBill(params: {
         }
         await conn.execute(
           `UPDATE t_trace_code
-           SET current_status = 'SOLD', current_location = ?, version = version + 1, updated_at = NOW()
+           SET current_status = 'SOLD', current_location = ?, sale_bill_no = ?,
+               sale_bill_occupied_at = COALESCE(sale_bill_occupied_at, NOW()),
+               version = version + 1, updated_at = NOW()
            WHERE trace_code = ? AND tenant_id = ?`,
-          [billNo, code, tenantId],
+          [billNo, billNo, code, tenantId],
         );
         await conn.execute(
           `INSERT INTO t_trace_event_log (trace_code, event_type, from_status, to_status,
@@ -406,6 +442,27 @@ export async function createSaleBill(params: {
       at: new Date(),
     }));
 
+    // MS-TOTAL-SALE-FULFILLMENT-FLOW-01：开单自动进入 WAREHOUSE_PENDING，生成仓库站内通知（同事务幂等），
+    // 并写履约阶段事件（同事务）。外部推送在事务提交后执行，失败不回滚销售单。
+    const tasks: SaleNotificationTask[] = await queueWarehouseNotificationOnConn(conn, {
+      tenantId,
+      billId,
+      billNo,
+      storeId,
+      operatorId: operatorId ?? userId,
+      receivableAmount,
+    });
+    await appendOrderProgressEvent(conn, saleBillEvent({
+      tenantId, storeId, billNo,
+      businessStage: "WAREHOUSE_PENDING",
+      businessStatus: "CREATED",
+      actorType: userId ? "user" : "system",
+      actorId: userId ?? operatorId ?? "sale-bill-create",
+      upstreamBizKey: `${billNo}:WAREHOUSE_PENDING`,
+      statusReason: "销售单创建后自动进入待仓库收单",
+      at: new Date(),
+    }));
+
     // 销售单创建通知（真实数据源，供工作台消息中心展示）
     try {
       await sendNotificationWithPush({
@@ -421,8 +478,18 @@ export async function createSaleBill(params: {
       logger.warn(`[sale-bill] 创建通知失败: ${(e as Error).message}`);
     }
 
-    return { billNo, storeId, businessStatus: "CREATED", collectionStatus: "UNPAID", receivableAmount, receivedAmount: 0, unreceivedAmount: receivableAmount, items: itemSnapshots };
+    return {
+      result: {
+        billNo, storeId, billId, businessStatus: "CREATED", collectionStatus: "UNPAID",
+        fulfillmentStatus: "WAREHOUSE_PENDING", receivableAmount, receivedAmount: 0, unreceivedAmount: receivableAmount,
+        items: itemSnapshots,
+        notifications: tasks.map((t) => ({ stage: t.stage, recipientId: t.recipientId, notificationId: t.id })),
+      },
+      tasks,
+    };
   });
+  await dispatchSaleNotifications(out.tasks);
+  return out.result;
 }
 
 export async function createCollectionLink(params: {
@@ -468,7 +535,7 @@ export async function offlinePayment(params: {
   const allowNegativeStockSale = stockSettingValue === '1' || stockSettingValue === 'true';
   return transaction(async (conn) => {
     const [rows] = await conn.query<SaleBillConnRow[]>(
-      "SELECT bill_no, store_id, received_amount, receivable_amount, collection_status FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ? FOR UPDATE",
+      "SELECT bill_no, store_id, received_amount, receivable_amount, collection_status, fulfillment_status FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ? FOR UPDATE",
       [billNo, tenantId]
     );
     const bill = rows[0];
@@ -482,8 +549,13 @@ export async function offlinePayment(params: {
     const receivable = Number(bill.receivable_amount);
     if (amount <= 0 || amount > Math.max(receivable - Number(bill.received_amount), 0)) throw new AppError("收款金额不合法", 400);
     const status = received >= receivable ? "PAID" : "PARTIAL";
+    // 先送达后收款：已送达待收款（COLLECTION_PENDING）且本次全额付清 ⇒ 履约与业务状态同时收口 COMPLETED；
+    // 未送达（履约仍在更早阶段）时只记收款，不置 business_status=COMPLETED。
+    const completesFulfillment = status === "PAID" && bill.fulfillment_status === "COLLECTION_PENDING";
     await conn.execute(
-      `UPDATE t_sale_bill SET received_amount = ?, unreceived_amount = GREATEST(receivable_amount - ?, 0), collection_status = ?, last_payment_time = NOW() WHERE bill_no = ? AND tenant_id = ?`,
+      `UPDATE t_sale_bill SET received_amount = ?, unreceived_amount = GREATEST(receivable_amount - ?, 0), collection_status = ?, last_payment_time = NOW()
+        ${completesFulfillment ? ", fulfillment_status = 'COMPLETED', business_status = 'COMPLETED'" : ""}
+        WHERE bill_no = ? AND tenant_id = ?`,
       [received, received, status, billNo, tenantId]
     );
     const payNo = makeBizNo("ZF");
@@ -495,38 +567,62 @@ export async function offlinePayment(params: {
     // 无渠道号时退化为本次收款流水号；结清 ⇒ COMPLETED 终态，部分收款 ⇒ 仍为 CREATED（业务状态携 PARTIAL 真值）。
     await appendOrderProgressEvent(conn, saleBillEvent({
       tenantId, storeId: Number(bill.store_id ?? bill.storeId), billNo,
-      businessStage: status === "PAID" ? "COMPLETED" : "CREATED",
+      businessStage: fulfillmentStageForPaymentEvent(bill.fulfillment_status, status === "PAID"),
       businessStatus: status === "PAID" ? "PAID" : status,
       actorType: userId ? "user" : "system",
       actorId: userId ?? "offline-payment",
       upstreamBizKey: transactionId || payNo,
-      statusReason: status === "PAID" ? "线下收款已结清" : "线下收款部分入账",
+      statusReason: completesFulfillment
+        ? "销售单收款已结清且履约完成"
+        : (status === "PAID" ? "线下收款已结清" : "线下收款部分入账"),
       at: new Date(),
     }));
     if (!alreadyDeducted) {
+      // 同 SKU 多行：按 SKU 汇总数量，每 SKU 只扣一次、只写一条 SALE_OUT 流水（幂等键仍为 SALE_OUT:{billNo}:{skuId}）。
       const [items] = await conn.query<SaleBillItemConnRow[]>(
-        `SELECT sku_id AS skuId, total_bottle_qty AS quantity FROM t_sale_bill_item WHERE bill_no = ?`, [billNo]
+        `SELECT sku_id AS skuId, SUM(total_bottle_qty) AS quantity
+         FROM t_sale_bill_item
+         WHERE bill_no = ? AND tenant_id = ?
+         GROUP BY sku_id
+         ORDER BY sku_id`,
+        [billNo, tenantId]
       );
+      // 兜底再按 SKU 合并（mock/异常返回多行时同样只扣一次、不撞幂等键）
+      const qtyBySku = new Map<number, number>();
       for (const item of items) {
+        const skuId = Number(item.skuId ?? item.sku_id);
+        const qty = Number(item.quantity ?? item.total_bottle_qty ?? item.totalBottleQty ?? 0);
+        if (!Number.isFinite(skuId) || !Number.isFinite(qty) || qty <= 0) continue;
+        qtyBySku.set(skuId, (qtyBySku.get(skuId) ?? 0) + qty);
+      }
+      for (const [skuId, quantity] of qtyBySku) {
         const [inventoryRows] = await conn.query<InventoryBalanceConnRow[]>(
           `SELECT physical_qty AS physicalQty, available_qty AS availableQty FROM t_inventory_balance WHERE store_id = ? AND sku_id = ? AND stock_type = 'OFFLINE' AND tenant_id = ? FOR UPDATE`,
-          [bill.store_id, item.skuId, tenantId]
+          [bill.store_id, skuId, tenantId]
         );
         const inventory = inventoryRows[0];
         const beforeQty = Number(inventory?.availableQty ?? 0);
-        const quantity = Number(item.quantity ?? item.totalBottleQty);
+        // 当前库存状态不允许本次出库 ⇒ 409（与"入参非法"区分：金额/单号都对，是货物状态冲突）
         // 未允许负库存销售且库存不足才拦截 ⇒ 409（允许负库存时按真实库存扣减到负数）
         if (!allowNegativeStockSale && beforeQty < quantity) throw new AppError("库存不足，无法完成收款出库", 409);
         const afterQty = beforeQty - quantity;
         await conn.execute(
           `UPDATE t_inventory_balance SET physical_qty = physical_qty - ?, available_qty = available_qty - ?, updated_at = NOW() WHERE store_id = ? AND sku_id = ? AND stock_type = 'OFFLINE' AND tenant_id = ?`,
-          [quantity, quantity, bill.store_id ?? bill.storeId, item.skuId, tenantId]
+          [quantity, quantity, bill.store_id ?? bill.storeId, skuId, tenantId]
         );
         await conn.execute(
           `INSERT INTO t_inventory_ledger (ledger_no, store_id, sku_id, stock_type, biz_type, biz_no, change_qty, before_qty, after_qty, before_locked_qty, after_locked_qty, operator_id, idempotency_key, remark, tenant_id) VALUES (?, ?, ?, 'OFFLINE', 'SALE_OUT', ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)`,
-          [makeBizNo("IL"), bill.store_id ?? bill.storeId, item.skuId, billNo, -quantity, beforeQty, afterQty, userId ?? null, `SALE_OUT:${billNo}:${item.skuId}`, remark ?? "线下收款销售出库", tenantId]
+          [makeBizNo("IL"), bill.store_id ?? bill.storeId, skuId, billNo, -quantity, beforeQty, afterQty, userId ?? null, `SALE_OUT:${billNo}:${skuId}`, remark ?? "线下收款销售出库", tenantId]
         );
       }
+      // MS-TOTAL-SALE-FULFILLMENT-FLOW-01：首次出库扣减时把本单已占用的追溯码置 SOLD 一次。
+      await markSaleBillTraceCodesSoldOnConn(conn, {
+        tenantId,
+        billNo,
+        storeId: Number(bill.store_id ?? bill.storeId),
+        operatorId: userId ?? null,
+        operatorName: username ?? null,
+      });
     }
     return { billNo, receivedAmount: received, collectionStatus: status };
   });
@@ -540,7 +636,7 @@ export async function paymentOnSaleBill(params: {
   const { billNo, amount, paymentMethod, remark, transactionId, authCode, userId, username, tenantId } = params;
   return transaction(async (conn) => {
     const [rows] = await conn.query<SaleBillConnRow[]>(
-      `SELECT bill_no, store_id, received_amount, receivable_amount, unreceived_amount, collection_status FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ? FOR UPDATE`,
+      `SELECT bill_no, store_id, received_amount, receivable_amount, unreceived_amount, collection_status, fulfillment_status FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ? FOR UPDATE`,
       [billNo, tenantId]
     );
     const bill = rows[0];
@@ -549,8 +645,11 @@ export async function paymentOnSaleBill(params: {
     const receivable = Number(bill.receivable_amount);
     if (amount <= 0 || amount > Math.max(receivable - Number(bill.received_amount), 0)) throw new AppError("收款金额不合法", 400);
     const status = received >= receivable ? "PAID" : "PARTIAL";
+    const completesFulfillment = status === "PAID" && bill.fulfillment_status === "COLLECTION_PENDING";
     await conn.execute(
-      `UPDATE t_sale_bill SET received_amount = ?, unreceived_amount = GREATEST(receivable_amount - ?, 0), collection_status = ?, last_payment_time = NOW() WHERE bill_no = ? AND tenant_id = ?`,
+      `UPDATE t_sale_bill SET received_amount = ?, unreceived_amount = GREATEST(receivable_amount - ?, 0), collection_status = ?, last_payment_time = NOW()
+        ${completesFulfillment ? ", fulfillment_status = 'COMPLETED', business_status = 'COMPLETED'" : ""}
+        WHERE bill_no = ? AND tenant_id = ?`,
       [received, received, status, billNo, tenantId]
     );
     const payNo = makeBizNo("ZF");
@@ -558,15 +657,18 @@ export async function paymentOnSaleBill(params: {
       `INSERT INTO t_payment_order (pay_no, source_type, source_no, channel, amount, status, paid_at, transaction_id, auth_code, tenant_id) VALUES (?, 'SALE_BILL', ?, ?, ?, 'SUCCESS', NOW(), ?, ?, ?)`,
       [payNo, billNo, paymentMethod, amount, transactionId || "", authCode || "", tenantId]
     );
-    // TOTAL-ORDER-PROGRESS-02：销售单页收款事件（同事务，口径与 offlinePayment 一致）
+    // TOTAL-ORDER-PROGRESS-02：销售单页收款事件（同事务）。已纳入履约的单据按当前履约阶段记事件，
+    // 仅在已送达（COLLECTION_PENDING）且本次全额付清时写 COMPLETED；未送达不得误标业务完成。
     await appendOrderProgressEvent(conn, saleBillEvent({
       tenantId, storeId: Number(bill.store_id ?? bill.storeId), billNo,
-      businessStage: status === "PAID" ? "COMPLETED" : "CREATED",
+      businessStage: fulfillmentStageForPaymentEvent(bill.fulfillment_status, status === "PAID"),
       businessStatus: status,
       actorType: userId ? "user" : "system",
       actorId: userId ?? "sale-bill-page-payment",
       upstreamBizKey: transactionId || payNo,
-      statusReason: status === "PAID" ? "销售单收款已结清" : "销售单收款部分入账",
+      statusReason: completesFulfillment
+        ? "销售单收款已结清且履约完成"
+        : (status === "PAID" ? "销售单收款已结清" : "销售单收款部分入账"),
       at: new Date(),
     }));
     await conn.execute(
@@ -588,6 +690,7 @@ interface SaleBillCancelConnRow extends RowDataPacket {
   unreceived_amount: number;
   void_source: string | null;
   void_reason: string | null;
+  fulfillment_status: string | null;
 }
 
 /** 出库流水汇总行（取消回滚用） */
@@ -649,7 +752,7 @@ export async function cancelSaleBill(params: {
   return transaction(async (conn) => {
     const [bills] = await conn.query<SaleBillCancelConnRow[]>(
       `SELECT bill_no, store_id, business_status, collection_status,
-              receivable_amount, received_amount, unreceived_amount, void_source, void_reason
+              receivable_amount, received_amount, unreceived_amount, void_source, void_reason, fulfillment_status
        FROM t_sale_bill WHERE bill_no = ? AND tenant_id = ? FOR UPDATE`,
       [billNo, tenantId]
     );
@@ -678,6 +781,11 @@ export async function cancelSaleBill(params: {
     }
     // 已退货：退货入库已把库存加回过一次，再取消就是二次回滚
     if (bill.business_status === "RETURNED") throw new AppError("该销售单已退货，不能取消", 400);
+    // MS-TOTAL-SALE-FULFILLMENT-FLOW-01：仓库已收单/开始拣货后禁止直接取消，只能走退货/冲销，避免留下半履约状态。
+    // 历史存量单 fulfillment_status=NULL 不在此列，保持既有取消口径。
+    if (bill.fulfillment_status && bill.fulfillment_status !== "WAREHOUSE_PENDING" && bill.fulfillment_status !== "VOIDED") {
+      throw new AppError("销售单已进入仓库履约流程，不能直接取消，请走退货或冲销流程", 400);
+    }
     if (bill.collection_status === "PAID") throw new AppError("该销售单已结清，不能直接取消，需走冲销流程", 400);
     if (bill.collection_status !== "UNPAID" && bill.collection_status !== "PARTIAL") {
       throw new AppError(`该销售单当前收款状态（${bill.collection_status}）不支持取消，仅未收款或部分收款可取消`, 400);
@@ -731,10 +839,11 @@ export async function cancelSaleBill(params: {
     }
 
     // ② 作废 + 收款状态收口（应收/提成统计均按 business_status 过滤 ⇒ 置 VOIDED 即自动出表）
+    const trackedFulfillment = !!bill.fulfillment_status;
     await conn.execute(
       `UPDATE t_sale_bill
        SET business_status = 'VOIDED', collection_status = 'CLOSED',
-           void_reason = ?, void_source = ?, updated_at = NOW()
+           void_reason = ?, void_source = ?, updated_at = NOW()${trackedFulfillment ? ", fulfillment_status = 'VOIDED'" : ""}
        WHERE bill_no = ? AND tenant_id = ?`,
       [reason ?? null, source, billNo, tenantId]
     );

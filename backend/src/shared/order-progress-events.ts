@@ -160,7 +160,10 @@ export function saleBillEvent(input: {
   tenantId: string;
   storeId: number;
   billNo: string;
-  businessStage: "DRAFT" | "CREATED" | "COMPLETED" | "VOIDED" | "RETURNED";
+  businessStage:
+    | "DRAFT" | "CREATED" | "COMPLETED" | "VOIDED" | "RETURNED"
+    | "WAREHOUSE_PENDING" | "PICKING" | "DELIVERY_PENDING" | "DELIVERY_ASSIGNED"
+    | "DELIVERING" | "COLLECTION_PENDING";
   /** 主表状态真值（business_status 或本次动作落定的 collection_status） */
   businessStatus: string;
   actorType: "system" | "user" | "admin" | "ai" | "cron";

@@ -259,12 +259,12 @@ describe("sale-bill.service - offlinePayment", () => {
     expect(res.collectionStatus).toBe("PAID");
   });
 
-  it("alreadyDeducted false + PARTIAL + inventory 不存在（?. 右 + ?? 0 右）+ quantity 无值（?? 右）+ store_id 无值 storeId 有值（?? 右）+ userId null + remark 无值", async () => {
+  it("alreadyDeducted false + PARTIAL + 多行同 SKU 汇总（total_bottle_qty 兜底）+ store_id 无值 storeId 有值（?? 右）+ userId null + remark 无值", async () => {
     mockConn.query.mockImplementation((sql: string) => {
       if (sql.includes("FOR UPDATE") && sql.includes("t_sale_bill")) return Promise.resolve([[{ bill_no: "XS3", storeId: 1, received_amount: 0, receivable_amount: 200 }], undefined]);
       if (sql.includes("inventory_ledger")) return Promise.resolve([[], undefined]);
       if (sql.includes("t_sale_bill_item")) return Promise.resolve([[{ skuId: 1, total_bottle_qty: 3 }], undefined]);
-      if (sql.includes("t_inventory_balance")) return Promise.resolve([[], undefined]);
+      if (sql.includes("t_inventory_balance")) return Promise.resolve([[{ physicalQty: 10, availableQty: 10 }], undefined]);
       return Promise.resolve([[], undefined]);
     });
     mockConn.execute.mockResolvedValue([]);

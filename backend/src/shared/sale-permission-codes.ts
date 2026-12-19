@@ -17,3 +17,18 @@
  *   （`PUT /api/platform/roles/:id/permissions` 或后台权限页）按需配置一次。
  */
 export const PERM_SALE_CANCEL = "sale:cancel";
+
+/**
+ * MS-TOTAL-SALE-FULFILLMENT-RBAC-WIRING-01：销售单统一履约路由级权限码
+ *
+ * 权限码登记于 docs/migrations/216_sale_fulfillment_rbac_codes.sql（t_sys_menu BUTTON 行 + 角色授权种子）：
+ *   · sale:fulfillment-receive  → receive（仓库收单）持有者：WAREHOUSE_STAFF / STORE_MANAGER / STORE_ADMIN / STORE_OPERATOR（+ 租户级 *）
+ *   · sale:fulfillment-pick     → picking-complete（拣货完成）同 receive 持有者
+ *   · sale:fulfillment-dispatch → assign-delivery（配送派单）持有者：STORE_MANAGER / STORE_ADMIN（+ 租户级 *）
+ *   · sale:fulfillment-deliver  → start-delivery / complete-delivery 的"调度角色"分支持有者：STORE_MANAGER / STORE_ADMIN（+ 租户级 *）；
+ *     路由层使用 requireAssignedDeliveryOrPermission(PERM_SALE_FULFILLMENT_DELIVER)：具备该权限的调度角色或"被指派配送员本人"（失败关闭身份绑定）方可进入。
+ */
+export const PERM_SALE_FULFILLMENT_RECEIVE = "sale:fulfillment-receive";
+export const PERM_SALE_FULFILLMENT_PICK = "sale:fulfillment-pick";
+export const PERM_SALE_FULFILLMENT_DISPATCH = "sale:fulfillment-dispatch";
+export const PERM_SALE_FULFILLMENT_DELIVER = "sale:fulfillment-deliver";

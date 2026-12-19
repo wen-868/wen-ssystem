@@ -197,6 +197,7 @@ describe("S3-184 - sale-bill.offlinePayment 状态码", () => {
     mockConn.query.mockResolvedValueOnce([[]]);
     mockConn.query.mockResolvedValueOnce([[{ skuId: 1, quantity: 5 }]]);
     mockConn.query.mockResolvedValueOnce([[{ physicalQty: 0, availableQty: 0 }]]);
+    mockConn.query.mockResolvedValueOnce([[]]); // 首次出库后 markSaleBillTraceCodesSoldOnConn 查本单占用追溯码（无码）
     mockConn.execute.mockResolvedValue([]);
     const res = await offlinePayment({
       billNo: "XS5", amount: 100, paymentMethod: "CASH",
