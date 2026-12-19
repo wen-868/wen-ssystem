@@ -16,9 +16,9 @@ import { FormModel } from '../src/zxform/core/model'
 import { FORMSET_FORM_KEYS, resolveFormSetDefinition, type FormSetKey } from '../src/zxform/templates/form-set'
 import { SALE_CREATE_DEFINITION } from '../src/zxform/templates/sale-create'
 import { buildFormSetPayload } from '../src/zxform/formset-bridge'
-import { makeFormSetIdempotencyKey, getFormSetLocalDocument } from '../src/offline/repositories/form-documents'
+import { makeFormSetIdempotencyKey, getFormSetLocalDocument, listFormSetLocalDocuments } from '../src/offline/repositories/form-documents'
 import { makeSaleIdempotencyKey, getSaleLocalDocument } from '../src/offline/repositories/sale-documents'
-import { getOutboxRow } from '../src/offline/repositories/outbox-repo'
+import { getOutboxRow, listOutboxRows, updateOutboxRow } from '../src/offline/repositories/outbox-repo'
 import {
     AI_FORM_KEYS,
     aiFormGateCodes,
@@ -27,7 +27,9 @@ import {
     buildAiFormModel,
     buildAiFormPayload,
     buildEntryAiIntent,
+    canAiFormUndo,
     clearAiFormIntent,
+    clickAiFormConfirm,
     consumeAiFormIntent,
     createAiFormController,
     createAiReadonlyBridge,
@@ -35,6 +37,8 @@ import {
     guardAiFormSubmit,
     normalizeAiIntent,
     peekAiFormIntent,
+    resolveAiConfirmAction,
+    resolveAiFormOnline,
     resolveAiFormDefinition,
     stageAiFormIntent,
     type AiActionIntent,
@@ -541,6 +545,171 @@ describe('SQLite 本地单据 + outbox：幂等重放、离线队列与撤销、
         expect((await controller.undo()).ok).toBe(true)
         expect(await getOutboxRow(db, TENANT, controller.idempotencyKey)).toBeNull()
         expect((await getSaleLocalDocument(db, TENANT, intent.clientId))?.status).toBe('cancelled')
+    })
+})
+
+describe('确认卡 UI 点击流程（组件 onConfirm/撤销实际调用的处理器）', () => {
+    let db: NodeSqliteTestDb
+    beforeEach(async () => {
+        db = (await openLocalDatabaseWithMigrations(createTestDb())).db as NodeSqliteTestDb
+    })
+    afterEach(async () => {
+        await db.close()
+    })
+
+    it('点击动作判定：仅 pending 先 confirm；confirmed/failed 直接 submit；终态不再可点', () => {
+        expect(resolveAiConfirmAction('pending')).toBe('confirm')
+        expect(resolveAiConfirmAction('confirmed')).toBe('submit')
+        expect(resolveAiConfirmAction('failed')).toBe('submit')
+        for (const status of ['submitting', 'queued', 'submitted', 'cancelled', 'undone'] as const) {
+            expect(resolveAiConfirmAction(status)).toBeNull()
+        }
+        expect(resolveAiFormOnline({ online: false })).toBe(false)
+        expect(resolveAiFormOnline({ online: true })).toBe(true)
+        expect(typeof resolveAiFormOnline()).toBe('boolean')
+    })
+
+    it('R1 失败后点「重试提交」：首次失败→再次点击直接 submit（不重复 confirm），两次同一 idempotencyKey、只生成一单', async () => {
+        apiMocks.createOrder
+            .mockRejectedValueOnce(Object.assign(new Error('库存不足'), { statusCode: 409, code: 'INSUFFICIENT_STOCK' }))
+            .mockResolvedValueOnce({ purchaseNo: 'PO-RETRY-1', id: 51 })
+        const intent = purchaseIntent({ actionId: 'act-retry-ui' })
+        const controller = createAiFormController(intent, { actor: ACTOR, db, previewOnly: false, online: true })
+
+        const first = await clickAiFormConfirm({ controller, ready: true, submitting: false, gate: null })
+        expect(first.clicked).toBe(true)
+        expect(first.action).toBe('confirm')
+        expect(first.ok).toBe(false)
+        expect(first.errorCode).toBe('INSUFFICIENT_STOCK')
+        expect(first.status).toBe('failed')
+        expect(controller.state.status).toBe('failed')
+        expect(apiMocks.createOrder).toHaveBeenCalledTimes(1)
+        expect(await getOutboxRow(db, TENANT, controller.idempotencyKey)).toMatchObject({ status: 'conflict' })
+
+        // 用户再次点击「重试提交」（failed → 直接 submit，不再 confirm）
+        const second = await clickAiFormConfirm({ controller, ready: true, submitting: false, gate: null })
+        expect(second.clicked).toBe(true)
+        expect(second.action).toBe('submit')
+        expect(second.ok).toBe(true)
+        expect(second.status).toBe('submitted')
+        expect(second.result?.serverNo).toBe('PO-RETRY-1')
+
+        expect(apiMocks.createOrder).toHaveBeenCalledTimes(2)
+        expect(apiMocks.createOrder.mock.calls[0][0].idempotencyKey).toBe(controller.idempotencyKey)
+        expect(apiMocks.createOrder.mock.calls[1][0].idempotencyKey).toBe(controller.idempotencyKey)
+        expect(controller.state.auditEvents.filter((e) => e.event === 'ai.form.confirmed')).toHaveLength(1)
+
+        // 本次意图生命周期内只有 1 张本地单据 / 1 行 outbox（同 clientId 同键，不新建单）
+        const docs = await listFormSetLocalDocuments(db, TENANT, 'purchase.create')
+        expect(docs).toHaveLength(1)
+        expect(docs[0]).toMatchObject({ clientId: intent.clientId, status: 'synced', billNo: 'PO-RETRY-1' })
+        const rows = (await listOutboxRows(db, TENANT)).filter((r) => r.action === 'purchase.create')
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({ idempotencyKey: controller.idempotencyKey, status: 'done' })
+    })
+
+    it('R1 校验失败路径：状态与提示一致可恢复（重新校验同键零业务 API，可取消），不落任何本地单据/outbox', async () => {
+        const intent = makeIntent(
+            'purchase.create',
+            { supplierId: 7, supplierName: '供A', storeId: 0, storeName: '' },
+            [ORDER_ITEM],
+            { actionId: 'act-validation-ui' },
+        )
+        const controller = createAiFormController(intent, { actor: ACTOR, db, previewOnly: false, online: true })
+
+        const first = await clickAiFormConfirm({ controller, ready: true, submitting: false, gate: null })
+        expect(first.action).toBe('confirm')
+        expect(first.ok).toBe(false)
+        expect(first.errorCode).toBe('VALIDATION_FAILED')
+        expect(first.status).toBe('confirmed')
+        expect(controller.state.errorCode).toBe('VALIDATION_FAILED')
+        expect(controller.state.message).toContain('表单校验未通过')
+        expect(controller.state.message).toContain('取消后重新下发')
+        expect(apiMocks.createOrder).not.toHaveBeenCalled()
+        expect(await listFormSetLocalDocuments(db, TENANT, 'purchase.create')).toHaveLength(0)
+        expect(await listOutboxRows(db, TENANT)).toHaveLength(0)
+
+        // 再次点击「重新校验」：confirmed → submit（不重复 confirm），仍只做校验、零业务 API
+        const second = await clickAiFormConfirm({ controller, ready: true, submitting: false, gate: null })
+        expect(second.action).toBe('submit')
+        expect(second.ok).toBe(false)
+        expect(second.errorCode).toBe('VALIDATION_FAILED')
+        expect(controller.state.status).toBe('confirmed')
+        expect(apiMocks.createOrder).not.toHaveBeenCalled()
+        expect(await listFormSetLocalDocuments(db, TENANT, 'purchase.create')).toHaveLength(0)
+        expect(controller.state.auditEvents.filter((e) => e.event === 'ai.form.confirmed')).toHaveLength(1)
+        expect(canAiFormUndo(controller.state)).toBe(false)
+
+        // 可恢复路径：取消（未落库）
+        const cancelled = await controller.cancel()
+        expect(cancelled.ok).toBe(true)
+        expect(controller.state.status).toBe('cancelled')
+    })
+
+    it('R2 离线（未联网 + SQLite 可用）点击确认：进入 queued 且显示撤销；撤销后本地 cancelled 且 outbox 行删除', async () => {
+        const online = resolveAiFormOnline({ online: false })
+        expect(online).toBe(false)
+        const intent = purchaseIntent({ actionId: 'act-offline-ui' })
+        const controller = createAiFormController(intent, { actor: ACTOR, db, previewOnly: false, online })
+
+        const queued = await clickAiFormConfirm({ controller, ready: true, submitting: false, gate: null })
+        expect(queued.ok).toBe(true)
+        expect(queued.status).toBe('queued')
+        expect(controller.state.undoAvailable).toBe(true)
+        expect(canAiFormUndo(controller.state)).toBe(true)
+        expect(apiMocks.createOrder).not.toHaveBeenCalled()
+        const row = await getOutboxRow(db, TENANT, controller.idempotencyKey)
+        expect(row?.status).toBe('pending')
+        expect((await getFormSetLocalDocument(db, TENANT, 'purchase.create', intent.clientId))?.status).toBe('draft')
+
+        // 点击「撤销」：仅 pending 行可删；本地单据置 cancelled
+        const undone = await controller.undo()
+        expect(undone.ok).toBe(true)
+        expect(controller.state.status).toBe('undone')
+        expect(canAiFormUndo(controller.state)).toBe(false)
+        expect(await getOutboxRow(db, TENANT, controller.idempotencyKey)).toBeNull()
+        expect((await getFormSetLocalDocument(db, TENANT, 'purchase.create', intent.clientId))?.status).toBe('cancelled')
+        expect(apiMocks.createOrder).not.toHaveBeenCalled()
+    })
+
+    it('R2 已发送/已完成不可撤销：outbox 行 sending 时撤销返回 UNDO_UNAVAILABLE，本地单据与队列保持', async () => {
+        const intent = purchaseIntent({ actionId: 'act-offline-sent' })
+        const controller = createAiFormController(intent, { actor: ACTOR, db, previewOnly: false, online: false })
+        const queued = await clickAiFormConfirm({ controller, ready: true, submitting: false, gate: null })
+        expect(queued.status).toBe('queued')
+        expect(await updateOutboxRow(db, TENANT, controller.idempotencyKey, { status: 'sending' })).toBe(true)
+
+        const rejected = await controller.undo()
+        expect(rejected.ok).toBe(false)
+        expect(rejected.errorCode).toBe('UNDO_UNAVAILABLE')
+        expect(controller.state.status).toBe('queued')
+        expect(controller.state.auditEvents.map((e) => e.event)).toContain('ai.form.undo.rejected')
+        expect(await getOutboxRow(db, TENANT, controller.idempotencyKey)).not.toBeNull()
+        expect((await getFormSetLocalDocument(db, TENANT, 'purchase.create', intent.clientId))?.status).toBe('draft')
+
+        // 已完成（done）同样不可撤销
+        expect(await updateOutboxRow(db, TENANT, controller.idempotencyKey, { status: 'done' })).toBe(true)
+        const again = await controller.undo()
+        expect(again.ok).toBe(false)
+        expect(again.errorCode).toBe('UNDO_UNAVAILABLE')
+    })
+
+    it('R2 组件接线静态守卫：在线状态来自真实网络探测（非硬编码 true），点击委托同一处理器，撤销按钮由 queued/undoAvailable 驱动', () => {
+        const card = readSrc('src/components/AiFormConfirmCard.vue')
+        expect(card).toContain('resolveAiFormOnline')
+        expect(card).toContain('clickAiFormConfirm')
+        expect(card).toContain('canAiFormUndo')
+        expect(card).toContain('onNetworkStatusChange')
+        expect(card).toContain("addEventListener('offline'")
+        expect(card).not.toContain('online: true')
+        expect(card.indexOf('clickAiFormConfirm({')).toBeGreaterThan(0)
+        expect(card.indexOf('controller.value.confirm()')).toBeLessThan(0)
+        // 撤销按钮仅在 canUndo 时显示
+        expect(card).toContain('v-if="canUndo"')
+        // 失败/校验失败按钮文案与状态提示
+        expect(card).toContain("state.value.status === 'failed'")
+        expect(card).toContain("'重试提交'")
+        expect(card).toContain("'校验未通过'")
     })
 })
 

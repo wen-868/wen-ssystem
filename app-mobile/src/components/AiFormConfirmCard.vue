@@ -34,7 +34,7 @@
                 :class="{ 'ai-btn--dis': !canConfirm || submitting || (gate && !gate.enabled) || !ready }"
                 v-if="canConfirm"
                 @tap="onConfirm"
-            ><text>{{ submitting ? '提交中...' : (state.status === 'failed' ? '重试提交' : '确认并提交') }}</text></view>
+            ><text>{{ confirmLabel }}</text></view>
         </view>
     </view>
 </template>
@@ -47,9 +47,12 @@ import ZxFormSection from '@/zxform/renderer/ZxFormSection.vue'
 import {
     aiFormGateCodes,
     buildAiConfirmView,
+    canAiFormUndo,
+    clickAiFormConfirm,
     createAiFormController,
     createAiReadonlyBridge,
     guardAiFormSubmit,
+    resolveAiFormOnline,
     resolveAiFormDefinition,
     type AiActionIntent,
     type AiActor,
@@ -104,7 +107,7 @@ const deps: any = {
     actor: currentActor(),
     db: null,
     previewOnly: true,
-    online: true,
+    online: resolveAiFormOnline(),
     reviewChain: aiBaseReviewChain(),
     auditSink: (event: AiFormAuditEvent) => {
         auditLog.value.push(event)
@@ -140,11 +143,18 @@ const state = computed(() => {
 const submitting = computed(() => state.value.status === 'submitting')
 const canConfirm = computed(() => ['pending', 'confirmed', 'failed'].includes(state.value.status))
 const canCancel = computed(() => ['pending', 'confirmed'].includes(state.value.status))
-const canUndo = computed(() => state.value.status === 'queued')
+const canUndo = computed(() => canAiFormUndo(state.value))
+const validationFailed = computed(() => state.value.status === 'confirmed' && state.value.errorCode === 'VALIDATION_FAILED')
+const confirmLabel = computed(() => {
+    if (submitting.value) return '提交中...'
+    if (state.value.status === 'failed') return '重试提交'
+    if (validationFailed.value) return '重新校验'
+    return '确认并提交'
+})
 const statusText = computed(() => {
     switch (state.value.status) {
         case 'pending': return '待确认'
-        case 'confirmed': return '已确认，待提交'
+        case 'confirmed': return validationFailed.value ? '校验未通过' : '已确认，待提交'
         case 'submitting': return '提交中'
         case 'queued': return '待同步（离线队列）'
         case 'submitted': return '已提交'
@@ -156,7 +166,7 @@ const statusText = computed(() => {
 })
 const statusClass = computed(() => ({
     'ai-status--ok': state.value.status === 'submitted',
-    'ai-status--warn': state.value.status === 'failed',
+    'ai-status--warn': state.value.status === 'failed' || validationFailed.value,
     'ai-status--muted': state.value.status === 'cancelled' || state.value.status === 'undone',
 }))
 const guardHint = computed(() => {
@@ -172,23 +182,43 @@ function syncActor(): void {
     deps.reviewChain = aiBaseReviewChain()
 }
 
+// 真实网络状态：uni 网络事件（APP/小程序）+ 浏览器 online/offline 事件（H5），离线且 SQLite 可用时走离线队列
+const networkOnline = ref(true)
+let uniNetworkHandler: ((res: { isConnected?: boolean }) => void) | null = null
+let browserOnlineHandler: (() => void) | null = null
+let browserOfflineHandler: (() => void) | null = null
+
+function effectiveOnline(): boolean {
+    return networkOnline.value && resolveAiFormOnline()
+}
+
+function refreshOnline(): void {
+    deps.online = effectiveOnline()
+    tick.value += 1
+}
+
 async function onConfirm(): Promise<void> {
     if (!ready.value || submitting.value) return
     syncActor()
-    if (gate.value && !gate.value.enabled) {
-        uni.showToast({ title: gate.value.hint, icon: 'none' })
-        return
-    }
-    const c = controller.value
-    const confirmed = await c.confirm()
-    if (!confirmed.ok) {
-        tick.value += 1
-        return
-    }
-    const result = await c.submit()
+    deps.online = effectiveOnline()
+    const out = await clickAiFormConfirm({
+        controller: controller.value,
+        ready: ready.value,
+        submitting: submitting.value,
+        gate: gate.value ? { enabled: gate.value.enabled, hint: gate.value.hint } : null,
+        before: () => {
+            syncActor()
+            deps.online = effectiveOnline()
+        },
+    })
     tick.value += 1
-    if (result.ok) {
-        emit('submitted', { serverNo: result.serverNo || '', replayed: result.replayed })
+    if (out.toast) {
+        uni.showToast({ title: out.toast, icon: 'none' })
+        return
+    }
+    if (!out.clicked) return
+    if (out.ok) {
+        emit('submitted', { serverNo: out.result?.serverNo || '', replayed: out.result?.replayed })
         emit('done', controller.value.state.status)
     } else {
         emit('done', 'failed')
@@ -229,6 +259,42 @@ async function onUndo(): Promise<void> {
 }
 
 onMounted(async () => {
+    networkOnline.value = resolveAiFormOnline()
+    refreshOnline()
+    if (typeof uni !== 'undefined') {
+        const uniNs = uni as any
+        if (typeof uniNs.onNetworkStatusChange === 'function') {
+            uniNetworkHandler = (res: { isConnected?: boolean }) => {
+                networkOnline.value = !(res && res.isConnected === false)
+                refreshOnline()
+            }
+            uniNs.onNetworkStatusChange(uniNetworkHandler)
+        }
+        if (typeof uniNs.getNetworkType === 'function') {
+            try {
+                uniNs.getNetworkType({
+                    success: (res: { networkType?: string }) => {
+                        if (res && res.networkType === 'none') {
+                            networkOnline.value = false
+                            refreshOnline()
+                        }
+                    },
+                })
+            } catch { /* 网络探测失败按在线处理 */ }
+        }
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        browserOnlineHandler = () => {
+            networkOnline.value = true
+            refreshOnline()
+        }
+        browserOfflineHandler = () => {
+            networkOnline.value = false
+            refreshOnline()
+        }
+        window.addEventListener('online', browserOnlineHandler)
+        window.addEventListener('offline', browserOfflineHandler)
+    }
     let db: any = null
     try {
         db = await openOfflineDatabase()
@@ -243,11 +309,21 @@ onMounted(async () => {
         deps.db = null
         deps.previewOnly = true
     } finally {
+        refreshOnline()
         ready.value = true
     }
 })
 
 onBeforeUnmount(() => {
+    const uniNs = typeof uni !== 'undefined' ? (uni as any) : null
+    if (uniNetworkHandler && uniNs && typeof uniNs.offNetworkStatusChange === 'function') {
+        uniNs.offNetworkStatusChange(uniNetworkHandler)
+    }
+    uniNetworkHandler = null
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        if (browserOnlineHandler) window.removeEventListener('online', browserOnlineHandler)
+        if (browserOfflineHandler) window.removeEventListener('offline', browserOfflineHandler)
+    }
     const db = deps.db
     deps.db = null
     if (db) void closeOfflineDatabase(db).catch(() => undefined)

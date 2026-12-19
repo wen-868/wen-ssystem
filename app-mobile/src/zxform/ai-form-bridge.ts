@@ -739,7 +739,7 @@ export function createAiFormController(intent: AiActionIntent, deps: AiFormDeps)
         if (!validation.valid) {
             state.validationErrors = validation.errors
             state.errorCode = 'VALIDATION_FAILED'
-            state.message = '表单校验未通过，禁止提交'
+            state.message = `表单校验未通过，禁止提交：${summarizeAiValidationErrors(validation.errors)}；请取消后重新下发 AI 指令或改走人工录入`
             emit('ai.form.failed', { stage: 'validation', errorCode: 'VALIDATION_FAILED' })
             return { ok: false, errorCode: 'VALIDATION_FAILED', message: state.message, errors: validation.errors }
         }
@@ -912,6 +912,115 @@ export function createAiFormController(intent: AiActionIntent, deps: AiFormDeps)
         submit,
         undo,
         noteShown,
+    }
+}
+
+function summarizeAiValidationErrors(errors: Record<string, string[]>): string {
+    const parts: string[] = []
+    for (const messages of Object.values(errors || {})) {
+        for (const message of messages || []) {
+            const clean = String(message || '').trim()
+            if (clean && !parts.includes(clean)) parts.push(clean)
+        }
+    }
+    if (parts.length === 0) return '存在未通过校验的字段'
+    return parts.slice(0, 3).join('；')
+}
+
+/* ── 确认卡 UI 点击流程（组件 onConfirm / canUndo 实际调用的处理器；单测可直接驱动） ── */
+
+export type AiConfirmAction = 'confirm' | 'submit'
+
+/**
+ * 点击「确认并提交 / 重试提交 / 重新校验」时应执行的动作：
+ *  - 仅 pending 需要先 confirm()（确认一次写入审阅）；
+ *  - confirmed（含校验失败后仍保持的已确认态）/ failed 直接 submit()，复用同一 clientId 与幂等键；
+ *  - 其它终态（submitting/queued/submitted/cancelled/undone）不可再点。
+ */
+export function resolveAiConfirmAction(status: AiFormStatus): AiConfirmAction | null {
+    if (status === 'pending') return 'confirm'
+    if (status === 'confirmed' || status === 'failed') return 'submit'
+    return null
+}
+
+/** 确认卡撤销按钮可见/可用判定：仅离线入队且 outbox 行尚未发送（queued + undoAvailable）可撤销 */
+export function canAiFormUndo(state: Pick<AiFormControllerState, 'status' | 'undoAvailable'>): boolean {
+    return state.status === 'queued' && state.undoAvailable !== false
+}
+
+/** 真实联网状态：浏览器 navigator.onLine === false 或 uni 网络事件报告断开 → 离线 */
+export function resolveAiFormOnline(env?: { online?: boolean }): boolean {
+    if (env && env.online === false) return false
+    if (env && env.online === true) return true
+    try {
+        if (typeof navigator !== 'undefined' && (navigator as any).onLine === false) return false
+    } catch {
+        /* navigator 不可用时按在线处理 */
+    }
+    return true
+}
+
+export interface AiConfirmClickDeps {
+    controller: ReturnType<typeof createAiFormController>
+    ready: boolean
+    submitting: boolean
+    gate?: { enabled: boolean; hint?: string } | null
+    /** 点击前同步当前会话/联网状态（组件用于刷新 actor 与 deps.online） */
+    before?: () => void
+}
+
+export interface AiConfirmClickResult {
+    clicked: boolean
+    action?: AiConfirmAction
+    ok: boolean
+    status: AiFormStatus
+    errorCode?: string
+    message?: string
+    toast?: string
+    result?: AiSubmitResult
+}
+
+/**
+ * 确认卡「确认并提交 / 重试提交 / 重新校验」点击流程：
+ *  - pending → confirm() → submit()；
+ *  - confirmed / failed → 直接 submit()（不重复 confirm，不新建 clientId/幂等键）；
+ *  - 校验失败保持 confirmed + errorCode=VALIDATION_FAILED + 明确指引，再次点击仍只做校验、零业务 API。
+ */
+export async function clickAiFormConfirm(deps: AiConfirmClickDeps): Promise<AiConfirmClickResult> {
+    const c = deps.controller
+    if (!deps.ready || deps.submitting) {
+        return { clicked: false, ok: false, status: c.state.status }
+    }
+    try { deps.before?.() } catch { /* 状态同步失败不阻断点击 */ }
+    if (deps.gate && !deps.gate.enabled) {
+        return { clicked: false, ok: false, status: c.state.status, toast: deps.gate.hint || '当前无权执行 AI 写入' }
+    }
+    const action = resolveAiConfirmAction(c.state.status)
+    if (!action) {
+        return { clicked: false, ok: false, status: c.state.status, errorCode: 'INVALID_STATE', message: `当前状态 ${c.state.status} 不可提交` }
+    }
+    if (action === 'confirm') {
+        const confirmed = await c.confirm()
+        if (!confirmed.ok) {
+            return {
+                clicked: true,
+                action,
+                ok: false,
+                status: c.state.status,
+                errorCode: confirmed.errorCode,
+                message: confirmed.message,
+            }
+        }
+    }
+    const result = await c.submit()
+    return {
+        clicked: true,
+        action,
+        ok: result.ok,
+        status: c.state.status,
+        errorCode: result.errorCode,
+        message: result.message,
+        result,
     }
 }
 
