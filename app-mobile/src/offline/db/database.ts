@@ -8,12 +8,15 @@ import { TENANT_SCOPED_TABLES } from './schema'
 import { LocalDbError, type LocalDatabase } from './types'
 import { assertTenantId, assertTenantOwnership } from '../session-scope'
 import { cleanupLegacySaleOutboxKeys } from '../sync/legacy-outbox'
+import { waitForPendingTenantCleanup } from '../cleanup/pending-cleanup'
 
 export interface OpenOfflineDatabaseOptions {
     driver?: LocalDatabase
     /** APP-PLUS 驱动是否自动执行迁移（默认 true） */
     runMigrations?: boolean
     runtime?: unknown
+    /** 清理入口内部打开库时跳过等待自身登记的旧租户清理（避免自等待） */
+    skipPendingCleanup?: boolean
 }
 
 /**
@@ -33,6 +36,8 @@ export function resolveOfflineDriver(runtime: unknown = globalThis): LocalDataba
  *  - H5 预览驱动：只 open，不执行 SQL/迁移（previewOnly），不会冒充离线库。
  */
 export async function openOfflineDatabase(options: OpenOfflineDatabaseOptions = {}): Promise<LocalDatabase> {
+    // 切换租户：确保旧租户本地清理完成后再以新租户打开/读取本地库
+    if (!options.skipPendingCleanup) await waitForPendingTenantCleanup()
     const driver = options.driver ?? resolveOfflineDriver(options.runtime ?? globalThis)
     await driver.open()
     if (!driver.previewOnly && options.runMigrations !== false) {

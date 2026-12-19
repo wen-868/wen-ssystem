@@ -9,6 +9,10 @@ import {
   setCsrfToken, removeCsrfToken,
   clearSavedCredentials, setRememberMe
 } from '@/api/storage'
+import {
+  clearTenantLocalData,
+  scheduleTenantSwitchCleanup
+} from '@/offline/cleanup/tenant-cleanup'
 
 export const useUserStore = defineStore('user', () => {
   const token = ref<string>(uni.getStorageSync('merchant_token') || '')
@@ -41,6 +45,7 @@ export const useUserStore = defineStore('user', () => {
 
   /** 应用登录结果（正常登录 / MFA 二次验证共用） */
   function applyLoginResult(result: LoginResult) {
+    const previousTenantId = String((tenant.value as any)?.id || (getTenant() as any)?.id || user.value?.tenantId || '').trim()
     token.value = result.token
     setToken(result.token)
 
@@ -71,6 +76,11 @@ export const useUserStore = defineStore('user', () => {
     if (result.user.tenantId) {
       tenant.value = { id: result.user.tenantId, name: '', code: result.user.tenantId }
       setTenant(tenant.value)
+      const nextTenantId = String(result.user.tenantId)
+      // 切换租户：复用与退出登录相同的清理入口，清理上一个租户的本地 SQLite 业务数据
+      if (previousTenantId && previousTenantId !== nextTenantId) {
+        scheduleTenantSwitchCleanup(previousTenantId, nextTenantId)
+      }
     }
 
     initialized.value = true
@@ -115,7 +125,18 @@ export const useUserStore = defineStore('user', () => {
    * 「记住我」的语义因此收窄为：**只表示"登录时把账号口令记在本机、下次自动带出"**，
    * 不再表示"勾了就不用再登录"（会话长度由后端签发策略决定）。
    */
-  function logout() {
+  async function logout(): Promise<boolean> {
+    const currentTenantId = String((tenant.value as any)?.id || (getTenant() as any)?.id || user.value?.tenantId || '').trim()
+    // 先清理当前租户本地 SQLite 业务数据（失败关闭：清理失败不静默跳到登录页）
+    const cleanup = await clearTenantLocalData(currentTenantId)
+    if (!cleanup.ok) {
+      try {
+        uni.showToast({ title: cleanup.message || '本地数据清理失败，退出已中止', icon: 'none', duration: 3000 })
+      } catch {
+        /* 提示失败时仍保持当前登录态与租户态 */
+      }
+      return false
+    }
     token.value = ''
     user.value = null
     tenant.value = null
@@ -130,6 +151,7 @@ export const useUserStore = defineStore('user', () => {
     setRememberMe(true)
     // 三端统一：退出回原生启动登录页（logout=1 跳过启动动画，直接展示登录表单）
     ;(uni as any).reLaunch({ url: '/pages/login/login?logout=1', noTransition: true })
+    return true
   }
 
   return {
