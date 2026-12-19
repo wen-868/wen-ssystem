@@ -13,6 +13,10 @@ import {
   clearTenantLocalData,
   scheduleTenantSwitchCleanup
 } from '@/offline/cleanup/tenant-cleanup'
+import {
+  invalidateAllHandles,
+  setCurrentDbTenantId,
+} from '@/offline/db/db-handle-registry'
 
 export const useUserStore = defineStore('user', () => {
   const token = ref<string>(uni.getStorageSync('merchant_token') || '')
@@ -76,6 +80,7 @@ export const useUserStore = defineStore('user', () => {
     if (result.user.tenantId) {
       tenant.value = { id: result.user.tenantId, name: '', code: result.user.tenantId }
       setTenant(tenant.value)
+      setCurrentDbTenantId(result.user.tenantId)
       const nextTenantId = String(result.user.tenantId)
       // 切换租户：复用与退出登录相同的清理入口，清理上一个租户的本地 SQLite 业务数据
       if (previousTenantId && previousTenantId !== nextTenantId) {
@@ -137,6 +142,9 @@ export const useUserStore = defineStore('user', () => {
       }
       return false
     }
+    // 使所有已打开的本地数据库句柄失效，防止旧句柄以旧租户身份继续读写
+    invalidateAllHandles()
+
     token.value = ''
     user.value = null
     tenant.value = null

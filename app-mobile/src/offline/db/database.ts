@@ -9,6 +9,11 @@ import { LocalDbError, type LocalDatabase } from './types'
 import { assertTenantId, assertTenantOwnership } from '../session-scope'
 import { cleanupLegacySaleOutboxKeys } from '../sync/legacy-outbox'
 import { waitForPendingTenantCleanup } from '../cleanup/pending-cleanup'
+import {
+    registerOpen,
+    wrapDatabase,
+    getCurrentDbTenantId,
+} from './db-handle-registry'
 
 export interface OpenOfflineDatabaseOptions {
     driver?: LocalDatabase
@@ -17,6 +22,8 @@ export interface OpenOfflineDatabaseOptions {
     runtime?: unknown
     /** 清理入口内部打开库时跳过等待自身登记的旧租户清理（避免自等待） */
     skipPendingCleanup?: boolean
+    /** 显式绑定的租户；不提供时使用当前会话租户 setCurrentDbTenantId */
+    tenantId?: string | null
 }
 
 /**
@@ -45,7 +52,11 @@ export async function openOfflineDatabase(options: OpenOfflineDatabaseOptions = 
         // MS-MOB-ZXFORM-FORM-SET-02 前置：幂等清理旧版内容相关幂等键残留（不影响 sending/done/其他 action/其他租户）
         await cleanupLegacySaleOutboxKeys(driver)
     }
-    return driver
+    // 句柄生命周期治理：仅对 APP-PLUS 真实驱动包装（会持久化，需失效守卫）；
+    // H5 previewOnly 不持久化、不冒充离线，无需句柄守卫（保持原始实例，兼容既有预览契约）；
+    // skipPendingCleanup 标记的是内部清理等特权操作，跳过守卫以避免跨租户并存检查阻断旧租户清理。
+    if (driver.previewOnly || options.skipPendingCleanup) return driver
+    return wrapDatabase(driver, options.tenantId ?? getCurrentDbTenantId())
 }
 
 /** 打开由测试/适配器提供的 LocalDatabase 并迁移（APP 驱动语义） */

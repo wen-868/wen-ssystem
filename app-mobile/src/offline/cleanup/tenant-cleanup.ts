@@ -2,14 +2,15 @@
  * MS-MOB-ZXFORM-LOGOUT-TENANT-CLEAR-01 · 退出登录/切换租户本地业务数据清理统一入口
  *
  * - 退出登录（stores/user.ts logout）与切换租户（applyLoginResult 检测到租户变化）复用本入口；
- * - 使用当前 tenantId：openOfflineDatabase → clearTenantData（assertTenantId + 单事务按 tenant_id
- *   删除 TENANT_SCOPED_TABLES 14 张业务表）→ closeOfflineDatabase；
+ * - 使用当前 tenantId：以原始驱动打开 → clearTenantData（assertTenantId + 单事务按 tenant_id
+ *   删除 TENANT_SCOPED_TABLES 14 张业务表）→ 关闭；清理是特权操作，不经句柄守卫的跨租户并存检查；
  * - 只清理当前租户业务表：不触碰认证秘密存储（api/storage / uni storage），不删其他租户数据；
  * - H5 previewOnly 无本地 SQLite：明确返回 skipped_preview 并记录，不伪造 cleared 成功；
  * - 失败关闭：清理异常返回 ok=false（failed + code + message）并留审计记录，由 logout 中止退出。
  */
 import type { LocalDatabase } from '../db/types'
-import { openOfflineDatabase, closeOfflineDatabase, clearTenantData, TENANT_SCOPED_TABLES } from '../db/index'
+import { openOfflineDatabase, closeOfflineDatabase } from '../db/database'
+import { clearTenantData, TENANT_SCOPED_TABLES } from '../db/index'
 import { assertTenantId } from '../session-scope'
 import { setPendingTenantCleanup } from './pending-cleanup'
 
@@ -73,6 +74,9 @@ export async function clearTenantLocalData(
     try {
         // 租户守卫：非法 tenantId 直接失败（不绕过 assertTenantId）
         const id = assertTenantId(raw)
+        // 退出登录/切换租户：以当前（旧）tenantId 打开库进行清理。
+        // skipPendingCleanup 标记内部特权清理操作：跳过 pending wait 与句柄守卫，
+        // 使新租户已切换时仍能清理旧租户数据（clearTenantData 按显式 tenantId 删除）。
         db = await (options.openDb ? options.openDb() : openOfflineDatabase({ skipPendingCleanup: true }))
         if (!db) {
             return record({

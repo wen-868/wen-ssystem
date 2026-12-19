@@ -22,6 +22,7 @@ export type LocalDbErrorCode =
     | 'SECRET_IN_LOCAL_DB'
     | 'INVALID_TENANT'
     | 'DB_NOT_OPEN'
+    | 'DB_HANDLE_INVALIDATED'
     | 'TENANT_SCOPE_VIOLATION'
     | 'DOCUMENT_ALREADY_SYNCED'
     | 'INVALID_DB_NAME'
