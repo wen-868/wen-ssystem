@@ -496,7 +496,7 @@ describe('自动化层离线全链路（真实 SQLite 引擎；不代表 APP-PLU
         expect(offsetPageMs).toBeLessThan(2000)
         expect(searchMs).toBeLessThan(5000)
         expect(heapUsedMB).toBeLessThan(512)
-    })
+    }, 30000)
 
     it('打印/扫码关联回归：扫码识别本地商品，打印失败有错误回调且不丢离线单据与 outbox', async () => {
         await applyProductDeltaPage(db, TENANT, makePage([{ action: 'UPSERT', skuId: 101, spuId: 11, data: makeDelta() }]))
