@@ -74,9 +74,13 @@ describe('发布前修复 R2 · 个人中心非关键门店配置失败时的安
         expect(src).toContain("if (!businessHoursKnown.value) return profileLoading.value ? '加载中' : '状态未知'")
         expect(src).toMatch(/if \(config\) \{\s*businessHours\.value = config\.businessHours \|\| ''\s*businessHoursKnown\.value = true/)
         expect(src).toMatch(/else \{\s*businessHours\.value = ''\s*businessHoursKnown\.value = false/)
-        // 真实接口读取，不是静态假配置
-        expect(src).toContain('retailShopApi.get()')
-        expect(src).toContain('sysConfigApi.getTenantInfo()')
+        // 真实接口读取，不是静态假配置；非关键配置走 silent 读取，失败不弹全局原始「服务器内部错误」toast
+        expect(src).toContain('retailShopApi.get({ silent: true })')
+        expect(src).toContain('sysConfigApi.getTenantInfo({ silent: true })')
         expect(src).toContain('retailShopConfigNotice(profileLoadError.value)')
+        const retail = read('src/api/modules/retail-shop.ts')
+        const sys = read('src/api/modules/sys-config.ts')
+        expect(retail).toContain("get('/admin/instant-retail/shop-config', undefined, options.silent ? { silent: true } : undefined)")
+        expect(sys).toContain("get('/admin/sys-config/tenant-info', undefined, options.silent ? { silent: true } : undefined)")
     })
 })

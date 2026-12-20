@@ -30,8 +30,12 @@ function loadCache(): RetailShopConfig | null {
 }
 
 export const retailShopApi = {
-  async get(): Promise<RetailShopConfig> {
-    const res: any = await get('/admin/instant-retail/shop-config')
+  /**
+   * @param options.silent 非关键场景（个人中心）传 true：失败不弹全局原始错误 toast，
+   *   由调用方展示解释性、非阻断提示；默认 false 保持营业时间设置页等既有行为不变。
+   */
+  async get(options: { silent?: boolean } = {}): Promise<RetailShopConfig> {
+    const res: any = await get('/admin/instant-retail/shop-config', undefined, options.silent ? { silent: true } : undefined)
     const raw = res?.result ?? res ?? {}
     const businessHours = raw.businessHours ?? raw.business_hours ?? ''
     if (businessHours) {

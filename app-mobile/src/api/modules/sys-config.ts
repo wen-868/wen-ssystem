@@ -89,8 +89,8 @@ const sysConfigApi = {
    * @returns 公司名称/简称/负责人/联系电话/邮箱/法人/地址/营业执照
    *（做 snake_case 兜底映射：后端按 SQL 别名返回驼峰，mock 层可能透出下划线原名）
    */
-  async getTenantInfo(): Promise<TenantInfo | null> {
-    const r: any = await get('/admin/sys-config/tenant-info')
+  async getTenantInfo(options: { silent?: boolean } = {}): Promise<TenantInfo | null> {
+    const r: any = await get('/admin/sys-config/tenant-info', undefined, options.silent ? { silent: true } : undefined)
     if (!r) return null
     return {
       companyName: r.companyName ?? r.company_name ?? '',

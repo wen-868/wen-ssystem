@@ -258,8 +258,9 @@ async function loadProfileExtras() {
   let firstErr = ''
   try {
     const [config, tenant] = await Promise.all([
-      retailShopApi.get().catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
-      sysConfigApi.getTenantInfo().catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
+      // 非关键扩展配置：silent 读取（不弹全局原始错误 toast），失败由本页给出解释性非阻断提示与重试
+      retailShopApi.get({ silent: true }).catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
+      sysConfigApi.getTenantInfo({ silent: true }).catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
     ])
     if (config) {
       businessHours.value = config.businessHours || ''
