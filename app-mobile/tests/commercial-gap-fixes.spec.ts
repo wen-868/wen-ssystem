@@ -130,8 +130,10 @@ describe('GAP-6 · 错误态与重试兜底', () => {
     expect(read('src/pages-sub/product/suppliers/suppliers.vue')).toContain('<zx-record-list')
     expect(read('src/pages-sub/order/order-center/order-center.vue')).toContain('<zx-record-list')
     const src = read('src/components/zx-record-list/ZxRecordList.vue')
-    expect(src).toContain(`v-if="!loading && listLoadError && filtered.length === 0"`)
-    expect(src).toContain(`v-if="!loading && !listLoadError && filtered.length === 0"`)
+    // R2 返工后：整页错误/空态只在真实未加载到任何记录（rows.length===0）时出现；
+    // 已加载记录的客户端筛选无匹配在列表内提示，不再冒充完整空态。
+    expect(src).toContain(`v-if="!loading && listLoadError && rows.length === 0"`)
+    expect(src).toContain(`v-if="!loading && !listLoadError && rows.length === 0"`)
     expect(src.indexOf('list-error')).toBeLessThan(src.indexOf('empty-state'))
   })
 

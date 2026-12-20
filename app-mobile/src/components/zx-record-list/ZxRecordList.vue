@@ -67,7 +67,7 @@
     </view>
 
     <!-- 列表 -->
-    <scroll-view class="zrl-scroll" scroll-y v-else-if="filtered.length > 0" :show-scrollbar="false" @scrolltolower="onLoadMore">
+    <scroll-view class="zrl-scroll" scroll-y v-else-if="rows.length > 0" :show-scrollbar="false" @scrolltolower="onLoadMore">
       <view class="zrl-card" v-for="c in cards" :key="c.key" @tap="onCardTap(c)">
         <view class="zrl-card-head">
           <view v-if="c.avatarText" class="zrl-avatar" :class="'zrl-avatar--' + (c.avatarTone || 'primary')">{{ c.avatarText }}</view>
@@ -111,20 +111,30 @@
         </view>
       </view>
 
+      <!-- 客户端筛选只作用于已加载记录：已加载页无匹配但仍有下一页时，不停留在“完整空结果”，保留可操作的继续加载入口 -->
+      <view class="zrl-filter-empty" v-if="filtered.length === 0">
+        <text class="zrl-filter-empty-text">{{ noMore ? '没有符合筛选条件的记录' : ('已加载 ' + rows.length + ' 条中暂无符合筛选条件的记录，可继续加载更多') }}</text>
+      </view>
+
       <view class="zrl-more-error" v-if="listLoadError">
         <text class="zrl-more-error-text">加载更多失败：{{ listLoadError.message }}</text>
-        <view class="zrl-retry zrl-retry--small" @tap="retryLoadList"><text>重试</text></view>
+        <view class="zrl-retry zrl-retry--small" @tap="retryLoadMore"><text>重试</text></view>
       </view>
-      <view class="zrl-load-more" v-else>
+      <view
+        class="zrl-load-more"
+        :class="{ 'zrl-load-more--action': !loadingMore && !noMore }"
+        v-else
+        @tap="onLoadMore"
+      >
         <text class="zrl-load-more-text" v-if="loadingMore">加载中...</text>
         <text class="zrl-load-more-text" v-else-if="noMore">没有更多了</text>
-        <text class="zrl-load-more-text" v-else>上拉加载更多</text>
+        <text class="zrl-load-more-text" v-else>{{ filtered.length === 0 ? '继续加载更多' : '上拉或点击加载更多' }}</text>
       </view>
       <view class="safe-bottom"></view>
     </scroll-view>
 
     <!-- 错误态（与空态互斥，带真实错误信息与页内重试；无权限走 forbidden 文案） -->
-    <view class="zrl-list-error list-error" v-if="!loading && listLoadError && filtered.length === 0">
+    <view class="zrl-list-error list-error" v-if="!loading && listLoadError && rows.length === 0">
       <text class="list-error-text zrl-error-text">{{ errorTitle }}</text>
       <text class="list-error-sub">{{ listLoadError.message }}</text>
       <view class="retry-btn zrl-retry" :class="{ 'zrl-retry--loading': loading }" @tap="retryLoadList">
@@ -132,10 +142,10 @@
       </view>
     </view>
 
-    <!-- 空态 -->
-    <view class="zrl-empty empty-state" v-if="!loading && !listLoadError && filtered.length === 0">
+    <!-- 空态（仅真实无记录；已加载记录的筛选无匹配在列表内提示，不冒充完整空结果） -->
+    <view class="zrl-empty empty-state" v-if="!loading && !listLoadError && rows.length === 0">
       <image class="zrl-empty-icon" src="/static/icons/ic/empty.svg" mode="aspectFit" />
-      <text class="zrl-empty-text">{{ rows.length ? '没有符合筛选条件的记录' : (adapter.emptyText || '暂无数据') }}</text>
+      <text class="zrl-empty-text">{{ adapter.emptyText || '暂无数据' }}</text>
     </view>
 
     <view class="safe-bottom"></view>
@@ -187,6 +197,7 @@ const {
   errorTitle,
   reload,
   retryLoadList,
+  retryLoadMore,
   clearSearch,
   setFilter,
   onLoadMore,
@@ -388,6 +399,9 @@ onShow(() => { void refreshOnShow() })
 
 .zrl-load-more { text-align: center; padding: 16rpx 0; }
 .zrl-load-more-text { color: $uni-gray-400; font-size: $zx-font-caption; }
+.zrl-load-more--action .zrl-load-more-text { color: $uni-color-primary; font-weight: 600; }
+.zrl-filter-empty { padding: 72rpx 24rpx 8rpx; text-align: center; }
+.zrl-filter-empty-text { font-size: $zx-font-caption; color: $uni-gray-400; }
 .zrl-more-error { display: flex; flex-direction: column; align-items: center; gap: 10rpx; padding: 16rpx 0; }
 .zrl-more-error-text { font-size: $zx-font-caption; color: $uni-color-error; }
 

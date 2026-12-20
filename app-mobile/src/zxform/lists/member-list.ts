@@ -4,6 +4,10 @@
  * 真实接口：GET /store/members/manage（page/pageSize/keyword，返回 records/total/stats）。
  * 客户类型筛选后端未提供 → 用 filterRecord 在已加载记录上过滤；关键词与分页仍走真实接口。
  * 汇总只取后端 stats 真实字段；缺失时不伪造 0。
+ *
+ * R1（门2 返工）：会员等级不设模块级永久缓存。每次 fetchPage 都按当前会话重新请求
+ * memberLevelApi.list，并在本次响应记录上解析等级名；接口失败时只用空等级集与通用等级，
+ * 不会沿用上一租户或上一次加载的等级。
  */
 import { get } from '@/api/request'
 import { memberLevelApi, type MemberLevel } from '@/api/modules/member-levels'
@@ -26,22 +30,23 @@ export interface MemberRow {
     createdAt: string
     totalConsume: number
     addressText?: string
+    /** 本次 fetchPage 用当前会话等级配置解析出的展示等级；不跨请求复用 */
+    resolvedLevelName?: string
 }
 
 export const MEMBER_LIST_PAGE_SIZE = 20
 
-let cachedLevels: MemberLevel[] = []
-
-export function setMemberLevelsForTest(levels: MemberLevel[]): void { cachedLevels = levels }
-export function resetMemberLevelsCacheForTest(): void { cachedLevels = [] }
-
-async function loadLevelsOnce(): Promise<void> {
-    if (cachedLevels.length > 0) return
+/**
+ * 每次进入/刷新列表都重新读取当前会话的会员等级配置。
+ * 接口失败时返回安全空集（调用方回退通用等级），不保留任何旧值。
+ */
+export async function loadMemberLevels(): Promise<MemberLevel[]> {
     try {
         const res = await memberLevelApi.list({ page: 1, pageSize: 100 })
-        cachedLevels = res?.list ?? []
+        return Array.isArray(res?.list) ? res.list : []
     } catch {
-        // 等级缺失不影响列表渲染，只影响等级标签回退
+        // 等级缺失不影响列表渲染，只影响等级标签回退到通用等级
+        return []
     }
 }
 
@@ -71,7 +76,10 @@ function levelIndexOf(points: number, levels: MemberLevel[]): number {
 
 export function memberLevelName(m: MemberRow, levels: MemberLevel[]): string {
     if (memberIsWholesale(m)) return '批发客户'
-    return m.levelName || sortedActiveLevels(levels)[levelIndexOf(m.points, levels)]?.name || '零售普通'
+    return m.levelName
+        || sortedActiveLevels(levels)[levelIndexOf(m.points, levels)]?.name
+        || m.resolvedLevelName
+        || '零售普通'
 }
 
 export function buildMemberCard(m: MemberRow, levels: MemberLevel[] = []): ZxRecordCard {
@@ -126,14 +134,16 @@ export function memberSummary(stats: Record<string, any> | null | undefined): Zx
 
 export const memberListAdapter: ZxRecordListAdapter<MemberRow> = {
     async fetchPage(query) {
-        await loadLevelsOnce()
+        const levels = await loadMemberLevels()
         const res: any = await get('/store/members/manage', {
             page: query.page,
             pageSize: query.pageSize,
             keyword: query.keyword,
         })
         const data = res?.data ?? res ?? {}
-        const records: MemberRow[] = (data.records ?? []).map(mapMemberRow)
+        const records: MemberRow[] = (data.records ?? [])
+            .map(mapMemberRow)
+            .map((r: MemberRow) => ({ ...r, resolvedLevelName: memberLevelName(r, levels) }))
         const totalNum = Number(data.total)
         return {
             records,
@@ -141,7 +151,7 @@ export const memberListAdapter: ZxRecordListAdapter<MemberRow> = {
             stats: data.stats ?? null,
         }
     },
-    toCard: (m) => buildMemberCard(m, cachedLevels),
+    toCard: (m) => buildMemberCard(m),
     filterRecord: (m, filter) => filter === 'all' || !filter || (m.customerType || '').toUpperCase() === filter,
     summary: ({ stats }) => memberSummary(stats),
     onCardTap: (m) => { uni.navigateTo({ url: `/pages-sub/marketing/member/member-detail?id=${m.id}` }) },

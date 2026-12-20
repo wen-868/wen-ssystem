@@ -111,6 +111,13 @@ export function useZxRecordList<T = any>(adapter: ZxRecordListAdapter<T>, option
         return load(true)
     }
 
+    /** 加载更多失败后只重试下一页，不清空已加载记录、不重置关键词/筛选 */
+    function retryLoadMore(): Promise<void> | void {
+        if (loading.value || loadingMore.value || noMore.value) return
+        listLoadError.value = null
+        return load(false)
+    }
+
     function clearSearch(): Promise<void> {
         keyword.value = ''
         return load(true)
@@ -169,6 +176,7 @@ export function useZxRecordList<T = any>(adapter: ZxRecordListAdapter<T>, option
         load,
         reload,
         retryLoadList,
+        retryLoadMore,
         clearSearch,
         setFilter,
         onLoadMore,
@@ -193,6 +201,7 @@ export function useZxRecordList<T = any>(adapter: ZxRecordListAdapter<T>, option
         load: (reset?: boolean) => Promise<void>
         reload: () => Promise<void>
         retryLoadList: () => Promise<void>
+        retryLoadMore: () => Promise<void> | void
         clearSearch: () => Promise<void>
         setFilter: (key: string) => Promise<void> | void
         onLoadMore: () => Promise<void> | void

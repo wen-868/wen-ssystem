@@ -40,8 +40,6 @@ import {
     memberListAdapter,
     memberListTabs,
     memberSummary,
-    resetMemberLevelsCacheForTest,
-    setMemberLevelsForTest,
     type MemberRow,
 } from '../src/zxform/lists/member-list'
 import {
@@ -81,7 +79,6 @@ beforeEach(() => {
     h.orderList.mockReset()
     h.orderStats.mockReset()
     h.nav.length = 0
-    resetMemberLevelsCacheForTest()
     for (const k of Object.keys(businessSettingsState)) delete (businessSettingsState as any)[k]
 })
 
@@ -171,7 +168,6 @@ describe('三张核心列表·领域适配器与真实 API 参数', () => {
             { id: 0, name: '普通会员', status: 'active', minPoints: 0 },
             { id: 1, name: '银卡', status: 'active', minPoints: 100 },
         ] as any
-        setMemberLevelsForTest(levels)
         const card = buildMemberCard(first, levels)
         expect(card.badge?.text).toBe('批发客户')
         expect(card.tags?.some((t) => t.text === '余额 ¥50.00' && t.tone === 'warning')).toBe(true)
@@ -272,6 +268,82 @@ describe('三张核心列表·领域适配器与真实 API 参数', () => {
         expect(doneCard.actions?.map((a) => a.key)).toEqual(['detail'])
         orderCenterAdapter.onAction?.({ orderNo: 'SO-1' } as any, 'process')
         expect(h.nav[h.nav.length - 1]?.url).toContain('/pages/orders/order-detail?orderNo=SO-1&action=process')
+    })
+})
+
+describe('门2返工 R1 · 会员等级按次解析（无跨租户可复用缓存）', () => {
+    const level = (id: number, name: string, minPoints: number) => ({ id, name, levelName: name, minPoints, maxPoints: 100000, discountRate: 1, status: 'active' })
+    const memberPage = (id: number, name: string, points: number) => ({
+        records: [{ id, name, mobile: '13800000000', customerType: 'RETAIL', points, totalConsume: 0, status: 1 }],
+        total: 1,
+    })
+
+    it('R1 切换到租户 B 必须重新请求等级，并只使用 B 的等级名称（不沿用 A 的等级）', async () => {
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(1, '甲租户·银卡', 100), level(2, '甲租户·普通', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(1, '甲会员', 250))
+        const listA = useZxRecordList(memberListAdapter, { pageSize: 20 })
+        await listA.load(true)
+        expect(h.memberLevelList).toHaveBeenCalledTimes(1)
+        expect(h.memberLevelList).toHaveBeenCalledWith({ page: 1, pageSize: 100 })
+        expect(listA.cards.value[0].badge?.text).toBe('甲租户·银卡')
+
+        // 同一 JS 进程 / 同一模块实例内切换到租户 B（新页面实例）：必须按 B 的会话重新请求等级
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(3, '乙租户·钻石', 100), level(4, '乙租户·普通', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(2, '乙会员', 250))
+        const listB = useZxRecordList(memberListAdapter, { pageSize: 20 })
+        await listB.load(true)
+        expect(h.memberLevelList).toHaveBeenCalledTimes(2)
+        expect(listB.cards.value[0].badge?.text).toBe('乙租户·钻石')
+        expect(listB.cards.value.map((c) => c.badge?.text)).not.toContain('甲租户·银卡')
+    })
+
+    it('R1 同租户刷新重新请求等级：等级名称变更后列表刷新即更新，不永久缓存', async () => {
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(1, '旧等级名称', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(1, '会员', 120))
+        const list = useZxRecordList(memberListAdapter, { pageSize: 20 })
+        await list.load(true)
+        expect(list.cards.value[0].badge?.text).toBe('旧等级名称')
+
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(1, '新等级名称', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(1, '会员', 120))
+        await list.refreshOnShow()
+        expect(h.memberLevelList).toHaveBeenCalledTimes(2)
+        expect(list.cards.value[0].badge?.text).toBe('新等级名称')
+    })
+
+    it('R1 等级接口失败回退通用等级，不沿用上一次/上一租户等级；列表仍正常展示，恢复后重新取到等级', async () => {
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(1, '甲租户·专属等级', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(1, '会员', 120))
+        const list = useZxRecordList(memberListAdapter, { pageSize: 20 })
+        await list.load(true)
+        expect(list.cards.value[0].badge?.text).toBe('甲租户·专属等级')
+
+        h.memberLevelList.mockRejectedValueOnce(Object.assign(new Error('等级接口失败，注入 500'), { statusCode: 500 }))
+        h.get.mockResolvedValueOnce(memberPage(2, '乙会员', 120))
+        await list.reload()
+        expect(h.memberLevelList).toHaveBeenCalledTimes(2)
+        expect(list.snapshot().listLoadError).toBeNull()
+        expect(list.snapshot().rows).toHaveLength(1)
+        expect(list.cards.value[0].badge?.text).toBe('零售普通')
+        expect(list.cards.value.map((c) => c.badge?.text)).not.toContain('甲租户·专属等级')
+
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(2, '乙租户·新等级', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(2, '乙会员', 120))
+        await list.reload()
+        expect(list.cards.value[0].badge?.text).toBe('乙租户·新等级')
+    })
+
+    it('R1 等级解析只挂在本次响应记录上：旧记录对象不带可复用的等级全局状态', async () => {
+        h.memberLevelList.mockResolvedValueOnce({ list: [level(1, '仅 A 可见的等级', 0)] })
+        h.get.mockResolvedValueOnce(memberPage(1, '甲会员', 120))
+        const resA = await memberListAdapter.fetchPage({ page: 1, pageSize: 20, keyword: '', filter: 'all' })
+        expect(memberListAdapter.toCard(resA.records[0]).badge?.text).toBe('仅 A 可见的等级')
+        // B 请求失败（空等级集）时：B 自己的记录没有等级 → 通用等级；不会读取 A 记录或模块级残留
+        h.memberLevelList.mockRejectedValueOnce(new Error('等级接口不可用'))
+        h.get.mockResolvedValueOnce(memberPage(2, '乙会员', 120))
+        const resB = await memberListAdapter.fetchPage({ page: 1, pageSize: 20, keyword: '', filter: 'all' })
+        expect(memberListAdapter.toCard(resB.records[0]).badge?.text).toBe('零售普通')
+        expect(memberListAdapter.toCard(resB.records[0]).badge?.text).not.toBe('仅 A 可见的等级')
     })
 })
 
@@ -386,6 +458,105 @@ describe('统一记录列表状态机（加载/空/错/超时/无权限/重试/�
         expect(s.noMore).toBe(true)
         await list.refreshOnShow()
         expect(n).toBe(2)
+    })
+
+    it('R2 首屏客户端筛选 0 匹配、total>rows.length、noMore=false：仍可加载下一页并在后续页出现匹配', async () => {
+        const page1 = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, type: 'RETAIL' }))
+        const page2 = Array.from({ length: 5 }, (_, i) => ({ id: 21 + i, type: 'WHOLESALE' }))
+        const calls: any[] = []
+        const adapter = recordAdapter({
+            async fetchPage(q) {
+                calls.push(q)
+                return { records: q.page === 1 ? page1 : page2, total: 25 }
+            },
+            toCard: (r: any) => ({ key: r.id, title: `记录${r.id}` }),
+            filterRecord: (r: any, f: string) => f === 'all' || r.type === f,
+        })
+        const list = useZxRecordList(adapter, { pageSize: 20 })
+        await list.load(true)
+        await list.setFilter('WHOLESALE')
+        let s = list.snapshot()
+        expect(calls).toHaveLength(1)
+        expect(s.activeFilter).toBe('WHOLESALE')
+        expect(s.filteredCount).toBe(0)
+        expect(list.cards.value).toHaveLength(0)
+        expect(s.rows).toHaveLength(20)
+        expect(s.total).toBe(25)
+        expect(s.noMore).toBe(false)
+        expect(s.page).toBe(2)
+        expect(s.listLoadError).toBeNull()
+
+        await list.onLoadMore()
+        s = list.snapshot()
+        expect(calls).toHaveLength(2)
+        expect(calls[1]).toMatchObject({ page: 2, pageSize: 20, filter: 'WHOLESALE' })
+        expect(s.rows).toHaveLength(25)
+        expect(s.filteredCount).toBe(5)
+        expect(list.cards.value.map((c) => c.title)).toEqual(['记录21', '记录22', '记录23', '记录24', '记录25'])
+        expect(s.noMore).toBe(true)
+        expect(s.total).toBe(25)
+    })
+
+    it('R2 加载更多失败保留已加载记录与筛选；重试只重试下一页，不清空列表不重置筛选', async () => {
+        const page1 = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, type: 'RETAIL' }))
+        const page2 = Array.from({ length: 5 }, (_, i) => ({ id: 21 + i, type: 'WHOLESALE' }))
+        let page2Attempts = 0
+        const calls: any[] = []
+        const adapter = recordAdapter({
+            async fetchPage(q) {
+                calls.push(q)
+                if (q.page === 1) return { records: page1, total: 25 }
+                page2Attempts += 1
+                if (page2Attempts === 1) throw Object.assign(new Error('下一页暂时失败：注入 500'), { statusCode: 500 })
+                return { records: page2, total: 25 }
+            },
+            toCard: (r: any) => ({ key: r.id, title: `记录${r.id}` }),
+            filterRecord: (r: any, f: string) => f === 'all' || r.type === f,
+            errorText: '列表加载失败，请重试',
+        })
+        const list = useZxRecordList(adapter, { pageSize: 20 })
+        await list.load(true)
+        await list.setFilter('WHOLESALE')
+        await list.onLoadMore()
+        let s = list.snapshot()
+        expect(s.listLoadError?.message).toBe('下一页暂时失败：注入 500')
+        expect(s.rows).toHaveLength(20)
+        expect(s.filteredCount).toBe(0)
+        expect(s.noMore).toBe(false)
+        expect(s.page).toBe(2)
+        expect(s.activeFilter).toBe('WHOLESALE')
+
+        await list.retryLoadMore()
+        s = list.snapshot()
+        expect(calls.map((c) => c.page)).toEqual([1, 2, 2])
+        expect(s.listLoadError).toBeNull()
+        expect(s.rows).toHaveLength(25)
+        expect(s.filteredCount).toBe(5)
+        expect(s.noMore).toBe(true)
+        expect(list.cards.value).toHaveLength(5)
+    })
+})
+
+describe('门2返工 R2 · 已加载页筛选 0 匹配时的共享壳层渲染契约', () => {
+    it('R2 筛选 0 匹配但仍有下一页时：保留 scroll-view 与可点击继续加载入口，不显示完整空态', () => {
+        const shell = read(SHELL)
+        const template = shell.slice(shell.indexOf('<template>'), shell.lastIndexOf('</template>'))
+        // 列表主体按「已加载记录数」渲染，不能按 filtered.length 隐藏（否则 @scrolltolower/加载更多入口一起消失）
+        expect(template).toContain('v-else-if="rows.length > 0"')
+        expect(template).not.toContain('v-else-if="filtered.length > 0"')
+        expect(template).toContain('@scrolltolower="onLoadMore"')
+        // 列表内明确的已加载口径提示 + 可点击的继续加载入口（不把已加载页无匹配说成完整结果）
+        expect(template).toContain('zrl-filter-empty')
+        expect(template).toContain("'已加载 ' + rows.length + ' 条中暂无符合筛选条件的记录，可继续加载更多'")
+        expect(template).toContain('@tap="onLoadMore"')
+        expect(template).toContain("filtered.length === 0 ? '继续加载更多' : '上拉或点击加载更多'")
+        // 整页空态/错误态只在未加载到任何记录时出现；已加载后筛选无匹配仍在列表内处理
+        expect(template).toContain('v-if="!loading && !listLoadError && rows.length === 0"')
+        expect(template).not.toContain('v-if="!loading && !listLoadError && filtered.length === 0"')
+        expect(template).toContain('v-if="!loading && listLoadError && rows.length === 0"')
+        expect(template.indexOf('list-error')).toBeLessThan(template.indexOf('empty-state'))
+        // 加载更多失败只重试下一页，不触发整表重置
+        expect(template).toContain('@tap="retryLoadMore"')
     })
 })
 
