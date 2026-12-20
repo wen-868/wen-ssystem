@@ -78,6 +78,84 @@ export interface TenantRegisterParams {
   address?: string
 }
 
+/** 真实 /api/tenant/register 注册即开通响应契约（REGISTER-LOGIN-FIX-01） */
+export interface TenantRegisterResult {
+  applicationId: number
+  tenantId: string
+  adminUsername: string
+  loginReady: boolean
+  message: string
+}
+
+/**
+ * 注册即开通契约判定：只有后端明确 loginReady===true 且返回有效 tenantId 时才允许自动登录。
+ * 不得以 applicationId 是否存在冒充注册成功（旧申请制/失败响应也可能带 applicationId）。
+ */
+export function isRegisterInstantLoginReady(result: Partial<TenantRegisterResult> | null | undefined): boolean {
+  if (!result) return false
+  return result.loginReady === true && typeof result.tenantId === 'string' && result.tenantId.trim().length > 0
+}
+
+export interface RegisterAutoLoginHooks {
+  register: (params: TenantRegisterParams) => Promise<TenantRegisterResult>
+  login: (params: LoginParams) => Promise<LoginResult>
+  /** 既有凭据存储：保存账号 / 密码 /「记住我」勾选态 */
+  saveCredentials: (rememberMe: boolean, username: string, password: string) => void
+  /** 只在拿到完整登录结果（非 MFA、token 非空）后调用 */
+  applyLoginResult: (result: LoginResult) => void
+}
+
+export type RegisterAutoLoginOutcome =
+  | { status: 'home'; result: LoginResult; register: TenantRegisterResult }
+  | { status: 'mfa'; mfaToken: string; register: TenantRegisterResult }
+  | { status: 'retry'; stage: 'register' | 'login'; message: string; register?: TenantRegisterResult }
+
+/**
+ * 注册 → 保存账号密码与「记住我」→ 立即真实登录 → 应用登录结果。
+ *  - 注册异常 / 契约不满足：不写凭据、不调登录、不写登录态；
+ *  - 注册成功：先经既有凭据存储保存账号密码与记住我，再立即调用真实登录；
+ *  - MFA：凭据已保存，但不提前应用登录结果 / 不进首页，交由 MFA 视图继续验证；
+ *  - 自动登录失败 / 空 token：不应用登录结果，返回 retry 并展示真实错误（可重试）。
+ */
+export async function registerAndAutoLogin(
+  params: TenantRegisterParams,
+  hooks: RegisterAutoLoginHooks,
+  options: { rememberMe?: boolean } = {},
+): Promise<RegisterAutoLoginOutcome> {
+  const rememberMe = options.rememberMe !== false
+  let reg: TenantRegisterResult
+  try {
+    reg = await hooks.register(params)
+  } catch (err: any) {
+    return { status: 'retry', stage: 'register', message: String(err?.message || '注册失败，请稍后重试') }
+  }
+  if (!isRegisterInstantLoginReady(reg)) {
+    return {
+      status: 'retry',
+      stage: 'register',
+      message: String(reg?.message || '注册未完成，请稍后重试'),
+      register: reg,
+    }
+  }
+  const username = String(reg.adminUsername || params.adminUsername || '').trim()
+  const password = params.adminPassword
+  hooks.saveCredentials(rememberMe, username, password)
+  let result: LoginResult
+  try {
+    result = await hooks.login({ username, password, rememberMe })
+  } catch (err: any) {
+    return { status: 'retry', stage: 'login', message: String(err?.message || '自动登录失败，请重试'), register: reg }
+  }
+  if (result?.mfaRequired) {
+    return { status: 'mfa', mfaToken: result.mfaToken || '', register: reg }
+  }
+  if (!result || !result.token) {
+    return { status: 'retry', stage: 'login', message: '自动登录失败，请重试', register: reg }
+  }
+  hooks.applyLoginResult(result)
+  return { status: 'home', result, register: reg }
+}
+
 export interface SendSmsCodeParams {
   mobile: string
   tenantId?: string
@@ -146,9 +224,9 @@ const authApi = {
     return post('/admin/auth/mfa/disable', { code })
   },
 
-  /** 租户注册申请 */
-  register(params: TenantRegisterParams): Promise<{ applicationId: number; message: string }> {
-    return post('/tenant/register', params)
+  /** 租户注册即开通（真实 /api/tenant/register）；响应含 loginReady 等契约字段 */
+  register(params: TenantRegisterParams): Promise<TenantRegisterResult> {
+    return post<TenantRegisterResult>('/tenant/register', params)
   }
 }
 

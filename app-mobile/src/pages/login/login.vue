@@ -388,7 +388,7 @@ l-74 -69 1538 2 c1539 3 1539 3 1579 24 116 63 225 256 225 399 0 41 0 41
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { onLoad, onReady } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
-import { authApi, DEMO_ACCOUNT, DEMO_PASSWORD } from '@/api/modules/auth'
+import { authApi, DEMO_ACCOUNT, DEMO_PASSWORD, registerAndAutoLogin } from '@/api/modules/auth'
 import { get } from '@/api/request'
 import { clearSavedCredentials, getSavedAccount, getSavedPassword, syncSavedCredentials } from '@/api/storage'
 
@@ -674,6 +674,9 @@ function gate(): void {
   showLoginCard()
   if (logoutMode) { switchView('login'); return }
   if (demoMode) { void runDemoLogin(); return }
+  // 显式注册入口（/pages/register/register → login?view=register）必须展示当前原生注册视图，
+  // 即使本机存有旧账号凭据也不绕过注册入口；普通登录入口仍保持记住账号自动登录。
+  if (initialView === 'register') { switchView('register'); return }
   const u = getSavedAccount()
   const p = getSavedPassword()
   if (u && p) { void autoLogin({ u, p }); return }
@@ -773,28 +776,42 @@ async function handleRegister(): Promise<void> {
       const cfg: any = await get('/tenant/register/config')
       smsOn = !!(cfg?.smsVerifyEnabled ?? cfg?.data?.smsVerifyEnabled ?? cfg?.data?.config?.smsVerifyEnabled)
     } catch { /* 配置读取失败不阻断真实注册，由后端返回最终结果 */ }
-    if (smsOn) { toast('当前开启短信验证，请稍后重试', 'ℹ'); btn?.classList.remove('loading'); return }
-    await authApi.register({
+    if (smsOn) { btn?.classList.remove('loading'); toast('当前开启短信验证，请稍后重试', 'ℹ'); return }
+    // 注册即开通 → 保存账号密码与「记住我」→ 立即真实登录；MFA 进 MFA 视图，失败不写登录态/不进首页
+    const outcome = await registerAndAutoLogin({
       companyName: acc + '商户',
       contactMobile: acc,
       adminUsername: acc,
       adminPassword: pwd,
       adminRealName: acc,
       contactPerson: acc,
+    }, {
+      register: (p) => authApi.register(p),
+      login: (p) => authApi.login(p),
+      saveCredentials: (remember, username, credential) => syncSavedCredentials(remember, username, credential),
+      applyLoginResult: (r) => userStore.applyLoginResult(r),
     })
     btn?.classList.remove('loading')
+    if (outcome.status === 'mfa') {
+      mfaToken = outcome.mfaToken
+      switchView('mfa')
+      toast('注册成功，请完成动态验证码验证', 'ℹ')
+      return
+    }
+    if (outcome.status === 'retry') {
+      toast(outcome.message || '注册失败，请稍后重试', '✕')
+      return
+    }
     btn?.classList.add('success')
-    toast('注册成功，请使用新账号登录', '✓')
-    later(() => {
-      switchView('login')
-      btn?.classList.remove('success')
-      const accInput = inputOf('accountInput')
-      if (accInput) { accInput.value = acc; accInput.closest('.input-shell')?.classList.add('has-value') }
-    }, 1800)
+    toast('注册成功，已自动登录', '✓')
+    later(() => goHome(), 600)
   } catch (err: any) {
     btn?.classList.remove('loading')
     toast(err?.message || '注册失败，请稍后重试', '✕')
-  } finally { submitting = false }
+  } finally {
+    btn?.classList.remove('loading')
+    submitting = false
+  }
 }
 
 onLoad((options: any) => {

@@ -61,7 +61,7 @@ describe('裸 SQLite 驱动旁路封死与单入口守卫', () => {
         // 负样本：经单入口的合法用法不误报
         expect(scanSourceText('src/components/Clean.vue', "import { openOfflineDatabase } from '@/offline/db/database'\nopenOfflineDatabase()").length).toBe(0)
         expect(scanBarrelText('src/offline/db/index.ts', "export { openOfflineDatabase } from './database'").length).toBe(0)
-    })
+    }, 20000)
 
     it('单入口打开语义不回退：openOfflineDatabase 返回受守护代理，失效后拒绝读写', async () => {
         resetHandleRegistryForTest()

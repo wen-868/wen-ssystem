@@ -99,7 +99,11 @@ describe('原生启动登录壳层（MOB-NATIVE-STARTUP-LOGIN-01）', () => {
     expect(login).toContain('id="mfaCodeInput"')
     expect(login).toContain('mfaRequired')
     expect(login).toContain('mfaToken')
-    expect(login).toContain('注册成功，请使用新账号登录')
+    // 客户注册测试（MS-MOB-CUSTOMER-REGISTER-TRIAL-01）：注册即开通后自动登录，不再提示二次手工登录
+    expect(login).not.toContain('注册成功，请使用新账号登录')
+    expect(login).toContain('registerAndAutoLogin')
+    expect(login).toContain('注册成功，已自动登录')
+    expect(login).toContain('注册成功，请完成动态验证码验证')
     expect(login).toContain('adminRealName: acc')
     expect(login).toContain("url: '/pages/home/home'")
     // R2-B1：MFA 视图必须位于登录卡片容器（login-card-wrap > login-card）内，与登录/注册同一 400px 居中约束

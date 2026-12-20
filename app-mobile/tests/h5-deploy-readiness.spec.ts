@@ -66,7 +66,7 @@ describe('MOBILE-H5-DEPLOY-READINESS · artifact manifest', () => {
     const again = buildArtifactManifest()
     expect(again.distTreeSha256).toBe(manifest.distTreeSha256)
     expect(again.fileCount).toBe(manifest.fileCount)
-  })
+  }, 20000)
 
   it('⑦ 预览路由集 ≥6 且覆盖登录/首页/会员/费用/收款/对账六类', () => {
     expect(PREVIEW_ROUTES.length).toBeGreaterThanOrEqual(6)

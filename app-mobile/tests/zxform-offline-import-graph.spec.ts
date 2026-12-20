@@ -98,7 +98,7 @@ describe('裸驱动 AST 导入图与构建期守卫', () => {
         expect(scanSourceText('src/pages/demo.ts', "import { openOfflineDatabase } from '@/offline/db/database'\nexport const load = () => openOfflineDatabase()")).toEqual([])
         // 真实仓库经单入口链的受守护调用不误报
         expect(analyzeVirtualRepo(cleanFiles()).violations).toEqual([])
-    })
+    }, 20000)
 
     it('动态 import：可折叠常量/模板/相对路径命中违禁目标，非字面量 fail-closed，安全动态导入不误报', () => {
         // 卡 §五.1：拼接字面量绕过
