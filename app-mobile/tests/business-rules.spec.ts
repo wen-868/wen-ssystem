@@ -87,13 +87,17 @@ describe('全局业务规则：小数位 / 负库存 / 客户价格', () => {
       '../src/pages-sub/finance/reports/reports.vue',
       '../src/pages-sub/finance/reports/purchase-reports.vue',
       '../src/pages-sub/finance/purchase/orders.vue',
-      '../src/pages-sub/order/order-center/order-center.vue',
       '../src/pages-sub/order/sales/sale-bills.vue',
     ]) {
       const page = read(rel)
       expect(page).toContain('function fmtMoney(value: any): string { return formatMoneyNumber(value, businessSettingsState) }')
       expect(page).not.toMatch(/¥\{\{\s*(summary\.|item\.)(totalAmount|totalSales|totalValue|profit|avgPrice|avgOrder|amount|salesAmount)\s*\}\}/)
     }
+    // 订单中心（MS-MOB-ZXFORM-CORE-LISTS-01）：金额统一经共享格式出口（全局小数位）渲染，不再在页面内直出
+    const orderListAdapter = read('../src/zxform/lists/order-center-list.ts')
+    expect(orderListAdapter).toContain('zxMoneySymbol(item.totalAmount)')
+    expect(read('../src/components/zx-record-list/format.ts')).toContain('formatMoneyNumber(n, businessSettingsState)')
+    expect(read('../src/pages-sub/order/order-center/order-center.vue')).not.toMatch(/¥\{\{\s*(summary\.|item\.)totalAmount/)
     const format = read('../src/utils/format.ts')
     expect(format).toContain('formatPriceInput(n, businessSettingsState)')
     expect(read('../src/pages-sub/product/price-anomaly/price-anomaly.vue')).toContain('fmtAmount(item.costPrice)')

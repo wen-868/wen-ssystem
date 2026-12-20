@@ -125,9 +125,14 @@ describe('GAP-6 · 错误态与重试兜底', () => {
   })
 
   it('member-list 错误态与空态互斥（list-error 与 empty-state 的 v-if 条件互斥）', () => {
-    const src = read('src/pages-sub/marketing/member/member-list.vue')
+    // 三张核心列表统一由共享壳层承载（MS-MOB-ZXFORM-CORE-LISTS-01）：互斥条件仍在同一处模板
+    expect(read('src/pages-sub/marketing/member/member-list.vue')).toContain('<zx-record-list')
+    expect(read('src/pages-sub/product/suppliers/suppliers.vue')).toContain('<zx-record-list')
+    expect(read('src/pages-sub/order/order-center/order-center.vue')).toContain('<zx-record-list')
+    const src = read('src/components/zx-record-list/ZxRecordList.vue')
     expect(src).toContain(`v-if="!loading && listLoadError && filtered.length === 0"`)
     expect(src).toContain(`v-if="!loading && !listLoadError && filtered.length === 0"`)
+    expect(src.indexOf('list-error')).toBeLessThan(src.indexOf('empty-state'))
   })
 
   it('member-detail 错误态含区分性副文案（error-sub-text）', () => {
@@ -136,9 +141,11 @@ describe('GAP-6 · 错误态与重试兜底', () => {
   })
 
   it('member-list 错误态与空态互斥且带页内重试', () => {
-    const src = read('src/pages-sub/marketing/member/member-list.vue')
+    const src = read('src/components/zx-record-list/ZxRecordList.vue')
+    const memberCfg = read('src/zxform/lists/member-list.ts')
     expect(src).toContain('listLoadError')
-    expect(src).toContain(`listLoadError.kind === 'forbidden' ? '当前账号无权限查看会员列表'`)
+    expect(memberCfg).toContain(`forbiddenText: '当前账号无权限查看会员列表'`)
+    expect(read('src/components/zx-record-list/useZxRecordList.ts')).toContain(`listLoadError.value?.kind === 'forbidden'`)
     expect(src).toContain('@tap="retryLoadList"')
     expect(src.indexOf('list-error')).toBeLessThan(src.indexOf('empty-state'))
   })
