@@ -535,6 +535,39 @@ describe('统一记录列表状态机（加载/空/错/超时/无权限/重试/�
         expect(s.noMore).toBe(true)
         expect(list.cards.value).toHaveLength(5)
     })
+
+    it('发布前修复 R1：refreshOnShow 在途保留已加载记录（scroll-view 保持挂载），成功后替换；失败才清空进入整页错误', async () => {
+        let release: (value: any) => void = () => {}
+        let mode: 'initial' | 'pending' | 'fail' = 'initial'
+        const adapter = recordAdapter({
+            async fetchPage() {
+                if (mode === 'initial') return { records: [{ id: 1 }, { id: 2 }], total: 2 }
+                if (mode === 'fail') throw Object.assign(new Error('刷新失败：注入 500'), { statusCode: 500 })
+                return await new Promise((resolve) => { release = resolve })
+            },
+            errorText: '列表加载失败，请重试',
+        })
+        const list = useZxRecordList(adapter)
+        await list.load(true)
+        expect(list.snapshot().rows).toHaveLength(2)
+
+        mode = 'pending'
+        const pending = list.refreshOnShow() as Promise<void>
+        // 关键断言：返回刷新请求在途时 rows 仍 > 0（模板 v-else-if="rows.length > 0" 不会卸载 scroll-view）
+        expect(list.snapshot().loading).toBe(true)
+        expect(list.snapshot().rows.map((r: any) => r.id)).toEqual([1, 2])
+        release({ records: [{ id: 3 }, { id: 4 }, { id: 5 }], total: 3 })
+        await pending
+        expect(list.snapshot().loading).toBe(false)
+        expect(list.snapshot().rows.map((r: any) => r.id)).toEqual([3, 4, 5])
+        expect(list.snapshot().total).toBe(3)
+
+        mode = 'fail'
+        await list.refreshOnShow()
+        expect(list.snapshot().rows).toHaveLength(0)
+        expect(list.snapshot().listLoadError?.message).toBe('刷新失败：注入 500')
+        expect(list.snapshot().page).toBe(1)
+    })
 })
 
 describe('门2返工 R2 · 已加载页筛选 0 匹配时的共享壳层渲染契约', () => {
@@ -557,6 +590,20 @@ describe('门2返工 R2 · 已加载页筛选 0 匹配时的共享壳层渲染�
         expect(template.indexOf('list-error')).toBeLessThan(template.indexOf('empty-state'))
         // 加载更多失败只重试下一页，不触发整表重置
         expect(template).toContain('@tap="retryLoadMore"')
+    })
+})
+
+describe('发布前修复 R1 · 返回刷新不卸载共享列表 shell（uni-h5 scroll-view 激活恢复）', () => {
+    it('refreshOnShow 走 preserveRows 在途保留行路径；模板仍在 rows.length>0 时渲染 scroll-view 且失败不被吞', () => {
+        const src = read('src/components/zx-record-list/useZxRecordList.ts')
+        expect(src).toMatch(/refreshOnShow[\s\S]*load\(true,\s*\{\s*preserveRows:\s*true\s*\}\)/)
+        expect(src).toMatch(/if \(reset && !options\.preserveRows\)/)
+        // 失败路径仍清空记录并进入错误态（不是吞错/屏蔽）
+        const catchBlock = src.slice(src.indexOf('} catch (err: any) {'))
+        expect(catchBlock).toMatch(/if \(reset\) \{\s*\/\/[^\n]*\n\s*rows\.value = \[\]/)
+        const shell = read(SHELL)
+        expect(shell).toContain('v-else-if="rows.length > 0"')
+        expect(shell).toContain('@scrolltolower="onLoadMore"')
     })
 })
 

@@ -55,10 +55,18 @@ export function useZxRecordList<T = any>(adapter: ZxRecordListAdapter<T>, option
             : adapter.errorText || '数据加载失败，请重试',
     )
 
-    async function load(reset = false): Promise<void> {
+    /**
+     * @param reset 是否从第 1 页重新加载当前列表
+     * @param options.preserveRows reset 刷新时保留已加载记录直到新数据返回；仅用于 onShow 返回刷新。
+     *   uni-h5 的 scroll-view 会在页面 onActivated 里执行 `main.value.scrollTop = lastScrollTop`；
+     *   若返回刷新在同一个激活周期里先把 rows 清空，`v-else-if="rows.length > 0"` 会卸载 scroll-view，
+     *   其内部 DOM ref 变为 null 后触发 `Cannot set properties of null (setting 'scrollTop')`。
+     *   保留在途行即可让 scroll-view 跨页面激活保持挂载（根因修复，不是捕获/屏蔽该异常）。
+     */
+    async function load(reset = false, options: { preserveRows?: boolean } = {}): Promise<void> {
         if (loading.value) return
         const targetPage = reset ? 1 : page.value
-        if (reset) {
+        if (reset && !options.preserveRows) {
             rows.value = []
             total.value = null
             stats.value = null
@@ -87,10 +95,12 @@ export function useZxRecordList<T = any>(adapter: ZxRecordListAdapter<T>, option
         } catch (err: any) {
             listLoadError.value = classifyListError(err, adapter)
             if (reset) {
+                // 重置类加载失败：清空已加载记录并进入整页错误态（与保留在途行的刷新路径区分）
                 rows.value = []
                 total.value = null
                 stats.value = null
                 noMore.value = false
+                page.value = 1
             }
             if (typeof uni !== 'undefined') {
                 try { uni.showToast({ title: listLoadError.value.message, icon: 'none' }) } catch { /* 测试环境无 uni */ }
@@ -137,7 +147,8 @@ export function useZxRecordList<T = any>(adapter: ZxRecordListAdapter<T>, option
 
     function refreshOnShow(): Promise<void> | void {
         if (!loadedOnce.value || loading.value) return
-        return load(true)
+        // 详情/新增返回时页面激活与刷新同周期：保留已加载行，让 scroll-view 保持挂载直到新数据返回
+        return load(true, { preserveRows: true })
     }
 
     /** 仅测试/外部刷新使用：读取当前真实状态快照 */
