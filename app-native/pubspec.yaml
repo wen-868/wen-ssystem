@@ -1,0 +1,19 @@
+name: zxform_engine
+description: ZXForm Engine — Schema-driven native form engine for Zhixiang full-chain retail SaaS.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

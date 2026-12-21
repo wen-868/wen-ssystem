@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动底色（v21+）：与启动页渐变起点一致，避免白闪/灰条 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="#f2f1ff" />
+    </item>
+</layer-list>
