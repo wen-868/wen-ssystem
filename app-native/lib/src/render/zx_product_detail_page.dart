@@ -1,0 +1,3102 @@
+/// 商品详情页（逐块对齐 H5 `pages/products/product-detail.vue` 预览真源）
+///
+/// 七张卡片顺序与内容：
+/// 基本信息（左主图 + 右商品名称/商品品牌/商品分类；规格/净含量、主单位、
+/// 商品条码、产地、酒精度、状态）/ 单位信息 / 价格信息 / 库存信息 /
+/// 销售渠道 / 扩展信息 / 标签与标记；底栏为悬浮白色圆角卡。
+/// 交互：行内下拉 + 自定义输入、主图行内操作、单位链行内编辑（添加辅单位直接追加
+/// 一行，不再弹内容弹窗）、价格矩阵双向换算、开关 / 标签 / 渠道、编辑锁与三态徽标。
+
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../form/form_controller.dart';
+import '../form/product_archive_template.dart';
+import 'zx_form_field.dart' show ZxBoundTextField, ZxScanIcon;
+import 'zx_form_primitives.dart';
+import 'zx_theme.dart';
+
+class ZxProductDetailPage extends StatefulWidget {
+  final String? productId;
+  final VoidCallback? onBack;
+
+  const ZxProductDetailPage({Key? key, this.productId, this.onBack})
+      : super(key: key);
+
+  @override
+  State<ZxProductDetailPage> createState() => _ZxProductDetailPageState();
+}
+
+class _ZxProductDetailPageState extends State<ZxProductDetailPage>
+    with TickerProviderStateMixin {
+  static const List<String> _trackedKeys = [
+    'mainImage',
+    'spuName',
+    'brandName',
+    'categoryName',
+    'specs',
+    'mainUnit',
+    'barcode',
+    'origin',
+    'alcoholContent',
+    'status',
+    'units',
+    'retailPrice',
+    'wholesalePrice',
+    'costPrice',
+    'miniappPrice',
+    'storePrice',
+    'warningThreshold',
+    'availableQty',
+    'saleChannels',
+    'enabled',
+    'traceEnabled',
+    'shelfLifeOn',
+    'batchOn',
+    'onSale',
+    'marketingTags',
+    'isNew',
+    'isRecommend',
+  ];
+
+  static const List<String> _brandOptions = ['示例品牌', '飞天茅台', '可口可乐', '农夫山泉'];
+  static const List<String> _specOptions = [
+    '500ml×6瓶/箱',
+    '330ml×24罐/箱',
+    '550ml×24瓶/箱',
+    '104g×12桶/箱',
+    '标准规格',
+  ];
+  static const List<String> _unitOptions = ['瓶', '箱', '桶', '袋', '个'];
+  static const List<String> _originOptions = ['中国', '法国', '意大利', '日本'];
+  static const List<String> _categoryOptions = ['酒水饮料', '休闲食品', '日用百货', '粮油调味'];
+  static const List<(String, String)> _channels = [
+    ('门店零售', 'STORE_RETAIL'),
+    ('门店批发', 'STORE_WHOLESALE'),
+    ('小程序零售', 'MINIAPP_RETAIL'),
+    ('小程序批发', 'MINIAPP_WHOLESALE'),
+    ('京东秒送', 'jd'),
+    ('美团', 'mt'),
+    ('饿了么', 'ele'),
+  ];
+  late final AnimationController _enterCtrl;
+  late final Animation<double> _enterAnim;
+  late final AnimationController _pulseCtrl;
+  late ZxFormModel _model;
+  bool _editable = false;
+  bool _dirty = false;
+  Map<String, String> _baseline = {};
+  Map<String, dynamic>? _editSnapshot;
+  List<List<String>?>? _editPairOrder;
+  String? _dropOpen;
+  bool _imagePanelOpen = false;
+  bool _imageLinkOpen = false;
+  String? _guideTarget;
+  final TextEditingController _customCtrl = TextEditingController();
+  final TextEditingController _imageLinkCtrl = TextEditingController();
+  final TextEditingController _tagCtrl = TextEditingController();
+  final FocusNode _barcodeFocus = FocusNode();
+  final FocusNode _imageLinkFocus = FocusNode();
+  final GlobalKey _spuNameGuideKey = GlobalKey();
+  final GlobalKey _unitGuideKey = GlobalKey();
+  final GlobalKey _retailGuideKey = GlobalKey();
+  final GlobalKey _imageLinkGuideKey = GlobalKey();
+  final Map<ZxUnit, FocusNode> _unitBarcodeFocus = <ZxUnit, FocusNode>{};
+  final Map<ZxUnit, FocusNode> _newUnitNameFocus = <ZxUnit, FocusNode>{};
+  final Set<ZxUnit> _newUnitRefs = <ZxUnit>{};
+
+  /// 单位换算行内正在编辑的 a/b 原始输入（a 上一级 = b 本级），避免换算因子归一化把方向翻转。
+  final Map<ZxUnit, List<String>> _unitPairs = <ZxUnit, List<String>>{};
+
+  static const TextStyle _labelStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w400,
+    color: ZxColors.gray500,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _enterCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _enterAnim = CurvedAnimation(
+      parent: _enterCtrl,
+      curve: const Cubic(0.22, 0.61, 0.36, 1.0),
+    );
+    _enterCtrl.forward();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && _guideTarget != null) {
+          setState(() => _guideTarget = null);
+        }
+      });
+    _initModel();
+  }
+
+  @override
+  void didUpdateWidget(covariant ZxProductDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.productId != widget.productId) _initModel();
+  }
+
+  @override
+  void dispose() {
+    _model.removeListener(_onModelChanged);
+    _enterCtrl.dispose();
+    _pulseCtrl.dispose();
+    _customCtrl.dispose();
+    _imageLinkCtrl.dispose();
+    _tagCtrl.dispose();
+    _barcodeFocus.dispose();
+    _imageLinkFocus.dispose();
+    _disposeUnitFocusNodes();
+    super.dispose();
+  }
+
+  /// 操作引导：在需要用户操作的位置闪红色边框（不依赖阅读提示文案）。
+  void _guide(String target) {
+    setState(() => _guideTarget = target);
+    _pulseCtrl.forward(from: 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = switch (target) {
+        'spuName' => _spuNameGuideKey.currentContext,
+        'unitName' => _unitGuideKey.currentContext,
+        'retailPrice' => _retailGuideKey.currentContext,
+        'imageLink' => _imageLinkGuideKey.currentContext,
+        _ => null,
+      };
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          alignment: 0.35,
+        );
+      }
+      if (target == 'imageLink') {
+        _imageLinkFocus.requestFocus();
+      } else if (target == 'unitName' && _newUnitNameFocus.isNotEmpty) {
+        _newUnitNameFocus.values.last.requestFocus();
+      }
+    });
+  }
+
+  Widget _guideWrap(
+    String target,
+    Widget child, {
+    BorderRadius? radius,
+  }) {
+    return AnimatedBuilder(
+      animation: _pulseCtrl,
+      builder: (_, inner) {
+        final active = _guideTarget == target && _pulseCtrl.value < 1.0;
+        final t = _pulseCtrl.value;
+        final opacity =
+            active ? 0.35 + 0.65 * math.sin(t * math.pi * 6).abs() : 0.0;
+        return DecoratedBox(
+          key: ValueKey('zx-guide-$target'),
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: radius ?? BorderRadius.circular(8),
+            border: active
+                ? Border.all(
+                    color: ZxColors.danger.withValues(alpha: opacity),
+                    width: 2,
+                  )
+                : null,
+          ),
+          child: inner,
+        );
+      },
+      child: child,
+    );
+  }
+
+  void _disposeUnitFocusNodes() {
+    for (final node in _unitBarcodeFocus.values) {
+      node.dispose();
+    }
+    _unitBarcodeFocus.clear();
+    for (final node in _newUnitNameFocus.values) {
+      node.dispose();
+    }
+    _newUnitNameFocus.clear();
+    _newUnitRefs.clear();
+  }
+
+  /// 保存后仅新增单位行的名称输入框转为文本，释放其 FocusNode；条码输入框继续沿用原节点。
+  void _releaseNewUnitFocusNodesAfterBuild() {
+    final oldNodes = _newUnitNameFocus.values.toList();
+    _newUnitNameFocus.clear();
+    _newUnitRefs.clear();
+    if (oldNodes.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final node in oldNodes) {
+        node.dispose();
+      }
+    });
+  }
+
+  /// 模型重置后，旧单位行的 FocusNode 等重建完成后再释放，避免输入框仍挂载时被销毁。
+  void _releaseUnitFocusNodesAfterBuild() {
+    final oldNodes = <FocusNode>[
+      ..._unitBarcodeFocus.values,
+      ..._newUnitNameFocus.values,
+    ];
+    _unitBarcodeFocus.clear();
+    _newUnitNameFocus.clear();
+    _newUnitRefs.clear();
+    if (oldNodes.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final node in oldNodes) {
+        node.dispose();
+      }
+    });
+  }
+
+  void _initModel() {
+    final product = _findProduct();
+    final units = _normalizedUnits(product);
+    final mainName = product?.mainUnit ?? '';
+    var mainFactor = 1.0;
+    for (final u in units) {
+      if (u.name == mainName && u.baseFactor > 0) {
+        mainFactor = u.baseFactor;
+        break;
+      }
+    }
+    // 商品 SKU 价格按主单位存储（H5 口径），详情价格表按基础单位展示与换算。
+    final retailMain = product?.retailPrice ?? 0;
+    final wholesaleMain = product?.wholesalePrice ?? 0;
+    final retail = mainFactor > 0 ? retailMain / mainFactor : retailMain;
+    final wholesale =
+        mainFactor > 0 ? wholesaleMain / mainFactor : wholesaleMain;
+    final values = <String, dynamic>{
+      'spuId': product?.spuId ?? 0,
+      'skuId': product?.skuId ?? 0,
+      'spuName': product?.spuName ?? '示例商品',
+      'brandName': '示例品牌',
+      'categoryName': '酒水饮料',
+      'specs': product?.spec ?? '',
+      'mainUnit': product?.mainUnit ?? '瓶',
+      'barcode': product?.barcode ?? '',
+      'origin': '中国',
+      'alcoholContent': '53',
+      'status': 'ON_SALE',
+      'mainImage': '',
+      'units': units,
+      'retailPrice': retail,
+      'wholesalePrice': wholesale,
+      'costPrice': retail * 0.7,
+      'miniappPrice': retail,
+      'storePrice': retail,
+      'availableQty': product?.availableQty ?? 0,
+      'warningThreshold': 10,
+      'saleChannels': ['STORE_RETAIL', 'MINIAPP_RETAIL'],
+      'enabled': true,
+      'traceEnabled': product?.traceEnabled ?? false,
+      'shelfLifeOn': true,
+      'batchOn': false,
+      'onSale': true,
+      'createdAt': '2026-12-01 10:00:00',
+      'updatedAt': '2026-12-20 16:30:00',
+      'marketingTags': ['新品推荐'],
+      'isNew': true,
+      'isRecommend': false,
+    };
+    _model = ZxFormModel(
+      definition: productArchiveDefinition,
+      tenantId: 'T001',
+      values: values,
+    );
+    _model.addListener(_onModelChanged);
+    _editable = widget.productId == null ||
+        widget.productId == '0' ||
+        widget.productId!.isEmpty;
+    _dirty = false;
+    _editSnapshot = null;
+    _editPairOrder = null;
+    _baseline = _snapshotOf(values);
+    _dropOpen = null;
+    _imagePanelOpen = false;
+    _imageLinkOpen = false;
+    _tagCtrl.clear();
+    _unitPairs.clear();
+    _releaseUnitFocusNodesAfterBuild();
+  }
+
+  ZxProduct? _findProduct() {
+    if (widget.productId == null || widget.productId!.isEmpty) return null;
+    final id = int.tryParse(widget.productId!);
+    if (id == null) return null;
+    for (final p in zxDemoProducts) {
+      if (p.spuId == id || p.skuId == id) return p;
+    }
+    return null;
+  }
+
+  /// 单位链：基础单位在前，其余单位保持接口/数据原始顺序（对齐 H5 loadDetail）。
+  List<ZxUnit> _normalizedUnits(ZxProduct? product) {
+    if (product == null || product.units.isEmpty) return <ZxUnit>[];
+    final baseName =
+        product.baseUnit.isNotEmpty ? product.baseUnit : product.mainUnit;
+    final mainName =
+        product.mainUnit.isNotEmpty ? product.mainUnit : product.baseUnit;
+    final list = product.units.map((u) {
+      final copy = u.copy();
+      copy.isBase = copy.name == baseName;
+      copy.isMain = copy.name == mainName;
+      return copy;
+    }).toList();
+    final base = list.where((u) => u.isBase).toList();
+    final others = list.where((u) => !u.isBase).toList();
+    return [...base, ...others];
+  }
+
+  static String _signature(dynamic v) {
+    if (v == null) return '';
+    if (v is List<ZxUnit>) {
+      return v
+          .map((u) =>
+              '${u.name}:${u.baseFactor}:${u.barcode}:${u.isBase}:${u.isMain}')
+          .join('|');
+    }
+    if (v is List) return v.map((e) => e.toString()).join('|');
+    if (v is num) return v.toString();
+    return v.toString();
+  }
+
+  Map<String, String> _snapshotOf(Map<String, dynamic> values) {
+    final out = <String, String>{};
+    for (final key in _trackedKeys) {
+      out[key] = _signature(values[key]);
+    }
+    return out;
+  }
+
+  int get _changedCount {
+    var count = 0;
+    for (final key in _trackedKeys) {
+      if (_signature(_model.value(key)) != (_baseline[key] ?? '')) count++;
+    }
+    return count;
+  }
+
+  void _onModelChanged() {
+    if (!mounted) return;
+    final changed = _changedCount;
+    setState(() => _dirty = _editable && changed > 0);
+  }
+
+  String _str(String key) => (_model.value(key) ?? '').toString();
+
+  void _setValue(String key, dynamic value) {
+    _model.setValue(key, value);
+  }
+
+  void _toast(String message, {bool success = false}) {
+    if (!mounted) return;
+    showZxToast(context, message, success: success);
+  }
+
+  // ───────────────────────── 页头 / 底栏 ─────────────────────────
+
+  String get _statusText {
+    if (!_editable) return '已保存';
+    return _dirty ? '未保存' : '编辑中';
+  }
+
+  Color get _statusBg {
+    if (!_editable) return const Color(0xFFECFDF5);
+    return _dirty ? const Color(0xFFFFF7ED) : const Color(0xFFFFFBEB);
+  }
+
+  Color get _statusFg {
+    if (!_editable) return const Color(0xFF059669);
+    return _dirty ? const Color(0xFFEA580C) : const Color(0xFFD97706);
+  }
+
+  void _handleBack() {
+    if (_dirty) _toast('已放弃改动');
+    if (widget.onBack != null) {
+      widget.onBack!();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Map<String, dynamic> _captureForRestore() {
+    final out = <String, dynamic>{};
+    _model.values.forEach((key, value) {
+      if (value is List<ZxUnit>) {
+        out[key] = value.map((u) => u.copy()).toList();
+      } else if (value is List) {
+        out[key] = List<dynamic>.from(value);
+      } else {
+        out[key] = value;
+      }
+    });
+    return out;
+  }
+
+  void _enterEdit() {
+    _editSnapshot = _captureForRestore();
+    final units = _units();
+    _editPairOrder = [
+      for (var i = 0; i < units.length; i++)
+        i == 0 ? null : List<String>.from(_pairFor(units, i)),
+    ];
+    setState(() => _editable = true);
+    _toast('已进入编辑模式');
+  }
+
+  /// 输入内容后点空白处：提交当前输入（自定义下拉 / 标签 / 图片链接）并收起键盘。
+  void _commitPendingInputs() {
+    if (_tagCtrl.text.trim().isNotEmpty) _addTag();
+    if (_imageLinkOpen && _imageLinkCtrl.text.trim().isNotEmpty) {
+      _applyImageLink();
+    }
+  }
+
+  void _handleBlankTap() {
+    final drop = _dropOpen;
+    if (drop != null) {
+      if (_customCtrl.text.trim().isNotEmpty) {
+        _pickCustom(drop, _customCtrl.text);
+      } else {
+        setState(() {
+          _dropOpen = null;
+          _customCtrl.clear();
+        });
+      }
+    }
+    _commitPendingInputs();
+    FocusScope.of(context).unfocus();
+  }
+
+  void _cancelEdit() {
+    final snap = _editSnapshot;
+    if (snap != null) {
+      snap.forEach((key, value) {
+        if (value is List<ZxUnit>) {
+          _model.setValue(key, value.map((u) => u.copy()).toList());
+        } else if (value is List) {
+          _model.setValue(key, List<dynamic>.from(value));
+        } else {
+          _model.setValue(key, value);
+        }
+      });
+    }
+    final pairOrder = _editPairOrder;
+    final restoredUnits = _units();
+    _unitPairs.clear();
+    if (pairOrder != null) {
+      for (var i = 1; i < restoredUnits.length && i < pairOrder.length; i++) {
+        final pair = pairOrder[i];
+        if (pair != null)
+          _unitPairs[restoredUnits[i]] = List<String>.from(pair);
+      }
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _editable = false;
+      _dirty = false;
+      _editSnapshot = null;
+      _editPairOrder = null;
+      _dropOpen = null;
+      _imagePanelOpen = false;
+      _imageLinkOpen = false;
+      _customCtrl.clear();
+      _tagCtrl.clear();
+      _releaseUnitFocusNodesAfterBuild();
+    });
+    _toast('已还原改动');
+  }
+
+  String? _unitError() {
+    final seen = <String>{};
+    for (final u in _units()) {
+      final name = u.name.trim();
+      if (name.isEmpty) return '请输入单位名称';
+      if (!seen.add(name)) return '单位「$name」已存在';
+      if (u.baseFactor <= 0) return '换算比例必须大于 0';
+    }
+    return null;
+  }
+
+  void _save() {
+    _syncUnitsFromPairs();
+    final units = _units();
+    for (final u in units) {
+      u.name = u.name.trim();
+    }
+    if (units.isNotEmpty) _updateUnits(units);
+    if (_unitError() != null) {
+      _guide('unitName');
+      return;
+    }
+    final result = _model.validate();
+    if (!result.valid) {
+      final target =
+          result.errors.keys.isEmpty ? 'spuName' : result.errors.keys.first;
+      _guide(target == 'retailPrice' ? 'retailPrice' : 'spuName');
+      return;
+    }
+    _persistToDemoProduct();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _editable = false;
+      _dirty = false;
+      _editSnapshot = null;
+      _editPairOrder = null;
+      _dropOpen = null;
+      _imagePanelOpen = false;
+      _imageLinkOpen = false;
+      _releaseNewUnitFocusNodesAfterBuild();
+      _baseline = {
+        for (final key in _trackedKeys) key: _signature(_model.value(key)),
+      };
+    });
+    _toast('已保存', success: true);
+  }
+
+  /// 原生端暂未接后台：保存时把商品主数据写回内存商品库，供商品列表/开单页读取。
+  void _persistToDemoProduct() {
+    final productId = widget.productId;
+    if (productId == null || productId.isEmpty) return;
+    final idx = zxDemoProducts.indexWhere(
+      (p) => p.spuId.toString() == productId || p.skuId.toString() == productId,
+    );
+    if (idx < 0) return;
+    final old = zxDemoProducts[idx];
+    final name = _str('spuName').trim();
+    final units = _units().map((u) => u.copy()).toList();
+    if (units.isEmpty) {
+      final baseName =
+          _str('mainUnit').trim().isEmpty ? '瓶' : _str('mainUnit').trim();
+      units.add(
+        ZxUnit(name: baseName, baseFactor: 1, isBase: true, isMain: true),
+      );
+    }
+    final baseName =
+        units.firstWhere((u) => u.isBase, orElse: () => units.first).name;
+    var mainUnit = _str('mainUnit').trim();
+    if (mainUnit.isEmpty ||
+        (units.length > 1 && !units.any((u) => u.name == mainUnit))) {
+      mainUnit = baseName;
+      _setValue('mainUnit', mainUnit);
+    }
+    for (final u in units) {
+      u.isBase = u.name == baseName;
+      u.isMain = u.name == mainUnit;
+    }
+    var mainFactor = 1.0;
+    for (final u in units) {
+      if (u.name == mainUnit && u.baseFactor > 0) {
+        mainFactor = u.baseFactor;
+        break;
+      }
+    }
+    final baseRetail = zxToNumber(_model.value('retailPrice'));
+    final baseWholesale = zxToNumber(_model.value('wholesalePrice'));
+    zxDemoProducts[idx] = ZxProduct(
+      skuId: old.skuId,
+      spuId: old.spuId,
+      skuName: name.isEmpty ? old.skuName : name,
+      spuName: name.isEmpty ? old.spuName : name,
+      spec: _str('specs').trim(),
+      barcode: _str('barcode').trim(),
+      mainUnit: mainUnit,
+      baseUnit: baseName,
+      units: units,
+      // ZxProduct 价格字段按主单位存储，供商品列表与开单结算直接使用。
+      retailPrice: baseRetail * mainFactor,
+      wholesalePrice: baseWholesale * mainFactor,
+      availableQty: zxToNumber(_model.value('availableQty')),
+      traceEnabled: _model.value('traceEnabled') == true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return Scaffold(
+      backgroundColor: ZxColors.background,
+      body: Column(
+        children: [
+          _buildHeader(),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _editable ? _handleBlankTap : () => _guide('edit'),
+                    child: AnimatedBuilder(
+                      animation: _enterAnim,
+                      builder: (_, child) {
+                        final v = _enterAnim.value;
+                        return Opacity(
+                          opacity: v,
+                          child: Transform.translate(
+                            offset: Offset(0, 12 * (1 - v)),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 110),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildBasicCard(),
+                            _buildUnitsCard(),
+                            _buildPricesCard(),
+                            _buildStockCard(),
+                            _buildChannelsCard(),
+                            _buildExtendedCard(),
+                            _buildTagsCard(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + bottom),
+                    child: _buildBottomBar(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      color: ZxColors.surface,
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: const BoxDecoration(
+            color: ZxColors.surface,
+            boxShadow: [
+              BoxShadow(
+                  color: Color(0x0A000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 1)),
+            ],
+          ),
+          child: Row(
+            children: [
+              _Pressable(
+                pressedScale: 0.94,
+                onTap: _handleBack,
+                child: const SizedBox(
+                  width: 36,
+                  height: 44,
+                  child: Icon(Icons.arrow_back_ios_new,
+                      size: 18, color: ZxColors.gray700),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Expanded(
+                child: Text(
+                  '商品信息',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: ZxColors.textPrimary,
+                  ),
+                ),
+              ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _statusBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                          shape: BoxShape.circle, color: _statusFg),
+                    ),
+                    const SizedBox(width: 5),
+                    AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _statusFg,
+                      ),
+                      child: Text(_statusText),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomBar() {
+    final qty = zxToNumber(_model.value('availableQty'));
+    final stockAmt = _stockAmountText();
+    final editable = _editable;
+    final canSave = !editable || _dirty;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: ZxColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x17000000), blurRadius: 16, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text.rich(
+                  _dirty
+                      ? TextSpan(children: [
+                          const TextSpan(text: '有 '),
+                          TextSpan(
+                            text: '$_changedCount',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w800,
+                              color: ZxColors.primary,
+                            ),
+                          ),
+                          const TextSpan(text: ' 项改动未保存'),
+                        ])
+                      : const TextSpan(text: '内容未变更'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: ZxColors.gray500,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  stockAmt,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    fontFamily: 'monospace',
+                    letterSpacing: -0.3,
+                    color: qty > 0 ? ZxColors.primary : ZxColors.gray300,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          if (editable) ...[
+            ZxPressable(
+              pressedScale: 0.96,
+              onTap: _cancelEdit,
+              child: Container(
+                height: 42,
+                constraints: const BoxConstraints(minWidth: 75),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: ZxColors.gray50,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: ZxColors.border),
+                ),
+                child: const Text(
+                  '取消',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.3,
+                    color: ZxColors.gray500,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          _guideWrap(
+            'edit',
+            ZxPressable(
+              pressedScale: 0.96,
+              enabled: canSave,
+              onTap: editable ? (canSave ? _save : null) : _enterEdit,
+              child: Container(
+                height: 42,
+                constraints: const BoxConstraints(minWidth: 75),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: canSave ? ZxColors.primary : ZxColors.gray300,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: canSave
+                      ? const [
+                          BoxShadow(
+                            color: ZxColors.primary250,
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Text(
+                  editable ? '保存' : '修改',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.3,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            radius: BorderRadius.circular(16),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── 通用卡片 / 行 ─────────────────────────
+
+  Widget _group({
+    required String title,
+    Widget? badge,
+    required List<Widget> children,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: ZxColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x0D000000), blurRadius: 4, offset: Offset(0, 1)),
+          BoxShadow(
+              color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: ZxColors.gray500,
+                  ),
+                ),
+                if (badge != null) ...[
+                  const Spacer(),
+                  badge,
+                ],
+              ],
+            ),
+          ),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _flatRow({
+    required String label,
+    required Widget child,
+    bool last = false,
+    double labelWidth = 82,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(
+                bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: labelWidth,
+            child: Text(label, style: _labelStyle),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+
+  Widget _flatInput(
+    String key, {
+    String? placeholder,
+    bool mono = false,
+    TextAlign align = TextAlign.right,
+    ValueChanged<String>? onChanged,
+    FocusNode? focusNode,
+  }) {
+    final enabled = _editable;
+    final raw = _model.value(key) ?? '';
+    return ZxBoundTextField(
+      value: raw,
+      enabled: enabled,
+      focusNode: focusNode,
+      textAlign: align,
+      keyboardType: key == 'warningThreshold'
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : null,
+      style: TextStyle(
+        fontSize: 15,
+        fontWeight: mono ? FontWeight.w600 : FontWeight.w500,
+        fontFamily: mono ? 'monospace' : null,
+        color: enabled ? ZxColors.textPrimary : ZxColors.gray600,
+      ),
+      onChanged: onChanged ??
+          (v) {
+            if (key == 'warningThreshold') {
+              final parsed = num.tryParse(v.trim());
+              _setValue(key, parsed ?? 0);
+            } else {
+              _setValue(key, v);
+            }
+          },
+      decoration: InputDecoration(
+        isDense: true,
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+        hintText: placeholder ?? '',
+        hintStyle: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w400,
+          color: ZxColors.gray300,
+        ),
+      ),
+    );
+  }
+
+  Widget _selectRow(
+    String dropKey,
+    String label,
+    String value, {
+    bool compact = false,
+  }) {
+    final active = _dropOpen == dropKey;
+    final labelWidget = Text(label, style: _labelStyle);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: !_editable ? null : () => _toggleDrop(dropKey),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        padding: compact
+            ? const EdgeInsets.symmetric(vertical: 6)
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: active ? ZxColors.gray50 : Colors.transparent,
+          border: compact
+              ? null
+              : const Border(
+                  bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+        ),
+        child: Row(
+          children: [
+            if (compact)
+              labelWidget
+            else
+              SizedBox(width: 82, child: labelWidget),
+            SizedBox(width: compact ? 6 : 10),
+            Expanded(
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: value.isEmpty ? FontWeight.w400 : FontWeight.w500,
+                  color: value.isEmpty
+                      ? ZxColors.gray300
+                      : (active && _editable
+                          ? ZxColors.primary
+                          : ZxColors.textPrimary),
+                ),
+                child: Text(
+                  value.isEmpty ? '请选择' : value,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            if (_editable) ...[
+              const SizedBox(width: 6),
+              ZxChevron(
+                  open: active,
+                  color: active ? ZxColors.primary : ZxColors.gray300),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toggleDrop(String dropKey) {
+    setState(() {
+      _dropOpen = _dropOpen == dropKey ? null : dropKey;
+      _customCtrl.clear();
+    });
+  }
+
+  String _dropValue(String dropKey) {
+    switch (dropKey) {
+      case 'brand':
+        return _str('brandName');
+      case 'spec':
+        return _str('specs');
+      case 'unit':
+        return _str('mainUnit');
+      case 'origin':
+        return _str('origin');
+      case 'category':
+        return _str('categoryName');
+    }
+    return '';
+  }
+
+  /// 主单位候选：关联商品全部基础单位 + 辅单位；仅单单位/无单位时补充单位库并可自定义。
+  List<String> _mainUnitChoices() {
+    final units = _units();
+    final names = <String>[];
+    for (final u in units) {
+      final n = u.name.trim();
+      if (n.isNotEmpty && !names.contains(n)) names.add(n);
+    }
+    if (units.length <= 1) {
+      for (final n in _unitOptions) {
+        if (!names.contains(n)) names.add(n);
+      }
+    }
+    return names;
+  }
+
+  void _pickOption(String dropKey, String value) {
+    if (dropKey == 'unit') {
+      final units = _units();
+      if (units.length > 1 && !units.any((u) => u.name == value)) {
+        return;
+      }
+      if (units.length == 1 && units.first.name != value) {
+        final updated = _units();
+        updated.first.name = value;
+        updated.first.isBase = true;
+        updated.first.isMain = true;
+        _updateUnits(updated);
+      }
+    }
+    final key = switch (dropKey) {
+      'brand' => 'brandName',
+      'spec' => 'specs',
+      'unit' => 'mainUnit',
+      'origin' => 'origin',
+      'category' => 'categoryName',
+      _ => dropKey,
+    };
+    _setValue(key, value);
+    setState(() {
+      _dropOpen = null;
+      _customCtrl.clear();
+    });
+  }
+
+  Widget _dropPanel(
+    String dropKey,
+    String label,
+    List<String> options, {
+    bool allowCustom = true,
+  }) {
+    final current = _dropValue(dropKey);
+    return _ExpandFade(
+      child: Container(
+        decoration: const BoxDecoration(
+          color: ZxColors.surface,
+          border: Border(top: BorderSide(color: ZxColors.gray100, width: 1)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (options.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 236),
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final opt in options)
+                        _Pressable(
+                          pressedColor: ZxColors.gray100,
+                          onTap: () => _pickOption(dropKey, opt),
+                          child: Container(
+                            key: ValueKey('zx-drop-$dropKey-$opt'),
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                    color: ZxColors.gray50, width: 1),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    opt,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: opt == current
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                      color: opt == current
+                                          ? ZxColors.primary
+                                          : ZxColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (opt == current)
+                                  const Icon(Icons.check,
+                                      size: 16, color: ZxColors.primary),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                child: Text(
+                  '暂无库数据，可直接输入自定义$label',
+                  style: const TextStyle(fontSize: 13, color: ZxColors.gray400),
+                ),
+              ),
+            if (allowCustom)
+              Container(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                color: ZxColors.gray50,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: TextField(
+                          controller: _customCtrl,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (v) => _pickCustom(dropKey, v),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: ZxColors.textPrimary,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: true,
+                            fillColor: ZxColors.surface,
+                            hintText: '自定义$label',
+                            hintStyle: const TextStyle(
+                                fontSize: 15, color: ZxColors.gray300),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(
+                                  color: ZxColors.primary, width: 1.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _Pressable(
+                      pressedOpacity: 0.85,
+                      onTap: () => _pickCustom(dropKey, _customCtrl.text),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 15, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: ZxColors.primary,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          '确定',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _pickCustom(String dropKey, String raw) {
+    final v = raw.trim();
+    if (v.isEmpty) return;
+    if (dropKey == 'unit' && _units().length > 1) return;
+    _pickOption(dropKey, v);
+  }
+
+  // ───────────────────────── 基本信息卡 ─────────────────────────
+
+  Widget _buildBasicCard() {
+    final brand = _str('brandName');
+    final category = _str('categoryName');
+    final specs = _str('specs');
+    final mainUnit = _str('mainUnit');
+    final origin = _str('origin');
+    return _group(
+      title: '基本信息',
+      children: [
+        _guideWrap(
+          'spuName',
+          Padding(
+            key: _spuNameGuideKey,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: Row(
+              children: [
+                const Text('商品名称', style: _labelStyle),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _flatInput('spuName', placeholder: '请输入商品名称'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          decoration: const BoxDecoration(
+            border:
+                Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildThumb(),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _selectRow('brand', '商品品牌', brand, compact: true),
+                    if (_dropOpen == 'brand' && _editable)
+                      _dropPanel('brand', '商品品牌', _brandOptions),
+                    _selectRow('category', '商品分类', category, compact: true),
+                    if (_dropOpen == 'category' && _editable)
+                      _dropPanel('category', '商品分类', _categoryOptions),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_editable && _imagePanelOpen)
+          _ExpandFade(child: _buildImageActions()),
+        if (_editable && _imageLinkOpen)
+          _ExpandFade(child: _buildImageLinkRow()),
+        _selectRow('spec', '规格/净含量', specs),
+        if (_dropOpen == 'spec' && _editable)
+          _dropPanel('spec', '规格/净含量', _specOptions),
+        _selectRow('unit', '主单位', mainUnit),
+        if (_dropOpen == 'unit' && _editable)
+          _dropPanel(
+            'unit',
+            '主单位',
+            _mainUnitChoices(),
+            allowCustom: _units().length <= 1,
+          ),
+        _buildBarcodeRow(),
+        _selectRow('origin', '产地', origin),
+        if (_dropOpen == 'origin' && _editable)
+          _dropPanel('origin', '产地', _originOptions),
+        _buildAlcoholRow(),
+        _buildStatusRow(),
+      ],
+    );
+  }
+
+  Widget _buildThumb() {
+    final name = _str('spuName');
+    final letter = name.isEmpty ? '商' : name.substring(0, 1);
+    final idx = name.isEmpty ? 0 : name.codeUnitAt(0) % _tints.length;
+    return _Pressable(
+      pressedScale: 0.96,
+      onTap: _editable
+          ? () => setState(() => _imagePanelOpen = !_imagePanelOpen)
+          : null,
+      child: Container(
+        width: 68,
+        height: 68,
+        decoration: BoxDecoration(
+          color: _tints[idx],
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 2)],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              letter,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: _tintFg[idx],
+              ),
+            ),
+            if (_editable)
+              const Positioned(
+                right: 3,
+                bottom: 2,
+                child: Icon(Icons.add, size: 14, color: ZxColors.gray300),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const List<Color> _tints = [
+    Color(0xFFEEF2FF),
+    Color(0xFFE0F2FE),
+    Color(0xFFECFDF5),
+    Color(0xFFFFF7ED),
+    Color(0xFFFDF2F8),
+    Color(0xFFF5F3FF),
+  ];
+  static const List<Color> _tintFg = [
+    Color(0xFF4F46E5),
+    Color(0xFF0369A1),
+    Color(0xFF059669),
+    Color(0xFFC2410C),
+    Color(0xFFBE185D),
+    Color(0xFF7C3AED),
+  ];
+
+  Widget _buildImageActions() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          _imageAction('拍照', () => _toast('拍照能力待接入设备相机')),
+          _imageAction('从相册选择', () => _toast('相册能力待接入设备相册')),
+          _imageAction('输入图片链接', () {
+            _imageLinkCtrl.text = _str('mainImage');
+            setState(() => _imageLinkOpen = true);
+          }),
+          if (_str('mainImage').isNotEmpty)
+            _imageAction(
+              '删除主图',
+              () {
+                _setValue('mainImage', '');
+                setState(() => _imagePanelOpen = false);
+              },
+              danger: true,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _imageAction(String label, VoidCallback onTap, {bool danger = false}) {
+    return _Pressable(
+      pressedScale: 0.94,
+      onTap: onTap,
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: danger ? const Color(0xFFFBF0F0) : ZxColors.background,
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            color: danger ? ZxColors.danger : ZxColors.gray600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImageLinkRow() {
+    return _guideWrap(
+      'imageLink',
+      KeyedSubtree(
+        key: _imageLinkGuideKey,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 34,
+                  child: TextField(
+                    controller: _imageLinkCtrl,
+                    focusNode: _imageLinkFocus,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _applyImageLink(),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: ZxColors.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: ZxColors.gray50,
+                      hintText: '请输入图片链接',
+                      hintStyle: const TextStyle(
+                          fontSize: 15, color: ZxColors.gray300),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide.none,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _Pressable(
+                pressedOpacity: 0.85,
+                onTap: _applyImageLink,
+                child: Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(17),
+                  ),
+                  child: const Text(
+                    '确定',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _Pressable(
+                pressedScale: 0.96,
+                onTap: () => setState(() => _imageLinkOpen = false),
+                child: Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ZxColors.background,
+                    borderRadius: BorderRadius.circular(17),
+                  ),
+                  child: const Text('取消',
+                      style: TextStyle(fontSize: 13, color: ZxColors.gray500)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _applyImageLink() {
+    final v = _imageLinkCtrl.text.trim();
+    if (v.isEmpty) {
+      _guide('imageLink');
+      return;
+    }
+    _setValue('mainImage', v);
+    setState(() {
+      _imageLinkOpen = false;
+      _imagePanelOpen = false;
+    });
+  }
+
+  Widget _buildBarcodeRow() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 82, child: Text('商品条码', style: _labelStyle)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _flatInput(
+                    'barcode',
+                    placeholder: '录入或扫描条码',
+                    mono: true,
+                    focusNode: _barcodeFocus,
+                  ),
+                ),
+                if (_editable)
+                  _Pressable(
+                    pressedScale: 0.92,
+                    pressedColor: ZxColors.primarySoft,
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: _focusBaseBarcode,
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: ZxScanIcon(size: 16),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _focusBaseBarcode() {
+    if (!_editable) return;
+    _barcodeFocus.requestFocus();
+  }
+
+  Widget _buildAlcoholRow() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 82, child: Text('酒精度', style: _labelStyle)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _flatInput(
+              'alcoholContent',
+              placeholder: '%vol，非酒类可不填',
+              mono: true,
+            ),
+          ),
+          const SizedBox(width: 4),
+          const Text('%vol',
+              style: TextStyle(fontSize: 13, color: ZxColors.gray400)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusRow() {
+    final status = _str('status');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(right: 4),
+            child: Text('状态',
+                style: TextStyle(fontSize: 13, color: ZxColors.gray400)),
+          ),
+          _chip('上架', status == 'ON_SALE',
+              _editable ? () => _setValue('status', 'ON_SALE') : null),
+          _chip('下架', status == 'OFF_SALE',
+              _editable ? () => _setValue('status', 'OFF_SALE') : null),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label, bool selected, VoidCallback? onTap) {
+    return ZxPressable(
+      pressedScale: 0.94,
+      enabled: onTap != null,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? ZxColors.primarySoft : ZxColors.gray50,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? ZxColors.primary250 : ZxColors.gray100,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? ZxColors.primary : ZxColors.gray500,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ───────────────────────── 单位信息卡 ─────────────────────────
+
+  List<ZxUnit> _units() {
+    final raw = _model.value('units');
+    return raw is List ? raw.whereType<ZxUnit>().toList() : <ZxUnit>[];
+  }
+
+  String _mainUnitName() {
+    final units = _units();
+    final main = _str('mainUnit');
+    if (main.isNotEmpty) return main;
+    if (units.isEmpty) return '瓶';
+    for (final u in units) {
+      if (u.isMain) return u.name;
+    }
+    return units.first.name;
+  }
+
+  static double _gcd(double a, double b) {
+    var x = a.abs();
+    var y = b.abs();
+    if (x == 0 || y == 0) return 1;
+    while (y > 1e-9) {
+      final t = x % y;
+      x = y;
+      y = t;
+    }
+    return x < 1e-9 ? 1 : x;
+  }
+
+  static String _fmtFactor(double v) => zxFormatAdaptive(v);
+
+  List<String> _pairFor(List<ZxUnit> units, int i) {
+    final cur = units[i];
+    return _unitPairs.putIfAbsent(cur, () {
+      final prev = units[i - 1];
+      final g = _gcd(cur.baseFactor, prev.baseFactor);
+      return [
+        _fmtFactor(cur.baseFactor / g),
+        _fmtFactor(prev.baseFactor / g),
+      ];
+    });
+  }
+
+  void _onUnitPairChanged(
+    List<ZxUnit> units,
+    int i,
+    int side,
+    String raw,
+  ) {
+    final pair = _pairFor(units, i);
+    pair[side] = raw;
+    final prev = units[i - 1];
+    final cur = units[i];
+    final a = double.tryParse(pair[0].trim());
+    final b = double.tryParse(pair[1].trim());
+    if (a == null || b == null || a <= 0 || b <= 0) {
+      setState(() {});
+      return;
+    }
+    // 行内等式 a 上一级 = b 本级 → 1 本级 = (a/b) 个上一级基准量
+    cur.baseFactor = prev.baseFactor * a / b;
+    _updateUnits(units);
+  }
+
+  void _syncUnitsFromPairs() {
+    final units = _units();
+    if (units.isEmpty) return;
+    for (var i = 1; i < units.length; i++) {
+      final pair = _unitPairs[units[i]];
+      if (pair == null) continue;
+      final a = double.tryParse(pair[0].trim());
+      final b = double.tryParse(pair[1].trim());
+      if (a == null || b == null || a <= 0 || b <= 0) {
+        _unitPairs.remove(units[i]);
+        continue;
+      }
+      units[i].baseFactor = units[i - 1].baseFactor * a / b;
+    }
+    _updateUnits(units);
+  }
+
+  String _unitChainText(List<ZxUnit> units) {
+    final parts = <String>[];
+    for (var i = 1; i < units.length; i++) {
+      final pair = _pairFor(units, i);
+      parts.add(
+        '${pair[0]} ${units[i - 1].name} = ${pair[1]} ${units[i].name}',
+      );
+    }
+    return parts.join('，');
+  }
+
+  Widget _buildUnitsCard() {
+    final units = _units();
+    final card = _group(
+      title: '单位信息',
+      children: [
+        if (units.length <= 1)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            color: ZxColors.gray50,
+            child: const Text(
+              '当前只有基础单位，无需换算。添加辅单位后可逐级设置换算。',
+              style:
+                  TextStyle(fontSize: 13, color: ZxColors.gray400, height: 1.7),
+            ),
+          )
+        else ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 5),
+            decoration: const BoxDecoration(
+              color: ZxColors.gray50,
+              border:
+                  Border(top: BorderSide(color: ZxColors.gray100, width: 1)),
+            ),
+            child: const Text(
+              '辅单位换算（逐级折算，主单位在前）',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: ZxColors.gray400,
+              ),
+            ),
+          ),
+          for (var i = 1; i < units.length; i++)
+            KeyedSubtree(key: ObjectKey(units[i]), child: _unitRow(units, i)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: const BoxDecoration(
+              color: ZxColors.gray50,
+              border:
+                  Border(top: BorderSide(color: ZxColors.gray100, width: 1)),
+            ),
+            child: Text(
+              _unitChainText(units),
+              style: const TextStyle(
+                fontSize: 15,
+                color: ZxColors.gray400,
+                height: 1.6,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ),
+        ],
+        if (_editable)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            child: _Pressable(
+              pressedColor: ZxColors.gray50,
+              borderRadius: BorderRadius.circular(12),
+              onTap: _addUnitRow,
+              child: CustomPaint(
+                foregroundPainter: const _DashedRRectPainter(
+                  radius: 12,
+                  color: ZxColors.border,
+                  strokeWidth: 1.5,
+                ),
+                child: Container(
+                  height: 42,
+                  alignment: Alignment.center,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, size: 16, color: ZxColors.gray600),
+                      SizedBox(width: 6),
+                      Text(
+                        '添加辅单位',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: ZxColors.gray600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    return _guideWrap(
+      'unitName',
+      KeyedSubtree(key: _unitGuideKey, child: card),
+      radius: BorderRadius.circular(16),
+    );
+  }
+
+  void _updateUnits(List<ZxUnit> units) {
+    _setValue('units', units);
+  }
+
+  Widget _unitRow(List<ZxUnit> units, int i) {
+    final prev = units[i - 1];
+    final cur = units[i];
+    final pair = _pairFor(units, i);
+    final isNew = _newUnitRefs.contains(cur);
+    final barcodeFocus = _unitBarcodeFocus.putIfAbsent(cur, FocusNode.new);
+    final row = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Row(
+        children: [
+          if (isNew)
+            _unitNameInput(cur)
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 26),
+              child: Text(
+                cur.name,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: ZxColors.textPrimary,
+                ),
+              ),
+            ),
+          const SizedBox(width: 6),
+          _factorInput(
+            value: pair[0],
+            onChanged: (raw) => _onUnitPairChanged(units, i, 0, raw),
+          ),
+          const SizedBox(width: 3),
+          _unitName(prev.name),
+          const SizedBox(width: 3),
+          const Text(
+            '=',
+            style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: ZxColors.gray500),
+          ),
+          const SizedBox(width: 3),
+          _factorInput(
+            value: pair[1],
+            onChanged: (raw) => _onUnitPairChanged(units, i, 1, raw),
+          ),
+          const SizedBox(width: 3),
+          _unitName(cur.name),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: ZxColors.gray50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  if (_editable)
+                    _Pressable(
+                      pressedScale: 0.92,
+                      pressedColor: ZxColors.primarySoft,
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _focusUnitBarcode(cur),
+                      child: const Padding(
+                        padding: EdgeInsets.only(left: 7, right: 2),
+                        child: ZxScanIcon(size: 14, color: ZxColors.gray400),
+                      ),
+                    ),
+                  Expanded(
+                    child: ZxBoundTextField(
+                      value: cur.barcode,
+                      enabled: _editable,
+                      focusNode: barcodeFocus,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontFamily: 'monospace',
+                        color:
+                            _editable ? ZxColors.textPrimary : ZxColors.gray400,
+                      ),
+                      onChanged: (v) {
+                        cur.barcode = v;
+                        _updateUnits(units);
+                      },
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        hintText: '条码',
+                        hintStyle: const TextStyle(
+                            fontSize: 13, color: ZxColors.gray300),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: _editable ? 2 : 9,
+                          vertical: 6,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_editable) ...[
+            const SizedBox(width: 3),
+            _Pressable(
+              pressedScale: 0.92,
+              pressedColor: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(999),
+              onTap: () => _removeUnitRow(i),
+              child: Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: ZxColors.gray100,
+                  shape: BoxShape.circle,
+                ),
+                child:
+                    const Icon(Icons.close, size: 13, color: ZxColors.gray500),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    return isNew ? _ExpandFade(child: row) : row;
+  }
+
+  Widget _unitNameInput(ZxUnit unit) {
+    final node = _newUnitNameFocus.putIfAbsent(unit, FocusNode.new);
+    return SizedBox(
+      width: 46,
+      height: 28,
+      child: ZxBoundTextField(
+        value: unit.name,
+        enabled: _editable,
+        focusNode: node,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: _editable ? ZxColors.textPrimary : ZxColors.gray400,
+        ),
+        onChanged: (v) {
+          unit.name = v;
+          _updateUnits(_units());
+        },
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: ZxColors.background,
+          hintText: '单位',
+          hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.border),
+          ),
+          disabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.primary, width: 1.2),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _addUnitRow() {
+    if (!_editable) return;
+    final units = _units();
+    if (units.isEmpty) {
+      units.add(
+        ZxUnit(
+          name: _mainUnitName(),
+          baseFactor: 1,
+          isBase: true,
+          isMain: true,
+        ),
+      );
+    }
+    final prev = units.last;
+    final unit = ZxUnit(
+      name: '',
+      baseFactor: prev.baseFactor > 0 ? prev.baseFactor : 1,
+      barcode: '',
+    );
+    _newUnitRefs.add(unit);
+    _newUnitNameFocus[unit] = FocusNode();
+    _unitPairs[unit] = ['1', '1'];
+    units.add(unit);
+    _updateUnits(units);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final node = _newUnitNameFocus[unit];
+      if (node != null && _newUnitRefs.contains(unit)) node.requestFocus();
+    });
+  }
+
+  void _removeUnitRow(int index) {
+    if (!_editable) return;
+    final units = _units();
+    if (units.length <= 1 || index <= 0 || index >= units.length) return;
+    final removed = units.removeAt(index);
+    _unitPairs.remove(removed);
+    for (var k = index; k < units.length; k++) {
+      _unitPairs.remove(units[k]);
+    }
+    _updateUnits(units);
+    if (_str('mainUnit') == removed.name && units.isNotEmpty) {
+      final fallback = units.firstWhere(
+        (u) => u.isBase,
+        orElse: () => units.first,
+      );
+      _setValue('mainUnit', fallback.name);
+    }
+    final nameNode = _newUnitNameFocus.remove(removed);
+    final codeNode = _unitBarcodeFocus.remove(removed);
+    _newUnitRefs.remove(removed);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      nameNode?.dispose();
+      codeNode?.dispose();
+    });
+  }
+
+  void _focusUnitBarcode(ZxUnit unit) {
+    if (!_editable) return;
+    _unitBarcodeFocus.putIfAbsent(unit, FocusNode.new).requestFocus();
+  }
+
+  Widget _factorInput({
+    required String value,
+    required ValueChanged<String> onChanged,
+  }) {
+    return SizedBox(
+      width: 40,
+      height: 28,
+      child: ZxBoundTextField(
+        value: value,
+        enabled: _editable,
+        textAlign: TextAlign.center,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          fontFamily: 'monospace',
+          color: _editable ? ZxColors.textPrimary : ZxColors.gray400,
+        ),
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: ZxColors.background,
+          hintText: '1',
+          hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.border),
+          ),
+          disabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: ZxColors.primary, width: 1.2),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _unitName(String name) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 32),
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
+      ),
+    );
+  }
+
+  // ───────────────────────── 价格信息卡 ─────────────────────────
+
+  static const List<List<String>> _priceRows = [
+    ['成本价', 'costPrice'],
+    ['批发价', 'wholesalePrice'],
+    ['零售价', 'retailPrice'],
+    ['门店价', 'storePrice'],
+    ['小程序价', 'miniappPrice'],
+  ];
+
+  String _marginText() {
+    final retail = zxToNumber(_model.value('retailPrice'));
+    final cost = zxToNumber(_model.value('costPrice'));
+    if (cost <= 0 || retail <= 0) return '—';
+    final profit = retail - cost;
+    final rate = (profit / retail * 100).toStringAsFixed(1);
+    return '¥${zxFormatMoney(profit)} · $rate%';
+  }
+
+  String _priceText(double shown) => zxFormatAdaptive(shown);
+
+  Widget _buildPricesCard() {
+    final units = _units();
+    final priceUnits = units.isNotEmpty
+        ? units
+        : [
+            ZxUnit(
+                name: _mainUnitName(),
+                baseFactor: 1,
+                isBase: true,
+                isMain: true),
+          ];
+    final baseFactor =
+        priceUnits.first.baseFactor <= 0 ? 1.0 : priceUnits.first.baseFactor;
+    return _group(
+      title: '价格信息',
+      children: [
+        LayoutBuilder(
+          builder: (_, constraints) {
+            final width = constraints.maxWidth;
+            final totalFlex = 1.2 + priceUnits.length;
+            final labelW = width * 1.2 / totalFlex;
+            final colW = width / totalFlex;
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: math.max(width, 1.2 * 75 + priceUnits.length * 75),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      decoration: const BoxDecoration(
+                        border: Border(
+                            top: BorderSide(color: ZxColors.gray100, width: 1)),
+                      ),
+                      child: Row(
+                        children: [
+                          _priceLabelCell('', width: labelW, header: true),
+                          for (var i = 0; i < priceUnits.length; i++)
+                            _priceHeaderCell(
+                              priceUnits[i],
+                              isBase: i == 0,
+                              width: colW,
+                            ),
+                        ],
+                      ),
+                    ),
+                    for (var r = 0; r < _priceRows.length; r++)
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            top: const BorderSide(
+                                color: ZxColors.gray100, width: 1),
+                            bottom: r == _priceRows.length - 1
+                                ? const BorderSide(
+                                    color: ZxColors.gray100, width: 1)
+                                : BorderSide.none,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            _priceLabelCell(_priceRows[r][0], width: labelW),
+                            for (var i = 0; i < priceUnits.length; i++)
+                              _priceCell(
+                                _priceRows[r][1],
+                                priceUnits[i].baseFactor / baseFactor,
+                                colW,
+                                firstColumn: i == 0,
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 9, 16, 8),
+          child: Text(
+            '主辅单位价格双向自动换算填充：修改任一单位价格，其余单位价格按换算率联动重算',
+            style:
+                TextStyle(fontSize: 15, color: ZxColors.gray400, height: 1.6),
+          ),
+        ),
+        _derivedRow(
+          '零售毛利 / 毛利率',
+          _marginText(),
+          blue: true,
+          muted: _marginText() == '—',
+          last: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _priceLabelCell(String text,
+      {required double width, bool header = false}) {
+    return Container(
+      width: width,
+      height: header ? 48 : 46,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.only(left: 16, right: 6),
+      decoration: const BoxDecoration(color: ZxColors.gray50),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: header ? FontWeight.w600 : FontWeight.w500,
+          color: ZxColors.gray500,
+        ),
+      ),
+    );
+  }
+
+  Widget _priceHeaderCell(ZxUnit unit,
+      {required bool isBase, required double width}) {
+    return Container(
+      width: width,
+      height: 48,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: ZxColors.gray50,
+        border: Border(left: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            isBase ? '基础单位' : '辅单位',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: isBase ? ZxColors.primary : ZxColors.gray500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            unit.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: ZxColors.gray400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _priceCell(
+    String key,
+    double ratio,
+    double width, {
+    bool firstColumn = false,
+  }) {
+    final baseValue = zxToNumber(_model.value(key));
+    final shown = baseValue * ratio;
+    final cell = Container(
+      width: width,
+      height: 46,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: _editable
+          ? SizedBox(
+              height: 28,
+              child: ZxBoundTextField(
+                value: _priceText(shown),
+                enabled: true,
+                textAlign: TextAlign.center,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'monospace',
+                  color: ZxColors.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: ZxColors.background,
+                  hintText: '0.00',
+                  hintStyle:
+                      const TextStyle(fontSize: 13, color: ZxColors.gray300),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    borderSide:
+                        const BorderSide(color: ZxColors.primary, width: 1.2),
+                  ),
+                ),
+                onChanged: (raw) {
+                  final parsed = double.tryParse(raw.trim());
+                  if (parsed == null) return;
+                  final nextBase = ratio <= 0 ? parsed : parsed / ratio;
+                  _setValue(key, nextBase);
+                },
+              ),
+            )
+          : Text(
+              _priceText(shown),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                fontFamily: 'monospace',
+                color: ZxColors.textPrimary,
+              ),
+            ),
+    );
+    if (key == 'retailPrice' && firstColumn) {
+      return _guideWrap(
+        'retailPrice',
+        KeyedSubtree(key: _retailGuideKey, child: cell),
+        radius: BorderRadius.zero,
+      );
+    }
+    return cell;
+  }
+
+  Widget _derivedRow(
+    String label,
+    String value, {
+    bool blue = false,
+    bool muted = false,
+    bool last = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      decoration: BoxDecoration(
+        color: ZxColors.gray50,
+        border: last
+            ? null
+            : const Border(
+                bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: ZxColors.gray400),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              fontFamily: 'monospace',
+              color: muted
+                  ? ZxColors.gray300
+                  : (blue ? ZxColors.primary : ZxColors.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── 库存信息卡 ─────────────────────────
+
+  String _stockAmountText() {
+    final qty = zxToNumber(_model.value('availableQty'));
+    final cost = zxToNumber(_model.value('costPrice'));
+    if (cost <= 0) return '¥—';
+    return '¥${zxFormatMoney(qty * cost)}';
+  }
+
+  String _stockBreakdown() {
+    final stock = zxToNumber(_model.value('availableQty'));
+    final units = _units();
+    if (units.isEmpty) return '${zxFormatQty(stock)}${_mainUnitName()}';
+    final mainName = _mainUnitName();
+    ZxUnit? main;
+    for (final u in units) {
+      if (u.name == mainName) {
+        main = u;
+        break;
+      }
+    }
+    main ??= units.firstWhere((u) => u.isMain, orElse: () => units.first);
+    final maxFactor = main.baseFactor <= 0 ? 1.0 : main.baseFactor;
+    final chain = units
+        .where((u) => u.baseFactor > 0 && u.baseFactor <= maxFactor + 1e-9)
+        .toList()
+      ..sort((a, b) => b.baseFactor.compareTo(a.baseFactor));
+    var remainder = stock;
+    final parts = <String>[];
+    for (final u in chain) {
+      final count = (remainder / u.baseFactor + 1e-9).floor();
+      if (count > 0) {
+        parts.add('${zxFormatQty(count)}${u.name}');
+        remainder -= count * u.baseFactor;
+      }
+    }
+    if (parts.isEmpty) return '0${main.name}';
+    return parts.join();
+  }
+
+  Widget _stockBadge() {
+    final qty = zxToNumber(_model.value('availableQty'));
+    final warning = zxToNumber(_model.value('warningThreshold'));
+    if (qty <= 0)
+      return _badge('已缺货', const Color(0xFFFEF2F2), const Color(0xFFDC2626));
+    if (warning > 0 && qty <= warning) {
+      return _badge('库存预警', const Color(0xFFFFFBEB), const Color(0xFFD97706));
+    }
+    return _badge('库存充足', const Color(0xFFECFDF5), const Color(0xFF059669));
+  }
+
+  Widget _badge(String text, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
+  }
+
+  Widget _buildStockCard() {
+    final unitName = _mainUnitName();
+    final warningRaw = _model.value('warningThreshold');
+    final warningText = warningRaw is num
+        ? zxFormatEditable(warningRaw)
+        : (warningRaw ?? '').toString();
+    final stockAmt = _stockAmountText();
+    return _group(
+      title: '库存信息',
+      badge: _stockBadge(),
+      children: [
+        _flatRow(
+          label: '当前库存',
+          child: Text(
+            _stockBreakdown(),
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              fontFamily: 'monospace',
+              color: ZxColors.textPrimary,
+            ),
+          ),
+        ),
+        _flatRow(
+          label: '预警阈值',
+          child: Row(
+            children: [
+              Expanded(
+                child: _editable
+                    ? _flatInput('warningThreshold', mono: true)
+                    : Text(
+                        warningText,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'monospace',
+                          color: ZxColors.textPrimary,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 4),
+              Text(unitName,
+                  style:
+                      const TextStyle(fontSize: 13, color: ZxColors.gray400)),
+            ],
+          ),
+        ),
+        _derivedRow(
+          '按成本价计算的库存金额',
+          stockAmt,
+          muted: stockAmt == '¥—',
+          last: true,
+        ),
+      ],
+    );
+  }
+
+  // ───────────────────────── 销售渠道 / 扩展信息 / 标签与标记 ─────────────────────────
+
+  Widget _buildChannelsCard() {
+    final raw = _model.value('saleChannels');
+    final selected =
+        raw is List ? raw.map((e) => e.toString()).toList() : <String>[];
+    return _group(
+      title: '销售渠道',
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final opt in _channels)
+                _chip(
+                  opt.$1,
+                  selected.contains(opt.$2),
+                  _editable
+                      ? () {
+                          final next = List<String>.from(selected);
+                          if (next.contains(opt.$2)) {
+                            next.remove(opt.$2);
+                          } else {
+                            next.add(opt.$2);
+                          }
+                          _setValue('saleChannels', next);
+                        }
+                      : null,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildExtendedCard() {
+    final onSale = _str('status') == 'ON_SALE';
+    return _group(
+      title: '扩展信息',
+      children: [
+        _switchRow(
+          '商品启用',
+          '停用后开单/采购选不到该商品，历史单据不受影响',
+          _model.value('enabled') == true,
+          (v) => _setValue('enabled', v),
+        ),
+        _switchRow(
+          '启用追溯码',
+          '开单时需扫码录入追溯信息',
+          _model.value('traceEnabled') == true,
+          (v) => _setValue('traceEnabled', v),
+        ),
+        _switchRow(
+          '保质期',
+          '开单时需录入生产日期与保质期',
+          _model.value('shelfLifeOn') == true,
+          (v) => _setValue('shelfLifeOn', v),
+        ),
+        _switchRow(
+          '批次',
+          '开单时需选择商品批次',
+          _model.value('batchOn') == true,
+          (v) => _setValue('batchOn', v),
+        ),
+        _switchRow(
+          '上架销售',
+          '关闭后开单时不再显示',
+          onSale,
+          (v) => _setValue('status', v ? 'ON_SALE' : 'OFF_SALE'),
+        ),
+        _derivedRow('创建时间', _str('createdAt')),
+        _derivedRow('更新时间', _str('updatedAt'), last: true),
+      ],
+    );
+  }
+
+  Widget _switchRow(
+    String label,
+    String hint,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(label, style: _labelStyle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              hint,
+              textAlign: TextAlign.right,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 13, color: ZxColors.gray400, height: 1.35),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _H5Switch(
+            value: value,
+            onChanged: _editable ? onChanged : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<String> _tags() {
+    final v = _model.value('marketingTags');
+    if (v is List) return v.map((e) => e.toString()).toList();
+    return const [];
+  }
+
+  void _addTag() {
+    if (!_editable) return;
+    final v = _tagCtrl.text.trim();
+    if (v.isEmpty) return;
+    final next = _tags();
+    if (!next.contains(v)) next.add(v);
+    _setValue('marketingTags', next);
+    _tagCtrl.clear();
+  }
+
+  Widget _buildTagsCard() {
+    final tags = _tags();
+    final showNew = _model.value('isNew') == true;
+    final showRec = _model.value('isRecommend') == true;
+    return _group(
+      title: '标签与标记',
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 5, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (tags.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < tags.length; i++)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _editable
+                              ? () {
+                                  final next = List<String>.from(tags)
+                                    ..removeAt(i);
+                                  _setValue('marketingTags', next);
+                                }
+                              : null,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: ZxColors.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  tags[i],
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: ZxColors.primary,
+                                  ),
+                                ),
+                                if (_editable)
+                                  const Padding(
+                                    padding: EdgeInsets.only(left: 4),
+                                    child: Icon(Icons.close,
+                                        size: 13, color: ZxColors.primary600),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              SizedBox(
+                height: 34,
+                child: TextField(
+                  controller: _tagCtrl,
+                  enabled: _editable,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _addTag(),
+                  style: const TextStyle(
+                      fontSize: 15, color: ZxColors.textPrimary),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: true,
+                    fillColor: ZxColors.gray50,
+                    hintText: '输入标签，回车添加',
+                    hintStyle:
+                        const TextStyle(fontSize: 15, color: ZxColors.gray300),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide.none,
+                    ),
+                    disabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide:
+                          const BorderSide(color: ZxColors.primary, width: 1.5),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Text('商品标记',
+                    style: TextStyle(fontSize: 13, color: ZxColors.gray400)),
+              ),
+              _chip('新品', showNew,
+                  _editable ? () => _setValue('isNew', !showNew) : null),
+              _chip('推荐', showRec,
+                  _editable ? () => _setValue('isRecommend', !showRec) : null),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// H5 风格按压反馈：底色 / 透明度 / 缩放，时长 120ms（ZxMotion.micro）。
+class _Pressable extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final Color? pressedColor;
+  final BorderRadius? borderRadius;
+  final double pressedScale;
+  final double pressedOpacity;
+
+  const _Pressable({
+    required this.child,
+    this.onTap,
+    this.pressedColor,
+    this.borderRadius,
+    this.pressedScale = 1.0,
+    this.pressedOpacity = 1.0,
+  });
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _down = false;
+
+  void _setDown(bool value) {
+    if (!mounted || _down == value) return;
+    setState(() => _down = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    var child = widget.child;
+    if (widget.pressedColor != null) {
+      child = AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: _down ? widget.pressedColor : Colors.transparent,
+          borderRadius: widget.borderRadius,
+        ),
+        child: child,
+      );
+    }
+    if (widget.pressedOpacity != 1.0) {
+      child = AnimatedOpacity(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        opacity: _down ? widget.pressedOpacity : 1.0,
+        child: child,
+      );
+    }
+    if (widget.pressedScale != 1.0) {
+      child = AnimatedScale(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        scale: _down ? widget.pressedScale : 1.0,
+        child: child,
+      );
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? widget.onTap : null,
+      onTapDown: enabled ? (_) => _setDown(true) : null,
+      onTapUp: enabled ? (_) => _setDown(false) : null,
+      onTapCancel: enabled ? () => _setDown(false) : null,
+      child: child,
+    );
+  }
+}
+
+/// 展开动效：H5 `zxFadeUp` / 下拉展开的轻量高度 + 透明度过渡（180ms easeOut）。
+class _ExpandFade extends StatefulWidget {
+  final Widget child;
+
+  const _ExpandFade({required this.child});
+
+  @override
+  State<_ExpandFade> createState() => _ExpandFadeState();
+}
+
+class _ExpandFadeState extends State<_ExpandFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _curve;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    );
+    _curve = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizeTransition(
+      sizeFactor: _curve,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(opacity: _curve, child: widget.child),
+    );
+  }
+}
+
+class _H5Switch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  const _H5Switch({required this.value, this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onChanged != null;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? () => onChanged!(!value) : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        width: 44,
+        height: 26,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: value ? const Color(0xFF16A34A) : ZxColors.gray200,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 22,
+            height: 22,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                    color: Color(0x2E000000),
+                    blurRadius: 3,
+                    offset: Offset(0, 1)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  final double radius;
+  final Color color;
+  final double strokeWidth;
+  static const double dashLength = 5;
+  static const double gapLength = 4;
+
+  const _DashedRRectPainter({
+    required this.radius,
+    required this.color,
+    this.strokeWidth = 1.5,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+          RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)));
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    for (final metric in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        final end = math.min(d + dashLength, metric.length);
+        canvas.drawPath(metric.extractPath(d, end), paint);
+        d += dashLength + gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRRectPainter oldDelegate) => false;
+}

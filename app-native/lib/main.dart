@@ -1,6 +1,6 @@
 /// ZXForm Engine — App 入口
 ///
-/// 导航链：启动页 → 登录页 → 销售开单 Demo
+/// 导航链：启动页 → 登录页 → 功能/表单入口页
 /// 启动页 logo 通过 Hero 飞到登录页（原生共享元素过渡）。
 /// 使用 Navigator 路由推送，保证 Hero 跨页动画生效。
 
@@ -10,7 +10,8 @@ import 'package:flutter/services.dart';
 import 'src/render/zx_theme.dart';
 import 'src/splash/splash_page.dart';
 import 'src/splash/login_page.dart';
-import 'src/demo/sales_order_page.dart';
+import 'src/pages/zx_main_shell.dart';
+import 'src/render/zx_form_primitives.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,13 @@ class ZxFormApp extends StatelessWidget {
       theme: ZxTheme.light,
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
+      builder: (context, child) => ZxPointerTracker(
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
       home: const SplashPage(
         onNavigate: _gotoLogin,
       ),
@@ -50,7 +58,8 @@ class ZxFormApp extends StatelessWidget {
     // 不做整页 FadeTransition（会遮掉共享元素），仅给新路由一个透明底板。
     _navigatorKey.currentState?.pushReplacement(
       PageRouteBuilder<void>(
-        settings: const RouteSettings(name: '/login', arguments: kMorphFlightRouteArg),
+        settings: const RouteSettings(
+            name: '/login', arguments: kMorphFlightRouteArg),
         pageBuilder: (_, __, ___) => LoginPage(onLoginSuccess: _gotoWorkbench),
         transitionDuration: const Duration(milliseconds: 860),
         // 整体转场：登录页整页淡入 + 缩放/上浮入场（对应 H5 .login-card-wrap
@@ -72,7 +81,7 @@ class ZxFormApp extends StatelessWidget {
 
   static void _gotoWorkbench() {
     _navigatorKey.currentState?.pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const SalesOrderPage()),
+      MaterialPageRoute<void>(builder: (_) => const ZxMainShell()),
     );
   }
 
@@ -86,7 +95,7 @@ class ZxFormApp extends StatelessWidget {
           builder: (_) => LoginPage(onLoginSuccess: _gotoWorkbench),
         );
       case '/workbench':
-        return MaterialPageRoute<void>(builder: (_) => const SalesOrderPage());
+        return MaterialPageRoute<void>(builder: (_) => const ZxMainShell());
       default:
         return null;
     }

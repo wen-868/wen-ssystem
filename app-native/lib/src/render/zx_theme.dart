@@ -16,8 +16,15 @@ class ZxColors {
 
   // ── 语义色（H5 $uni-color-success / warning / error）
   static const success = Color(0xFF3A9D5C);
+  static const successSoft = Color(0x1F3A9D5C); // rgba(58,157,92,.12)
   static const warning = Color(0xFFC8803A);
+  static const warningSoft = Color(0x1FC8803A); // rgba(200,128,58,.12)
   static const danger = Color(0xFFC45050);
+  static const dangerSoft = Color(0x1FC45050); // rgba(196,80,80,.12)
+  static const draftOrange = Color(0xFFEA580C); // H5 $zx-badge-draft-strong
+  static const green600 = Color(0xFF16A34A); // H5 $zx-green-600（开关开启态）
+  static const primary250 = Color(0x402563EB); // rgba(37,99,235,.25)（chip 选中描边）
+  static const primary600 = Color(0x992563EB); // rgba(37,99,235,.60)
 
   // ── 文字（H5 $uni-text-color 系列）
   static const textPrimary = Color(0xFF171717);
@@ -49,6 +56,9 @@ class ZxColors {
 
   // ── 卡片描边（H5 $zx-black-30 / $zx-card-border）
   static const cardBorder = Color(0x08000000); // rgba(0,0,0,.03)
+  static const black04 = Color(0x0A000000); // rgba(0,0,0,.04)
+  static const black06 = Color(0x0F000000); // rgba(0,0,0,.06)
+  static const black45 = Color(0x73000000); // rgba(0,0,0,.45) 弹层遮罩
 }
 
 class ZxSpacing {
