@@ -776,10 +776,10 @@ void main() {
   });
 
   group('冻结与边界', () {
-    test('五大主页面冻结文件 zx_main_shell.dart SHA256 不变', () async {
+    test('主壳接线后 zx_main_shell.dart 哈希为本卡基线（变更经卡面允许）', () async {
       final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
       final digest = sha256.convert(bytes).toString().toUpperCase();
-      expect(digest, 'FFFCAAAB21A9F8465C2567A9A4CF4D21B65D7CFA65E65355EB4FE3A892903440');
+      expect(digest, 'F80630CE4D0D2628D67926C29F000B65D9945799E2CB93DA99A56B84BCE77CCA');
     });
   });
 }

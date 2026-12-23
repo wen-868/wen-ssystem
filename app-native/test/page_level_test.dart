@@ -2,6 +2,8 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zxform_engine/src/api/zx_api_client.dart';
+import 'package:zxform_engine/src/api/zx_shell_api.dart';
 import 'package:zxform_engine/src/form/doc_config.dart';
 import 'package:zxform_engine/src/form/form_controller.dart';
 import 'package:zxform_engine/src/form/form_templates.dart';
@@ -12,6 +14,44 @@ import 'package:zxform_engine/src/render/zx_form_field.dart';
 import 'package:zxform_engine/src/render/zx_form_view.dart';
 import 'package:zxform_engine/src/render/zx_product_detail_page.dart';
 import 'package:zxform_engine/src/render/zx_order_detail_page.dart';
+import 'package:zxform_engine/src/foundation/memory_adapters.dart';
+
+import 'support/zx_test_support.dart';
+
+/// 主壳商品页已改接真实接口：为沿用既有视觉结构断言，注入脚本化 HTTP 边界响应
+///（展示真实数据路径；选择模式仍走既有开单页样本数据）。
+ZxShellApi _productsFixtureApi() {
+  final sender = ScriptedHttpSender((req) async {
+    if (req.uri.path == '/api/admin/products/categories') {
+      return envelopeResponse(200, data: <String, dynamic>{'list': <dynamic>[]});
+    }
+    if (req.uri.path == '/api/admin/products') {
+      return envelopeResponse(200, data: <String, dynamic>{
+        'records': <dynamic>[
+          <String, dynamic>{
+            'skuId': 20001,
+            'spuId': 20001,
+            'name': '飞天茅台 53度 2026年 原箱',
+            'specs': '500ml×6',
+            'retailPrice': '12.5',
+            'wholesalePrice': '11.5',
+            'availableQty': 120,
+          },
+        ],
+        'total': 1,
+        'page': 1,
+        'pageSize': 20,
+      });
+    }
+    return envelopeResponse(404, code: '404', msg: 'not found');
+  });
+  final client = ZxApiClient(
+    config: const ZxApiConfig(baseUrl: 'https://api.example.test'),
+    sessionStore: MemorySessionStorePort(initial: testSession()),
+    sender: sender,
+  );
+  return ZxShellApi(client: client);
+}
 
 void _setView(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
@@ -510,10 +550,11 @@ void main() {
       final paths = <String>[];
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: ZxProductsPage(onNavigate: paths.add),
+          body: ZxProductsPage(onNavigate: paths.add, api: _productsFixtureApi()),
         ),
       ));
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       expect(find.text('商品'), findsOneWidget);
       expect(find.text('搜索商品名/条码/品牌'), findsOneWidget);
       expect(find.text('建议核价'), findsOneWidget);

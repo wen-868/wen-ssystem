@@ -68,6 +68,17 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 - **真实 HTTP 同步传输**：`lib/src/api/http_sync_transport.dart` 替换 `ZxSyncBootstrap` 默认的 `LocalAckSyncTransport`。`SyncEndpointResolver` 默认无业务映射（本卡不接业务页面数据），未映射时抛可重试 `SYNC_ENDPOINT_UNMAPPED`，记录保持待处理并记录诊断日志，不伪造服务端成功；后续接线卡注入真实映射后，以 `X-Idempotency-Key` + 认证头 POST 到映射端点，只有服务端 `code == "0"` 才确认成功。
 - **真实后端联调说明**：本卡在本地回环 `HttpServer` 上验证了真实 HTTP 客户端链路（真实 socket、统一响应解析、401）；完整隔离后端登录/会话/401 链路在无可用隔离后端环境下如实记 `BLOCKED/UNVERIFIED`，详见中央回传卡与证据。
 
+## 二·补三、五主页面真实数据与退出入口接线
+
+- 新增 `lib/src/api/zx_shell_api.dart`：只经 `ZxApiClient`（真实 HTTP、当前会话、`ZX_API_BASE_URL`）访问后端：
+  - 经营：`GET /api/store/dashboard`、`GET /api/admin/dashboard/todos`、`GET /api/admin/dashboard/sales-trend-daily?days=7`；
+  - 商品：`GET /api/admin/products`（`page/pageSize/keyword/categoryId`，`records` → SKU 粒度 `ZxProduct`，缺 `skuId` 行跳过、重复 `skuId` 去重）、`GET /api/admin/products/by-barcode?barcode=`、`GET /api/admin/products/categories`；
+  - 我的：`GET /api/store/me` + `GET /api/store/info`（真实账号/门店/角色）。
+- `ZxMainShell` 五页接线：经营真实看板/待办/趋势（加载、空、错误、401/业务提示、超时、重试；不回退示例数字）；商品主壳模式真实列表/搜索/分页“加载更多”/分类/条码查询/详情入口传真实 `spuId`；我的真实账号/门店/角色与真实“退出登录”点击（调用 `ZxAuthService.logout()` → 清会话/租户运行态 → 回登录页；退出失败保留登录态并提示）。
+- 既有开单页“选择商品”模式（`selectionMode`）保持已验收行为与样本数据不变；业务表单页未改。
+- 修复既有 `Expanded` 嵌套断言：`ZxHomePage._smallMetric` 不再自行包 `Expanded`（由调用方包裹），390×844 完整 `ZxMainShell` 可渲染。
+- 测试新增 `test/zx_shell_api_test.dart`（12）与 `test/shell_data_wiring_test.dart`（15）；`page_level_test.dart` 常规商品页结构断言改用注入的脚本化 HTTP 数据；主壳哈希断言随卡面允许的变更更新为 `F80630CE…77CCA`。
+
 ## 三、目录结构
 
 ```
@@ -111,7 +122,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（157 个测试）
+flutter test             # All tests passed（184 个测试）
 flutter build apk --release
 ```
 
@@ -128,10 +139,11 @@ flutter build apk --release
 
 ## 六、边界（诚实标注）
 
-- 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复已接真实后端接口；业务数据与主数据仍为内置示例，未接真实后端 API（业务页面数据与同步端点映射留待后续接线卡）。
+- 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复与经营/商品/我的三页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
 - 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
 - 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
-- `zx_main_shell.dart` 属冻结文件（SHA256 `FFFCAAAB21A9F8465C2567A9A4CF4D21B65D7CFA65E65355EB4FE3A892903440`）；壳层“退出登录”按钮为静态展示，本轮退出清理在 `ZxAuthService.logout()` 服务层实现并自动化验证，壳层点击接线待解冻卡。
+- 本卡允许最小修改 `zx_main_shell.dart`（数据源/回调/退出点击与既有 `Expanded` 断言修复），只做数据绑定与状态占位，未重做布局/视觉；当前哈希 `F80630CE4D0D2628D67926C29F000B65D9945799E2CB93DA99A56B84BCE77CCA`。
+- 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。
 - 生产出包前仍需对齐正式签名、生产包名与版本号；当前 release 仍为 debug signing、`com.zhixiang.zxform_engine`、`1.0.0+1`。
