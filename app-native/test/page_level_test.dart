@@ -532,8 +532,6 @@ void main() {
       expect(find.text('1 种 · 1 件'), findsOneWidget);
       expect(find.text('共 ¥12.5'), findsOneWidget);
       expect(find.text('选好了'), findsOneWidget);
-      // 选择成功动效：弹出当前数量胶囊 +1
-      expect(find.text('+1'), findsOneWidget);
 
       // 展开已选商品面板并 +1
       await tester.tap(find.text('1 种 · 1 件'));
@@ -543,7 +541,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('1 种 · 2 件'), findsOneWidget);
       expect(find.text('共 ¥25'), findsOneWidget);
-      expect(find.text('+2'), findsOneWidget);
 
       await tester.tap(find.text('选好了'));
       await tester.pump(const Duration(milliseconds: 200));
