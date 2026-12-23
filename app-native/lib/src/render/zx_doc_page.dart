@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../form/doc_config.dart';
 import '../form/form_controller.dart';
 import '../form/form_templates.dart';
+import '../form/order_detail_data.dart';
 import '../pages/zx_main_shell.dart' show ZxProductsPage;
 import 'zx_form_field.dart';
 import 'zx_form_primitives.dart';
@@ -20,11 +21,15 @@ import 'zx_theme.dart';
 class ZxDocPage extends StatefulWidget {
   final String docKey;
   final VoidCallback? onBack;
+  final bool detailMode;
+  final String? billNo;
 
   const ZxDocPage({
     Key? key,
     required this.docKey,
     this.onBack,
+    this.detailMode = false,
+    this.billNo,
   }) : super(key: key);
 
   @override
@@ -123,22 +128,25 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant ZxDocPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.docKey != widget.docKey) _init();
+    if (oldWidget.docKey != widget.docKey ||
+        oldWidget.detailMode != widget.detailMode ||
+        oldWidget.billNo != widget.billNo) {
+      _init();
+    }
   }
 
   void _init() {
     if (_deliveryOverlay.isShowing) _deliveryOverlay.hide();
     _traceKeys.clear();
-    _cfg = resolveDocConfig(widget.docKey);
-    _saleStage = widget.docKey == 'sale_ticket' ? 1 : 0;
-    _flowBillNo = '';
+    _cfg = resolveDocConfig(widget.detailMode ? 'sale_order' : widget.docKey);
+    _saleStage = (!widget.detailMode && widget.docKey == 'sale_ticket') ? 1 : 0;
+    _flowBillNo = widget.detailMode ? (widget.billNo ?? '') : '';
     _model = ZxFormModel(
       definition: resolveFormDefinition(_cfg.formKey),
       tenantId: 'T001',
       localId: zxLocalDocs.newClientId(_cfg.formKey),
     );
     _localId = _model.localId;
-    _model.addListener(_onModelChanged);
     _saved = widget.docKey == 'sale_ticket';
     _orderStatus = 'pending';
     _sourceBill = '';
@@ -158,6 +166,35 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _batchNo = '';
     _invoiceStatus = 'pending';
     _prepayDeduct = '';
+    if (widget.detailMode) _applyDetailInit();
+    _model.addListener(_onModelChanged);
+  }
+
+  void _applyDetailInit() {
+    final detail = zxFindOrderDetail(widget.billNo ?? '');
+    if (detail == null) {
+      _saved = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _toast('订单不存在');
+      });
+      return;
+    }
+    _saved = true;
+    _orderStatus = detail.confirmed ? 'confirmed' : 'pending';
+    _sourceBill = detail.orderNo;
+    _deliveryMethod = detail.deliveryMethod;
+    _orderDate = detail.orderDate.isNotEmpty ? detail.orderDate : _today();
+    _deliveryDate = detail.deliveryDate;
+    _remark = detail.remark;
+    _taxIncluded = detail.taxIncluded;
+    _taxRate = zxFormatEditable(detail.taxRate);
+    _deposit = zxFormatEditable(detail.deposit);
+    _model.setValue('customerName', detail.customerName);
+    _model.setValue('storeName', detail.storeName);
+    for (final item in detail.items) {
+      _model.addRow('items', item.copy());
+    }
+    _model.recalculateAll(silent: true);
   }
 
   @override
@@ -329,6 +366,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   List<ZxDocAction> get _activeActions {
+    if (widget.detailMode) {
+      return [
+        ZxDocAction(label: _saved ? '修改' : '保存'),
+        const ZxDocAction(label: '完成开单', primary: true),
+        const ZxDocAction(label: '分享', share: true),
+      ];
+    }
     if (!_isSaleFlow) return _cfg.actions;
     switch (_saleStage) {
       case 0:
@@ -485,7 +529,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   void _onFlowStepTap(int index) {
-    if (!_isSaleFlow) return;
+    if (!_isSaleFlow || widget.detailMode) return;
     if (index == 0) {
       _setSaleStage(0);
       return;
@@ -535,7 +579,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                _cfg.title,
+                widget.detailMode ? '${_cfg.title}详情' : _cfg.title,
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w600,
@@ -1271,7 +1315,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 ),
               ),
             ),
-            if (showArrow) ...[
+            if (showArrow && !_saved) ...[
               const SizedBox(width: 4),
               AnimatedRotation(
                 turns: dropdownOpen ? 0.25 : 0,
@@ -1584,7 +1628,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             height: 84,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: ZxColors.background,
+              color: _saved ? Colors.transparent : ZxColors.background,
               borderRadius: BorderRadius.circular(8),
             ),
             child: ZxBoundTextField(
@@ -1636,11 +1680,16 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                       color: _taxIncluded ? ZxColors.primary : ZxColors.gray400,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  _DocSwitch(
-                    value: _taxIncluded,
-                    onChanged: (v) => setState(() => _taxIncluded = v),
-                  ),
+                  if (!_saved) ...[
+                    const SizedBox(width: 8),
+                    KeyedSubtree(
+                      key: const ValueKey('doc-tax-switch'),
+                      child: _DocSwitch(
+                        value: _taxIncluded,
+                        onChanged: (v) => setState(() => _taxIncluded = v),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1667,7 +1716,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                         fontWeight: FontWeight.w600,
                         color: ZxColors.textPrimary,
                       ),
-                      decoration: _smallInputDeco('0'),
+                      decoration: _smallInputDeco('0', locked: _saved),
                       onChanged: (v) => setState(() => _taxRate = v),
                     ),
                   ),
@@ -1897,7 +1946,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 fontWeight: FontWeight.w600,
                 color: ZxColors.textPrimary,
               ),
-              decoration: _smallInputDeco('0'),
+              decoration: _smallInputDeco('0', locked: _saved),
               onChanged: onChanged,
             ),
           ),
@@ -1935,12 +1984,12 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                         fontFamily: 'monospace',
                         color: ZxColors.gray700,
                       ),
-                      decoration: _smallInputDeco(hint),
+                      decoration: _smallInputDeco(hint, locked: _saved),
                       onChanged: onChanged,
                     ),
                   ),
                 ),
-                if (onScan != null) ...[
+                if (onScan != null && !_saved) ...[
                   const SizedBox(width: 6),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -1971,7 +2020,20 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     setState(() => _logisticsNo = code.trim());
   }
 
-  InputDecoration _smallInputDeco(String hint) {
+  InputDecoration _smallInputDeco(String hint, {bool locked = false}) {
+    if (locked) {
+      return InputDecoration(
+        isDense: true,
+        filled: false,
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+      );
+    }
     return InputDecoration(
       isDense: true,
       filled: true,
@@ -2112,10 +2174,36 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   bool get _isReturnDoc => _docKey == 'sale_return' || _docKey == 'pur_return';
 
+  void _submitOrderDetail() {
+    if (_model.rows('items').isEmpty) {
+      _flashInvalid('products');
+      return;
+    }
+    setState(() => _submitting = true);
+    Future<void>.delayed(const Duration(milliseconds: 240), () {
+      if (!mounted) return;
+      _saveDraft(status: 'synced');
+      setState(() => _submitting = false);
+      Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      });
+    });
+  }
+
   void _onSaleFlowAction(ZxDocAction action) {
     if (_submitting) return;
     if (action.share || action.label == '分享') {
       _openShareSheet();
+      return;
+    }
+    if (widget.detailMode) {
+      if (action.label == '修改') {
+        _toast('该单据暂不支持修改');
+      } else if (action.label == '完成开单') {
+        _submitOrderDetail();
+      }
       return;
     }
     switch (_saleStage) {
@@ -3299,12 +3387,16 @@ class _SaleItemRow extends StatelessWidget {
                               Container(
                                 width: 56,
                                 height: 29,
-                                decoration: BoxDecoration(
-                                  color: ZxColors.surface,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: ZxColors.border),
-                                ),
-                                clipBehavior: Clip.antiAlias,
+                                decoration: locked
+                                    ? null
+                                    : BoxDecoration(
+                                        color: ZxColors.surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border:
+                                            Border.all(color: ZxColors.border),
+                                      ),
+                                clipBehavior:
+                                    locked ? Clip.none : Clip.antiAlias,
                                 child: ZxBoundTextField(
                                   value: row.unitPrice,
                                   enabled: !locked,

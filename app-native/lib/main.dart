@@ -12,6 +12,7 @@ import 'src/splash/splash_page.dart';
 import 'src/splash/login_page.dart';
 import 'src/pages/zx_main_shell.dart';
 import 'src/render/zx_form_primitives.dart';
+import 'src/render/zx_order_detail_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -92,13 +93,27 @@ class ZxFormApp extends StatelessWidget {
       GlobalKey<NavigatorState>();
 
   static Route<dynamic>? _onGenerateRoute(RouteSettings settings) {
-    switch (settings.name) {
+    final rawName = settings.name ?? '';
+    final uri = Uri.tryParse(rawName);
+    switch (uri?.path ?? rawName) {
       case '/login':
         return MaterialPageRoute<void>(
           builder: (_) => LoginPage(onLoginSuccess: _gotoWorkbench),
         );
       case '/workbench':
         return MaterialPageRoute<void>(builder: (_) => const ZxMainShell());
+      case '/pages/orders/order-detail':
+        final query = uri?.queryParameters ?? const <String, String>{};
+        var orderNo = query['orderNo'] ?? query['billNo'] ?? '';
+        if (orderNo.isEmpty && settings.arguments is String) {
+          orderNo = settings.arguments as String;
+        } else if (orderNo.isEmpty && settings.arguments is Map) {
+          final args = settings.arguments as Map;
+          orderNo = (args['orderNo'] ?? args['billNo'] ?? '').toString();
+        }
+        return MaterialPageRoute<void>(
+          builder: (_) => ZxOrderDetailPage(orderNo: orderNo),
+        );
       default:
         return null;
     }

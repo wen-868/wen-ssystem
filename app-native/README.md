@@ -93,7 +93,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（56 个测试）
+flutter test             # All tests passed（60 个测试）
 flutter build apk --release
 ```
 
