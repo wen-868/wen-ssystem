@@ -49,6 +49,8 @@ abstract class KeyValueStorePort {
 class SessionContext {
   final String? accessToken;
   final String? refreshToken;
+  /// 写操作需要随请求携带的 CSRF 令牌（后端登录/会话校验下发）。
+  final String? csrfToken;
   final String? tenantId;
   final String? storeId;
   final String? userId;
@@ -56,6 +58,7 @@ class SessionContext {
   const SessionContext({
     this.accessToken,
     this.refreshToken,
+    this.csrfToken,
     this.tenantId,
     this.storeId,
     this.userId,
@@ -68,11 +71,13 @@ class SessionContext {
   SessionContext copyWith({
     String? accessToken,
     String? refreshToken,
+    String? csrfToken,
     String? tenantId,
     String? storeId,
     String? userId,
     bool clearAccessToken = false,
     bool clearRefreshToken = false,
+    bool clearCsrfToken = false,
     bool clearTenantId = false,
     bool clearStoreId = false,
     bool clearUserId = false,
@@ -81,6 +86,7 @@ class SessionContext {
       accessToken: clearAccessToken ? null : (accessToken ?? this.accessToken),
       refreshToken:
           clearRefreshToken ? null : (refreshToken ?? this.refreshToken),
+      csrfToken: clearCsrfToken ? null : (csrfToken ?? this.csrfToken),
       tenantId: clearTenantId ? null : (tenantId ?? this.tenantId),
       storeId: clearStoreId ? null : (storeId ?? this.storeId),
       userId: clearUserId ? null : (userId ?? this.userId),
@@ -96,12 +102,14 @@ class SessionContext {
       'hasAccessToken': (accessToken != null && accessToken!.isNotEmpty).toString(),
       'hasRefreshToken':
           (refreshToken != null && refreshToken!.isNotEmpty).toString(),
+      'hasCsrfToken': (csrfToken != null && csrfToken!.isNotEmpty).toString(),
     };
   }
 
   Map<String, dynamic> toJson() => {
         'accessToken': accessToken,
         'refreshToken': refreshToken,
+        'csrfToken': csrfToken,
         'tenantId': tenantId,
         'storeId': storeId,
         'userId': userId,
@@ -116,6 +124,7 @@ class SessionContext {
     return SessionContext(
       accessToken: pick('accessToken'),
       refreshToken: pick('refreshToken'),
+      csrfToken: pick('csrfToken'),
       tenantId: pick('tenantId'),
       storeId: pick('storeId'),
       userId: pick('userId'),

@@ -4,12 +4,15 @@
 /// 启动页 logo 通过 Hero 飞到登录页（原生共享元素过渡）。
 /// 使用 Navigator 路由推送，保证 Hero 跨页动画生效。
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'src/render/zx_theme.dart';
 import 'src/splash/splash_page.dart';
 import 'src/splash/login_page.dart';
+import 'src/splash/startup_router.dart';
 import 'src/pages/zx_main_shell.dart';
 import 'src/render/zx_form_primitives.dart';
 import 'src/render/zx_doc_page.dart';
@@ -19,8 +22,9 @@ import 'src/render/zx_order_detail_page.dart';
 import 'src/render/zx_orders_page.dart';
 import 'src/sync/sync_service.dart';
 import 'src/foundation/platform_ports.dart';
+import 'src/api/zx_auth_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 全屏（edge-to-edge）：页面内容延伸到状态栏/导航栏下方，系统栏透明
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -31,6 +35,13 @@ void main() {
     systemNavigationBarDividerColor: Colors.transparent,
     systemNavigationBarIconBrightness: Brightness.dark,
   ));
+  try {
+    // 解析 app-private 目录并装配持久会话/队列/诊断日志与真实 HTTP 传输。
+    await ZxSyncBootstrap.initialize();
+  } catch (_) {
+    // 私有目录不可得时降级到内存运行时；不回退到系统临时目录。
+    // 认证与同步请求仍受服务地址配置约束（未配置时失败关闭）。
+  }
   WidgetsBinding.instance.addObserver(_ZxLifecycleBridge());
   runApp(const ZxFormApp());
 }
@@ -71,14 +82,29 @@ class ZxFormApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         ),
       ),
-      home: const SplashPage(
-        onNavigate: _gotoLogin,
+      home: SplashPage(
+        onNavigate: _onSplashFinished,
       ),
       onGenerateRoute: _onGenerateRoute,
     );
   }
 
-  static void _gotoLogin() {
+  /// 启动页时间线结束：读取持久会话并调用 /admin/auth/me 校验。
+  /// 有效会话直接进入工作台；失效/401 清除会话回登录页；其他失败保留会话回登录页提示。
+  static Future<void> _onSplashFinished() async {
+    final auth = ZxSyncBootstrap.auth;
+    final outcome = await auth.restoreSession();
+    if (destinationForRestore(outcome) == ZxStartupDestination.workbench) {
+      _gotoWorkbench();
+      return;
+    }
+    final notice = outcome == ZxAuthRestoreOutcome.unavailable
+        ? '暂时无法校验登录状态，请稍后重试'
+        : null;
+    _gotoLogin(notice: notice);
+  }
+
+  static void _gotoLogin({String? notice}) {
     // 由 SplashPage 回调触发；通过全局 navigatorKey 推送登录页。
     // 原文件 morph：logo + 标题共享元素飞行 860ms（cubic-bezier(.65,0,.35,1)），
     // 背景不变、表单元素 stagger 淡入。这里让 Hero 主导飞行，
@@ -87,7 +113,10 @@ class ZxFormApp extends StatelessWidget {
       PageRouteBuilder<void>(
         settings: const RouteSettings(
             name: '/login', arguments: kMorphFlightRouteArg),
-        pageBuilder: (_, __, ___) => LoginPage(onLoginSuccess: _gotoWorkbench),
+        pageBuilder: (_, __, ___) => LoginPage(
+          onLoginSuccess: _gotoWorkbench,
+          initialNotice: notice,
+        ),
         transitionDuration: const Duration(milliseconds: 860),
         // 整体转场：登录页整页淡入 + 缩放/上浮入场（对应 H5 .login-card-wrap
         // opacity/scale(.92→1)/translateY(16→0) 280ms 入场），与 logo+标题飞行同步
@@ -107,14 +136,10 @@ class ZxFormApp extends StatelessWidget {
   }
 
   static void _gotoWorkbench() {
-    // 登录后刷新会话（占位上下文，不含敏感明文日志）；触发静默补传。
-    ZxSyncBootstrap.defaultSessionStore.save(const SessionContext(
-      accessToken: 'session-present',
-      tenantId: 'local-tenant',
-      storeId: 'default-store',
-      userId: 'local-user',
-    ));
+    // 会话已由 ZxAuthService 写入持久化存储（或启动恢复校验通过）；
+    // 这里只触发前台恢复事件并刷新待补传队列，不再写入任何占位会话。
     ZxSyncBootstrap.defaultLifecycle.emit(AppLifecycleSignal.resumed);
+    unawaited(ZxSyncBootstrap.instance.flush(reason: 'session_ready'));
     _navigatorKey.currentState?.pushReplacement(
       MaterialPageRoute<void>(builder: (_) => const ZxMainShell()),
     );
@@ -129,7 +154,7 @@ class ZxFormApp extends StatelessWidget {
     switch (uri?.path ?? rawName) {
       case '/login':
         return MaterialPageRoute<void>(
-          builder: (_) => LoginPage(onLoginSuccess: _gotoWorkbench),
+          builder: (_) => LoginPage(onLoginSuccess: () => _gotoWorkbench()),
         );
       case '/workbench':
         return MaterialPageRoute<void>(builder: (_) => const ZxMainShell());

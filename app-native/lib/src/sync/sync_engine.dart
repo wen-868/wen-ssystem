@@ -134,12 +134,15 @@ class SyncEngine {
       );
     }
 
+    final session = await _sessionStore.read();
+    final tenantId = (session.tenantId ?? '').isEmpty ? null : session.tenantId;
     final record = OutboxRecord(
       recordId: recordId,
       idempotencyKey: idempotencyKey,
       formKey: formKey,
       operation: operation,
       payload: payload,
+      tenantId: tenantId,
       status: OutboxRecordStatus.pending,
       attemptCount: 0,
       createdAt: now,
@@ -187,8 +190,13 @@ class SyncEngine {
         _log('info', 'sync.flush.skip.offline', {'reason': reason ?? ''});
         return;
       }
+      final session = await _sessionStore.read();
       final pending = await _outbox.pending();
       for (final record in pending) {
+        if (record.tenantId != null && record.tenantId != session.tenantId) {
+          // 历史租户的待处理记录不属于当前会话，不跨租户发送。
+          continue;
+        }
         final current = await _outbox.findByRecordId(record.recordId);
         if (current == null) continue;
         if (current.status == OutboxRecordStatus.succeeded ||
@@ -219,6 +227,13 @@ class SyncEngine {
 
   Future<SyncDispatchResult> _sendOne(OutboxRecord record) async {
     final session = await _sessionStore.read();
+    if (record.tenantId != null && record.tenantId != session.tenantId) {
+      return SyncDispatchResult(
+        kind: SyncDispatchKind.queued,
+        recordId: record.recordId,
+        idempotencyKey: record.idempotencyKey,
+      );
+    }
     final now = _clock.now();
     final sending = record.copyWith(
       status: OutboxRecordStatus.sending,
@@ -366,4 +381,3 @@ class SyncEngine {
     return Duration(seconds: seconds);
   }
 }
-

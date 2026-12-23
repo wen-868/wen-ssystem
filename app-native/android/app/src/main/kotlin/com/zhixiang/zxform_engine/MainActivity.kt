@@ -8,9 +8,23 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val phoneChannel = "com.zhixiang.zxform_engine/phone"
+    private val storageChannel = "com.zhixiang.zxform_engine/storage"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // 应用私有 filesDir（会话/队列/诊断日志的持久化根，不使用系统临时目录）。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, storageChannel)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getFilesDir") {
+                    try {
+                        result.success(applicationContext.filesDir.absolutePath)
+                    } catch (e: Exception) {
+                        result.error("STORAGE_DIR_FAILED", e.message, null)
+                    }
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, phoneChannel)
             .setMethodCallHandler { call, result ->
                 if (call.method != "dial") {

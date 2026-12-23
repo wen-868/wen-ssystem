@@ -4,11 +4,14 @@
 /// 按钮（加载/成功态）→ 切换入口 → 底部版权行。严格对齐原文件 DOM/CSS。
 /// Hero logo 承接启动页飞行；登录成功回调进入工作台。Dart 2.17 兼容。
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../api/zx_auth_service.dart';
+import '../sync/sync_service.dart';
 import 'splash_page.dart';
 import 'zx_auth_theme.dart';
 import 'zx_background.dart';
@@ -19,10 +22,21 @@ import 'zx_ink_text.dart';
 const String kMorphFlightRouteArg = 'morph-flight';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({Key? key, required this.onLoginSuccess}) : super(key: key);
+  const LoginPage({
+    Key? key,
+    required this.onLoginSuccess,
+    this.authService,
+    this.initialNotice,
+  }) : super(key: key);
 
   /// 登录成功回调，进入工作台
   final VoidCallback onLoginSuccess;
+
+  /// 可注入认证服务（测试用）；为空时使用 [ZxSyncBootstrap.auth]。
+  final ZxAuthService? authService;
+
+  /// 启动校验失败但保留会话时的提示。
+  final String? initialNotice;
 
   @override
   _LoginPageState createState() => _LoginPageState();
@@ -40,7 +54,7 @@ class _LoginPageState extends State<LoginPage>
   late AnimationController _shineCtrl;      // 品牌名墨水流动（原 titleInkFlow）
 
   final TextEditingController _accountCtrl = TextEditingController();
-  final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _pwdCtrl = TextEditingController();
   final TextEditingController _regAccountCtrl = TextEditingController();
   final TextEditingController _regPwdCtrl = TextEditingController();
   final TextEditingController _regPwd2Ctrl = TextEditingController();
@@ -53,10 +67,33 @@ class _LoginPageState extends State<LoginPage>
   bool _success = false;
 
   String? _accountErr;
-  String? _passwordErr;
+  String? _pwdErr;
   String? _regAccountErr;
   String? _regPwdErr;
   String? _regPwd2Err;
+
+  // 真实注册所需字段（与后端 /api/tenant/register 字段对齐）。
+  final TextEditingController _regCompanyCtrl = TextEditingController();
+  final TextEditingController _regContactCtrl = TextEditingController();
+  final TextEditingController _regMobileCtrl = TextEditingController();
+  final TextEditingController _regSmsCtrl = TextEditingController();
+  final TextEditingController _mfaCtrl = TextEditingController();
+
+  String? _regCompanyErr;
+  String? _regContactErr;
+  String? _regMobileErr;
+  String? _regSmsErr;
+  bool _regSmsEnabled = false;
+  bool _regConfigLoading = false;
+  bool _regConfigReady = false;
+  bool _sendingSms = false;
+  String? _submitError;
+
+  /// MFA 挑战令牌：非空时登录页进入动态码步骤。
+  String? _mfaToken;
+  String? _mfaErr;
+
+  ZxAuthService get _auth => widget.authService ?? ZxSyncBootstrap.auth;
 
   /// 当前路由转场进度动画（启动页→登录页；独立打开时为 null）
   Animation<double>? _routeAnim;
@@ -70,6 +107,7 @@ class _LoginPageState extends State<LoginPage>
   @override
   void initState() {
     super.initState();
+    _submitError = widget.initialNotice;
     // 登录页保持全屏（透明状态栏，内容铺满到状态栏下方）
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // 不立即 forward：等路由转场到揭示时点（640ms）才启动逐行入场
@@ -166,10 +204,15 @@ class _LoginPageState extends State<LoginPage>
     _logoBreathCtrl.dispose();
     _shineCtrl.dispose();
     _accountCtrl.dispose();
-    _passwordCtrl.dispose();
+    _pwdCtrl.dispose();
     _regAccountCtrl.dispose();
     _regPwdCtrl.dispose();
     _regPwd2Ctrl.dispose();
+    _regCompanyCtrl.dispose();
+    _regContactCtrl.dispose();
+    _regMobileCtrl.dispose();
+    _regSmsCtrl.dispose();
+    _mfaCtrl.dispose();
     super.dispose();
   }
 
@@ -240,6 +283,7 @@ class _LoginPageState extends State<LoginPage>
   /// 垂直节奏对齐 H5 移动端：
   /// 品牌区 mb 26 → 标题 mb 22 → 表单 gap 16 → 按钮（gap 16 + margin-top 8）→ footer mt 24
   Widget _buildLogin() {
+    final mfa = _mfaToken != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -250,10 +294,31 @@ class _LoginPageState extends State<LoginPage>
         _staged(2, _buildAccountField()),
         const SizedBox(height: 16),
         _staged(3, _buildPasswordField()),
-        const SizedBox(height: 24),
-        _staged(4, _buildLoginButton()),
-        const SizedBox(height: 24),
-        _staged(5, _buildSwitchRow()),
+        if (mfa) ...[
+          const SizedBox(height: 14),
+          _staged(4, _buildMfaTip()),
+          const SizedBox(height: 10),
+          _staged(4, _buildMfaField()),
+          const SizedBox(height: 6),
+          _errorLine(_mfaErr),
+          const SizedBox(height: 18),
+          _staged(5, _buildMfaVerifyButton()),
+          if (_submitError != null) ...[
+            const SizedBox(height: 8),
+            _staged(5, _buildFormError()),
+          ],
+          const SizedBox(height: 10),
+          _staged(6, _buildMfaBackRow()),
+        ] else ...[
+          const SizedBox(height: 24),
+          _staged(4, _buildLoginButton()),
+          if (_submitError != null) ...[
+            const SizedBox(height: 8),
+            _staged(4, _buildFormError()),
+          ],
+          const SizedBox(height: 24),
+          _staged(5, _buildSwitchRow()),
+        ],
       ],
     );
   }
@@ -269,13 +334,27 @@ class _LoginPageState extends State<LoginPage>
         const SizedBox(height: 6),
         _staged(1, _buildSubtitle('开通你的智享全链工作台')),
         const SizedBox(height: 20),
+        _staged(2, _buildRegCompanyField()),
+        const SizedBox(height: 13),
+        _staged(2, _buildRegContactField()),
+        const SizedBox(height: 13),
+        _staged(3, _buildRegMobileField()),
+        const SizedBox(height: 13),
         _staged(2, _buildRegAccountField()),
         const SizedBox(height: 13),
         _staged(3, _buildRegPwdField()),
         const SizedBox(height: 13),
         _staged(4, _buildRegPwd2Field()),
+        if (_regSmsEnabled) ...[
+          const SizedBox(height: 13),
+          _staged(5, _buildRegSmsField()),
+        ],
         const SizedBox(height: 26),
         _staged(5, _buildRegisterButton()),
+        if (_submitError != null) ...[
+          const SizedBox(height: 8),
+          _staged(5, _buildFormError()),
+        ],
         const SizedBox(height: 18),
         _staged(6, _buildSwitchRow()),
       ],
@@ -423,12 +502,12 @@ class _LoginPageState extends State<LoginPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildInput(
-          controller: _passwordCtrl,
+          controller: _pwdCtrl,
           hint: '请输入密码',
           icon: Icons.lock_outline,
           obscure: _obscure,
-          hasError: _passwordErr != null,
-          onChanged: (_) => setState(() => _passwordErr = null),
+          hasError: _pwdErr != null,
+          onChanged: (_) => setState(() => _pwdErr = null),
           suffix: _eyeButton(_obscure, () => setState(() => _obscure = !_obscure)),
         ),
         const SizedBox(height: 6),
@@ -437,7 +516,7 @@ class _LoginPageState extends State<LoginPage>
           height: 18,
           child: Row(
             children: [
-              Expanded(child: _errorLine(_passwordErr)),
+              Expanded(child: _errorLine(_pwdErr)),
               TextButton(
                 onPressed: () => _toast('找回密码功能待接入'),
                 style: TextButton.styleFrom(
@@ -454,19 +533,114 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
+  Widget _buildRegCompanyField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildInput(
+          controller: _regCompanyCtrl,
+          hint: '请输入商户名称',
+          icon: Icons.storefront_outlined,
+          hasError: _regCompanyErr != null,
+          onChanged: (_) => setState(() => _regCompanyErr = null),
+        ),
+        const SizedBox(height: 6),
+        _errorLine(_regCompanyErr),
+      ],
+    );
+  }
+
+  Widget _buildRegContactField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildInput(
+          controller: _regContactCtrl,
+          hint: '请输入联系人',
+          icon: Icons.badge_outlined,
+          hasError: _regContactErr != null,
+          onChanged: (_) => setState(() => _regContactErr = null),
+        ),
+        const SizedBox(height: 6),
+        _errorLine(_regContactErr),
+      ],
+    );
+  }
+
+  Widget _buildRegMobileField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildInput(
+          controller: _regMobileCtrl,
+          hint: '请输入手机号',
+          icon: Icons.phone_iphone,
+          keyboardType: TextInputType.phone,
+          hasError: _regMobileErr != null,
+          onChanged: (_) => setState(() => _regMobileErr = null),
+        ),
+        const SizedBox(height: 6),
+        _errorLine(_regMobileErr),
+      ],
+    );
+  }
+
   Widget _buildRegAccountField() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildInput(
           controller: _regAccountCtrl,
-          hint: '商户名 / 手机号',
-          icon: Icons.person_outline,
+          hint: '请设置管理员账号',
+          icon: Icons.manage_accounts_outlined,
           hasError: _regAccountErr != null,
           onChanged: (_) => setState(() => _regAccountErr = null),
         ),
         const SizedBox(height: 6),
         _errorLine(_regAccountErr),
+      ],
+    );
+  }
+
+  Widget _buildRegSmsField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildInput(
+                controller: _regSmsCtrl,
+                hint: '请输入验证码',
+                icon: Icons.sms_outlined,
+                keyboardType: TextInputType.number,
+                hasError: _regSmsErr != null,
+                onChanged: (_) => setState(() => _regSmsErr = null),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 44,
+              child: TextButton(
+                onPressed: _sendingSms ? null : _sendSmsCode,
+                style: TextButton.styleFrom(
+                  backgroundColor: AuthColors.inputFill,
+                  foregroundColor: AuthColors.brand600,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  _sendingSms ? '发送中' : '获取验证码',
+                  style: AuthText.switchLink.copyWith(fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _errorLine(_regSmsErr),
       ],
     );
   }
@@ -517,6 +691,7 @@ class _LoginPageState extends State<LoginPage>
     bool hasError = false,
     Widget? suffix,
     ValueChanged<String>? onChanged,
+    TextInputType? keyboardType,
   }) {
     // 原版 .input-field：高 44px、圆角 12、图标 left14/18px、文字左缘 44px
     final borderColor = hasError ? AuthColors.red400 : AuthColors.gray200;
@@ -526,6 +701,7 @@ class _LoginPageState extends State<LoginPage>
       child: TextField(
         controller: controller,
         obscureText: obscure,
+        keyboardType: keyboardType,
         onChanged: onChanged,
         style: AuthText.input,
         decoration: InputDecoration(
@@ -573,11 +749,63 @@ class _LoginPageState extends State<LoginPage>
 
   Widget _buildRegisterButton() {
     return _buildButton(
-      label: '注册并进入',
+      label: '提交注册申请',
       loading: _loading,
       success: _success,
       onPressed: _doRegister,
     );
+  }
+
+  Widget _buildMfaTip() {
+    return Text(
+      '该账号已开启双因素认证，请输入动态验证码',
+      style: AuthText.switchText,
+      textAlign: TextAlign.center,
+    );
+  }
+
+  Widget _buildMfaField() {
+    return _buildInput(
+      controller: _mfaCtrl,
+      hint: '请输入 6 位动态验证码',
+      icon: Icons.verified_user_outlined,
+      keyboardType: TextInputType.number,
+      hasError: _mfaErr != null,
+      onChanged: (_) => setState(() => _mfaErr = null),
+    );
+  }
+
+  Widget _buildMfaVerifyButton() {
+    return _buildButton(
+      label: '验证并进入',
+      loading: _loading,
+      success: _success,
+      onPressed: _doVerifyMfa,
+    );
+  }
+
+  Widget _buildMfaBackRow() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text('更换账号重新登录？', style: AuthText.switchText),
+        TextButton(
+          onPressed: _loading ? null : _backToPassword,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text('返回登录', style: AuthText.switchLink),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFormError() {
+    final msg = _submitError;
+    if (msg == null || msg.isEmpty) return const SizedBox.shrink();
+    return Text(msg, style: AuthText.error, textAlign: TextAlign.center);
   }
 
   Widget _buildButton({
@@ -660,13 +888,7 @@ class _LoginPageState extends State<LoginPage>
           style: AuthText.switchText,
         ),
         TextButton(
-          onPressed: () => setState(() {
-            _isRegister = !_isRegister;
-            _success = false;
-            _regAccountErr = null;
-            _regPwdErr = null;
-            _regPwd2Err = null;
-          }),
+          onPressed: _toggleMode,
           style: TextButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             minimumSize: Size.zero,
@@ -679,52 +901,221 @@ class _LoginPageState extends State<LoginPage>
   }
 
   // ============ 交互逻辑 ============
-  void _doLogin() {
+  Future<void> _doLogin() async {
+    if (_loading) return;
     final account = _accountCtrl.text.trim();
-    final password = _passwordCtrl.text;
+    final pwd = _pwdCtrl.text;
     setState(() {
       _accountErr = account.isEmpty ? '请输入账号' : null;
-      _passwordErr = password.isEmpty ? '请输入密码' : null;
+      _pwdErr = pwd.isEmpty ? '请输入密码' : null;
+      _submitError = null;
     });
-    if (_accountErr != null || _passwordErr != null) return;
+    if (_accountErr != null || _pwdErr != null) return;
 
-    setState(() => _loading = true);
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _success = false;
+    });
+    final outcome = await _auth.login(username: account, pwd: pwd);
+    if (!mounted) return;
+    if (outcome.isSuccess) {
+      _onAuthSuccess();
+    } else if (outcome.isMfaRequired) {
       setState(() {
         _loading = false;
-        _success = true;
+        _mfaToken = outcome.mfaToken;
+        _mfaErr = null;
+        _mfaCtrl.clear();
+        _submitError = null;
       });
-      Future<void>.delayed(const Duration(milliseconds: 500), () {
-        if (mounted) widget.onLoginSuccess();
+    } else {
+      setState(() {
+        _loading = false;
+        _submitError = outcome.errorMessage ?? '登录失败，请稍后重试';
       });
+    }
+  }
+
+  Future<void> _doVerifyMfa() async {
+    if (_loading) return;
+    final code = _mfaCtrl.text.trim();
+    final token = _mfaToken;
+    if (token == null) return;
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() => _mfaErr = '请输入 6 位动态验证码');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _success = false;
+      _mfaErr = null;
+      _submitError = null;
+    });
+    final outcome = await _auth.verifyMfa(mfaToken: token, code: code);
+    if (!mounted) return;
+    if (outcome.isSuccess) {
+      _onAuthSuccess();
+    } else {
+      setState(() {
+        _loading = false;
+        if (outcome.unauthorized) {
+          _mfaToken = null;
+          _submitError = outcome.errorMessage ?? '登录已失效，请重新登录';
+        } else {
+          _mfaErr = outcome.errorMessage ?? '验证失败，请稍后重试';
+        }
+      });
+    }
+  }
+
+  void _backToPassword() {
+    setState(() {
+      _mfaToken = null;
+      _mfaErr = null;
+      _mfaCtrl.clear();
+      _submitError = null;
     });
   }
 
-  void _doRegister() {
+  void _onAuthSuccess() {
+    setState(() {
+      _loading = false;
+      _success = true;
+      _submitError = null;
+      _mfaToken = null;
+    });
+    // 成功态停留 500ms 仅作成功反馈动画，不承担任何认证判定。
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) widget.onLoginSuccess();
+    });
+  }
+
+  void _toggleMode() {
+    setState(() {
+      _isRegister = !_isRegister;
+      _success = false;
+      _loading = false;
+      _submitError = null;
+      _regConfigReady = false;
+      _regCompanyErr = null;
+      _regContactErr = null;
+      _regMobileErr = null;
+      _regAccountErr = null;
+      _regPwdErr = null;
+      _regPwd2Err = null;
+      _regSmsErr = null;
+    });
+    if (_isRegister) {
+      unawaited(_loadRegisterConfig());
+    }
+  }
+
+  Future<void> _loadRegisterConfig() async {
+    if (_regConfigLoading) return;
+    setState(() {
+      _regConfigLoading = true;
+      _regConfigReady = false;
+      _submitError = null;
+    });
+    final result = await _auth.fetchRegisterConfig();
+    if (!mounted) return;
+    setState(() {
+      _regConfigLoading = false;
+      if (result.success) {
+        _regConfigReady = true;
+        _regSmsEnabled = result.smsVerifyEnabled;
+      } else {
+        _regConfigReady = false;
+        _regSmsEnabled = false;
+        _submitError = result.errorMessage ?? '暂时无法获取注册配置，请稍后重试';
+      }
+    });
+  }
+
+  Future<void> _sendSmsCode() async {
+    if (_sendingSms) return;
+    final mobile = _regMobileCtrl.text.trim();
+    setState(() {
+      _regMobileErr = mobile.isEmpty ? '请输入手机号' : null;
+      _submitError = null;
+    });
+    if (_regMobileErr != null) return;
+    setState(() => _sendingSms = true);
+    final result = await _auth.sendRegisterSmsCode(mobile);
+    if (!mounted) return;
+    setState(() => _sendingSms = false);
+    if (result.success) {
+      _toast(result.message ?? '验证码已发送');
+    } else {
+      setState(() => _submitError = result.message ?? '验证码发送失败，请稍后重试');
+    }
+  }
+
+  Future<void> _doRegister() async {
+    if (_loading) return;
+    final company = _regCompanyCtrl.text.trim();
+    final contact = _regContactCtrl.text.trim();
+    final mobile = _regMobileCtrl.text.trim();
     final account = _regAccountCtrl.text.trim();
     final pwd = _regPwdCtrl.text;
     final pwd2 = _regPwd2Ctrl.text;
+    final sms = _regSmsCtrl.text.trim();
     setState(() {
-      _regAccountErr = account.isEmpty ? '请输入账号' : null;
+      _regCompanyErr = company.isEmpty ? '请输入商户名称' : null;
+      _regContactErr = contact.isEmpty ? '请输入联系人' : null;
+      _regMobileErr = mobile.isEmpty ? '请输入手机号' : null;
+      _regAccountErr = account.isEmpty ? '请设置管理员账号' : null;
       _regPwdErr = pwd.isEmpty ? '请输入密码' : null;
-      _regPwd2Err = (pwd.isNotEmpty && pwd != pwd2) ? '两次密码不一致' : null;
+      _regPwd2Err =
+          (pwd.isNotEmpty && pwd != pwd2) ? '两次密码不一致' : null;
+      _regSmsErr = (_regSmsEnabled && sms.isEmpty) ? '请输入验证码' : null;
+      _submitError = null;
     });
-    if (_regAccountErr != null || _regPwdErr != null || _regPwd2Err != null) {
+    if (_regCompanyErr != null ||
+        _regContactErr != null ||
+        _regMobileErr != null ||
+        _regAccountErr != null ||
+        _regPwdErr != null ||
+        _regPwd2Err != null ||
+        _regSmsErr != null) {
       return;
     }
-
-    setState(() => _loading = true);
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
+    if (!_regConfigReady) {
+      setState(() => _submitError = '暂时无法获取注册配置，请稍后重试');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _success = false;
+    });
+    final outcome = await _auth.register(
+      companyName: company,
+      contactPerson: contact,
+      contactMobile: mobile,
+      adminUsername: account,
+      adminPassword: pwd,
+      smsCode: _regSmsEnabled ? sms : null,
+    );
+    if (!mounted) return;
+    if (outcome.success) {
       setState(() {
         _loading = false;
+        _success = false;
         _isRegister = false;
+        _regConfigReady = false;
+        _regPwdCtrl.clear();
+        _regPwd2Ctrl.clear();
+        _regSmsCtrl.clear();
+        _submitError = null;
       });
-      _toast('注册成功，请登录');
-    });
+      _toast(outcome.message ?? '申请已提交，请等待审核');
+    } else {
+      setState(() {
+        _loading = false;
+        _submitError = outcome.message ?? '提交失败，请稍后重试';
+      });
+    }
   }
-
   void _toast(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

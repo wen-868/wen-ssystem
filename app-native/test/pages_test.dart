@@ -92,7 +92,7 @@ void main() {
       await tester.pump();
       expect(find.text('创建账号'), findsOneWidget);
       expect(find.text('开通你的智享全链工作台'), findsOneWidget);
-      expect(find.text('注册并进入'), findsOneWidget);
+      expect(find.text('提交注册申请'), findsOneWidget);
     });
 
     testWidgets('密码显隐切换', (tester) async {

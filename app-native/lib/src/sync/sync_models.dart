@@ -13,6 +13,8 @@ class OutboxRecord {
   final String formKey;
   final String operation;
   final Map<String, dynamic> payload;
+  /// 入队时所属租户；不同租户的待处理记录不会被其他租户的会话发送。
+  final String? tenantId;
   final OutboxRecordStatus status;
   final int attemptCount;
   final DateTime createdAt;
@@ -29,6 +31,7 @@ class OutboxRecord {
     required this.formKey,
     required this.operation,
     required this.payload,
+    this.tenantId,
     required this.status,
     required this.attemptCount,
     required this.createdAt,
@@ -61,6 +64,7 @@ class OutboxRecord {
       formKey: formKey,
       operation: operation,
       payload: payload,
+      tenantId: tenantId,
       status: status ?? this.status,
       attemptCount: attemptCount ?? this.attemptCount,
       createdAt: createdAt,
@@ -84,6 +88,7 @@ class OutboxRecord {
         'formKey': formKey,
         'operation': operation,
         'payload': payload,
+        'tenantId': tenantId,
         'status': status.name,
         'attemptCount': attemptCount,
         'createdAt': createdAt.toIso8601String(),
@@ -123,6 +128,9 @@ class OutboxRecord {
       payload: payloadRaw is Map
           ? Map<String, dynamic>.from(payloadRaw)
           : <String, dynamic>{},
+      tenantId: (json['tenantId'] == null || json['tenantId'].toString().isEmpty)
+          ? null
+          : json['tenantId'].toString(),
       status: parseStatus(json['status']?.toString()),
       attemptCount: (json['attemptCount'] is num)
           ? (json['attemptCount'] as num).toInt()
@@ -253,6 +261,3 @@ class MemorySyncLogger implements SyncLogger {
     events.add(event);
   }
 }
-
-
-

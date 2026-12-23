@@ -32,7 +32,7 @@ flutter build apk --release
 - 环境：Flutter 3.50.3 / Dart 3.14.3（本机 Android SDK 36/37）
 - 测试覆盖：表单模板字段/分区顺序、规则表达式、单位换算、0 元赠送、客户重定价、
   显隐切换、校验、页面渲染结构、启动/登录页、转场 morph-flight 时序。
-- 当前为纯原生 Flutter：不再混用 H5 页面；内置示例主数据/草稿内存仓，不伪造服务端写入。
+- 当前为纯原生 Flutter：不再混用 H5 页面；登录/注册/MFA/会话恢复已接真实后端接口（见二·补二），业务页面主数据仍为内置示例，不伪造服务端写入。
 
 ## 二·补、启动页与登录页（原生）
 
@@ -48,7 +48,25 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 
 **视觉对齐原《智享全链_启动登录页.html》**：靛蓝紫主色（#4f46e5/#6366f1/#3730a3）、168° 背景渐变、光晕呼吸、标题流光渐变、logo fill=#22289a + stroke=#6366f1。文案一致（欢迎回来 / 正在唤醒 AI 底座 / 进入工作台 / 创建账号 等）。
 
-**导航接线**：`main.dart` 里 `_AppRouter` 按 stage 切换（0 启动 / 1 登录 / 2 工作台），登录成功进销售单 Demo。真机接入时把 `onLoginSuccess` 换成真实鉴权回调即可。
+**导航接线**：启动页时间线结束后进入 `ZxFormApp._onSplashFinished`：读取持久会话并调用 `/api/admin/auth/me` 校验；有效会话直接进工作台，失效/401 清会话回登录页，其他失败保留会话回登录页提示。登录成功回调由 `ZxAuthService` 的真实登录结果触发，不再有占位会话。
+
+## 二·补二、真实登录 / 注册 / MFA / 会话恢复接线
+
+- **统一 API 客户端**：`lib/src/api/zx_api_client.dart`
+  - base URL 只由 `--dart-define=ZX_API_BASE_URL=http://<host>:<port>` 或显式注入；未配置时请求失败关闭，不硬编码生产地址/凭据。
+  - 统一解析 `{code, msg, data, traceId}`：仅 `code == "0"` 为成功；HTTP 2xx 但业务码非 0 按业务错误处理；401 映射为会话失效；支持超时、`ZxApiCancelToken` 取消、`X-Request-Id` 请求 ID 与安全诊断事件（只含方法/路径/请求 ID/状态码/耗时/错误码）。
+  - 认证请求自动携带 `Authorization: Bearer`、`X-Tenant-Id`、`x-csrf-token`。
+- **真实认证接口**（`lib/src/api/zx_auth_service.dart`）：
+  - `POST /api/store/auth/login`（`username` + 凭据字段 + 可选 `rememberMe`）；后端返回 `mfaRequired/mfaToken` 时进入 MFA 挑战；
+  - `POST /api/admin/auth/mfa/verify`（`mfaToken` + 6 位动态码）；
+  - `GET /api/admin/auth/me` 启动会话校验；
+  - `GET /api/tenant/register/config`（`smsVerifyEnabled`）、`POST /api/tenant/register/sms-code`、`POST /api/tenant/register`（注册为提交申请，以后端受理提示为准，不等于立即登录）。
+  - 状态机：`idle → restoring → signedIn / signedOut / restoreUnavailable`；`idle → signingIn → signedIn / mfaRequired → verifyingMfa → signedIn`；`signedIn → signedOut`。网络/超时/5xx 不清有效会话；仅明确 401 清会话。退出登录清空会话与 `ZxTenantRuntime`（资料/缓存）；待处理队列记录带入队租户 `tenantId`，不会被其他租户发送。
+- **登录页**（`lib/src/splash/login_page.dart`）：移除 700ms 本地延时伪登录与本地“注册成功”伪流程；注册表单按后端必填字段（商户名称/联系人/手机号/管理员账号/密码/确认密码）采集，`smsVerifyEnabled=true` 时显示并校验短信验证码；MFA 动态码步骤、业务拒绝/超时/网络失败均在页面显示真实结果；客户可见文案不含同步/网络实现状态词。
+- **app-private 持久化**：`lib/src/foundation/app_private_storage.dart` + `file_session_store.dart`。Android 通过 `MethodChannel("com.zhixiang.zxform_engine/storage").invokeMethod("getFilesDir")` 获取应用私有目录，会话与 outbox 写入 `<filesDir>/zxapp/state/app_state.json`（`JsonFileKeyValueStore` 原子/串行写入语义），不再使用系统临时目录；桌面开发回退 `LOCALAPPDATA`/`HOME`，测试可用 `ZX_APP_DATA_DIR` 注入。Android 原生改动仅在 `android/app/src/main/kotlin/.../MainActivity.kt`。
+- **持久诊断日志**：`lib/src/foundation/file_sync_logger.dart` 把队列/重试/HTTP 请求（含 requestId）按行写入 `<filesDir>/zxapp/diagnostics/sync.log`（512KB 轮转）；不写请求头/令牌/密码/验证码/手机号。
+- **真实 HTTP 同步传输**：`lib/src/api/http_sync_transport.dart` 替换 `ZxSyncBootstrap` 默认的 `LocalAckSyncTransport`。`SyncEndpointResolver` 默认无业务映射（本卡不接业务页面数据），未映射时抛可重试 `SYNC_ENDPOINT_UNMAPPED`，记录保持待处理并记录诊断日志，不伪造服务端成功；后续接线卡注入真实映射后，以 `X-Idempotency-Key` + 认证头 POST 到映射端点，只有服务端 `code == "0"` 才确认成功。
+- **真实后端联调说明**：本卡在本地回环 `HttpServer` 上验证了真实 HTTP 客户端链路（真实 socket、统一响应解析、401）；完整隔离后端登录/会话/401 链路在无可用隔离后端环境下如实记 `BLOCKED/UNVERIFIED`，详见中央回传卡与证据。
 
 ## 三、目录结构
 
@@ -93,7 +111,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（114 个测试）
+flutter test             # All tests passed（157 个测试）
 flutter build apk --release
 ```
 
@@ -110,7 +128,10 @@ flutter build apk --release
 
 ## 六、边界（诚实标注）
 
-- 当前是**纯原生 Flutter**，不再混用 H5 页面；业务数据与主数据为内置示例数据，未接真实后端 API。
+- 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复已接真实后端接口；业务数据与主数据仍为内置示例，未接真实后端 API（业务页面数据与同步端点映射留待后续接线卡）。
+- 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
+- 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
+- `zx_main_shell.dart` 属冻结文件（SHA256 `FFFCAAAB21A9F8465C2567A9A4CF4D21B65D7CFA65E65355EB4FE3A892903440`）；壳层“退出登录”按钮为静态展示，本轮退出清理在 `ZxAuthService.logout()` 服务层实现并自动化验证，壳层点击接线待解冻卡。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。
 - 生产出包前仍需对齐正式签名、生产包名与版本号；当前 release 仍为 debug signing、`com.zhixiang.zxform_engine`、`1.0.0+1`。
