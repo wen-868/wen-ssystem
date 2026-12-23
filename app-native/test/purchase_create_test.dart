@@ -271,7 +271,9 @@ void main() {
       expect(find.text('入库中...'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 220));
       await tester.pumpAndSettle();
-      expect(find.text('付款单'), findsOneWidget);
+      expect(find.text('付款单'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsOneWidget);
       expect(find.text('采购入库'), findsNothing);
     });
 

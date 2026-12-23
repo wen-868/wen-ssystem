@@ -104,16 +104,24 @@ void main() {
       expect(find.byIcon(Icons.arrow_forward), findsNothing);
     });
 
-    testWidgets('收款单：关联销售单 + 收款客户 + 收款方式 + 确认收款', (tester) async {
+    testWidgets('收款单：收款单/付款单分组 + 收款客户/方式/日期 + 核销区 + 确认收款', (tester) async {
       _setView(tester);
       await tester.pumpWidget(
           const MaterialApp(home: ZxDocPage(docKey: 'sale_receipt')));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('收款单'), findsOneWidget);
-      expect(find.text('关联销售单'), findsOneWidget);
+      expect(find.text('收款单'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-tab-sale_receipt')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsOneWidget);
+      // 已按逻辑修正移除「关联销售单」行
+      expect(find.text('关联销售单'), findsNothing);
       expect(find.text('收款客户'), findsOneWidget);
       expect(find.text('收款方式'), findsOneWidget);
+      expect(find.text('收款日期'), findsOneWidget);
       expect(find.text('待核销单据'), findsOneWidget);
+      expect(find.text('暂无可核销单据'), findsOneWidget);
+      expect(find.text('收款金额'), findsOneWidget);
       expect(find.text('确认收款'), findsOneWidget);
       expect(find.text('完成收款'), findsNothing);
     });
@@ -145,11 +153,14 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ZxDocPage(docKey: 'pur_payment')));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('付款单'), findsOneWidget);
-      expect(find.text('关联采购订单'), findsOneWidget);
+      expect(find.text('付款单'), findsWidgets);
+      expect(find.text('关联采购订单'), findsNothing);
+      expect(find.text('供应商'), findsOneWidget);
       expect(find.text('付款方式'), findsOneWidget);
       expect(find.text('付款日期'), findsOneWidget);
       expect(find.text('预付款抵扣'), findsWidgets);
+      expect(find.text('付款金额'), findsOneWidget);
+      expect(find.text('收款金额'), findsNothing);
       expect(find.text('确认付款'), findsOneWidget);
 
       await tester

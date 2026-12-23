@@ -37,6 +37,8 @@ void main() {
   testWidgets(
       '收款单视觉基线', (tester) => _golden(tester, 'sale_receipt', 'form-receipt'));
   testWidgets(
+      '付款单视觉基线', (tester) => _golden(tester, 'pur_payment', 'form-payment'));
+  testWidgets(
       '销售退货视觉基线', (tester) => _golden(tester, 'sale_return', 'form-return'));
   testWidgets('订单详情视觉基线', (tester) async {
     _setView(tester);
