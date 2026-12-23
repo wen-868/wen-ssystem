@@ -54,6 +54,8 @@ class ZxLineItem {
   String priceType;
   bool traceEnabled;
   List<String> traceCodes;
+  bool shelfLifeOn;
+  String expiryDate;
   double? availableQty;
   String baseUnit;
   double inputFactor;
@@ -81,6 +83,8 @@ class ZxLineItem {
     this.priceType = 'RETAIL',
     this.traceEnabled = false,
     List<String>? traceCodes,
+    this.shelfLifeOn = false,
+    this.expiryDate = '',
     this.availableQty,
     this.baseUnit = '',
     this.inputFactor = 1,
@@ -110,6 +114,8 @@ class ZxLineItem {
         priceType: priceType,
         traceEnabled: traceEnabled,
         traceCodes: List<String>.from(traceCodes),
+        shelfLifeOn: shelfLifeOn,
+        expiryDate: expiryDate,
         availableQty: availableQty,
         baseUnit: baseUnit,
         inputFactor: inputFactor,
@@ -323,6 +329,8 @@ class ZxFormModel extends ChangeNotifier {
           traceCodes: item['traceCodes'] is List
               ? (item['traceCodes'] as List).map((e) => e.toString()).toList()
               : [],
+          shelfLifeOn: item['shelfLifeOn'] == true,
+          expiryDate: (item['expiryDate'] ?? '').toString(),
           availableQty: item['availableQty'] == null
               ? null
               : zxToNumber(item['availableQty']),
@@ -543,6 +551,8 @@ class ZxFormModel extends ChangeNotifier {
       priceType: isWholesale ? 'WHOLESALE' : 'RETAIL',
       traceEnabled: product.traceEnabled,
       traceCodes: [],
+      shelfLifeOn: product.shelfLifeOn,
+      expiryDate: '',
       availableQty: product.availableQty,
       baseUnit: product.baseUnit,
       retailPrice: product.retailPrice,
@@ -932,6 +942,8 @@ class ZxFormModel extends ChangeNotifier {
         'priceType': r.priceType,
         'traceCodes': r.traceCodes,
         'traceEnabled': r.traceEnabled,
+        'shelfLifeOn': r.shelfLifeOn,
+        'expiryDate': r.expiryDate,
         'availableQty': r.availableQty,
         'baseUnit': r.baseUnit,
         'retailPrice': r.retailPrice,
@@ -1097,6 +1109,7 @@ class ZxProduct {
   final double wholesalePrice;
   final double? availableQty;
   final bool traceEnabled;
+  final bool shelfLifeOn;
 
   const ZxProduct({
     required this.skuId,
@@ -1112,6 +1125,7 @@ class ZxProduct {
     required this.wholesalePrice,
     this.availableQty,
     this.traceEnabled = false,
+    this.shelfLifeOn = true,
   });
 }
 
@@ -1163,6 +1177,7 @@ final List<ZxProduct> zxDemoProducts = [
     retailPrice: 12.5,
     wholesalePrice: 11.5,
     availableQty: 120,
+    traceEnabled: true,
   ),
   ZxProduct(
     skuId: 10002,

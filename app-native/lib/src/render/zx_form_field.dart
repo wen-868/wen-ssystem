@@ -662,6 +662,8 @@ class ZxBoundTextField extends StatefulWidget {
   final int? minLines;
   final bool enabled;
   final FocusNode? focusNode;
+  final bool resetScrollOnChange;
+  final bool boxFill;
 
   const ZxBoundTextField({
     Key? key,
@@ -676,6 +678,8 @@ class ZxBoundTextField extends StatefulWidget {
     this.minLines,
     this.enabled = true,
     this.focusNode,
+    this.resetScrollOnChange = false,
+    this.boxFill = false,
   }) : super(key: key);
 
   @override
@@ -684,9 +688,17 @@ class ZxBoundTextField extends StatefulWidget {
 
 class _ZxBoundTextFieldState extends State<ZxBoundTextField> {
   late final TextEditingController _ctrl;
+  final ScrollController _scrollCtrl = ScrollController();
   FocusNode? _ownedFocus;
 
   FocusNode get _focus => widget.focusNode ?? _ownedFocus!;
+
+  void _resetScroll() {
+    if (!widget.resetScrollOnChange || widget.maxLines != 1) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+    });
+  }
 
   @override
   void initState() {
@@ -711,6 +723,7 @@ class _ZxBoundTextFieldState extends State<ZxBoundTextField> {
       if (!_focus.hasFocus && _ctrl.text != next) {
         _ctrl.text = next;
       }
+      _resetScroll();
     }
   }
 
@@ -718,6 +731,7 @@ class _ZxBoundTextFieldState extends State<ZxBoundTextField> {
     if (!_focus.hasFocus) {
       final next = _format(widget.value);
       if (_ctrl.text != next) _ctrl.text = next;
+      _resetScroll();
     }
   }
 
@@ -731,14 +745,58 @@ class _ZxBoundTextFieldState extends State<ZxBoundTextField> {
   void dispose() {
     _focus.removeListener(_onFocus);
     if (widget.focusNode == null) _ownedFocus?.dispose();
+    _scrollCtrl.dispose();
     _ctrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.boxFill) {
+      final style = widget.style ??
+          const TextStyle(fontSize: 15, color: ZxColors.textPrimary);
+      final lineHeight = (style.fontSize ?? 15) * (style.height ?? 1.0);
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.enabled
+            ? () {
+                _focus.requestFocus();
+                _ctrl.selection =
+                    TextSelection.collapsed(offset: _ctrl.text.length);
+              }
+            : null,
+        child: SizedBox.expand(
+          child: Align(
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: double.infinity,
+              height: lineHeight,
+              child: EditableText(
+                controller: _ctrl,
+                focusNode: _focus,
+                readOnly: !widget.enabled,
+                showCursor: widget.enabled,
+                style: style,
+                textAlign: widget.textAlign,
+                keyboardType: widget.keyboardType ?? TextInputType.text,
+                textInputAction: widget.textInputAction,
+                maxLines: widget.maxLines ?? 1,
+                minLines: widget.minLines,
+                onChanged: widget.onChanged,
+                cursorColor: ZxColors.primary,
+                backgroundCursorColor: Colors.transparent,
+                selectionColor: ZxColors.primary.withValues(alpha: 0.25),
+                scrollController: _scrollCtrl,
+                textDirection: TextDirection.ltr,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return TextField(
       controller: _ctrl,
+      scrollController: _scrollCtrl,
       focusNode: _focus,
       enabled: widget.enabled,
       style: widget.style ??

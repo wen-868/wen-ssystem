@@ -36,6 +36,9 @@ class ZxFormApp extends StatelessWidget {
       title: '智享全链',
       theme: ZxTheme.light,
       debugShowCheckedModeBanner: false,
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       navigatorKey: _navigatorKey,
       builder: (context, child) => ZxPointerTracker(
         child: GestureDetector(

@@ -301,7 +301,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       'saleChannels': ['STORE_RETAIL', 'MINIAPP_RETAIL'],
       'enabled': true,
       'traceEnabled': product?.traceEnabled ?? false,
-      'shelfLifeOn': true,
+      'shelfLifeOn': product?.shelfLifeOn ?? true,
       'batchOn': false,
       'onSale': true,
       'createdAt': '2026-12-01 10:00:00',
@@ -620,6 +620,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       wholesalePrice: baseWholesale * mainFactor,
       availableQty: zxToNumber(_model.value('availableQty')),
       traceEnabled: _model.value('traceEnabled') == true,
+      shelfLifeOn: _model.value('shelfLifeOn') == true,
     );
   }
 

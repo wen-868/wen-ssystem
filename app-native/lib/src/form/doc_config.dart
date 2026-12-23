@@ -127,7 +127,7 @@ const Map<String, ZxDocConfig> kDocConfigs = {
     summaryMode: 'sale_order',
     actions: [
       ZxDocAction(label: '保存'),
-      ZxDocAction(label: '转销售单', primary: true, needsSaved: true),
+      ZxDocAction(label: '完成开单', primary: true),
       ZxDocAction(label: '分享', share: true),
     ],
   ),
