@@ -93,7 +93,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（96 个测试）
+flutter test             # All tests passed（104 个测试）
 flutter build apk --release
 ```
 
@@ -104,6 +104,7 @@ flutter build apk --release
 - `test/settlement_test.dart` + `goldens/form-receipt.png` / `form-payment.png`：收付款开单分组切换、客户/供应商联动待核销单据与不可核销状态过滤、核销金额联动、预付款抵扣、付款方式内联下拉、source 路由流转与空态纯立方体图标。
 - `test/returns_test.dart` + `goldens/form-return.png` / `form-pur-return.png`：退货单分组切换、去掉顶部关联原单、客户/供应商在上与关联销售单/关联采购订单按类型筛选及不可退状态过滤、选中带出往来单位与商品明细、退货原因/仓库与应收应付汇总。
 - `test/member_detail_test.dart` + `goldens/member-detail-view.png` / `member-detail-new.png`：会员表单查看/编辑/new=1 新增、概览/基本信息/会员等级/标签备注/状态/历史单据、系统拨号、充值/调整积分弹窗与单据明细浮层。
+- `test/supplier_detail_test.dart` + `goldens/supplier-detail-view.png` / `supplier-detail-new.png`：供应商表单查看/编辑/id=new 新增、概览/基本信息/结算信息与银行卡/备注/状态/历史单据、系统拨号、单据明细浮层。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
 - `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放。
 

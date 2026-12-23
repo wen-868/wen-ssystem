@@ -14,6 +14,7 @@ import 'src/pages/zx_main_shell.dart';
 import 'src/render/zx_form_primitives.dart';
 import 'src/render/zx_doc_page.dart';
 import 'src/render/zx_member_detail_page.dart';
+import 'src/render/zx_supplier_detail_page.dart';
 import 'src/render/zx_order_detail_page.dart';
 import 'src/render/zx_orders_page.dart';
 
@@ -108,6 +109,18 @@ class ZxFormApp extends StatelessWidget {
       case '/pages/orders/orders':
         return MaterialPageRoute<void>(
           builder: (_) => const ZxOrdersPage(),
+        );
+      case '/pages-sub/product/suppliers/detail':
+        final query = uri?.queryParameters ?? const <String, String>{};
+        final rawId = query['id'] ?? '';
+        final isNew = rawId == 'new' || query['new'] == '1';
+        final id = int.tryParse(rawId) ?? 0;
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxSupplierDetailPage(
+            supplierId: id,
+            isNew: isNew,
+          ),
         );
       case '/pages-sub/marketing/member/member-detail':
         final query = uri?.queryParameters ?? const <String, String>{};
