@@ -2,8 +2,6 @@
 /// 经营 / 商品 / AI / 功能 / 我的：AI 为中央凸起紫色圆钮。
 /// 各页内容按 H5 真源页面级结构还原；交互为原生页面导航。
 
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../form/form_controller.dart';
@@ -62,8 +60,7 @@ class _ZxMainShellState extends State<ZxMainShell> {
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: ZxColors.black06),
         boxShadow: const [
-          BoxShadow(
-              color: Color(0x24000000), blurRadius: 16, offset: Offset(0, 6)),
+          BoxShadow(color: Color(0x24000000), blurRadius: 16, offset: Offset(0, 6)),
         ],
       ),
       child: Row(
@@ -86,14 +83,10 @@ class _ZxMainShellState extends State<ZxMainShell> {
                       end: Alignment.bottomRight,
                     ),
                     boxShadow: const [
-                      BoxShadow(
-                          color: Color(0x407C3AED),
-                          blurRadius: 14,
-                          offset: Offset(0, 4)),
+                      BoxShadow(color: Color(0x407C3AED), blurRadius: 14, offset: Offset(0, 4)),
                     ],
                   ),
-                  child: const Icon(Icons.auto_awesome,
-                      size: 22, color: Colors.white),
+                  child: const Icon(Icons.auto_awesome, size: 22, color: Colors.white),
                 ),
               ),
             ),
@@ -314,8 +307,7 @@ class ZxHomePage extends StatelessWidget {
                       color: t.$3,
                     ),
                   ),
-                  Text(t.$1,
-                      style: ZxText.caption.copyWith(color: ZxColors.gray500)),
+                  Text(t.$1, style: ZxText.caption.copyWith(color: ZxColors.gray500)),
                 ],
               ),
             ),
@@ -329,20 +321,14 @@ class ZxHomePage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 11),
       child: Row(
         children: [
-          Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style: const TextStyle(
-                        fontSize: 13, color: ZxColors.textPrimary)),
-                Text(desc,
-                    style: ZxText.caption.copyWith(color: ZxColors.gray400)),
+                Text(title, style: const TextStyle(fontSize: 13, color: ZxColors.textPrimary)),
+                Text(desc, style: ZxText.caption.copyWith(color: ZxColors.gray400)),
               ],
             ),
           ),
@@ -354,8 +340,7 @@ class ZxHomePage extends StatelessWidget {
   Widget _trendChart() {
     return SizedBox(
       height: 150,
-      child:
-          CustomPaint(painter: _TrendPainter(), child: const SizedBox.expand()),
+      child: CustomPaint(painter: _TrendPainter(), child: const SizedBox.expand()),
     );
   }
 }
@@ -363,34 +348,26 @@ class ZxHomePage extends StatelessWidget {
 class _TrendPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = ZxColors.gray100
-      ..strokeWidth = 1;
+    final grid = Paint()..color = ZxColors.gray100..strokeWidth = 1;
     for (var i = 1; i < 4; i++) {
       final y = size.height * i / 4;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
     final points = <Offset>[
       for (var i = 0; i < 7; i++)
-        Offset(size.width * i / 6,
-            size.height * (0.7 - 0.45 * ((i * 37 % 7) / 6))),
+        Offset(size.width * i / 6, size.height * (0.7 - 0.45 * ((i * 37 % 7) / 6))),
     ];
     final fill = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          ZxColors.primary.withValues(alpha: 0.24),
-          ZxColors.primary.withValues(alpha: 0)
-        ],
+        colors: [ZxColors.primary.withValues(alpha: 0.24), ZxColors.primary.withValues(alpha: 0)],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     final path = Path()..moveTo(points.first.dx, size.height);
     for (final p in points) {
       path.lineTo(p.dx, p.dy);
     }
-    path
-      ..lineTo(points.last.dx, size.height)
-      ..close();
+    path..lineTo(points.last.dx, size.height)..close();
     canvas.drawPath(path, fill);
     final line = Paint()
       ..color = ZxColors.primary
@@ -433,28 +410,11 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   bool _pickedPanelVisible = false;
   int? _successId;
   int _successCount = 0;
-  Timer? _successTimer;
-
-  @override
-  void dispose() {
-    _successTimer?.cancel();
-    super.dispose();
-  }
-
-  void _markSelectSuccess(int skuId, int count) {
-    _successTimer?.cancel();
-    setState(() {
-      _successId = skuId;
-      _successCount = count > 0 ? count : 1;
-    });
-    _successTimer = Timer(const Duration(milliseconds: 2000), () {
-      if (mounted) setState(() => _successId = null);
-    });
-  }
 
   int get _pickedKinds => _picked.length;
 
-  int get _pickedQty => _picked.values.fold<int>(0, (sum, qty) => sum + qty);
+  int get _pickedQty =>
+      _picked.values.fold<int>(0, (sum, qty) => sum + qty);
 
   double get _pickedAmount {
     var total = 0.0;
@@ -480,10 +440,11 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
       } else {
         _picked[product.skuId] = next;
       }
+      if (delta > 0) {
+        _successId = product.skuId;
+        _successCount = next > 1 ? next : 1;
+      }
     });
-    if (widget.selectionMode && delta > 0) {
-      _markSelectSuccess(product.skuId, next);
-    }
   }
 
   void _confirmSelect() {
@@ -614,8 +575,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: ZxColors.black06),
           boxShadow: const [
-            BoxShadow(
-                color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1)),
+            BoxShadow(color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1)),
           ],
         ),
         child: Row(
@@ -660,8 +620,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: ZxColors.cardBorder),
           boxShadow: const [
-            BoxShadow(
-                color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1)),
+            BoxShadow(color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1)),
           ],
         ),
         child: Text(
@@ -710,8 +669,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                   if (widget.selectionMode) {
                     _changePick(p, 1);
                   } else {
-                    widget.onNavigate(
-                        '/pages/products/product-detail?id=${p.spuId}');
+                    widget.onNavigate('/pages/products/product-detail?id=${p.spuId}');
                   }
                 },
               );
@@ -808,18 +766,14 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: ZxColors.cardBorder),
                 boxShadow: const [
-                  BoxShadow(
-                      color: Color(0x0F000000),
-                      blurRadius: 12,
-                      offset: Offset(0, 4)),
+                  BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4)),
                 ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     child: Row(
                       children: [
                         const Expanded(
@@ -996,6 +950,12 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
             height: 28,
             padding: const EdgeInsets.symmetric(horizontal: 4),
             alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              border: Border(
+                left: BorderSide(color: ZxColors.gray100, width: 1),
+                right: BorderSide(color: ZxColors.gray100, width: 1),
+              ),
+            ),
             child: Text(
               zxFormatQty(qty),
               style: const TextStyle(
@@ -1053,234 +1013,137 @@ class _ProductCard extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
+      child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: success ? const Color(0xFFEDF7F0) : ZxColors.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: success ? const Color(0x443A9D5C) : ZxColors.cardBorder,
-          ),
+          border: Border.all(color: ZxColors.cardBorder),
           boxShadow: const [
-            BoxShadow(
-                color: Color(0x0A000000), blurRadius: 8, offset: Offset(0, 2)),
+            BoxShadow(color: Color(0x0A000000), blurRadius: 8, offset: Offset(0, 2)),
           ],
         ),
-        child: Stack(
+        child: Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: ZxColors.background,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    letter,
+            Container(
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ZxColors.background,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                letter,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: ZxColors.gray400,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: ZxColors.gray400,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                      color: ZxColors.textPrimary,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  const SizedBox(height: 2),
+                  Text(
+                    p.spec.isEmpty ? '标准规格' : p.spec,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: ZxColors.gray500,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
                     children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          height: 1.4,
-                          color: ZxColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        p.spec.isEmpty ? '标准规格' : p.spec,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: ZxColors.gray500,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Row(
-                        children: [
-                          if (selectionMode)
-                            Expanded(
-                              child: Text(
-                                '零 ¥${zxFormatMoney(p.retailPrice)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily: 'monospace',
-                                  color: ZxColors.gray400,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                            )
-                          else ...[
-                            Expanded(
-                              child: Text(
-                                '批 ¥${zxFormatMoney(p.wholesalePrice)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily: 'monospace',
-                                  color: ZxColors.primary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                '零 ¥${zxFormatMoney(p.retailPrice)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily: 'monospace',
-                                  color: ZxColors.gray400,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(width: 6),
-                          Container(
-                            width: 4,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color:
-                                  qty <= 0 ? ZxColors.danger : ZxColors.gray400,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '库 ${zxFormatQty(qty)}',
+                      if (selectionMode)
+                        Expanded(
+                          child: Text(
+                            '零 ¥${zxFormatMoney(p.retailPrice)}',
                             maxLines: 1,
-                            softWrap: false,
-                            style: TextStyle(
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
                               fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               fontFamily: 'monospace',
-                              color: stockColor,
+                              color: ZxColors.gray400,
+                              decoration: TextDecoration.lineThrough,
                             ),
                           ),
-                        ],
+                        )
+                      else ...[
+                        Expanded(
+                          child: Text(
+                            '批 ¥${zxFormatMoney(p.wholesalePrice)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'monospace',
+                              color: ZxColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            '零 ¥${zxFormatMoney(p.retailPrice)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'monospace',
+                              color: ZxColors.gray400,
+                              decoration: TextDecoration.lineThrough,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: qty <= 0 ? ZxColors.danger : ZxColors.gray400,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '库 ${zxFormatQty(qty)}',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          color: stockColor,
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-            if (success)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: LayoutBuilder(
-                      builder: (ctx, box) {
-                        final w = box.maxWidth;
-                        return TweenAnimationBuilder<double>(
-                          key: ValueKey('sweep-${p.skuId}-$successCount'),
-                          tween: Tween<double>(begin: 0, end: 1),
-                          duration: const Duration(milliseconds: 700),
-                          curve: const Cubic(0.22, 0.61, 0.36, 1.0),
-                          builder: (_, t, __) {
-                            final opacity = t < 0.28
-                                ? (t / 0.28) * 0.9
-                                : ((1 - (t - 0.28) / 0.72).clamp(0.0, 1.0)) *
-                                    0.9;
-                            return Transform.translate(
-                              offset: Offset(-w * 1.4 + w * 3.8 * t, 0),
-                              child: Transform(
-                                alignment: Alignment.center,
-                                transform: Matrix4.skewX(-0.24),
-                                child: Opacity(
-                                  opacity: opacity,
-                                  child: Container(
-                                    width: w * 0.38,
-                                    height: box.maxHeight * 1.4,
-                                    decoration: const BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Colors.transparent,
-                                          Color(0xD9FFFFFF),
-                                          Colors.transparent,
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            if (success)
-              Positioned(
-                right: 6,
-                top: 5,
-                child: IgnorePointer(
-                  child: TweenAnimationBuilder<double>(
-                    key: ValueKey('tip-${p.skuId}-$successCount'),
-                    tween: Tween<double>(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutBack,
-                    builder: (_, t, child) {
-                      return Opacity(
-                        opacity: t.clamp(0.0, 1.0).toDouble(),
-                        child: Transform.scale(
-                          scale: 0.6 + 0.4 * t,
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF3A9D5C),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '+$successCount',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                          height: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -1343,10 +1206,8 @@ class _ZxAiPageState extends State<ZxAiPage> {
                 Container(
                   width: 28,
                   height: 28,
-                  decoration: const BoxDecoration(
-                      color: Color(0x0F000000), shape: BoxShape.circle),
-                  child: const Icon(Icons.close,
-                      size: 16, color: ZxColors.gray600),
+                  decoration: const BoxDecoration(color: Color(0x0F000000), shape: BoxShape.circle),
+                  child: const Icon(Icons.close, size: 16, color: ZxColors.gray600),
                 ),
               ],
             ),
@@ -1395,10 +1256,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                           children: [
                             const Text(
                               '你好，我是智享全链 AI 助手。今天想了解什么？',
-                              style: TextStyle(
-                                  fontSize: 15,
-                                  color: ZxColors.gray700,
-                                  height: 1.7),
+                              style: TextStyle(fontSize: 15, color: ZxColors.gray700, height: 1.7),
                             ),
                             const SizedBox(height: 10),
                             Wrap(
@@ -1411,18 +1269,14 @@ class _ZxAiPageState extends State<ZxAiPage> {
                                       setState(() => _messages.add(t));
                                     },
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 6),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.circular(16),
-                                        border:
-                                            Border.all(color: ZxColors.gray200),
+                                        border: Border.all(color: ZxColors.gray200),
                                       ),
                                       child: Text(
                                         t,
-                                        style: const TextStyle(
-                                            fontSize: 13,
-                                            color: ZxColors.primary),
+                                        style: const TextStyle(fontSize: 13, color: ZxColors.primary),
                                       ),
                                     ),
                                   ),
@@ -1443,8 +1297,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 260),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 9),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                             decoration: const BoxDecoration(
                               color: ZxColors.primary,
                               borderRadius: BorderRadius.only(
@@ -1456,10 +1309,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                             ),
                             child: Text(
                               m,
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  color: Colors.white,
-                                  height: 1.6),
+                              style: const TextStyle(fontSize: 15, color: Colors.white, height: 1.6),
                             ),
                           ),
                         ),
@@ -1475,17 +1325,11 @@ class _ZxAiPageState extends State<ZxAiPage> {
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.92),
               borderRadius: BorderRadius.circular(20),
-              boxShadow: const [
-                BoxShadow(
-                    color: Color(0x14000000),
-                    blurRadius: 12,
-                    offset: Offset(0, 4))
-              ],
+              boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 4))],
             ),
             child: Row(
               children: [
-                const Icon(Icons.add_circle_outline,
-                    size: 22, color: ZxColors.gray500),
+                const Icon(Icons.add_circle_outline, size: 22, color: ZxColors.gray500),
                 const SizedBox(width: 6),
                 Expanded(
                   child: TextField(
@@ -1496,8 +1340,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       hintText: '输入问题，回车发送',
-                      hintStyle:
-                          TextStyle(fontSize: 15, color: ZxColors.gray300),
+                      hintStyle: TextStyle(fontSize: 15, color: ZxColors.gray300),
                     ),
                     onSubmitted: (_) => _send(),
                   ),
@@ -1507,10 +1350,8 @@ class _ZxAiPageState extends State<ZxAiPage> {
                   child: Container(
                     width: 30,
                     height: 30,
-                    decoration: const BoxDecoration(
-                        color: ZxColors.primary, shape: BoxShape.circle),
-                    child:
-                        const Icon(Icons.send, size: 15, color: Colors.white),
+                    decoration: const BoxDecoration(color: ZxColors.primary, shape: BoxShape.circle),
+                    child: const Icon(Icons.send, size: 15, color: Colors.white),
                   ),
                 ),
               ],
@@ -1587,10 +1428,7 @@ class ZxProfilePage extends StatelessWidget {
       decoration: BoxDecoration(
         color: ZxColors.surface,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x08000000), blurRadius: 12, offset: Offset(0, 3))
-        ],
+        boxShadow: const [BoxShadow(color: Color(0x08000000), blurRadius: 12, offset: Offset(0, 3))],
         border: Border.all(color: ZxColors.cardBorder),
       ),
       child: Row(
@@ -1600,16 +1438,12 @@ class ZxProfilePage extends StatelessWidget {
             height: 54,
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                  colors: [Color(0xFF60A5FA), Color(0xFF2563EB)]),
+              gradient: LinearGradient(colors: [Color(0xFF60A5FA), Color(0xFF2563EB)]),
             ),
             alignment: Alignment.center,
             child: const Text(
               '智',
-              style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800),
+              style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
             ),
           ),
           const SizedBox(width: 12),
@@ -1617,11 +1451,8 @@ class ZxProfilePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('智享商户',
-                    style:
-                        TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-                Text('默认门店 · 管理员',
-                    style: TextStyle(fontSize: 13, color: ZxColors.gray500)),
+                Text('智享商户', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                Text('默认门店 · 管理员', style: TextStyle(fontSize: 13, color: ZxColors.gray500)),
               ],
             ),
           ),
@@ -1631,8 +1462,7 @@ class ZxProfilePage extends StatelessWidget {
               color: Color(0xFFECFDF5),
               borderRadius: BorderRadius.all(Radius.circular(999)),
             ),
-            child: const Text('营业中',
-                style: TextStyle(fontSize: 12, color: Color(0xFF059669))),
+            child: const Text('营业中', style: TextStyle(fontSize: 12, color: Color(0xFF059669))),
           ),
         ],
       ),
@@ -1670,9 +1500,7 @@ class ZxProfilePage extends StatelessWidget {
                     child: Icon(item.$2, size: 20, color: ZxColors.primary),
                   ),
                   const SizedBox(height: 4),
-                  Text(item.$1,
-                      style: const TextStyle(
-                          fontSize: 12, color: ZxColors.gray600)),
+                  Text(item.$1, style: const TextStyle(fontSize: 12, color: ZxColors.gray600)),
                 ],
               ),
             ),
@@ -1708,25 +1536,21 @@ class ZxProfilePage extends StatelessWidget {
               children: [
                 for (var i = 0; i < items.length; i++)
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     decoration: BoxDecoration(
                       border: i == items.length - 1
                           ? null
-                          : const Border(
-                              bottom: BorderSide(color: ZxColors.gray100)),
+                          : const Border(bottom: BorderSide(color: ZxColors.gray100)),
                     ),
                     child: Row(
                       children: [
                         Expanded(
                           child: Text(
                             items[i],
-                            style: const TextStyle(
-                                fontSize: 15, color: ZxColors.textPrimary),
+                            style: const TextStyle(fontSize: 15, color: ZxColors.textPrimary),
                           ),
                         ),
-                        const Icon(Icons.chevron_right,
-                            size: 16, color: ZxColors.gray300),
+                        const Icon(Icons.chevron_right, size: 16, color: ZxColors.gray300),
                       ],
                     ),
                   ),
@@ -1759,8 +1583,7 @@ Widget _pageHeader(String title, {Widget? right}) {
             color: ZxColors.textPrimary,
           ),
         ),
-        if (right != null)
-          Align(alignment: Alignment.centerRight, child: right),
+        if (right != null) Align(alignment: Alignment.centerRight, child: right),
       ],
     ),
   );
@@ -1775,9 +1598,7 @@ Widget _searchBar(String hint) {
       color: ZxColors.surface,
       borderRadius: BorderRadius.circular(999),
       border: Border.all(color: ZxColors.gray100),
-      boxShadow: const [
-        BoxShadow(color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2))
-      ],
+      boxShadow: const [BoxShadow(color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2))],
     ),
     child: Row(
       children: [
@@ -1807,8 +1628,7 @@ Widget _sectionCard({
       borderRadius: BorderRadius.circular(15),
       border: Border.all(color: ZxColors.cardBorder),
       boxShadow: const [
-        BoxShadow(
-            color: Color(0x0A000000), blurRadius: 10, offset: Offset(0, 3)),
+        BoxShadow(color: Color(0x0A000000), blurRadius: 10, offset: Offset(0, 3)),
       ],
     ),
     child: Column(
@@ -1834,8 +1654,7 @@ Widget _sectionCard({
               ),
             ),
             const Spacer(),
-            Text(right,
-                style: ZxText.caption.copyWith(color: ZxColors.gray400)),
+            Text(right, style: ZxText.caption.copyWith(color: ZxColors.gray400)),
           ],
         ),
         const SizedBox(height: 8),
