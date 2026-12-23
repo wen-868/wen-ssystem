@@ -13,6 +13,7 @@ import 'src/splash/login_page.dart';
 import 'src/pages/zx_main_shell.dart';
 import 'src/render/zx_form_primitives.dart';
 import 'src/render/zx_order_detail_page.dart';
+import 'src/render/zx_orders_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -102,6 +103,10 @@ class ZxFormApp extends StatelessWidget {
         );
       case '/workbench':
         return MaterialPageRoute<void>(builder: (_) => const ZxMainShell());
+      case '/pages/orders/orders':
+        return MaterialPageRoute<void>(
+          builder: (_) => const ZxOrdersPage(),
+        );
       case '/pages/orders/order-detail':
         final query = uri?.queryParameters ?? const <String, String>{};
         var orderNo = query['orderNo'] ?? query['billNo'] ?? '';

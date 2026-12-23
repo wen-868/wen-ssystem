@@ -93,7 +93,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（60 个测试）
+flutter test             # All tests passed（68 个测试）
 flutter build apk --release
 ```
 
@@ -101,6 +101,7 @@ flutter build apk --release
 - `test/startup_transition_test.dart`：morph-flight 飞行中表单不可见、640ms 揭示、无整页 scale。
 - `test/form_golden_test.dart` + `test/goldens/`：销售/采购/收款/退货四页 390×844 视觉基线。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
+- `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放。
 
 ## 六、边界（诚实标注）
 
