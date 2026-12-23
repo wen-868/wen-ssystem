@@ -55,6 +55,7 @@ class ZxLineItem {
   bool traceEnabled;
   List<String> traceCodes;
   bool shelfLifeOn;
+  bool batchOn;
   String expiryDate;
   double? availableQty;
   String baseUnit;
@@ -84,6 +85,7 @@ class ZxLineItem {
     this.traceEnabled = false,
     List<String>? traceCodes,
     this.shelfLifeOn = false,
+    this.batchOn = false,
     this.expiryDate = '',
     this.availableQty,
     this.baseUnit = '',
@@ -115,6 +117,7 @@ class ZxLineItem {
         traceEnabled: traceEnabled,
         traceCodes: List<String>.from(traceCodes),
         shelfLifeOn: shelfLifeOn,
+        batchOn: batchOn,
         expiryDate: expiryDate,
         availableQty: availableQty,
         baseUnit: baseUnit,
@@ -330,6 +333,7 @@ class ZxFormModel extends ChangeNotifier {
               ? (item['traceCodes'] as List).map((e) => e.toString()).toList()
               : [],
           shelfLifeOn: item['shelfLifeOn'] == true,
+          batchOn: item['batchOn'] == true,
           expiryDate: (item['expiryDate'] ?? '').toString(),
           availableQty: item['availableQty'] == null
               ? null
@@ -552,6 +556,7 @@ class ZxFormModel extends ChangeNotifier {
       traceEnabled: product.traceEnabled,
       traceCodes: [],
       shelfLifeOn: product.shelfLifeOn,
+      batchOn: product.batchOn,
       expiryDate: '',
       availableQty: product.availableQty,
       baseUnit: product.baseUnit,
@@ -943,6 +948,7 @@ class ZxFormModel extends ChangeNotifier {
         'traceCodes': r.traceCodes,
         'traceEnabled': r.traceEnabled,
         'shelfLifeOn': r.shelfLifeOn,
+        'batchOn': r.batchOn,
         'expiryDate': r.expiryDate,
         'availableQty': r.availableQty,
         'baseUnit': r.baseUnit,
@@ -1110,6 +1116,7 @@ class ZxProduct {
   final double? availableQty;
   final bool traceEnabled;
   final bool shelfLifeOn;
+  final bool batchOn;
 
   const ZxProduct({
     required this.skuId,
@@ -1126,6 +1133,7 @@ class ZxProduct {
     this.availableQty,
     this.traceEnabled = false,
     this.shelfLifeOn = true,
+    this.batchOn = false,
   });
 }
 
@@ -1178,6 +1186,7 @@ final List<ZxProduct> zxDemoProducts = [
     wholesalePrice: 11.5,
     availableQty: 120,
     traceEnabled: true,
+    batchOn: true,
   ),
   ZxProduct(
     skuId: 10002,

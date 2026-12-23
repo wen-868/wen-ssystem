@@ -241,7 +241,7 @@ const Map<String, ZxDocConfig> kDocConfigs = {
     summaryMode: 'pur_inbound',
     actions: [
       ZxDocAction(label: '保存'),
-      ZxDocAction(label: '转付款单', primary: true, needsSaved: true),
+      ZxDocAction(label: '完成入库', primary: true, needsSaved: true),
       ZxDocAction(label: '分享', share: true),
     ],
   ),

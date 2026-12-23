@@ -285,3 +285,90 @@ class _ZxToastViewState extends State<_ZxToastView>
     );
   }
 }
+
+/// H5 `/static/icons/es-box.svg` 空态纯立方体线框图标（无四角扫描框）。
+class ZxEsBoxIcon extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const ZxEsBoxIcon({
+    Key? key,
+    this.size = 47.84,
+    this.color = const Color(0xFFD4D4D4),
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _ZxEsBoxPainter(color)),
+    );
+  }
+}
+
+class _ZxEsBoxPainter extends CustomPainter {
+  final Color color;
+
+  const _ZxEsBoxPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.shortestSide / 24;
+    canvas.save();
+    canvas.scale(scale);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+
+    // SVG: M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z
+    final outer = Path()
+      ..moveTo(21, 16)
+      ..lineTo(21, 8)
+      ..arcToPoint(const Offset(20, 6.27),
+          radius: const Radius.circular(2), clockwise: false)
+      ..lineTo(13, 2.27)
+      ..arcToPoint(const Offset(11, 2.27),
+          radius: const Radius.circular(2), clockwise: false)
+      ..lineTo(4, 6.27)
+      ..arcToPoint(const Offset(3, 8),
+          radius: const Radius.circular(2), clockwise: false)
+      ..lineTo(3, 16)
+      ..arcToPoint(const Offset(4, 17.73),
+          radius: const Radius.circular(2), clockwise: false)
+      ..lineTo(11, 21.73)
+      ..arcToPoint(const Offset(13, 21.73),
+          radius: const Radius.circular(2), clockwise: false)
+      ..lineTo(20, 17.73)
+      ..arcToPoint(const Offset(21, 16),
+          radius: const Radius.circular(2), clockwise: false)
+      ..close();
+    canvas.drawPath(outer, paint);
+
+    // polyline points="3.27 6.96 12 12.01 20.73 6.96"
+    canvas.drawPath(
+      Path()
+        ..moveTo(3.27, 6.96)
+        ..lineTo(12, 12.01)
+        ..lineTo(20.73, 6.96),
+      paint,
+    );
+
+    // line x1="12" y1="22.08" x2="12" y2="12"
+    canvas.drawPath(
+      Path()
+        ..moveTo(12, 22.08)
+        ..lineTo(12, 12),
+      paint,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _ZxEsBoxPainter oldDelegate) =>
+      oldDelegate.color != color;
+}

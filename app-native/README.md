@@ -93,13 +93,14 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（68 个测试）
+flutter test             # All tests passed（74 个测试）
 flutter build apk --release
 ```
 
 - `test/form_layout_test.dart`：模板字段/分区顺序、11 类模板注册、变体隐藏、规则表达式、单位换算、0 元赠送、客户重定价、显隐切换、校验、页面渲染结构。
 - `test/startup_transition_test.dart`：morph-flight 飞行中表单不可见、640ms 揭示、无整页 scale。
-- `test/form_golden_test.dart` + `test/goldens/`：销售/采购/收款/退货四页 390×844 视觉基线。
+- `test/form_golden_test.dart` + `test/goldens/`：销售/采购/采购入库/收款/退货页 390×844 视觉基线。
+- `test/purchase_create_test.dart`：采购开单四步流转/验收锁定/采购入库阶段切换/批次能力联动/共享壳层尺寸与按压反馈/校验与完成入库跳转付款单。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
 - `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放。
 

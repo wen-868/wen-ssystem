@@ -57,7 +57,7 @@ void main() {
       final purIn = resolveDocConfig('pur_inbound');
       expect(purIn.title, '采购入库');
       expect(purIn.showBatch, isTrue);
-      expect(purIn.actions.map((a) => a.label).toList(), ['保存', '转付款单', '分享']);
+      expect(purIn.actions.map((a) => a.label).toList(), ['保存', '完成入库', '分享']);
 
       final purPay = resolveDocConfig('pur_payment');
       expect(purPay.title, '付款单');
@@ -124,17 +124,23 @@ void main() {
           .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'pur_order')));
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('采购开单'), findsOneWidget);
+      expect(find.text('采购员'), findsOneWidget);
       expect(find.text('供应商'), findsOneWidget);
       expect(find.text('到货日期'), findsOneWidget);
-      expect(find.text('转入库单'), findsOneWidget);
+      expect(find.text('完成开单'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('分享'), findsOneWidget);
+      expect(find.text('转入库单'), findsNothing);
 
       await tester.pumpWidget(
           const MaterialApp(home: ZxDocPage(docKey: 'pur_inbound')));
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('采购入库'), findsOneWidget);
-      expect(find.text('批次号'), findsOneWidget);
+      expect(find.text('批次号'), findsNothing);
       expect(find.text('到票状态'), findsOneWidget);
-      expect(find.text('转付款单'), findsOneWidget);
+      expect(find.text('退回'), findsOneWidget);
+      expect(find.text('完成入库'), findsOneWidget);
+      expect(find.text('转付款单'), findsNothing);
 
       await tester.pumpWidget(
           const MaterialApp(home: ZxDocPage(docKey: 'pur_payment')));
@@ -941,9 +947,11 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ZxDocPage(docKey: 'pur_inbound')));
       await tester.pump(const Duration(milliseconds: 600));
-      await tester.tap(find.text('转付款单'));
+      await tester.tap(find.text('完成入库'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('请至少添加一个商品'), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('zx-doc-flash-products')), findsOneWidget);
+      expect(find.text('请至少添加一个商品'), findsNothing);
       await tester.pump(const Duration(seconds: 2));
     });
 

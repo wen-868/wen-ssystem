@@ -61,14 +61,24 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   String _prepayDeduct = '';
   bool _submitting = false;
   int _saleStage = 0;
+  int _purchaseStage = 0;
   String _flowBillNo = '';
+  String _purchaseOrderNo = '';
   bool get _isSaleFlow =>
       widget.docKey == 'sale_order' || widget.docKey == 'sale_ticket';
+  bool get _isPurchaseFlow =>
+      widget.docKey == 'pur_order' || widget.docKey == 'pur_inbound';
   String get _docKey {
-    if (!_isSaleFlow) return widget.docKey;
-    if (_saleStage == 0) return 'sale_order';
-    if (_saleStage == 1 || _saleStage == 2) return 'sale_ticket';
-    return 'sale_receipt';
+    if (_isSaleFlow) {
+      if (_saleStage == 0) return 'sale_order';
+      if (_saleStage == 1 || _saleStage == 2) return 'sale_ticket';
+      return 'sale_receipt';
+    }
+    if (_isPurchaseFlow) {
+      if (widget.detailMode) return widget.docKey;
+      return _purchaseStage <= 1 ? 'pur_order' : 'pur_inbound';
+    }
+    return widget.docKey;
   }
 
   late final AnimationController _flashCtrl;
@@ -76,6 +86,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   late final Animation<double> _enterAnim;
   String? _flashTarget;
   final GlobalKey _storeKey = GlobalKey();
+  final GlobalKey _supplierKey = GlobalKey();
   final GlobalKey _productsKey = GlobalKey();
   final GlobalKey _logisticsKey = GlobalKey();
   final GlobalKey _receiptCustomerKey = GlobalKey();
@@ -140,12 +151,19 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _traceKeys.clear();
     _cfg = resolveDocConfig(widget.detailMode ? 'sale_order' : widget.docKey);
     _saleStage = (!widget.detailMode && widget.docKey == 'sale_ticket') ? 1 : 0;
+    _purchaseStage = widget.docKey == 'pur_inbound' ? 2 : 0;
     _flowBillNo = widget.detailMode ? (widget.billNo ?? '') : '';
+    _purchaseOrderNo = '';
     _model = ZxFormModel(
       definition: resolveFormDefinition(_cfg.formKey),
       tenantId: 'T001',
       localId: zxLocalDocs.newClientId(_cfg.formKey),
     );
+    if (!widget.detailMode &&
+        ((_model.value('storeName') ?? '').toString()).isEmpty) {
+      // H5 门店卡默认展示首门店；原生默认为「默认门店」，避免首屏显示已选却无值。
+      _model.setValue('storeName', zxDefaultStoreName);
+    }
     _localId = _model.localId;
     _saved = widget.docKey == 'sale_ticket';
     _orderStatus = 'pending';
@@ -217,6 +235,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       } else {
         ctx = switch (target) {
           'store' => _storeKey.currentContext,
+          'supplier' => _supplierKey.currentContext,
           'products' => _productsKey.currentContext,
           'logistics' => _logisticsKey.currentContext,
           'receiptCustomer' => _receiptCustomerKey.currentContext,
@@ -339,6 +358,141 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _setSaleStage(3);
   }
 
+  void _setPurchaseStage(int stage) {
+    if (_deliveryOverlay.isShowing) _deliveryOverlay.hide();
+    setState(() {
+      _purchaseStage = stage;
+      _deliveryOpen = false;
+      if (stage == 0) {
+        _cfg = resolveDocConfig('pur_order');
+        _saved = false;
+      } else if (stage == 1) {
+        _cfg = resolveDocConfig('pur_order');
+        _saved = true;
+      } else {
+        _cfg = resolveDocConfig('pur_inbound');
+        _saved = false;
+      }
+    });
+  }
+
+  void _handoffPurchaseToReview() {
+    if (_model.rows('items').isEmpty) {
+      _flashInvalid('products');
+      return;
+    }
+    final supplier = (_model.value('supplierName') ?? '').toString().trim();
+    if (supplier.isEmpty) {
+      _flashInvalid('supplier');
+      return;
+    }
+    if (_purchaseOrderNo.isEmpty) {
+      _purchaseOrderNo =
+          'CG${DateTime.now().millisecondsSinceEpoch % 100000000}';
+    }
+    _orderStatus = 'pending';
+    _setPurchaseStage(1);
+  }
+
+  void _completePurchaseReview() {
+    if (_model.rows('items').isEmpty) {
+      _flashInvalid('products');
+      return;
+    }
+    // 对齐 H5 completePurchaseReview → switchToDoc('purchase','采购入库',true)：
+    // 保留商品/供应商/门店/备注/税率/日期，清理入库阶段独立字段。
+    if (_deliveryOverlay.isShowing) _deliveryOverlay.hide();
+    setState(() {
+      _purchaseStage = 2;
+      _deliveryOpen = false;
+      _cfg = resolveDocConfig('pur_inbound');
+      _saved = false;
+      _deposit = '0';
+      _shipping = '0';
+      _deliveryDate = '';
+      _batchNo = '';
+      _invoiceStatus = 'pending';
+      _orderStatus = 'pending';
+    });
+  }
+
+  void _returnToPrevPurchaseStage() {
+    if (_purchaseStage == 2) {
+      _setPurchaseStage(1);
+      return;
+    }
+    _purchaseOrderNo = '';
+    _setPurchaseStage(0);
+  }
+
+  void _completePurchaseInbound() {
+    if (_model.rows('items').isEmpty) {
+      _flashInvalid('products');
+      return;
+    }
+    final supplier = (_model.value('supplierName') ?? '').toString().trim();
+    if (supplier.isEmpty) {
+      _flashInvalid('supplier');
+      return;
+    }
+    final store = (_model.value('storeName') ?? '').toString().trim();
+    if (store.isEmpty) {
+      _flashInvalid('store');
+      return;
+    }
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    Future<void>.delayed(const Duration(milliseconds: 240), () {
+      if (!mounted) return;
+      _saveDraft(status: 'synced');
+      setState(() => _submitting = false);
+      // H5 convertDoc('pur_payment')：跨组后跳转收付款页「付款单」
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(
+              name: '/pages/sales/settlement?doc=pur_payment'),
+          builder: (_) => const ZxDocPage(docKey: 'pur_payment'),
+        ),
+      );
+    });
+  }
+
+  void _onPurchaseFlowAction(ZxDocAction action) {
+    if (_submitting) return;
+    if (action.share || action.label == '分享') {
+      _openShareSheet();
+      return;
+    }
+    if (widget.detailMode) {
+      if (action.label == '修改') {
+        _toast('该单据暂不支持修改');
+      } else if (action.label == '完成开单' ||
+          action.label == '完成验收' ||
+          action.label == '完成入库') {
+        _submitOrderDetail();
+      }
+      return;
+    }
+    switch (_purchaseStage) {
+      case 0:
+        _handoffPurchaseToReview();
+        break;
+      case 1:
+        if (action.label == '退回') {
+          _returnToPrevPurchaseStage();
+        } else {
+          _completePurchaseReview();
+        }
+        break;
+      default:
+        if (action.label == '退回') {
+          _returnToPrevPurchaseStage();
+        } else {
+          _completePurchaseInbound();
+        }
+    }
+  }
+
   void _submitFlowReceipt() {
     final customer = (_model.value('customerName') ?? '').toString();
     if (customer.isEmpty) {
@@ -372,6 +526,28 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         const ZxDocAction(label: '完成开单', primary: true),
         const ZxDocAction(label: '分享', share: true),
       ];
+    }
+    if (_isPurchaseFlow) {
+      switch (_purchaseStage) {
+        case 0:
+          return const [
+            ZxDocAction(label: '保存'),
+            ZxDocAction(label: '完成开单', primary: true),
+            ZxDocAction(label: '分享', share: true),
+          ];
+        case 1:
+          return const [
+            ZxDocAction(label: '退回'),
+            ZxDocAction(label: '完成验收', primary: true),
+            ZxDocAction(label: '分享', share: true),
+          ];
+        default:
+          return const [
+            ZxDocAction(label: '退回'),
+            ZxDocAction(label: '完成入库', primary: true, needsSaved: true),
+            ZxDocAction(label: '分享', share: true),
+          ];
+      }
     }
     if (!_isSaleFlow) return _cfg.actions;
     switch (_saleStage) {
@@ -442,7 +618,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_isSaleFlow) _buildSaleFlow(),
+                        if (_isSaleFlow || _isPurchaseFlow) _buildFlowBar(),
                         IgnorePointer(
                           ignoring: _saved,
                           child: Column(
@@ -466,7 +642,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                   _cfg.showDelivery ||
                                   _cfg.showOrderDate ||
                                   _cfg.showDeliveryDate)
-                                _buildInfoCard(),
+                                _flashWrap(
+                                  'supplier',
+                                  KeyedSubtree(
+                                    key: _supplierKey,
+                                    child: _buildInfoCard(),
+                                  ),
+                                  radius: 16,
+                                ),
                               if (_cfg.showBatch) _buildBatchCard(),
                             ],
                           ),
@@ -521,15 +704,36 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildSaleFlow() {
-    return _SaleFlowBar(
+  Widget _buildFlowBar() {
+    if (_isPurchaseFlow) {
+      return _DocFlowBar(
+        kind: 'purchase',
+        stage: _purchaseStage,
+        onStepTap: _onFlowStepTap,
+      );
+    }
+    return _DocFlowBar(
+      kind: 'sale',
       stage: _saleStage,
       onStepTap: _onFlowStepTap,
     );
   }
 
   void _onFlowStepTap(int index) {
-    if (!_isSaleFlow || widget.detailMode) return;
+    if (widget.detailMode) return;
+    if (_isPurchaseFlow) {
+      if (index <= 1) {
+        _setPurchaseStage(index);
+        return;
+      }
+      if (index == 2) {
+        _setPurchaseStage(2);
+        return;
+      }
+      _toast('请先完成入库并转付款单');
+      return;
+    }
+    if (!_isSaleFlow) return;
     if (index == 0) {
       _setSaleStage(0);
       return;
@@ -549,19 +753,23 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       top: true,
       bottom: false,
       child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        height: 45.76,
+        // H5 page-hd：左右 32rpx(16.64)，返回按钮 88rpx 带 margin-left -28rpx
+        // 视觉起点 x=2.08、宽 45、与标题相距 24rpx(12.48)。
+        padding: const EdgeInsets.only(left: 2.08, right: 16.64),
         decoration: const BoxDecoration(
           color: ZxColors.surface,
           boxShadow: [
             BoxShadow(
-                color: Color(0x0A000000), blurRadius: 4, offset: Offset(0, 1)),
+                color: Color(0x0A000000),
+                blurRadius: 4.16,
+                offset: Offset(0, 1.04)),
           ],
         ),
         child: Row(
           children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            ZxPressable(
+              pressedScale: 0.88,
               onTap: () {
                 if (widget.onBack != null) {
                   widget.onBack!();
@@ -570,33 +778,39 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 }
               },
               child: const SizedBox(
-                width: 34,
-                height: 44,
-                child: Icon(Icons.arrow_back_ios_new,
-                    size: 18, color: ZxColors.gray700),
+                width: 45,
+                height: 45,
+                child: Center(
+                  child: Icon(Icons.arrow_back_ios_new,
+                      size: 18, color: ZxColors.gray700),
+                ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 12.48),
             Expanded(
               child: Text(
                 widget.detailMode ? '${_cfg.title}详情' : _cfg.title,
                 style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
                   color: ZxColors.textPrimary,
-                  letterSpacing: -0.3,
+                  letterSpacing: -0.31,
                 ),
               ),
             ),
+            const SizedBox(width: 12.48),
             _buildStatusPill(),
-            const SizedBox(width: 4),
+            const SizedBox(width: 12.48),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _openQuickPrint,
               child: const SizedBox(
-                width: 34,
-                height: 44,
-                child: Icon(Icons.more_vert, size: 18, color: ZxColors.gray700),
+                width: 35.36,
+                height: 35.36,
+                child: Center(
+                  child:
+                      Icon(Icons.more_vert, size: 19, color: ZxColors.gray600),
+                ),
               ),
             ),
           ],
@@ -620,7 +834,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final saved = _saved;
     final fg = saved ? const Color(0xFF059669) : const Color(0xFFEA580C);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 10.4, vertical: 3.12),
       decoration: BoxDecoration(
         color: saved ? const Color(0xFFECFDF5) : const Color(0xFFFFF7ED),
         borderRadius: BorderRadius.circular(999),
@@ -629,18 +843,18 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 6,
-            height: 6,
+            width: 6.24,
+            height: 6.24,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: fg,
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 5.2),
           Text(
             _headerStatusText,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: fg,
             ),
@@ -652,22 +866,22 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Widget _card({required String? title, required Widget child, String? badge}) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.fromLTRB(14.56, 0, 14.56, 12.48),
+      padding: const EdgeInsets.all(16.64),
       decoration: BoxDecoration(
         color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: ZxColors.cardBorder),
+        borderRadius: BorderRadius.circular(16.64),
+        border: Border.all(color: const Color(0x08000000), width: 0.57),
         boxShadow: const [
           BoxShadow(
             color: Color(0x12000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
+            blurRadius: 8.32,
+            offset: Offset(0, 2.08),
           ),
           BoxShadow(
             color: Color(0x0D000000),
-            blurRadius: 4,
-            offset: Offset(0, 1),
+            blurRadius: 4.16,
+            offset: Offset(0, 1.04),
           ),
         ],
       ),
@@ -681,7 +895,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                   child: Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: ZxColors.textPrimary,
                       letterSpacing: -0.2,
@@ -690,8 +904,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 ),
                 if (badge != null)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8.32, vertical: 2.08),
                     decoration: BoxDecoration(
                       color: ZxColors.primarySoft,
                       borderRadius: BorderRadius.circular(999),
@@ -699,7 +913,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     child: Text(
                       badge,
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w500,
                         color: ZxColors.primary,
                       ),
@@ -707,7 +921,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 12.48),
           ],
           child,
         ],
@@ -725,74 +939,74 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         pressedScale: 0.99,
         onTap: _pickStore,
         child: Container(
-          margin: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          margin: const EdgeInsets.fromLTRB(14.56, 12.48, 14.56, 12.48),
+          padding: const EdgeInsets.all(16.64),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               colors: [ZxColors.primary, ZxColors.primaryActive],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(16.64),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x382563EB),
-                blurRadius: 18,
-                offset: Offset(0, 6),
+                blurRadius: 18.72,
+                offset: Offset(0, 6.24),
               ),
             ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: Stack(
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(7),
+              Container(
+                width: 33,
+                height: 33,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child:
+                    const Icon(Icons.storefront, size: 17, color: Colors.white),
+              ),
+              const SizedBox(width: 12.48),
+              Expanded(
+                child: Row(
+                  children: [
+                    Text(
+                      '当前门店',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: Colors.white.withValues(alpha: 0.8),
+                      ),
                     ),
-                    child: const Icon(Icons.storefront,
-                        size: 18, color: Colors.white),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Text(
-                          '当前门店',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.white.withValues(alpha: 0.8),
-                          ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        name,
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w400,
+                          color: Colors.white,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            name,
-                            textAlign: TextAlign.right,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: Colors.white.withValues(alpha: 0.7),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '›',
+                style: TextStyle(
+                  fontSize: 17,
+                  height: 1,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
               ),
             ],
           ),
@@ -1071,93 +1285,92 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _buildBatchCard() {
+    final showBatchNo = _model.rows('items').any((r) => r.batchOn);
     final received = _invoiceStatus == 'received';
+    final rows = <Widget>[];
+    if (showBatchNo) {
+      rows.add(Row(
+        children: [
+          const Text('批次号',
+              style: TextStyle(fontSize: 13, color: ZxColors.gray500)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ZxBoundTextField(
+              value: _batchNo,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 13,
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w600,
+                color: ZxColors.primary,
+              ),
+              onChanged: (v) => setState(() => _batchNo = v),
+              decoration: const InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                hintText: '录入批次号',
+                hintStyle: TextStyle(fontSize: 13, color: ZxColors.gray300),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+        ],
+      ));
+    }
+    if (_cfg.showBatch) {
+      rows.add(Row(
+        children: [
+          const Text('到票状态',
+              style: TextStyle(fontSize: 13, color: ZxColors.gray500)),
+          const Spacer(),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(
+              () => _invoiceStatus = received ? 'pending' : 'received',
+            ),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8.32, vertical: 2.08),
+              decoration: BoxDecoration(
+                color: received
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                received ? '已到票' : '待到票',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: received
+                      ? const Color(0xFF059669)
+                      : const Color(0xFFD97706),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ));
+    }
     return _card(
       title: null,
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: const BoxDecoration(
-              border:
-                  Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
-            ),
-            child: Row(
-              children: [
-                const SizedBox(
-                  width: 82,
-                  child: Text(
-                    '批次号',
-                    style: TextStyle(fontSize: 15, color: ZxColors.textPrimary),
-                  ),
-                ),
-                Expanded(
-                  child: ZxBoundTextField(
-                    value: _batchNo,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontFamily: 'monospace',
-                      color: ZxColors.textPrimary,
-                    ),
-                    onChanged: (v) => setState(() => _batchNo = v),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      hintText: '录入批次号',
-                      hintStyle:
-                          TextStyle(fontSize: 15, color: ZxColors.gray300),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Row(
-              children: [
-                const SizedBox(
-                  width: 82,
-                  child: Text(
-                    '到票状态',
-                    style: TextStyle(fontSize: 15, color: ZxColors.textPrimary),
-                  ),
-                ),
-                const Spacer(),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(
-                    () => _invoiceStatus = received ? 'pending' : 'received',
-                  ),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: received
-                          ? const Color(0xFFECFDF5)
-                          : const Color(0xFFFFF7ED),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      received ? '已到票' : '待到票',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: received
-                            ? const Color(0xFF059669)
-                            : const Color(0xFFEA580C),
+          for (var i = 0; i < rows.length; i++)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 10.4),
+              decoration: i == rows.length - 1
+                  ? null
+                  : const BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: ZxColors.gray100, width: 1),
                       ),
                     ),
-                  ),
-                ),
-              ],
+              child: rows[i],
             ),
-          ),
         ],
       ),
     );
@@ -1280,7 +1493,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       pressedScale: 0.99,
       onTap: onTap,
       child: Container(
-        height: 53,
+        height: 56.45,
         decoration: BoxDecoration(
           border: last
               ? null
@@ -1290,18 +1503,18 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         child: Row(
           children: [
             Container(
-              width: 30,
-              height: 30,
+              width: 33,
+              height: 33,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: ZxColors.primarySoft,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, size: 16, color: ZxColors.primary),
+              child: Icon(icon, size: 17, color: ZxColors.primary),
             ),
-            const SizedBox(width: 11),
+            const SizedBox(width: 12),
             Text(label,
-                style: const TextStyle(fontSize: 12, color: ZxColors.gray400)),
+                style: const TextStyle(fontSize: 13, color: ZxColors.gray400)),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -1310,7 +1523,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   color: placeholder ? ZxColors.gray300 : ZxColors.textPrimary,
                 ),
               ),
@@ -1341,25 +1554,25 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         children: [
           if (rows.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 32),
+              padding: const EdgeInsets.symmetric(
+                  vertical: 35.36, horizontal: 16.64),
               child: Column(
                 children: [
-                  const Icon(Icons.view_in_ar_outlined,
-                      size: 46, color: ZxColors.gray300),
-                  const SizedBox(height: 12),
+                  const ZxEsBoxIcon(size: 47.84),
+                  const SizedBox(height: 12.48),
                   const Text(
                     '暂无商品',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: ZxColors.gray500,
                     ),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 5.2),
                   const Text(
                     '点击下方「添加商品」或「扫码」快速录入',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: ZxColors.gray400),
+                    style: TextStyle(fontSize: 13, color: ZxColors.gray400),
                   ),
                 ],
               ),
@@ -1385,14 +1598,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 ),
               ),
           if (!_saved) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 12.48),
             Row(
               children: [
                 Expanded(
                   child: _pillButton('添加商品',
                       primary: true, onTap: _openProductPicker),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 10.4),
                 Expanded(
                   child: _pillButton('扫码', primary: false, onTap: _openScanAdd),
                 ),
@@ -1411,13 +1624,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       pressedScale: 0.97,
       onTap: onTap,
       child: Container(
-        height: 43,
+        height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: primary ? ZxColors.primarySoft : ZxColors.gray50,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(12.48),
           border: Border.all(
             color: primary ? const Color(0x262563EB) : ZxColors.border,
+            width: 0.57,
           ),
         ),
         child: Row(
@@ -1427,11 +1641,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
               Icon(Icons.add, size: 18, color: fg)
             else
               ZxScanIcon(size: 18, color: fg),
-            const SizedBox(width: 6),
+            const SizedBox(width: 6.24),
             Text(
               label,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: fg,
               ),
@@ -1618,7 +1832,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           const Text(
             '备注',
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: FontWeight.w600,
               color: ZxColors.gray700,
             ),
@@ -2074,6 +2288,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           return '转入库单中...';
         case '转付款单':
           return '转付款单中...';
+        case '完成入库':
+          return '入库中...';
         case '完成收款':
         case '确认收款':
           return '收款中...';
@@ -2089,11 +2305,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   Widget _buildBottomBar(double bottomInset) {
     final actions = _activeActions;
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + bottomInset),
+      padding: EdgeInsets.fromLTRB(12.48, 0, 12.48, 12.48 + bottomInset),
       child: Row(
         children: [
           for (var i = 0; i < actions.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
+            if (i > 0) const SizedBox(width: 8.32),
             Expanded(
               child: _flashWrap(
                 actions[i].primary ? 'primary' : 'btn-$i',
@@ -2103,67 +2319,65 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     pressedScale: 0.97,
                     enabled: !_submitting,
                     onTap: () => _onActionTap(actions[i]),
-                    child: Opacity(
-                      opacity: _submitting ? 0.5 : 1,
-                      child: Container(
-                        height: 41,
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        decoration: BoxDecoration(
-                          color: actions[i].primary
-                              ? ZxColors.primary
-                              : (actions[i].share
-                                  ? const Color(0xFFE5ECFD)
-                                  : ZxColors.surface),
-                          borderRadius: BorderRadius.circular(20),
-                          border: actions[i].primary
-                              ? null
-                              : Border.all(
-                                  color: actions[i].share
-                                      ? const Color(0xFFC8D8FA)
-                                      : ZxColors.border,
+                    child: Container(
+                      height: 45,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 6.24),
+                      decoration: BoxDecoration(
+                        color: actions[i].primary
+                            ? ZxColors.primary
+                            : (actions[i].share
+                                ? const Color(0xFFE6ECFD)
+                                : ZxColors.surface),
+                        borderRadius: BorderRadius.circular(22),
+                        border: actions[i].primary
+                            ? null
+                            : Border.all(
+                                color: actions[i].share
+                                    ? const Color(0xFFCAD9FA)
+                                    : const Color(0xFFE5E5E5),
+                                width: 0.57,
+                              ),
+                        boxShadow: actions[i].primary
+                            ? const [
+                                BoxShadow(
+                                  color: ZxColors.primary250,
+                                  blurRadius: 12.48,
+                                  offset: Offset(0, 4.16),
                                 ),
-                          boxShadow: actions[i].primary
-                              ? const [
-                                  BoxShadow(
-                                    color: ZxColors.primary250,
-                                    blurRadius: 12,
-                                    offset: Offset(0, 4),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                _actionLabel(actions[i]),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: actions[i].primary
-                                      ? Colors.white
-                                      : (actions[i].share
-                                          ? ZxColors.primary
-                                          : ZxColors.textPrimary),
-                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              _actionLabel(actions[i]),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: actions[i].primary
+                                    ? Colors.white
+                                    : (actions[i].share
+                                        ? ZxColors.primary
+                                        : ZxColors.textPrimary),
                               ),
                             ),
-                            if (actions[i].needsSaved) ...[
-                              const SizedBox(width: 6),
-                              const Icon(Icons.arrow_forward,
-                                  size: 14, color: Colors.white),
-                            ],
+                          ),
+                          if (actions[i].needsSaved) ...[
+                            const SizedBox(width: 6.24),
+                            const Icon(Icons.arrow_forward,
+                                size: 14.4, color: Colors.white),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ),
                 ),
-                radius: 20,
+                radius: 22,
               ),
             ),
           ],
@@ -2234,6 +2448,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (_submitting) return;
     if (_isSaleFlow) {
       _onSaleFlowAction(action);
+      return;
+    }
+    if (_isPurchaseFlow) {
+      _onPurchaseFlowAction(action);
       return;
     }
     if (action.label == '分享') {
@@ -4097,25 +4315,38 @@ class _DocSwitch extends StatelessWidget {
   }
 }
 
-/// H5 销售四步流转条：当前步骤蓝渐变放大，步骤切换时按 H5 280ms flex/高度/背景动效过渡。
-class _SaleFlowBar extends StatefulWidget {
+/// H5 四步流转条（销售/采购同构）：当前步骤蓝渐变放大，步骤切换走 280ms 动效。
+class _DocFlowBar extends StatefulWidget {
+  final String kind;
   final int stage;
   final ValueChanged<int> onStepTap;
 
-  const _SaleFlowBar({required this.stage, required this.onStepTap});
+  const _DocFlowBar({
+    required this.kind,
+    required this.stage,
+    required this.onStepTap,
+  });
 
   @override
-  State<_SaleFlowBar> createState() => _SaleFlowBarState();
+  State<_DocFlowBar> createState() => _DocFlowBarState();
 }
 
-class _SaleFlowBarState extends State<_SaleFlowBar>
+class _DocFlowBarState extends State<_DocFlowBar>
     with SingleTickerProviderStateMixin {
-  static const List<(String, String)> _steps = [
+  static const List<(String, String)> _saleSteps = [
     ('开单', '业务员'),
     ('拣货录入', '仓管员'),
     ('配送', '配送员'),
     ('收款', '财务'),
   ];
+  static const List<(String, String)> _purchaseSteps = [
+    ('采购单', '采购员'),
+    ('验收', '仓管员'),
+    ('入库', '仓管员'),
+    ('付款', '财务'),
+  ];
+  List<(String, String)> get _steps =>
+      widget.kind == 'purchase' ? _purchaseSteps : _saleSteps;
   static const Color _doneColor = Color(0xFF059669);
 
   late final AnimationController _ctrl;
@@ -4133,9 +4364,12 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
   }
 
   @override
-  void didUpdateWidget(covariant _SaleFlowBar oldWidget) {
+  void didUpdateWidget(covariant _DocFlowBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stage != widget.stage) {
+    if (oldWidget.kind != widget.kind) {
+      _fromStage = widget.stage;
+      _ctrl.value = 1;
+    } else if (oldWidget.stage != widget.stage) {
       _fromStage = oldWidget.stage;
       _ctrl.forward(from: 0);
     }
@@ -4156,22 +4390,22 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-      padding: const EdgeInsets.all(4),
+      margin: const EdgeInsets.fromLTRB(14.56, 8.32, 14.56, 0),
+      padding: const EdgeInsets.all(5.2),
       decoration: BoxDecoration(
         color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ZxColors.black04),
+        borderRadius: BorderRadius.circular(13.52),
+        border: Border.all(color: const Color(0x0A000000), width: 0.57),
         boxShadow: const [
           BoxShadow(
             color: Color(0x12000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
+            blurRadius: 8.32,
+            offset: Offset(0, 2.08),
           ),
           BoxShadow(
             color: Color(0x0D000000),
-            blurRadius: 4,
-            offset: Offset(0, 1),
+            blurRadius: 4.16,
+            offset: Offset(0, 1.04),
           ),
         ],
       ),
@@ -4181,7 +4415,7 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
           final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(_ctrl.value);
           return LayoutBuilder(
             builder: (context, box) {
-              const gap = 12.0;
+              const gap = 14.56;
               final avail = box.maxWidth - gap * (_steps.length - 1);
               final weights = [
                 for (var i = 0; i < _steps.length; i++) _weight(i, t),
@@ -4193,10 +4427,10 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                     if (i > 0)
                       SizedBox(
                         width: gap,
-                        height: 14,
+                        height: 12.48,
                         child: Icon(
                           Icons.chevron_right,
-                          size: 14,
+                          size: 12.48,
                           color:
                               i <= widget.stage ? _doneColor : ZxColors.gray300,
                         ),
@@ -4209,8 +4443,8 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 240),
                           curve: Curves.easeOut,
-                          height: i == widget.stage ? 42 : 32,
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          height: i == widget.stage ? 49.92 : 38.48,
+                          padding: const EdgeInsets.symmetric(horizontal: 2.08),
                           decoration: BoxDecoration(
                             gradient: i == widget.stage
                                 ? const LinearGradient(
@@ -4227,13 +4461,13 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                                 : (i < widget.stage
                                     ? const Color(0xFFECFDF5)
                                     : Colors.transparent),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(10.4),
                             boxShadow: i == widget.stage
                                 ? const [
                                     BoxShadow(
                                       color: ZxColors.primary250,
-                                      blurRadius: 12,
-                                      offset: Offset(0, 5),
+                                      blurRadius: 12.48,
+                                      offset: Offset(0, 5.2),
                                     ),
                                   ]
                                 : null,
@@ -4245,8 +4479,8 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Container(
-                                    width: i == widget.stage ? 15 : 13,
-                                    height: i == widget.stage ? 15 : 13,
+                                    width: i == widget.stage ? 14.56 : 12.48,
+                                    height: i == widget.stage ? 14.56 : 12.48,
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
@@ -4271,7 +4505,7 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                                         : Text(
                                             '${i + 1}',
                                             style: TextStyle(
-                                              fontSize: 10,
+                                              fontSize: 10.4,
                                               fontWeight: FontWeight.w600,
                                               height: 1,
                                               color: i == widget.stage
@@ -4280,11 +4514,11 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                                             ),
                                           ),
                                   ),
-                                  const SizedBox(width: 3),
+                                  const SizedBox(width: 3.12),
                                   Text(
                                     _steps[i].$2,
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 10.4,
                                       fontWeight: i == widget.stage
                                           ? FontWeight.w600
                                           : FontWeight.w500,
@@ -4299,13 +4533,13 @@ class _SaleFlowBarState extends State<_SaleFlowBar>
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 3.12),
                               Text(
                                 _steps[i].$1,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: i == widget.stage ? 12.5 : 10.5,
+                                  fontSize: i == widget.stage ? 13.52 : 11.44,
                                   fontWeight: i == widget.stage
                                       ? FontWeight.w600
                                       : FontWeight.w400,

@@ -1,4 +1,4 @@
-/// 表单页视觉回归（Golden）：固定 390×844 视口，捕捉四张 H5 对齐基线。
+/// 表单页视觉回归（Golden）：固定 390×844 视口，捕捉 H5 对齐基线。
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +32,8 @@ void main() {
       '销售开单视觉基线', (tester) => _golden(tester, 'sale_order', 'form-sale'));
   testWidgets(
       '采购开单视觉基线', (tester) => _golden(tester, 'pur_order', 'form-purchase'));
+  testWidgets('采购入库视觉基线',
+      (tester) => _golden(tester, 'pur_inbound', 'form-purchase-inbound'));
   testWidgets(
       '收款单视觉基线', (tester) => _golden(tester, 'sale_receipt', 'form-receipt'));
   testWidgets(
