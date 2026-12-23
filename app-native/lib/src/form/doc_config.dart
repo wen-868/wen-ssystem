@@ -421,6 +421,7 @@ const List<ZxParty> kDocCustomers = [
   ZxParty(id: 3001, name: '兴盛超市', mobile: '13800138001', type: 'WHOLESALE'),
   ZxParty(id: 3002, name: '便民小店', mobile: '13900139002', type: 'RETAIL'),
   ZxParty(id: 3003, name: '张先生', mobile: '13700137003', type: 'RETAIL'),
+  ZxParty(id: 3004, name: '赵女士', mobile: '13600136004', type: 'RETAIL'),
 ];
 
 const List<ZxParty> kDocSuppliers = [

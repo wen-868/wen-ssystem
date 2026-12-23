@@ -47,6 +47,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   String _orderStatus = 'pending';
   String _sourceBill = '';
   String _settlementDoc = '';
+  String _returnsDoc = '';
   String _paymentMethod = 'CASH';
   String _deliveryMethod = '送货上门';
   bool _deliveryOpen = false;
@@ -80,6 +81,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   bool get _isSettlementWidget =>
       !widget.detailMode &&
       (widget.docKey == 'sale_receipt' || widget.docKey == 'pur_payment');
+  bool get _isReturnsWidget =>
+      !widget.detailMode &&
+      (widget.docKey == 'sale_return' || widget.docKey == 'pur_return');
   bool get _hasSourceFlow =>
       _isSettlementWidget && (widget.sourceBill ?? '').trim().isNotEmpty;
   String get _docKey {
@@ -93,6 +97,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       return _purchaseStage <= 1 ? 'pur_order' : 'pur_inbound';
     }
     if (_settlementDoc.isNotEmpty) return _settlementDoc;
+    if (_returnsDoc.isNotEmpty) return _returnsDoc;
     return widget.docKey;
   }
 
@@ -196,6 +201,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _purchaseStage = widget.docKey == 'pur_inbound' ? 2 : 0;
     _settlementDoc = (!widget.detailMode &&
             (widget.docKey == 'sale_receipt' || widget.docKey == 'pur_payment'))
+        ? widget.docKey
+        : '';
+    _returnsDoc = (!widget.detailMode &&
+            (widget.docKey == 'sale_return' || widget.docKey == 'pur_return'))
         ? widget.docKey
         : '';
     _flowBillNo = widget.detailMode ? (widget.billNo ?? '') : '';
@@ -765,6 +774,48 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     });
   }
 
+  void _switchReturnsDoc(String key) {
+    if (_returnsDoc == key || !_isReturnsWidget) return;
+    if (_paymentOverlay.isShowing) _paymentOverlay.hide();
+    _model.setValue('customerId', null);
+    _model.setValue('customerName', '');
+    _model.setValue('supplierId', null);
+    _model.setValue('supplierName', '');
+    _model.setValue('storeName', zxDefaultStoreName);
+    _model.setRows('items', []);
+    setState(() {
+      _returnsDoc = key;
+      _cfg = resolveDocConfig(key);
+      _saved = false;
+      _sourceBill = '';
+      _returnReason = '';
+      _remark = '';
+      _orderDate = _today();
+      _receiptAmount = '';
+      _prepayDeduct = '';
+      _verifiedDocs.clear();
+      _paymentOpen = false;
+    });
+  }
+
+  void _syncReturnSourceWithParty() {
+    if (!_isReturnDoc || _sourceBill.isEmpty) return;
+    final party = _docKey == 'pur_return'
+        ? (_model.value('supplierName') ?? '').toString()
+        : (_model.value('customerName') ?? '').toString();
+    ZxOrderManageItem? src;
+    for (final r in zxDemoOrderManageItems) {
+      if (r.billNo == _sourceBill) {
+        src = r;
+        break;
+      }
+    }
+    if (src == null || src.partyName != party) {
+      _sourceBill = '';
+      _model.setRows('items', []);
+    }
+  }
+
   void _closePaymentMenu() {
     if (_paymentOverlay.isShowing) _paymentOverlay.hide();
     if (mounted && _paymentOpen) setState(() => _paymentOpen = false);
@@ -857,6 +908,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                           _buildFlowBar(),
                         if (_isSettlementWidget && !_hasSourceFlow)
                           _buildSettlementTabs(),
+                        if (_isReturnsWidget) _buildReturnsTabs(),
                         IgnorePointer(
                           ignoring: _saved,
                           child: Column(
@@ -882,16 +934,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                               ] else ...[
                                 if (_cfg.showStore) _buildStoreCard(),
                                 if (_cfg.showReturnHeader) _buildReturnHeader(),
-                                if (_cfg.showReceiptCustomer)
-                                  _flashWrap(
-                                    'receiptCustomer',
-                                    KeyedSubtree(
-                                      key: _receiptCustomerKey,
-                                      child: _buildReceiptCustomerCard(),
-                                    ),
-                                    radius: 16,
-                                  ),
-                                if (_cfg.showSupplier ||
+                                if (_isReturnDoc)
+                                  _buildReturnInfoCard()
+                                else if (_cfg.showSupplier ||
                                     _cfg.showCustomer ||
                                     _cfg.showDelivery ||
                                     _cfg.showOrderDate ||
@@ -1279,6 +1324,64 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     return _flashWrap('store', card, radius: 16);
   }
 
+  Widget _buildReturnsTabs() {
+    const tabs = [
+      ('sale_return', '销售退货'),
+      ('pur_return', '采购退货'),
+    ];
+    return Container(
+      decoration: const BoxDecoration(
+        color: ZxColors.surface,
+        border: Border(
+          bottom: BorderSide(color: Color(0x0D000000), width: 0.5),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 6.24),
+      child: Row(
+        children: [
+          for (var i = 0; i < tabs.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8.32),
+            Expanded(
+              child: Builder(builder: (context) {
+                final active = _docKey == tabs[i].$1;
+                return ZxPressable(
+                  key: ValueKey('returns-tab-${tabs[i].$1}'),
+                  pressedScale: 0.96,
+                  onTap: () => _switchReturnsDoc(tabs[i].$1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 6.24, horizontal: 4.16),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: active ? ZxColors.primarySoft : ZxColors.gray50,
+                      borderRadius: BorderRadius.circular(12.48),
+                      border: Border.all(
+                        color: active
+                            ? const Color(0x262563EB)
+                            : Colors.transparent,
+                        width: 0.57,
+                      ),
+                    ),
+                    child: Text(
+                      tabs[i].$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                        color: active ? ZxColors.primary : ZxColors.gray500,
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildSettlementTabs() {
     const tabs = [
       ('sale_receipt', '收款单'),
@@ -1490,117 +1593,102 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       title: null,
       child: Column(
         children: [
-          _linkBox('关联原单：${_sourceBill.isEmpty ? '请选择' : _sourceBill}',
-              () => _pickSourceBill()),
-          _infoRow(
-            icon: Icons.description_outlined,
+          _returnFormRow(
             label: '退货原因',
             value: _returnReason.isEmpty ? '请选择' : _returnReason,
             placeholder: _returnReason.isEmpty,
-            onTap: () => _pickReturnReason(),
+            onTap: _pickReturnReason,
+            last: false,
           ),
-          _infoRow(
-            icon: Icons.storefront_outlined,
+          _returnFormRow(
             label: '退货仓库',
-            value: (_model.value('storeName') ?? '默认门店').toString(),
+            value: (_model.value('storeName') ?? zxDefaultStoreName).toString(),
             placeholder: false,
-            onTap: () => _pickStore(),
+            onTap: _pickStore,
+            last: true,
           ),
         ],
       ),
     );
   }
 
-  Widget _linkBox(String text, VoidCallback onTap) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        margin: const EdgeInsets.only(bottom: 6),
-        decoration: BoxDecoration(
-          color: ZxColors.primarySoft.withValues(alpha: 0.4),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8),
-              child: Icon(Icons.insert_drive_file_outlined,
-                  size: 18, color: ZxColors.primary),
-            ),
-            Expanded(
-                child: Text(text,
-                    style: const TextStyle(
-                        fontSize: 15, color: ZxColors.textPrimary))),
-            const Padding(
-              padding: EdgeInsets.only(right: 8),
-              child: Text('›',
-                  style: TextStyle(fontSize: 19, color: ZxColors.gray300)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildReceiptCustomerCard() {
-    final customer = (_model.value('customerName') ?? '').toString();
-    return _card(
-      title: null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            _cfg.receiptCustomerLabel,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: ZxColors.gray700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _qcCell(
-            customer.isEmpty ? '请选择客户' : customer,
-            placeholder: customer.isEmpty,
-            onTap: _pickCustomer,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _qcCell(String text,
-      {required bool placeholder, required VoidCallback onTap}) {
+  Widget _returnFormRow({
+    required String label,
+    required String value,
+    required bool placeholder,
+    required VoidCallback onTap,
+    required bool last,
+  }) {
     return ZxPressable(
       pressedScale: 0.99,
       onTap: onTap,
       child: Container(
-        height: 42,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: ZxColors.background,
-          borderRadius: BorderRadius.circular(10),
-        ),
+        padding: const EdgeInsets.symmetric(vertical: 11.44),
+        decoration: last
+            ? null
+            : const BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: ZxColors.gray100, width: 1),
+                ),
+              ),
         child: Row(
           children: [
+            Text(label,
+                style: const TextStyle(fontSize: 13, color: ZxColors.gray400)),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
-                text,
+                value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
                 style: TextStyle(
                   fontSize: 15,
                   color: placeholder ? ZxColors.gray300 : ZxColors.textPrimary,
                 ),
               ),
             ),
-            const Text(
-              '▾',
-              style: TextStyle(fontSize: 13, color: ZxColors.gray400),
-            ),
+            const SizedBox(width: 4),
+            const Text('›',
+                style: TextStyle(
+                    fontSize: 17, height: 1, color: ZxColors.gray300)),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildReturnInfoCard() {
+    final isPurchase = _docKey == 'pur_return';
+    final sourceLabel = isPurchase ? '关联采购订单' : '关联销售单';
+    final sourceHint = isPurchase ? '请选择采购订单' : '请选择销售单';
+    final partyLabel = isPurchase ? '供应商' : _cfg.receiptCustomerLabel;
+    final partyHint = isPurchase ? '请选择供应商' : '请选择客户';
+    final party = isPurchase
+        ? (_model.value('supplierName') ?? '').toString()
+        : (_model.value('customerName') ?? '').toString();
+    return _card(
+      title: null,
+      child: Column(
+        children: [
+          // 先选客户/供应商，再在下方关联具体单据（支持只退某一张单的某个商品）
+          _infoRow(
+            icon: Icons.people_outline,
+            label: partyLabel,
+            value: party.isEmpty ? partyHint : party,
+            placeholder: party.isEmpty,
+            onTap: isPurchase ? _pickSupplier : _pickCustomer,
+            last: false,
+          ),
+          _infoRow(
+            icon: Icons.insert_drive_file_outlined,
+            label: sourceLabel,
+            value: _sourceBill.isEmpty ? sourceHint : _sourceBill,
+            placeholder: _sourceBill.isEmpty,
+            onTap: _pickSourceBill,
+            last: true,
+          ),
+        ],
       ),
     );
   }
@@ -3163,6 +3251,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           _receiptAmount = '0';
           _prepayDeduct = '';
         });
+      } else if (_docKey == 'sale_return') {
+        setState(_syncReturnSourceWithParty);
       }
     }
   }
@@ -3193,6 +3283,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           _receiptAmount = '0';
           _prepayDeduct = '0';
         });
+      } else if (_docKey == 'pur_return') {
+        setState(_syncReturnSourceWithParty);
       }
     }
   }
@@ -3214,19 +3306,99 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
+  bool _isReturnSourceAllowed(ZxOrderManageItem item) {
+    final s = item.status.trim().toUpperCase();
+    // 销售退货排除 作废/取消/驳回；采购退货另排除 草稿。
+    const blocked = {'VOIDED', 'CANCELLED', 'CANCELED', 'REJECTED'};
+    if (blocked.contains(s)) return false;
+    if (_docKey == 'pur_return' && s == 'DRAFT') return false;
+    return true;
+  }
+
   Future<void> _pickSourceBill() async {
+    final isPurchase = _docKey == 'pur_return' || _docKey == 'pur_payment';
+    final billType = isPurchase ? 'purchase_order' : 'sale_bill';
+    final party = _docKey == 'pur_return'
+        ? (_model.value('supplierName') ?? '').toString()
+        : (_docKey == 'sale_return'
+            ? (_model.value('customerName') ?? '').toString()
+            : '');
+    final rows = zxDemoOrderManageItems
+        .where((e) =>
+            e.billType == billType &&
+            (party.isEmpty || e.partyName == party) &&
+            _isReturnSourceAllowed(e))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final picked = await showZxPickerSheet<String>(
       context: context,
-      title: _cfg.sourceBillLabel,
+      title: isPurchase ? '选择采购订单' : '选择销售单',
       options: [
-        ZxSheetOption<String>(
-            title: 'XS202612220001 ¥1360.00', value: 'XS202612220001'),
-        ZxSheetOption<String>(
-            title: 'XS202612210008 ¥880.00', value: 'XS202612210008'),
+        for (final r in rows)
+          ZxSheetOption<String>(
+            title: '${r.billNo} ¥${zxFormatMoney(r.amount)}',
+            value: r.billNo,
+          ),
       ],
+      emptyText: party.isEmpty
+          ? (isPurchase ? '暂无采购订单' : '暂无销售单')
+          : (isPurchase ? '该供应商暂无可关联采购订单' : '该客户暂无可关联销售单'),
       maxHeightFactor: 0.6,
     );
-    if (picked != null) setState(() => _sourceBill = picked);
+    if (picked == null) return;
+    ZxOrderManageItem? hit;
+    for (final r in rows) {
+      if (r.billNo == picked) {
+        hit = r;
+        break;
+      }
+    }
+    if (hit != null) {
+      _model.setValue(isPurchase ? 'supplierId' : 'customerId', 0);
+      _model.setValue(
+          isPurchase ? 'supplierName' : 'customerName', hit.partyName);
+      if (_isReturnDoc) {
+        _model.setRows('items', []);
+        _model.addRow('items', _returnSourceItem(hit));
+      }
+    }
+    setState(() => _sourceBill = picked);
+  }
+
+  ZxLineItem _returnSourceItem(ZxOrderManageItem order) {
+    ZxProduct? prod;
+    for (final p in zxDemoProducts) {
+      if (p.skuName == order.goodsName || p.spuName == order.goodsName) {
+        prod = p;
+        break;
+      }
+    }
+    final mainUnit = (prod != null && prod.mainUnit.isNotEmpty)
+        ? prod.mainUnit
+        : (prod != null && prod.units.isNotEmpty ? prod.units.first.name : '件');
+    return ZxLineItem(
+      id: '',
+      skuId: (prod?.skuId ?? 90000).toString(),
+      spuId: (prod?.spuId ?? 90000).toString(),
+      skuName: order.goodsName,
+      productName: order.goodsName,
+      spec: prod?.spec ?? '',
+      barcode: prod?.barcode ?? '',
+      inputUnit: mainUnit,
+      inputQty: 1,
+      unitPrice: order.amount,
+      mainUnit: mainUnit,
+      units: prod?.units.map((u) => u.copy()).toList() ?? const [],
+      priceType: _cfg.docMain == 'purchase' ? 'WHOLESALE' : 'RETAIL',
+      traceEnabled: prod?.traceEnabled ?? false,
+      traceCodes: const [],
+      shelfLifeOn: prod?.shelfLifeOn ?? false,
+      expiryDate: '',
+      availableQty: prod?.availableQty,
+      baseUnit: prod?.baseUnit ?? mainUnit,
+      retailPrice: prod?.retailPrice,
+      wholesalePrice: prod?.wholesalePrice,
+    );
   }
 
   Future<void> _pickReturnReason() async {

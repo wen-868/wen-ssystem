@@ -40,6 +40,8 @@ void main() {
       '付款单视觉基线', (tester) => _golden(tester, 'pur_payment', 'form-payment'));
   testWidgets(
       '销售退货视觉基线', (tester) => _golden(tester, 'sale_return', 'form-return'));
+  testWidgets(
+      '采购退货视觉基线', (tester) => _golden(tester, 'pur_return', 'form-pur-return'));
   testWidgets('订单详情视觉基线', (tester) async {
     _setView(tester);
     await tester.pumpWidget(const MaterialApp(

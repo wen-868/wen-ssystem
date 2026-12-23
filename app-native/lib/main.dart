@@ -108,6 +108,15 @@ class ZxFormApp extends StatelessWidget {
         return MaterialPageRoute<void>(
           builder: (_) => const ZxOrdersPage(),
         );
+      case '/pages/sales/returns':
+        final query = uri?.queryParameters ?? const <String, String>{};
+        final doc = query['doc'];
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxDocPage(
+            docKey: doc == 'pur_return' ? 'pur_return' : 'sale_return',
+          ),
+        );
       case '/pages/sales/settlement':
         final query = uri?.queryParameters ?? const <String, String>{};
         final doc = query['doc'];

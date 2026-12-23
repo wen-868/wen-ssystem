@@ -166,9 +166,12 @@ void main() {
       await tester
           .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'pur_return')));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('采购退货'), findsOneWidget);
+      expect(find.text('采购退货'), findsWidgets);
       expect(find.text('供应商'), findsOneWidget);
-      expect(find.text('关联原单：请选择'), findsOneWidget);
+      expect(find.text('请选择供应商'), findsOneWidget);
+      expect(find.text('关联原单：请选择'), findsNothing);
+      expect(find.text('关联采购订单'), findsOneWidget);
+      expect(find.text('请选择采购订单'), findsOneWidget);
       expect(find.text('退货原因'), findsOneWidget);
       expect(find.text('应付金额'), findsOneWidget);
 
@@ -181,13 +184,16 @@ void main() {
       expect(find.text('转收款单'), findsNothing);
     });
 
-    testWidgets('销售退货：关联原单 + 退货原因 + 退货仓库', (tester) async {
+    testWidgets('销售退货：客户 + 关联销售单 + 退货原因 + 退货仓库', (tester) async {
       _setView(tester);
       await tester.pumpWidget(
           const MaterialApp(home: ZxDocPage(docKey: 'sale_return')));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('销售退货'), findsOneWidget);
-      expect(find.text('关联原单：请选择'), findsOneWidget);
+      expect(find.text('销售退货'), findsWidgets);
+      expect(find.text('关联原单：请选择'), findsNothing);
+      expect(find.text('客户'), findsOneWidget);
+      expect(find.text('关联销售单'), findsOneWidget);
+      expect(find.text('请选择销售单'), findsOneWidget);
       expect(find.text('退货原因'), findsOneWidget);
       expect(find.text('退货仓库'), findsOneWidget);
     });
