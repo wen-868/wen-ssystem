@@ -17,6 +17,8 @@ import 'src/render/zx_member_detail_page.dart';
 import 'src/render/zx_supplier_detail_page.dart';
 import 'src/render/zx_order_detail_page.dart';
 import 'src/render/zx_orders_page.dart';
+import 'src/sync/sync_service.dart';
+import 'src/foundation/platform_ports.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +31,24 @@ void main() {
     systemNavigationBarDividerColor: Colors.transparent,
     systemNavigationBarIconBrightness: Brightness.dark,
   ));
+  WidgetsBinding.instance.addObserver(_ZxLifecycleBridge());
   runApp(const ZxFormApp());
+}
+
+class _ZxLifecycleBridge extends WidgetsBindingObserver {
+  _ZxLifecycleBridge();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final signal = switch (state) {
+      AppLifecycleState.resumed => AppLifecycleSignal.resumed,
+      AppLifecycleState.paused => AppLifecycleSignal.paused,
+      AppLifecycleState.inactive => AppLifecycleSignal.inactive,
+      AppLifecycleState.detached => AppLifecycleSignal.detached,
+      _ => AppLifecycleSignal.inactive,
+    };
+    ZxSyncBootstrap.defaultLifecycle.emit(signal);
+  }
 }
 
 class ZxFormApp extends StatelessWidget {
@@ -88,6 +107,14 @@ class ZxFormApp extends StatelessWidget {
   }
 
   static void _gotoWorkbench() {
+    // 登录后刷新会话（占位上下文，不含敏感明文日志）；触发静默补传。
+    ZxSyncBootstrap.defaultSessionStore.save(const SessionContext(
+      accessToken: 'session-present',
+      tenantId: 'local-tenant',
+      storeId: 'default-store',
+      userId: 'local-user',
+    ));
+    ZxSyncBootstrap.defaultLifecycle.emit(AppLifecycleSignal.resumed);
     _navigatorKey.currentState?.pushReplacement(
       MaterialPageRoute<void>(builder: (_) => const ZxMainShell()),
     );

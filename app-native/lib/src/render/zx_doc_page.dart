@@ -3740,7 +3740,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                         setSheetState(() => needCode = v),
                                   ),
                                   _shareSwitchRow(
-                                    title: '允许客户在线确认',
+                                    title: '允许客户确认回执',
                                     desc: '客户确认后单据更新为「客户已确认」',
                                     value: allowConfirm,
                                     onChanged: (v) =>
@@ -3791,7 +3791,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                       ),
                                     ),
                                     title: '分享到微信 / 系统',
-                                    desc: '调起微信或系统分享面板，发送客户可直接打开的在线单据',
+                                    desc: '调起微信或系统分享面板，发送客户可直接打开的单据链接',
                                     onTap: () => _toast('系统分享能力待接入'),
                                   ),
                                 ],

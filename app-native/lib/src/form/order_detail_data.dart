@@ -2,7 +2,7 @@ import 'form_controller.dart';
 
 /// 订单详情数据（对齐 H5 `pages/orders/order-detail.vue` 经 `ordersApi.detail` 加载的订单形态）。
 ///
-/// 原生端当前为纯原生离线演示主数据：订单详情按订单号从内置订单读取；
+/// 原生端当前为内置演示主数据：订单详情按订单号从内置订单读取；
 /// 商品行沿用开单页的 `ZxLineItem`，从而直接复用销售开单详情渲染。
 class ZxOrderDetail {
   final String orderNo;

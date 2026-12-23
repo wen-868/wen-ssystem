@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import '../form/form_controller.dart';
 import '../form/form_definition.dart';
 import '../form/form_templates.dart';
+import '../sync/sync_service.dart';
 import 'zx_form_actions.dart';
 import 'zx_form_field.dart';
 import 'zx_form_line_items.dart';
@@ -26,6 +27,7 @@ class ZxFormView extends StatefulWidget {
   final String? variant;
   final String? titleOverride;
   final VoidCallback? onBack;
+  final SyncService? syncService;
 
   const ZxFormView({
     Key? key,
@@ -33,6 +35,7 @@ class ZxFormView extends StatefulWidget {
     this.variant,
     this.titleOverride,
     this.onBack,
+    this.syncService,
   }) : super(key: key);
 
   @override
@@ -43,14 +46,13 @@ class _ZxFormViewState extends State<ZxFormView> {
   late ZxFormDefinition _definition;
   late ZxFormModel _model;
   String _localId = '';
-  String _syncState = 'draft';
-  String _syncMessage = '';
+  String _syncState = 'draft'; // 内部状态：draft/pending/synced/failed
   String _billNo = '';
   String _errorCode = '';
-  bool _offline = false;
   bool _submitting = false;
-  int _pendingCount = 0;
   int _tick = 0;
+
+  SyncService get _syncService => widget.syncService ?? ZxSyncBootstrap.instance;
 
   String get _title => widget.titleOverride ?? _definition.title;
 
@@ -84,11 +86,8 @@ class _ZxFormViewState extends State<ZxFormView> {
 
   void _resetSync() {
     _syncState = 'draft';
-    _syncMessage = '';
     _billNo = '';
     _errorCode = '';
-    _offline = false;
-    _pendingCount = 0;
   }
 
   @override
@@ -140,8 +139,7 @@ class _ZxFormViewState extends State<ZxFormView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_definition.formKey == 'sale.create') _buildStoreCard(),
-                  if (_syncMessage.isNotEmpty) _buildStateBanner(),
-                  if (_errorCode.isNotEmpty) _buildConflictSnapshot(),
+                  // 同步状态仅内部记录，不向客户页面展示。
                   ..._buildSections(context),
                   if (_billNo.isNotEmpty) _buildResultCard(),
                 ],
@@ -205,15 +203,12 @@ class _ZxFormViewState extends State<ZxFormView> {
   Widget _buildStatusPill() {
     Color bg = ZxColors.background;
     String text = '草稿';
-    if (_syncState == 'synced') {
+    if (_syncState == 'submitted' || _syncState == 'synced') {
       bg = ZxColors.primarySoft;
-      text = '已同步';
+      text = '已提交';
     } else if (_syncState == 'failed' || _syncState == 'conflict') {
       bg = ZxColors.warningSoft;
-      text = _syncState == 'conflict' ? '有冲突' : '同步失败';
-    } else if (_syncState == 'queued' || _syncState == 'pending') {
-      bg = ZxColors.warningSoft;
-      text = '待同步';
+      text = '提交失败';
     } else if (_model.itemCount > 0 ||
         (_model.value('name') ?? '').toString().isNotEmpty) {
       text = '未保存';
@@ -276,107 +271,7 @@ class _ZxFormViewState extends State<ZxFormView> {
     );
   }
 
-  Widget _buildStateBanner() {
-    final tone = _syncState == 'failed' || _syncState == 'conflict'
-        ? ZxColors.dangerSoft
-        : (_offline ? ZxColors.background : ZxColors.primarySoft);
-    final border = _syncState == 'failed' || _syncState == 'conflict'
-        ? ZxColors.danger
-        : (_offline ? ZxColors.border : ZxColors.primary);
-    final label = _syncState == 'synced'
-        ? '已同步'
-        : (_syncState == 'failed'
-            ? '提交失败'
-            : (_syncState == 'conflict'
-                ? '存在冲突'
-                : (_offline ? '离线中' : '待同步')));
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: tone,
-        borderRadius: BorderRadius.circular(ZxRadius.md),
-        border: Border.all(color: border, width: 1),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: ZxColors.textPrimary,
-                  ),
-                ),
-                if (_syncMessage.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      _syncMessage,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: ZxColors.gray600,
-                      ),
-                    ),
-                  ),
-                if (_offline)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Text(
-                      '离线中',
-                      style: TextStyle(fontSize: 13, color: ZxColors.gray400),
-                    ),
-                  ),
-                if (_pendingCount > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      '待同步 $_pendingCount 条',
-                      style: const TextStyle(fontSize: 13, color: ZxColors.gray400),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (_syncState == 'failed' || _syncState == 'conflict' || _offline)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _retrySync,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: ZxColors.primary,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Text(
-                  '重试',
-                  style: TextStyle(fontSize: 12, color: Colors.white),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildConflictSnapshot() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: ZxColors.warningSoft,
-        borderRadius: BorderRadius.circular(ZxRadius.md),
-      ),
-      child: Text(
-        '服务端快照：$_errorCode',
-        style: const TextStyle(fontSize: 13, color: ZxColors.warning),
-      ),
-    );
-  }
+  // 同步状态/冲突快照不在客户页面展示（内部诊断走日志/队列）。
 
   List<Widget> _buildSections(BuildContext context) {
     final rs = _model.ruleState;
@@ -445,7 +340,7 @@ class _ZxFormViewState extends State<ZxFormView> {
   Widget _buildBottomBar(BuildContext context, double bottomInset) {
     final label = _submitting
         ? '提交中...'
-        : (_offline ? '离线提交' : submitLabelFor(_definition, titleOverride: widget.titleOverride));
+        : submitLabelFor(_definition, titleOverride: widget.titleOverride);
     final canTap = !_submitting;
     return Container(
       padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + bottomInset),
@@ -538,8 +433,7 @@ class _ZxFormViewState extends State<ZxFormView> {
       final row = _model.addProduct(picked);
       setState(() {
         _syncState = 'draft';
-        _syncMessage = '';
-        _billNo = '';
+          _billNo = '';
       });
       _toast('已添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
     }
@@ -653,7 +547,6 @@ class _ZxFormViewState extends State<ZxFormView> {
     _model.setValue('clientId', doc.clientId);
     setState(() {
       _syncState = 'draft';
-      _syncMessage = '';
       _tick++;
     });
     _toast('已保存草稿', success: true);
@@ -668,41 +561,79 @@ class _ZxFormViewState extends State<ZxFormView> {
       return;
     }
     setState(() => _submitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 240));
-    if (!mounted) return;
-    final billNo = zxLocalDocs.newBillNo(_definition.formKey);
-    final doc = zxLocalDocs.save(
+
+    final idem = zxLocalDocs.stableIdempotencyKey(
       formKey: _definition.formKey,
       clientId: _localId,
-      values: _model.snapshotValues(),
-      rows: _model.rows('items'),
-      title: _docTitle(),
-      status: 'synced',
-      billNo: billNo,
+      operation: 'submit',
     );
-    _localId = doc.clientId;
-    _model.setValue('clientId', doc.clientId);
-    setState(() {
-      _submitting = false;
-      _syncState = 'synced';
-      _syncMessage = '已生成正式单号 $billNo';
-      _billNo = billNo;
-      _errorCode = '';
-      _offline = false;
-      _tick++;
-    });
-    _toast('已提交', success: true);
-  }
+    final payload = <String, dynamic>{
+      'formKey': _definition.formKey,
+      'clientId': _localId,
+      'idempotencyKey': idem,
+      'title': _docTitle(),
+      'values': _model.snapshotValues(),
+    };
 
-  void _retrySync() {
-    setState(() {
-      _offline = false;
-      _syncState = 'draft';
-      _syncMessage = '';
-      _errorCode = '';
-      _pendingCount = 0;
-    });
-    _toast('已重置同步状态，可重新提交');
+    try {
+      final dispatch = await _syncService.submit(
+        recordId: 'outbox-${_definition.formKey}-${_localId}-${DateTime.now().millisecondsSinceEpoch}',
+        idempotencyKey: idem,
+        formKey: _definition.formKey,
+        operation: 'submit',
+        payload: payload,
+      );
+
+      if (!mounted) return;
+      if (dispatch.isRejected) {
+        setState(() {
+          _submitting = false;
+          _syncState = 'failed';
+          _errorCode = dispatch.businessCode ?? 'BUSINESS_REJECTED';
+          _tick++;
+        });
+        _toast(dispatch.businessMessage?.isNotEmpty == true
+            ? dispatch.businessMessage!
+            : '提交未通过，请检查后重试');
+        return;
+      }
+
+      final billNo = _billNo.isNotEmpty
+          ? _billNo
+          : (dispatch.serverId?.isNotEmpty == true
+              ? dispatch.serverId!
+              : zxLocalDocs.newBillNo(_definition.formKey));
+      final doc = zxLocalDocs.save(
+        formKey: _definition.formKey,
+        clientId: _localId,
+        values: _model.snapshotValues(),
+        rows: _model.rows('items'),
+        title: _docTitle(),
+        status: 'submitted',
+        billNo: billNo,
+      );
+      _localId = doc.clientId;
+      _model.setValue('clientId', doc.clientId);
+      _model.setValue('idempotencyKey', idem);
+      setState(() {
+        _submitting = false;
+        _syncState = 'submitted';
+        _billNo = billNo;
+        _errorCode = '';
+        _tick++;
+      });
+      _toast('已提交', success: true);
+    } catch (_) {
+      if (!mounted) return;
+      // 提交链路异常仅内部记录；不向客户暴露同步/网络状态字样。
+      setState(() {
+        _submitting = false;
+        _syncState = 'failed';
+        _errorCode = 'SUBMIT_EXCEPTION';
+        _tick++;
+      });
+      _toast('提交未完成，请稍后重试');
+    }
   }
 }
 

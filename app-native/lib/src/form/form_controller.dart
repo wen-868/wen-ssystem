@@ -993,10 +993,10 @@ class ZxLocalDoc {
   });
 
   String get statusText {
-    if (status == 'synced') return '已同步';
+    if (status == 'submitted' || status == 'synced') return '已提交';
     if (status == 'conflict') return '冲突';
     if (status == 'failed') return '失败';
-    if (status == 'queued' || status == 'pending') return '待同步';
+    if (status == 'queued' || status == 'pending') return '草稿';
     return '草稿';
   }
 }
@@ -1020,6 +1020,18 @@ class ZxLocalDocumentStore {
     final prefix = formKey.replaceAll('.', '-');
     _seq++;
     return '$prefix-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-$_seq';
+  }
+
+  /// 稳定幂等键：同一单据同一操作保持不变，避免重复提交。
+  String stableIdempotencyKey({
+    required String formKey,
+    required String clientId,
+    required String operation,
+  }) {
+    final safeForm = formKey.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final safeClient = clientId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final safeOp = operation.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return 'zx-idem-$safeForm-$safeClient-$safeOp';
   }
 
   String newBillNo(String formKey) {

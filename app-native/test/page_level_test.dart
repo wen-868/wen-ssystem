@@ -972,7 +972,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
-    testWidgets('分享单据弹层：链接/二维码/有效期/提取码/在线确认/微信卡片', (tester) async {
+    testWidgets('分享单据弹层：链接/二维码/有效期/提取码/客户确认回执/微信卡片', (tester) async {
       _setView(tester);
       await tester
           .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
@@ -987,7 +987,7 @@ void main() {
       expect(find.text('1年'), findsOneWidget);
       expect(find.text('永久'), findsOneWidget);
       expect(find.text('需要提取码'), findsOneWidget);
-      expect(find.text('允许客户在线确认'), findsOneWidget);
+      expect(find.text('允许客户确认回执'), findsOneWidget);
       expect(find.text('微信分享卡片'), findsOneWidget);
       expect(find.text('分享到微信 / 系统'), findsOneWidget);
       expect(find.text('取消'), findsOneWidget);

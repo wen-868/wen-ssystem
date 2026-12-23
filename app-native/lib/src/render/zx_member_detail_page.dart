@@ -208,7 +208,7 @@ List<ZxMember> _zxInitialMembers() => [
 
 final List<ZxMember> zxMemberStore = _zxInitialMembers();
 
-/// 测试 / 演示数据复位（离线示例主数据）。
+/// 测试 / 演示数据复位（示例主数据）。
 void zxResetMemberDemoData() {
   zxMemberStore
     ..clear()
