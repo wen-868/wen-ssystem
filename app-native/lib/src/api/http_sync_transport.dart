@@ -92,6 +92,7 @@ class HttpSyncTransport implements SyncTransport {
       final duplicate = data['duplicate'] == true;
       final serverId = _nonEmpty(data['billNo']) ??
           _nonEmpty(data['orderNo']) ??
+          _nonEmpty(data['purchaseNo']) ??
           _nonEmpty(data['receiptNo']) ??
           _nonEmpty(data['paymentNo']) ??
           _nonEmpty(data['returnNo']) ??

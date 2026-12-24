@@ -115,7 +115,12 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 - `zx_doc_page.dart`：非详情态打开即经真实接口加载选择源（客户/供应商/门店/应收应付/原单），选择器不再使用 `kDocCustomers`/`kDocSuppliers`/`zxDemoStores`/`zxDemoOrderManageItems`/`zxDemoProducts`；401 统一 `expireSession()` 并回登录页（未注入回调时自建登录页路由）；403/409/422/5xx/超时不误清会话；
 - 状态机写入：完成开单 → 真实创建销售单（服务端单号写入 `zxDocFlowStages` 并进入销售单/拣货/配送/收款阶段）；采购完成开单 → 创建并提交采购单进入验收，完成验收转采购入库，完成入库 → `POST /api/admin/purchase-in-stocks` 成功后才跳转付款单；收款/付款/退货按单据类型提交真实接口；
 - 静默提交：写入经 `SyncService.submit`（稳定幂等键 `zxLocalDocs.stableIdempotencyKey(formKey, clientId, operation)`；被业务拒绝后下一次主动重试换新尝试键）；离线可靠入队、网络恢复/前台/登录自动补传；服务端单号与核销结果以响应为准，失败不伪造成功；无应收/应付记录时提示「未匹配到可核销的应收记录/应付记录」，不视为已结清；
-- 测试：新增 `test/trade_wiring_test.dart`（24 项：载荷、真实端点契约、页面写入闭环、401/409/422/5xx、离线入队/恢复补传/幂等/应用重开、真实主数据来源）；新增 `test/support/zx_trade_fixture.dart`（测试侧按后端契约返回 JSON，不进入 lib）；`page_level_test.dart` / `purchase_create_test.dart` / `returns_test.dart` / `settlement_test.dart` 改为经 fixture 运行真实接线；`auth_service_test.dart` 的「未映射端点」改用仍未接线的 `inventory.adjust`；全量 **286** 个测试通过，13 个既有 golden 字节零变更，`zx_main_shell.dart` 哈希不变。
+- 测试：新增 `test/trade_wiring_test.dart`（30 项：载荷、真实端点契约、页面写入闭环、401/409/422/5xx、离线入队/恢复补传/幂等/应用重开、真实主数据来源、R1–R3 返工回归）；新增 `test/support/zx_trade_fixture.dart`（测试侧按后端契约返回 JSON，不进入 lib）；`page_level_test.dart` / `purchase_create_test.dart` / `returns_test.dart` / `settlement_test.dart` 改为经 fixture 运行真实接线；`auth_service_test.dart` 的「未映射端点」改用仍未接线的 `inventory.adjust`；全量 **292** 个测试通过，13 个既有 golden 字节零变更，`zx_main_shell.dart` 哈希不变。
+- 门1第1轮返工 R1–R3（2026-12-25）：
+  - R1：`HttpSyncTransport` 服务端单号提取补 `purchaseNo`（真实 `POST /api/admin/purchase-orders` 返回 `{purchaseNo}`）；fixture 改回 `{purchaseNo}`，测试断言能取号并提交到 `/api/admin/purchase-orders/:purchaseNo/submit`；
+  - R2：`fetchPurchaseOrders` 按真实列表字段 `status`/`createdDate` 解析（无 `supplierId`/`createdAt`）；`ZxOrderDocDetail` 承接详情真实 `supplierId`；`_pickSourceBill`/`_hydrateSourceBill` 优先用详情 id，其次按真实供应商列表名称匹配，`partyId<=0` 不覆盖已选值；
+  - R3：`fetchSaleBills` 不依赖列表不存在的 `customerId`；`ZxOrderDocDetail` 承接详情真实 `customerId`；`_pickSourceBill`/`_hydrateSourceBill` 优先用详情 id / 按真实客户列表名称匹配，`customerId<=0` 不覆盖已选值；
+  - fixture 改回真实字段形状（销售单列表无 `customerId`、采购订单列表无 `supplierId/createdAt/orderStatus`、采购创建响应 `{purchaseNo}`、两类详情补真实 id）；新增 6 条回归测试（purchaseNo 取号、采购订单/销售单列表映射、采购退货选原单后 supplierId 保留且可提交、付款单源单直达可提交、收款单源单直达可提交）。
 
 ## 三、目录结构
 
@@ -160,7 +165,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（286 个测试）
+flutter test             # All tests passed（292 个测试）
 flutter build apk --release
 ```
 

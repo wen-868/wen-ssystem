@@ -380,11 +380,9 @@ void main() {
           .map((r) => r.path)
           .toList();
       expect(paths, contains('/api/admin/purchase-orders'));
+      // 真实创建响应只有 purchaseNo：必须能从 purchaseNo 取号并提交到该单号。
       expect(
-          paths.any((p) =>
-              p.startsWith('/api/admin/purchase-orders/') &&
-              p.endsWith('/submit')),
-          isTrue);
+          paths, contains('/api/admin/purchase-orders/CG202612250001/submit'));
       expect(h.sender.created, contains('CG202612250001'));
       expect(zxDocFlowStages.get('purchase', 'CG202612250001'), 1);
       await tester.pump(const Duration(seconds: 3));
@@ -469,7 +467,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('销售退货：原单详情来自服务端，提交真实 POST /store/sale-returns',
+    testWidgets('R3 销售退货：原单详情来自服务端（含 customerId），提交真实 POST /store/sale-returns',
         (tester) async {
       _setView(tester);
       final h = ZxTradeHarness();
@@ -496,6 +494,8 @@ void main() {
       expect(post.length, 1);
       expect(post.single.body['sourceBillNo'], 'XS202612230001');
       expect(post.single.body['storeId'], 1001);
+      // 真实 /admin/sale-bills 列表无 customerId：选原单后仍须带出真实 customerId（来自详情）。
+      expect(post.single.body['customerId'], 3001);
       expect((post.single.body['items'] as List).first['skuId'], 10001);
       await tester.pump(const Duration(seconds: 3));
     });
@@ -830,6 +830,113 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('接口供应商乙'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
+    });
+  });
+
+  group('R1–R3 返工回归（真实后端字段形状）', () {
+    test('R1 采购单创建响应只有 purchaseNo 时也能取出服务端单号', () async {
+      final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
+        'POST /api/admin/purchase-orders': (req) async => envelopeResponse(200,
+            data: <String, dynamic>{'purchaseNo': 'CG-PURCHASE-NO-ONLY'}),
+      });
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      final r = await h.runtime.sync.submit(
+        recordId: 'r-po-purchase-no',
+        idempotencyKey: 'zx-idem-po-purchase-no',
+        formKey: 'purchase.create',
+        operation: 'submit',
+        payload: const <String, dynamic>{'supplierId': 2001},
+      );
+      expect(r.kind, SyncDispatchKind.sent);
+      expect(r.serverId, 'CG-PURCHASE-NO-ONLY');
+    });
+
+    test('R2 采购订单列表映射：真实 status/createdDate，列表无 supplierId 时不伪造 id', () async {
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      final orders = await h.api.fetchPurchaseOrders();
+      final hit = orders.firstWhere((o) => o.billNo == 'CG202612230001');
+      expect(hit.status, isNotEmpty);
+      expect(hit.createdAt, isNotEmpty);
+      expect(hit.partyId, 0);
+      expect(hit.amount, 180);
+    });
+
+    test('R3 销售单列表映射：真实 createdAt，列表无 customerId 时不伪造 id', () async {
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      final bills = await h.api.fetchSaleBills();
+      final hit = bills.firstWhere((b) => b.billNo == 'XS202612230001');
+      expect(hit.createdAt, isNotEmpty);
+      expect(hit.partyId, 0);
+      expect(hit.amount, 75);
+    });
+
+    testWidgets('R2 采购退货：选原单后 supplierId 保留（详情真源），可直接提交', (tester) async {
+      _setView(tester);
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_return');
+      await _pickParty(tester, '供应商', '杭州华商供应链有限公司');
+      await tester.ensureVisible(find.text('关联采购订单'));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.text('关联采购订单'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('CG202612230001 ¥180'), findsOneWidget);
+      await tester.tap(find.text('CG202612230001 ¥180'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('1 项'), findsOneWidget);
+      await _tapAndSettle(tester, '保存');
+      await tester.pump(const Duration(milliseconds: 400));
+      final post = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' && r.path == '/api/admin/purchase-returns')
+          .toList();
+      expect(post.length, 1);
+      expect(post.single.body['supplier_id'], 2001);
+      expect(post.single.body['store_id'], 1001);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('R2 付款单源单直达：按名称解析真实 supplierId，可直接提交付款', (tester) async {
+      _setView(tester);
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_payment', sourceBill: 'CG202612230001');
+      expect(find.text('杭州华商供应链有限公司'), findsOneWidget);
+      expect(find.text('1/3'), findsOneWidget);
+      await _tapAndSettle(tester, '确认付款');
+      final post = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' && r.path == '/api/admin/payments-new')
+          .toList();
+      expect(post.length, 1);
+      expect(post.single.body['supplierId'], 2001);
+      expect((post.single.body['amount'] as num).toDouble(), 180);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('R3 收款单源单直达：按名称解析真实 customerId，可直接提交收款并核销', (tester) async {
+      _setView(tester);
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_receipt', sourceBill: 'XS202612230001');
+      expect(find.text('兴盛超市'), findsOneWidget);
+      expect(find.text('1/3'), findsOneWidget);
+      await _tapAndSettle(tester, '确认收款');
+      final post = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' && r.path == '/api/admin/receipts')
+          .toList();
+      expect(post.length, 1);
+      expect(post.single.body['customerId'], 3001);
+      expect((post.single.body['amount'] as num).toDouble(), 75);
+      expect(h.sender.writeoffs.length, 1);
+      expect(h.sender.writeoffs.single['refId'], 7001);
+      await tester.pump(const Duration(seconds: 3));
     });
   });
 }

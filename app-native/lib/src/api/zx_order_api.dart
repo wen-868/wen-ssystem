@@ -190,6 +190,9 @@ class ZxOrderDocDetail {
   final String billNo;
   final String customerName;
   final String supplierName;
+  /// 详情响应里的真实往来单位 id（销售单详情含 customerId、采购订单详情含 supplierId）。
+  final int customerId;
+  final int supplierId;
   final String storeName;
   final String deliveryMethod;
   final String orderDate;
@@ -215,6 +218,8 @@ class ZxOrderDocDetail {
     required this.billNo,
     this.customerName = '',
     this.supplierName = '',
+    this.customerId = 0,
+    this.supplierId = 0,
     this.storeName = '',
     this.deliveryMethod = '',
     this.orderDate = '',
@@ -624,6 +629,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'sale_order',
       billNo: _str(d['orderNo'] ?? d['order_no'] ?? fallbackNo),
+      customerId: _num(d['customerId'] ?? d['customer_id']).toInt(),
       customerName: _str(d['customerName'] ??
           d['customer_name'] ??
           d['receiverName'] ??
@@ -649,6 +655,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'sale_ticket',
       billNo: _str(d['billNo'] ?? d['bill_no'] ?? fallbackNo),
+      customerId: _num(d['customerId'] ?? d['customer_id']).toInt(),
       customerName: _str(d['customerName'] ?? d['customer_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
       orderDate: _dateOnly(d['createdAt'] ?? d['created_at']),
@@ -665,6 +672,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'sale_return',
       billNo: _str(d['return_no'] ?? d['returnNo'] ?? fallbackNo),
+      customerId: _num(d['customerId'] ?? d['customer_id']).toInt(),
       customerName: _str(d['customer_name'] ?? d['customerName']),
       orderDate: _dateOnly(d['created_at'] ?? d['createdAt']),
       remark: _str(d['remark']),
@@ -680,6 +688,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'sale_receipt',
       billNo: _str(d['receiptNo'] ?? d['receipt_no'] ?? fallbackNo),
+      customerId: _num(d['customerId'] ?? d['customer_id']).toInt(),
       customerName: _str(d['customerName'] ?? d['customer_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
       orderDate: _dateOnly(d['receivedDate'] ?? d['received_date'] ?? d['createdAt'] ?? d['created_at']),
@@ -698,6 +707,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'pur_order',
       billNo: _str(d['orderNo'] ?? d['order_no'] ?? fallbackNo),
+      supplierId: _num(d['supplierId'] ?? d['supplier_id']).toInt(),
       supplierName: _str(d['supplierName'] ?? d['supplier_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
       orderDate: _dateOnly(d['createdDate'] ??
@@ -720,6 +730,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'pur_return',
       billNo: _str(d['return_no'] ?? d['returnNo'] ?? fallbackNo),
+      supplierId: _num(d['supplierId'] ?? d['supplier_id']).toInt(),
       supplierName: _str(d['supplier_name'] ?? d['supplierName']),
       storeName: _str(d['store_name'] ?? d['storeName']),
       orderDate: _dateOnly(d['created_at'] ?? d['createdAt']),
@@ -737,6 +748,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'pur_payment',
       billNo: _str(d['paymentNo'] ?? d['payment_no'] ?? fallbackNo),
+      supplierId: _num(d['supplierId'] ?? d['supplier_id']).toInt(),
       supplierName: _str(d['supplierName'] ?? d['supplier_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
       orderDate: _dateOnly(d['paidDate'] ?? d['paid_date'] ?? d['createdAt'] ?? d['created_at']),
@@ -753,6 +765,7 @@ class ZxOrderApi {
     return ZxOrderDocDetail(
       docKey: 'pur_inbound',
       billNo: _str(d['inStockNo'] ?? d['stockNo'] ?? d['stock_no'] ?? fallbackNo),
+      supplierId: _num(d['supplierId'] ?? d['supplier_id']).toInt(),
       supplierName: _str(d['supplierName'] ?? d['supplier_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
       orderDate: _dateOnly(d['inStockDate'] ?? d['stockDate'] ?? d['createdAt'] ?? d['created_at']),

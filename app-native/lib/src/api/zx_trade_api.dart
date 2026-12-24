@@ -280,7 +280,7 @@ class ZxTradeApi {
         partyName: _strOf(r['customerName'] ?? r['customer_name']),
         amount: _numOf(r['totalAmount'] ?? r['total_amount'] ?? r['receivableAmount']),
         status: _strOf(r['businessStatus'] ?? r['business_status'] ?? r['status'] ?? r['collectionStatus']),
-        createdAt: _strOf(r['createdAt'] ?? r['created_at']),
+        createdAt: _strOf(r['createdAt'] ?? r['created_at'] ?? r['createdDate'] ?? r['created_date']),
       ));
     }
     return out;
@@ -302,8 +302,9 @@ class ZxTradeApi {
         partyId: _intOf(r['supplierId'] ?? r['supplier_id']),
         partyName: _strOf(r['supplierName'] ?? r['supplier_name']),
         amount: _numOf(r['totalAmount'] ?? r['total_amount'] ?? r['payableAmount']),
-        status: _strOf(r['orderStatus'] ?? r['order_status'] ?? r['status']),
-        createdAt: _strOf(r['createdAt'] ?? r['created_at']),
+        // 真实 GET /api/admin/purchase-orders 列表字段：status、createdDate（无 supplierId/createdAt）。
+        status: _strOf(r['status'] ?? r['orderStatus'] ?? r['order_status']),
+        createdAt: _strOf(r['createdAt'] ?? r['created_at'] ?? r['createdDate'] ?? r['created_date']),
       ));
     }
     return out;

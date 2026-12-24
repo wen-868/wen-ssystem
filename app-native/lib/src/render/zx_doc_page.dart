@@ -427,6 +427,17 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     return _stores.first.id;
   }
 
+  /// 往来单位 id 兜底真源：列表可能不带 id，按已加载的真实客户/供应商名称匹配。
+  int _partyIdFromMasters(bool isPurchase, String name) {
+    final pool = isPurchase ? _suppliers : _customers;
+    final target = name.trim();
+    if (target.isEmpty) return 0;
+    for (final p in pool) {
+      if (p.name.trim() == target) return p.id;
+    }
+    return 0;
+  }
+
   String _dispatchErrorText(SyncDispatchResult r, String fallback) {
     final msg = (r.businessMessage ?? '').trim();
     return msg.isNotEmpty ? msg : fallback;
@@ -1277,11 +1288,16 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
     if (item != null) {
       final isReceipt = _docKey == 'sale_receipt';
+      // 真实列表无往来单位 id（/admin/sale-bills、/admin/purchase-orders）：
+      // 列表没带 id 时按已加载的真实客户/供应商名称匹配；id<=0 不覆盖已选值。
+      final resolvedId = item.partyId > 0
+          ? item.partyId
+          : _partyIdFromMasters(isPurchase, item.partyName);
       if (isReceipt || _docKey == 'sale_return') {
-        _model.setValue('customerId', item.partyId);
+        if (resolvedId > 0) _model.setValue('customerId', resolvedId);
         _model.setValue('customerName', item.partyName);
       } else {
-        _model.setValue('supplierId', item.partyId);
+        if (resolvedId > 0) _model.setValue('supplierId', resolvedId);
         _model.setValue('supplierName', item.partyName);
       }
       _verifiedDocs
@@ -4262,9 +4278,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
     }
     if (hit != null) {
-      _model.setValue(isPurchase ? 'supplierId' : 'customerId', hit.partyId);
-      _model.setValue(
-          isPurchase ? 'supplierName' : 'customerName', hit.partyName);
+      // 真实列表不带往来单位 id：优先用详情响应的 customerId/supplierId，
+      // 其次按已加载的真实客户/供应商列表名称匹配；id<=0 绝不覆盖已选值。
+      var resolvedPartyId = hit.partyId > 0
+          ? hit.partyId
+          : _partyIdFromMasters(isPurchase, hit.partyName);
+      var resolvedName = hit.partyName;
+      List<ZxLineItem>? detailItems;
       if (_isReturnDoc) {
         // 原单带出的商品/金额/单位以服务端详情为准。
         try {
@@ -4273,8 +4293,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             hit.billNo,
           );
           if (!mounted) return;
-          _model.setRows('items', detail.items.map((it) => it.copy()).toList());
-          _model.recalculateAll(silent: true);
+          final detailPartyId =
+              isPurchase ? detail.supplierId : detail.customerId;
+          if (detailPartyId > 0) resolvedPartyId = detailPartyId;
+          final detailName =
+              isPurchase ? detail.supplierName : detail.customerName;
+          if (detailName.isNotEmpty) resolvedName = detailName;
+          detailItems = detail.items.map((it) => it.copy()).toList();
         } on ZxApiException catch (e) {
           if (e.isUnauthorized) {
             await _onUnauthorized();
@@ -4286,6 +4311,16 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           _toast('原单详情加载失败，请稍后重试');
           return;
         }
+      }
+      if (resolvedPartyId > 0) {
+        _model.setValue(
+            isPurchase ? 'supplierId' : 'customerId', resolvedPartyId);
+      }
+      _model.setValue(
+          isPurchase ? 'supplierName' : 'customerName', resolvedName);
+      if (detailItems != null) {
+        _model.setRows('items', detailItems);
+        _model.recalculateAll(silent: true);
       }
     }
     setState(() => _sourceBill = picked);

@@ -58,12 +58,17 @@ class ZxTradeFixtureSender implements ZxHttpSender {
   List<Map<String, dynamic>> _saleBills() {
     final out = <Map<String, dynamic>>[];
     for (final it in zxDemoOrderManageItems.where((e) => e.billType == 'sale_bill')) {
+      // 真实 GET /api/admin/sale-bills 列表字段（无 customerId、无 totalAmount）：
       out.add(<String, dynamic>{
+        'storeId': 1001,
         'billNo': it.billNo,
-        'customerId': _customerId(it.partyName),
         'customerName': it.partyName,
-        'totalAmount': it.amount,
-        'status': it.status,
+        'customerMobile': '',
+        'itemCount': 1,
+        'paymentMethod': null,
+        'receivableAmount': it.amount,
+        'receivedAmount': 0,
+        'unreceivedAmount': it.amount,
         'businessStatus': it.status,
         'collectionStatus': it.status == 'PAID' ? 'PAID' : 'UNPAID',
         'createdAt': it.createdAt,
@@ -74,14 +79,21 @@ class ZxTradeFixtureSender implements ZxHttpSender {
 
   List<Map<String, dynamic>> _purchaseOrders() {
     final out = <Map<String, dynamic>>[];
+    var id = 5000;
     for (final it in zxDemoOrderManageItems.where((e) => e.billType == 'purchase_order')) {
+      id++;
+      // 真实 GET /api/admin/purchase-orders 列表字段：status、createdDate（无 supplierId/createdAt/orderStatus）。
       out.add(<String, dynamic>{
+        'id': id,
         'orderNo': it.billNo,
-        'supplierId': _supplierId(it.partyName),
         'supplierName': it.partyName,
-        'totalAmount': it.amount,
-        'orderStatus': it.status,
-        'createdAt': it.createdAt,
+        'status': it.status,
+        'goodsAmount': it.amount,
+        'payableAmount': it.amount,
+        'paidAmount': 0,
+        'unpaidAmount': it.amount,
+        'expectedDate': '',
+        'createdDate': it.createdAt,
       });
     }
     return out;
@@ -325,6 +337,7 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         if (hit == null) return _notFound('销售单不存在');
         return _ok(<String, dynamic>{
           'billNo': hit.billNo,
+          'customerId': _customerId(hit.partyName),
           'customerName': hit.partyName,
           'businessStatus': hit.status,
           'collectionStatus': hit.status == 'PAID' ? 'PAID' : 'UNPAID',
@@ -346,11 +359,13 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         if (hit == null) return _notFound('采购订单不存在');
         return _ok(<String, dynamic>{
           'orderNo': hit.billNo,
+          'supplierId': _supplierId(hit.partyName),
           'supplierName': hit.partyName,
           'orderStatus': hit.status,
+          'status': hit.status,
           'payableAmount': hit.amount,
           'remark': '',
-          'createdAt': hit.createdAt,
+          'createdDate': hit.createdAt,
           'items': <dynamic>[_detailItem(hit)],
         });
       }
@@ -387,7 +402,8 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         _seq++;
         final no = 'CG20261225${_seq.toString().padLeft(4, '0')}';
         created.add(no);
-        return _ok(<String, dynamic>{'orderId': 9000 + _seq, 'orderNo': no});
+        // 真实后端 POST /api/admin/purchase-orders 返回 { purchaseNo }（无 orderNo）。
+        return _ok(<String, dynamic>{'purchaseNo': no});
       }
       if (p.startsWith('/api/admin/purchase-orders/') && p.endsWith('/submit')) {
         final no = Uri.decodeComponent(p.substring(
