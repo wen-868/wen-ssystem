@@ -15,7 +15,10 @@ import 'zx_form_view.dart';
 import 'zx_theme.dart';
 
 class ZxFormEntryPage extends StatelessWidget {
-  const ZxFormEntryPage({Key? key}) : super(key: key);
+  const ZxFormEntryPage({Key? key, this.onSessionExpired}) : super(key: key);
+
+  /// 商品详情等子页 401 时回到登录页的收口回调（主壳真实入口注入）。
+  final VoidCallback? onSessionExpired;
 
   @override
   Widget build(BuildContext context) {
@@ -209,6 +212,7 @@ class ZxFormEntryPage extends StatelessWidget {
                     productId: '20001',
                     api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
                     authService: ZxSyncBootstrap.auth,
+                    onSessionExpired: onSessionExpired,
                   )
                 : ZxFormView(
                     formKey: entry.formKey,

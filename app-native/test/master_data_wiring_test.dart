@@ -7,10 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/api/zx_auth_service.dart';
 import 'package:zxform_engine/src/api/zx_master_api.dart';
+import 'package:zxform_engine/src/api/zx_shell_api.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
+import 'package:zxform_engine/src/pages/zx_main_shell.dart';
 import 'package:zxform_engine/src/render/zx_member_detail_page.dart';
 import 'package:zxform_engine/src/render/zx_product_detail_page.dart';
 import 'package:zxform_engine/src/render/zx_supplier_detail_page.dart';
+import 'package:zxform_engine/src/splash/login_page.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
 
 import 'support/zx_master_fixture.dart';
 import 'support/zx_test_support.dart';
@@ -46,6 +50,17 @@ class _Env {
   late final ZxApiClient apiClient;
   late final ZxMasterApi masterApi;
   late final ZxAuthService auth;
+}
+
+class _RecordingFixtureSender implements ZxHttpSender {
+  final ZxMasterFixtureSender delegate = ZxMasterFixtureSender();
+  final List<ZxHttpExchangeRequest> requests = [];
+
+  @override
+  Future<ZxHttpExchangeResponse> send(ZxHttpExchangeRequest request) {
+    requests.add(request);
+    return delegate.send(request);
+  }
 }
 
 void main() {
@@ -288,5 +303,369 @@ void main() {
       actual[name] = sha256.convert(f.readAsBytesSync()).toString();
     }
     expect(actual, expected);
+  });
+
+  testWidgets('R1 真实入口 401：主壳商品详情入口收到 401 后清会话并进入登录页', (tester) async {
+    _setView(tester);
+    final sender = ScriptedHttpSender((req) async {
+      switch (req.uri.path) {
+        case '/api/store/dashboard':
+          return envelopeResponse(200, data: <String, dynamic>{
+            'todayOrderCount': 1,
+            'todaySalesAmount': 10.0,
+            'monthSalesAmount': 100.0,
+            'monthOrderCount': 2,
+            'monthProfit': 5.0,
+            'pendingDeliveryCount': 0,
+            'pendingPickupCount': 0,
+            'pendingPaymentCount': 0,
+            'completedTodayCount': 0,
+          });
+        case '/api/admin/dashboard/todos':
+          return envelopeResponse(200, data: <String, dynamic>{
+            'total': 0,
+            'items': <dynamic>[],
+          });
+        case '/api/admin/dashboard/sales-trend-daily':
+          return envelopeResponse(200, data: <dynamic>[]);
+        case '/api/store/products':
+          return envelopeResponse(200, data: <String, dynamic>{
+            'records': <dynamic>[
+              <String, dynamic>{
+                'skuId': 1,
+                'spuId': 201,
+                'productName': '酒水商品01',
+                'skuName': '500ml',
+                'categoryId': 1,
+                'barcode': '691',
+                'retailPrice': '12.5',
+                'wholesalePrice': '11.5',
+                'availableQty': 120,
+              },
+            ],
+          });
+        case '/api/admin/products/categories':
+          return envelopeResponse(200, data: <String, dynamic>{
+            'list': <dynamic>[
+              <String, dynamic>{'id': 1, 'name': '酒水饮料'},
+            ],
+          });
+        case '/api/store/me':
+          return envelopeResponse(200, data: <String, dynamic>{
+            'userId': 7,
+            'realName': '张三',
+            'storeId': 5,
+            'role': 'ADMIN',
+            'permissions': <String>['dashboard.view'],
+            'menus': <String>['home', 'profile'],
+          });
+        case '/api/store/info':
+          return envelopeResponse(200, data: <String, dynamic>{'storeName': '总部旗舰店'});
+        case '/api/admin/products/201':
+          return envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录');
+        default:
+          return envelopeResponse(200, data: <String, dynamic>{});
+      }
+    });
+    final runtime = ZxAppRuntime.inMemory(
+      sender: sender,
+      apiConfig: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+    );
+    addTearDown(runtime.dispose);
+    addTearDown(ZxSyncBootstrap.resetForTest);
+    await runtime.sessionStore.save(testSession(tenantId: 't-1'));
+    ZxSyncBootstrap.setRuntimeForTest(runtime);
+    await tester.pumpWidget(MaterialApp(
+      home: ZxMainShell(
+        initialTab: ZxTab.products,
+        shellApi: ZxShellApi(client: runtime.apiClient),
+        authService: runtime.auth,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('酒水商品01'), findsWidgets);
+    await tester.tap(find.text('酒水商品01').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect((await runtime.sessionStore.read()).isSignedIn, isFalse);
+    expect(find.byType(LoginPage), findsOneWidget);
+  });
+
+  testWidgets('R1 真实入口 401：功能页商品详情入口收到 401 后清会话并进入登录页', (tester) async {
+    _setView(tester);
+    final sender = ScriptedHttpSender((req) async {
+      if (req.method == 'GET' && req.uri.path == '/api/admin/products/20001') {
+        return envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录');
+      }
+      return envelopeResponse(200, data: <String, dynamic>{});
+    });
+    final runtime = ZxAppRuntime.inMemory(
+      sender: sender,
+      apiConfig: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+    );
+    addTearDown(runtime.dispose);
+    addTearDown(ZxSyncBootstrap.resetForTest);
+    await runtime.sessionStore.save(testSession(tenantId: 't-1'));
+    ZxSyncBootstrap.setRuntimeForTest(runtime);
+    await tester.pumpWidget(MaterialApp(
+      home: ZxMainShell(
+        initialTab: ZxTab.functions,
+        shellApi: ZxShellApi(client: runtime.apiClient),
+        authService: runtime.auth,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('商品详情'), findsWidgets);
+    await tester.ensureVisible(find.text('商品详情').first);
+    await tester.tap(find.text('商品详情').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect((await runtime.sessionStore.read()).isSignedIn, isFalse);
+    expect(find.byType(LoginPage), findsOneWidget);
+  });
+
+  testWidgets('R2 商品保存：按 H5 契约提交 SPU 字段并重读生效，未 dirty 的标签/SKU 信息不重复提交', (tester) async {
+    _setView(tester);
+    final recorder = _RecordingFixtureSender();
+    final env = _Env(sender: recorder);
+    await tester.pumpWidget(MaterialApp(
+      home: ZxProductDetailPage(
+        productId: '20001',
+        api: env.masterApi,
+        authService: env.auth,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.tap(find.text('修改'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('商品品牌'));
+    await tester.pump(const Duration(milliseconds: 200));
+    final brandOption = find.byKey(const ValueKey('zx-drop-brand-飞天茅台'));
+    await tester.ensureVisible(brandOption);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(brandOption);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final putProducts = recorder.requests
+        .where((r) =>
+            r.method == 'PUT' && r.uri.path == '/api/admin/products/20001')
+        .toList();
+    expect(putProducts.length, 1);
+    final body = decodeRequestBody(putProducts.single);
+    expect(
+      body.keys.toSet(),
+      containsAll(<String>[
+        'brand',
+        'category',
+        'mainImage',
+        'isNew',
+        'isRecommend',
+        'enabled',
+        'shelfLifeOn',
+        'batchOn',
+        'unit',
+        'saleChannels',
+      ]),
+    );
+    expect(body.containsKey('brandName'), isFalse);
+    expect(body.containsKey('categoryId'), isFalse);
+    expect(body.containsKey('marketingTags'), isFalse);
+    expect(body.containsKey('barcode'), isFalse);
+    expect(body.containsKey('description'), isFalse);
+    expect(body['brand'], '飞天茅台');
+    expect(body['category'], '酒水饮料');
+    expect(body['mainImage'], '');
+    expect(body['isNew'], isTrue);
+    expect(body['isRecommend'], isFalse);
+    expect(body['saleChannels'], <String>['STORE_RETAIL', 'MINIAPP_RETAIL']);
+
+    expect(
+      recorder.requests.where((r) => r.uri.path.endsWith('/marketing-tags')),
+      isEmpty,
+    );
+    expect(
+      recorder.requests.where((r) =>
+          r.method == 'PUT' &&
+          r.uri.path == '/api/admin/products/skus/10001'),
+      isEmpty,
+    );
+    final reread = await env.masterApi.fetchProductDetail(20001);
+    expect(reread.brandName, '飞天茅台');
+    expect(reread.categoryName, '酒水饮料');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('R2 商品保存：仅 dirty 的营销标签走独立端点，既有 SKU 箱规格不被清空', (tester) async {
+    _setView(tester);
+    final recorder = _RecordingFixtureSender();
+    final env = _Env(sender: recorder);
+    await tester.pumpWidget(MaterialApp(
+      home: ZxProductDetailPage(
+        productId: '20001',
+        api: env.masterApi,
+        authService: env.auth,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.tap(find.text('修改'));
+    await tester.pump(const Duration(milliseconds: 300));
+    final tagField = find.byWidgetPredicate((w) =>
+        w is TextField && w.decoration?.hintText == '输入标签，回车添加');
+    await tester.ensureVisible(tagField);
+    await tester.enterText(tagField, '重点新品');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final tagPuts = recorder.requests
+        .where((r) =>
+            r.method == 'PUT' &&
+            r.uri.path == '/api/admin/products/20001/marketing-tags')
+        .toList();
+    expect(tagPuts.length, 1);
+    final tagBody = decodeRequestBody(tagPuts.single);
+    expect(tagBody['tags'], containsAll(<String>['新品推荐', '重点新品']));
+
+    final putProducts = recorder.requests
+        .where((r) =>
+            r.method == 'PUT' && r.uri.path == '/api/admin/products/20001')
+        .toList();
+    expect(putProducts.length, 1);
+    expect(decodeRequestBody(putProducts.single).containsKey('marketingTags'),
+        isFalse);
+    expect(
+      recorder.requests.where((r) =>
+          r.method == 'PUT' &&
+          r.uri.path == '/api/admin/products/skus/10001'),
+      isEmpty,
+    );
+    final reread = await env.masterApi.fetchProductDetail(20001);
+    expect(reread.primarySku.boxUnit, '箱');
+    expect(reread.primarySku.boxRatio, 6);
+    expect(reread.marketingTags, contains('重点新品'));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('R3 供应商详情：历史单据与应付取自 purchase-orders/stats 并展示', (tester) async {
+    _setView(tester);
+    final sender = ZxMasterFixtureSender(
+      overrides: <String,
+          Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>{
+        'GET /api/admin/suppliers/2/purchase-orders': (_) async =>
+            envelopeResponse(200, data: <String, dynamic>{
+              'records': <dynamic>[
+                <String, dynamic>{
+                  'order_no': 'PO-R3-1',
+                  'supplier_id': 2,
+                  'supplier_name': '杭州华商供应链有限公司',
+                  'payable_amount': 266.6,
+                  'unpaid_amount': 266.6,
+                  'order_status': 'PENDING',
+                  'created_at': '2026-12-24 09:30',
+                },
+              ],
+              'total': 1,
+              'page': 1,
+              'pageSize': 50,
+            }),
+        'GET /api/admin/suppliers/2/stats': (_) async =>
+            envelopeResponse(200, data: <String, dynamic>{
+              'orderCount': 1,
+              'totalAmount': 266.6,
+            }),
+      },
+    );
+    final env = _Env(sender: sender);
+    await tester.pumpWidget(MaterialApp(
+      home: ZxSupplierDetailPage(
+        supplierId: 2,
+        api: env.masterApi,
+        authService: env.auth,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('历史单据（1）'), findsOneWidget);
+    expect(find.text('PO-R3-1'), findsOneWidget);
+    expect(find.text('待审核'), findsOneWidget);
+    expect(find.text('2026-12-24 09:30'), findsWidgets);
+    expect(find.text('¥266.60'), findsWidgets);
+  });
+
+  testWidgets('R4 会员等级使用真实配置：与示例不同时显示真实等级名/升级规则', (tester) async {
+    _setView(tester);
+    final sender = ZxMasterFixtureSender(
+      overrides: <String,
+          Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>{
+        'GET /api/admin/members/levels/config': (_) async =>
+            envelopeResponse(200, data: <dynamic>[
+              <String, dynamic>{
+                'id': 7,
+                'levelName': '新客会员',
+                'minPoints': 0,
+                'maxPoints': 299,
+                'discountRate': 1.0,
+                'status': 'active',
+              },
+              <String, dynamic>{
+                'id': 9,
+                'levelName': '黑金会员',
+                'minPoints': 500,
+                'maxPoints': 99999,
+                'discountRate': 0.85,
+                'status': 'active',
+              },
+            ]),
+      },
+    );
+    final env = _Env(sender: sender);
+    await tester.pumpWidget(MaterialApp(
+      home: ZxMemberDetailPage(
+        memberId: 1,
+        api: env.masterApi,
+        authService: env.auth,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('新客会员'), findsWidgets);
+    expect(
+      find.text('升级规则（累计积分）：新客会员 0+　黑金会员 500+'),
+      findsOneWidget,
+    );
+    expect(find.text('银牌会员'), findsNothing);
+    expect(find.text('金牌会员'), findsNothing);
   });
 }

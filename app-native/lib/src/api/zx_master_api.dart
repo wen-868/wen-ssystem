@@ -304,6 +304,52 @@ class ZxMasterMemberOrder {
   }
 }
 
+/// 会员等级配置（GET /api/admin/members/levels/config 的 rows）。
+class ZxMasterMemberLevel {
+  const ZxMasterMemberLevel({
+    required this.id,
+    required this.levelName,
+    required this.minPoints,
+    this.maxPoints = 0,
+    this.discountRate = 0,
+    this.active = true,
+  });
+
+  final int id;
+  final String levelName;
+  final int minPoints;
+  final int maxPoints;
+  final double discountRate;
+  final bool active;
+
+  factory ZxMasterMemberLevel.fromJson(Map<String, dynamic> json) {
+    final rawStatus = json['status'];
+    bool active;
+    if (rawStatus == null) {
+      active = true;
+    } else if (rawStatus is bool) {
+      active = rawStatus;
+    } else if (rawStatus is num) {
+      active = rawStatus != 0;
+    } else {
+      final s = rawStatus.toString().toLowerCase();
+      active = !(s == '0' ||
+          s == 'false' ||
+          s == 'disabled' ||
+          s == 'inactive' ||
+          s == 'off');
+    }
+    return ZxMasterMemberLevel(
+      id: _int(json['id']),
+      levelName: _str(json['levelName'] ?? json['level_name'] ?? json['name']),
+      minPoints: _int(json['minPoints'] ?? json['min_points']),
+      maxPoints: _int(json['maxPoints'] ?? json['max_points']),
+      discountRate: _num(json['discountRate'] ?? json['discount_rate']),
+      active: active,
+    );
+  }
+}
+
 class ZxMasterMemberData {
   ZxMasterMemberData({
     required this.id,
@@ -474,7 +520,11 @@ class ZxMasterSupplierData {
   final double payable;
   final List<ZxMasterSupplierDoc> docs;
 
-  factory ZxMasterSupplierData.fromJson(Map<String, dynamic> json) {
+  factory ZxMasterSupplierData.fromJson(
+    Map<String, dynamic> json, {
+    List<ZxMasterSupplierDoc> docs = const <ZxMasterSupplierDoc>[],
+    double payable = 0,
+  }) {
     final contacts = _asList(json['contacts']).whereType<Map>().toList();
     final primary = contacts.isNotEmpty ? Map<String, dynamic>.from(contacts.first) : <String, dynamic>{};
     return ZxMasterSupplierData(
@@ -502,25 +552,83 @@ class ZxMasterSupplierData {
       address: _str(json['address']),
       remark: _str(json['remark']),
       status: _int(json['status'] ?? 1),
-      payable: _num(json['unpaidTotal'] ?? json['payable'] ?? json['totalAmount']),
-      docs: _asList(json['docs'] ?? json['purchaseOrders'])
-          .whereType<Map>()
-          .map((d) {
-            final m = Map<String, dynamic>.from(d);
-            return ZxMasterSupplierDoc(
-              no: _str(m['no'] ?? m['orderNo'] ?? m['billNo']),
-              date: _str(m['date'] ?? m['createdAt']),
-              amount: _num(m['amount'] ?? m['payableAmount']),
-              status: _str(m['status']),
-              statusType: (m['statusType'] == null || m['statusType'].toString().isEmpty)
-                  ? 'default'
-                  : _str(m['statusType']),
-              sub: _str(m['sub'] ?? m['supplierName']),
-            );
-          })
-          .toList(),
+      payable: payable,
+      docs: docs,
     );
   }
+}
+
+String _supplierOrderStatusText(String raw) {
+  switch (raw.toUpperCase()) {
+    case 'DRAFT':
+      return '暂存';
+    case 'PENDING':
+      return '待审核';
+    case 'APPROVED':
+      return '已审核';
+    case 'PARTIAL':
+      return '部分入库';
+    case 'COMPLETED':
+      return '已完成';
+    case 'CANCELLED':
+      return '已取消';
+    case 'RETURNED':
+      return '已退货';
+    default:
+      return raw;
+  }
+}
+
+String _supplierOrderStatusType(String raw) {
+  switch (raw.toUpperCase()) {
+    case 'COMPLETED':
+      return 'success';
+    case 'PENDING':
+    case 'APPROVED':
+    case 'PARTIAL':
+      return 'warning';
+    case 'CANCELLED':
+      return 'danger';
+    case 'RETURNED':
+      return 'info';
+    default:
+      return 'default';
+  }
+}
+
+String _supplierDocSub(String raw) {
+  switch (raw.toUpperCase()) {
+    case 'IN_STOCK':
+      return '采购入库';
+    case 'RETURN':
+      return '退货单';
+    case 'PURCHASE_ORDER':
+      return '采购单';
+    default:
+      return raw.isEmpty ? '采购单' : raw;
+  }
+}
+
+/// t_purchase_order 原始行 → 供应商历史单据展示模型。
+ZxMasterSupplierDoc _supplierDocFromOrder(Map<String, dynamic> m) {
+  final statusRaw =
+      _str(m['order_status'] ?? m['orderStatus'] ?? m['status'] ?? '');
+  final explicitStatus = _str(m['status']);
+  final explicitType = _str(m['statusType']);
+  final explicitSub = _str(m['sub']);
+  final docType = _str(m['doc_type'] ?? m['docType'] ?? m['sub'] ?? '');
+  return ZxMasterSupplierDoc(
+    no: _str(m['order_no'] ?? m['no'] ?? m['orderNo'] ?? m['billNo']),
+    date: _str(m['created_at'] ?? m['date'] ?? m['createdAt']),
+    amount: _num(m['payable_amount'] ?? m['amount'] ?? m['payableAmount']),
+    status: explicitStatus.isNotEmpty
+        ? explicitStatus
+        : _supplierOrderStatusText(statusRaw),
+    statusType: explicitType.isNotEmpty
+        ? explicitType
+        : _supplierOrderStatusType(statusRaw),
+    sub: explicitSub.isNotEmpty ? explicitSub : _supplierDocSub(docType),
+  );
 }
 
 /// 商品/会员/供应商详情真实接口适配层（全部经 [ZxApiClient] 与真实会话）。
@@ -545,6 +653,15 @@ class ZxMasterApi {
 
   Future<void> updateProduct(int spuId, Map<String, dynamic> body) async {
     await _client.request('PUT', '/api/admin/products/$spuId', body: body);
+  }
+
+  /// 营销标签独立端点（后端 zod：`{ tags: string[] }`）。
+  Future<void> setMarketingTags(int spuId, List<String> tags) async {
+    await _client.request(
+      'PUT',
+      '/api/admin/products/$spuId/marketing-tags',
+      body: <String, dynamic>{'tags': tags},
+    );
   }
 
   Future<void> updateSkuPrice(int skuId, Map<String, dynamic> body) async {
@@ -590,6 +707,20 @@ class ZxMasterApi {
         .map((o) => ZxMasterMemberOrder.fromJson(Map<String, dynamic>.from(o)))
         .toList();
     return ZxMasterMemberData.fromJson(data, orders: orders);
+  }
+
+  /// 真实会员等级配置（不再用本地示例等级表）。
+  Future<List<ZxMasterMemberLevel>> fetchMemberLevels() async {
+    final res =
+        await _client.request('GET', '/api/admin/members/levels/config');
+    final rows = _asList(res.data);
+    final out = rows
+        .whereType<Map>()
+        .map((e) => ZxMasterMemberLevel.fromJson(Map<String, dynamic>.from(e)))
+        .where((l) => l.levelName.isNotEmpty)
+        .toList();
+    out.sort((a, b) => a.minPoints.compareTo(b.minPoints));
+    return out;
   }
 
   Future<ZxMasterMemberData> createMember(Map<String, dynamic> body) async {
@@ -705,7 +836,35 @@ class ZxMasterApi {
         message: '供应商不存在或已失效',
       );
     }
-    return ZxMasterSupplierData.fromJson(data);
+    // 后端 getDetail 只返回供应商字段 + contacts；历史采购单与应付在独立端点。
+    final docs = await fetchSupplierPurchaseOrders(id);
+    final payable = await fetchSupplierPayable(id);
+    return ZxMasterSupplierData.fromJson(data, docs: docs, payable: payable);
+  }
+
+  /// 供应商历史采购单（GET /api/admin/suppliers/:id/purchase-orders）。
+  /// 后端返回 t_purchase_order 原始行（order_no / payable_amount / order_status / created_at）。
+  Future<List<ZxMasterSupplierDoc>> fetchSupplierPurchaseOrders(int id) async {
+    final res = await _client.request(
+      'GET',
+      '/api/admin/suppliers/$id/purchase-orders',
+      query: <String, String>{'page': '1', 'pageSize': '50'},
+    );
+    final raw = res.data;
+    final rows = _asList(raw is Map
+        ? (raw['records'] ?? raw['list'] ?? raw['data'])
+        : raw);
+    return rows
+        .whereType<Map>()
+        .map((r) => _supplierDocFromOrder(Map<String, dynamic>.from(r)))
+        .toList();
+  }
+
+  /// 供应商统计（GET /api/admin/suppliers/:id/stats）：应付账款 = SUM(payable_amount) = totalAmount。
+  Future<double> fetchSupplierPayable(int id) async {
+    final res = await _client.request('GET', '/api/admin/suppliers/$id/stats');
+    final stats = _asMap(res.data);
+    return _num(stats['totalAmount']);
   }
 
   Future<ZxMasterSupplierData> createSupplier(Map<String, dynamic> body) async {

@@ -86,11 +86,14 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
   - 商品：`GET /api/admin/products/:spuId`，`PUT /api/admin/products/:spuId`、`PUT /api/admin/products/:skuId/price`、`PUT /api/admin/products/skus/:skuId`、`PUT .../skus/:skuId/barcode`、`POST .../skus/:skuId/units`、`PUT .../units/:unitId`、`DELETE .../units/:unitId`；
   - 会员：`GET /api/store/members/:id` + `GET /api/store/members/:id/orders`、`POST /api/store/members/manage`、`PUT /api/store/members/:id`、`POST /api/admin/members/:id/points/adjust`、储值卡 `GET /api/admin/store-value-cards?customerId=`、`POST /api/admin/store-value-cards`、`POST /api/admin/store-value-cards/:cardNo/recharge`；
   - 供应商：`GET/PUT /api/admin/suppliers/:id`、`POST /api/admin/suppliers`。
-- 三张详情页（`render/zx_product_detail_page.dart`、`zx_member_detail_page.dart`、`zx_supplier_detail_page.dart`）不再以内置示例数据作为业务数据源：按真实 ID 读取；读取 403/5xx/超时展示真实错误态 + 重试且不清会话，404 展示不存在空态，401 统一 `ZxAuthService.expireSession()` 清会话并回调登录页收口；写入（保存/新增/充值/积分调整/状态）以服务端响应为准，失败保留草稿并提示真实错误，成功后再按服务端回报刷新。
+- 三张详情页（`render/zx_product_detail_page.dart`、`zx_member_detail_page.dart`、`zx_supplier_detail_page.dart`）不再以内置示例数据作为业务数据源：按真实 ID 读取；读取 403/5xx/超时展示真实错误态 + 重试且不清会话，404 展示不存在空态，401 统一 `ZxAuthService.expireSession()` 清会话并回调登录页收口；写入（保存/新增/充值/积分调整/状态）以服务端响应为准，失败保留草稿并提示真实错误，成功后再按服务端回报刷新。401 真实入口收口已接到：主壳商品详情入口 / 主壳功能页商品入口（`onSessionExpired: _handleSessionExpired`）、`main.dart` 供应商/会员路由（`_handleSessionExpiredFromRoute` 清栈回登录页）；401 后商品详情同步退出加载态。
 - 商品保存按后端接口分别提交：商品主档、SKU 单价、SKU 基础信息、单位链增/改/删、SKU 条码；单位链映射以商品 `unit` 为主单位，不把主单位误标为基础单位；主单位/换算因子修改后开单结算读取新的主单位价格。
+- 商品主档保存字段对齐 H5/后端 `updateProduct` schema：`brand`/`category`（名称字符串）、`mainImage`、`isNew`、`isRecommend`、`enabled`、`shelfLifeOn`、`batchOn`、`unit`、`specs`、`origin`、`alcoholContent`、`saleChannels`、`status`；不再发送 `brandName`/`categoryId`/`marketingTags`；营销标签 dirty 时走独立 `PUT /api/admin/products/:spuId/marketing-tags`（`{tags: string[]}`）；`updateSku` 仅 dirty 时最小提交 `traceEnabled`/`warningThreshold`，不发 `skuName`/`boxUnit`/`boxRatio`，不清空既有 SKU 箱规格。
+- 供应商历史单据/应付改读真实接口：`GET /api/admin/suppliers/:id/purchase-orders`（`order_no`/`payable_amount`/`order_status`/`created_at` 原始行映射）与 `GET /api/admin/suppliers/:id/stats`（`totalAmount` = 应付账款，`orderCount`）；`GET /api/admin/suppliers/:id` 仅取供应商字段 + contacts。
+- 会员等级改读真实配置：`GET /api/admin/members/levels/config`（按 `minPoints` 排序、`status` 过滤启用）；等级名、进度、距下一级、升级规则均由真实配置计算，不再使用 `zxDemoMemberLevels`；配置不可得时以会员自身 `levelName` 兜底。
 - 主壳商品入口不再回退 `20001` 示例 ID：缺 ID 时展示“商品不存在或已失效”；选择商品/开单页样本数据保持既有已验收行为，不在本卡范围。
-- 测试：`test/zx_master_api_test.dart`（13：三页真实请求与映射、新增/更新/充值/积分/单位链增改删/条码）、`test/master_data_wiring_test.dart`（7：三页 401/403/5xx/超时/404 空态/重试/保存失败保留草稿、13 个 golden 字节哈希零变更）；既有会员/供应商/商品详情页面级测试经脚本化 HTTP 边界（`test/support/zx_master_fixture.dart`）运行，13 个既有 golden 零变更。
-- `zx_main_shell.dart` 本卡仅注入详情页 `api/authService` 并移除示例 `20001` 回退（无视觉/布局改动），当前哈希 `4A2306CCDB6800C4390B08A757516960DB0D3231FD9A9ECE21152EFC15C50411`；`auth_service_test.dart` 的哈希断言随之更新。
+- 测试：`test/zx_master_api_test.dart`（17：三页真实请求与映射、新增/更新/充值/积分/单位链增改删/条码，另加商品保存契约/zod strip/标签独立端点/SKU 最小提交、真实会员等级配置、供应商 purchase-orders/stats）、`test/master_data_wiring_test.dart`（12：三页 401/403/5xx/超时/404 空态/重试/保存失败保留草稿、13 个 golden 字节哈希零变更，另加真实入口 401→登录页（主壳商品入口、主壳功能页商品入口）、商品保存 H5 契约页级断言与标签 dirty 独立端点/箱规格保留、供应商历史单据/应付、会员真实等级配置）；既有会员/供应商/商品详情页面级测试经脚本化 HTTP 边界（`test/support/zx_master_fixture.dart`）运行（fixture 按后端 zod strip、updateSku 覆盖语义、purchase-orders/stats、levels/config 真实契约模拟），13 个既有 golden 零变更。
+- `zx_main_shell.dart` 本卡仅注入详情页 `api/authService`/401 收口回调并移除示例 `20001` 回退（无视觉/布局改动），当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`；`auth_service_test.dart` 的哈希断言随之更新。
 
 ## 三、目录结构
 
@@ -135,7 +138,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（210 个测试）
+flutter test             # All tests passed（220 个测试）
 flutter build apk --release
 ```
 
@@ -155,7 +158,7 @@ flutter build apk --release
 - 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复、经营/商品/我的三页与商品/会员/供应商三张详情页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
 - 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
 - 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
-- `zx_main_shell.dart` 在本卡仅做详情页 `api/authService` 注入与移除示例 `20001` 回退，无视觉/布局改动；当前哈希 `4A2306CCDB6800C4390B08A757516960DB0D3231FD9A9ECE21152EFC15C50411`。
+- `zx_main_shell.dart` 在本卡仅做详情页 `api/authService`/401 收口回调注入与移除示例 `20001` 回退，无视觉/布局改动；当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`。
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。

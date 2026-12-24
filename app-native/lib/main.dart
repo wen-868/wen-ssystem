@@ -146,6 +146,22 @@ class ZxFormApp extends StatelessWidget {
     );
   }
 
+  /// 详情路由（会员/供应商）401：会话已由页面经 expireSession 清除，这里清空路由栈回登录页。
+  static void _handleSessionExpiredFromRoute() {
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/login'),
+        builder: (_) => LoginPage(
+          onLoginSuccess: _gotoWorkbench,
+          initialNotice: '登录已失效，请重新登录',
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
   static final GlobalKey<NavigatorState> _navigatorKey =
       GlobalKey<NavigatorState>();
 
@@ -175,6 +191,7 @@ class ZxFormApp extends StatelessWidget {
             isNew: isNew,
             api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
             authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
           ),
         );
       case '/pages-sub/marketing/member/member-detail':
@@ -188,6 +205,7 @@ class ZxFormApp extends StatelessWidget {
             isNew: isNew,
             api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
             authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
           ),
         );
       case '/pages/sales/returns':

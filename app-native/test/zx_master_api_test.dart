@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/form/form_controller.dart';
 
 import 'support/zx_master_fixture.dart';
+import 'support/zx_test_support.dart';
 
 void main() {
   late List<ZxProduct> originalProducts;
@@ -139,6 +141,87 @@ void main() {
       reloaded = await api.fetchProductDetail(20001);
       expect(reloaded.unitChain.length, 2);
     });
+
+    test('商品保存契约：brand/category/mainImage/isNew/isRecommend 生效，未知键被 zod strip', () async {
+      final api = fixtureMasterApi();
+      final before = await api.fetchProductDetail(20001);
+      expect(before.brandName, '示例品牌');
+      expect(before.categoryName, '酒水饮料');
+      expect(before.mainImage, '');
+      expect(before.isNew, isTrue);
+      expect(before.isRecommend, isFalse);
+      expect(before.marketingTags, <String>['新品推荐']);
+
+      await api.updateProduct(20001, <String, dynamic>{
+        'name': '飞天茅台 53度 2026年 原箱',
+        'brand': '飞天茅台',
+        'category': '休闲食品',
+        'mainImage': 'https://img.example.test/a.png',
+        'isNew': false,
+        'isRecommend': true,
+        'enabled': true,
+        'shelfLifeOn': true,
+        'batchOn': false,
+        'unit': '瓶',
+        'specs': '500ml×6瓶/箱',
+        'origin': '中国',
+        'alcoholContent': 53,
+        'saleChannels': <String>['STORE_RETAIL'],
+        'status': 'ON_SALE',
+      });
+      final after = await api.fetchProductDetail(20001);
+      expect(after.brandName, '飞天茅台');
+      expect(after.categoryName, '休闲食品');
+      expect(after.mainImage, 'https://img.example.test/a.png');
+      expect(after.isNew, isFalse);
+      expect(after.isRecommend, isTrue);
+      expect(after.saleChannels, <String>['STORE_RETAIL']);
+
+      // 非 updateProduct schema 的键：zod strip 后不应产生任何效果。
+      await api.updateProduct(20001, <String, dynamic>{
+        'name': '改名后商品',
+        'brandName': '不应生效品牌',
+        'categoryId': 99,
+        'marketingTags': <String>['不应生效标签'],
+      });
+      final stripped = await api.fetchProductDetail(20001);
+      expect(stripped.name, '改名后商品');
+      expect(stripped.brandName, '飞天茅台');
+      expect(stripped.categoryName, '休闲食品');
+      expect(stripped.marketingTags, <String>['新品推荐']);
+
+      // 营销标签走独立端点，重读生效。
+      await api.setMarketingTags(20001, <String>['重点新品', '清仓']);
+      final tagged = await api.fetchProductDetail(20001);
+      expect(tagged.marketingTags, <String>['重点新品', '清仓']);
+    });
+
+    test('SKU 最小提交：仅 traceEnabled/warningThreshold 不清空既有箱信息；显式覆盖才清空', () async {
+      final api = fixtureMasterApi();
+      final before = await api.fetchProductDetail(20001);
+      expect(before.primarySku.boxUnit, '箱');
+      expect(before.primarySku.boxRatio, 6);
+      expect(before.primarySku.traceEnabled, isTrue);
+
+      await api.updateSku(10001, <String, dynamic>{
+        'traceEnabled': false,
+        'warningThreshold': 7,
+      });
+      final after = await api.fetchProductDetail(20001);
+      expect(after.primarySku.boxUnit, '箱');
+      expect(after.primarySku.boxRatio, 6);
+      expect(after.primarySku.traceEnabled, isFalse);
+      expect(after.primarySku.warningThreshold, 7);
+
+      // 反证：后端对已给字段全量覆盖 → 传空 boxUnit/boxRatio 会把箱规格清掉。
+      await api.updateSku(10001, <String, dynamic>{
+        'boxUnit': '',
+        'boxRatio': 1,
+      });
+      final cleared = await api.fetchProductDetail(20001);
+      expect(cleared.primarySku.boxUnit, '');
+      expect(cleared.primarySku.boxRatio, 1);
+    });
   });
 
   group('会员详情 API', () {
@@ -195,6 +278,50 @@ void main() {
       await api.adjustMemberPoints(3, points: 100, type: 'ADJUST', remark: '测试调整');
       expect(true, isTrue);
     });
+
+    test('会员等级配置：GET /api/admin/members/levels/config 解析真实配置并按 minPoints 排序', () async {
+      final api = fixtureMasterApi(
+        override: <String,
+            Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>{
+          'GET /api/admin/members/levels/config': (_) async => envelopeResponse(
+                200,
+                data: <dynamic>[
+                  <String, dynamic>{
+                    'id': 9,
+                    'levelName': '黑金会员',
+                    'minPoints': 500,
+                    'maxPoints': 99999,
+                    'discountRate': 0.85,
+                    'status': 'active',
+                  },
+                  <String, dynamic>{
+                    'id': 7,
+                    'levelName': '新客会员',
+                    'minPoints': 0,
+                    'maxPoints': 299,
+                    'discountRate': 1.0,
+                    'status': 'active',
+                  },
+                  <String, dynamic>{
+                    'id': 8,
+                    'levelName': '停用等级',
+                    'minPoints': 100,
+                    'maxPoints': 199,
+                    'discountRate': 0.9,
+                    'status': 'disabled',
+                  },
+                ],
+              ),
+        },
+      );
+      final levels = await api.fetchMemberLevels();
+      expect(levels.map((l) => l.levelName).toList(),
+          <String>['新客会员', '停用等级', '黑金会员']);
+      expect(levels.first.minPoints, 0);
+      expect(levels[1].active, isFalse);
+      expect(levels.last.minPoints, 500);
+      expect(levels.last.discountRate, 0.85);
+    });
   });
 
   group('供应商详情 API', () {
@@ -241,6 +368,55 @@ void main() {
         'remark': '更新后备注',
       });
       expect(saved.name, '杭州华商供应链有限公司（更新）');
+    });
+
+    test('供应商历史单据/应付来自 purchase-orders 与 stats（不读 detail 的伪字段）', () async {
+      final api = fixtureMasterApi(
+        override: <String,
+            Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>{
+          'GET /api/admin/suppliers/2/purchase-orders': (_) async =>
+              envelopeResponse(200, data: <String, dynamic>{
+                'records': <dynamic>[
+                  <String, dynamic>{
+                    'order_no': 'PO-REAL-1',
+                    'supplier_id': 2,
+                    'supplier_name': '杭州华商供应链有限公司',
+                    'payable_amount': 321.5,
+                    'unpaid_amount': 200,
+                    'order_status': 'PARTIAL',
+                    'created_at': '2026-12-24 09:00',
+                  },
+                  <String, dynamic>{
+                    'order_no': 'PO-REAL-2',
+                    'supplier_id': 2,
+                    'supplier_name': '杭州华商供应链有限公司',
+                    'payable_amount': 100,
+                    'unpaid_amount': 0,
+                    'order_status': 'COMPLETED',
+                    'created_at': '2026-12-23 09:00',
+                  },
+                ],
+                'total': 2,
+                'page': 1,
+                'pageSize': 50,
+              }),
+          'GET /api/admin/suppliers/2/stats': (_) async =>
+              envelopeResponse(200, data: <String, dynamic>{
+                'orderCount': 2,
+                'totalAmount': 432.5,
+              }),
+        },
+      );
+      final s = await api.fetchSupplier(2);
+      expect(s.docs.length, 2);
+      expect(s.docs[0].no, 'PO-REAL-1');
+      expect(s.docs[0].amount, 321.5);
+      expect(s.docs[0].status, '部分入库');
+      expect(s.docs[0].statusType, 'warning');
+      expect(s.docs[0].sub, '采购单');
+      expect(s.docs[1].status, '已完成');
+      expect(s.docs[1].statusType, 'success');
+      expect(s.payable, 432.5);
     });
   });
 }

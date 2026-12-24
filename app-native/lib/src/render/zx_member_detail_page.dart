@@ -135,12 +135,6 @@ class ZxMember {
       );
 }
 
-const List<ZxMemberLevel> zxDemoMemberLevels = [
-  ZxMemberLevel('普通会员', 0),
-  ZxMemberLevel('银牌会员', 200),
-  ZxMemberLevel('金牌会员', 1000),
-];
-
 List<ZxMember> _zxInitialMembers() => [
       ZxMember(
         id: 1,
@@ -282,6 +276,8 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   String _dlgInput = '';
   bool _docSheetVisible = false;
   String? _error;
+  /// 真实会员等级配置（GET /api/admin/members/levels/config）；不再使用示例等级表。
+  List<ZxMemberLevel> _levels = const <ZxMemberLevel>[];
 
   late final ZxMasterApi _api =
       widget.api ?? ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
@@ -319,7 +315,9 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
     _dlgInput = '';
     _docSheetVisible = false;
     _error = null;
+    _levels = const <ZxMemberLevel>[];
     _tagCtrl.clear();
+    unawaited(_fetchLevels());
     if (_isNew) {
       final blank = ZxMember(
         id: 0,
@@ -368,6 +366,30 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
         _member = null;
         _error = '加载失败，请稍后重试';
       });
+    }
+  }
+
+  /// 读取真实会员等级配置；401 走统一 expireSession 收口，其他失败保持空配置
+  /// 并由会员自身 levelName 兜底（不再回退示例等级表）。
+  Future<void> _fetchLevels() async {
+    try {
+      final rows = await _api.fetchMemberLevels();
+      if (!mounted) return;
+      setState(() {
+        _levels = rows
+            .map((l) =>
+                ZxMemberLevel(l.levelName, l.minPoints, active: l.active))
+            .toList();
+      });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+      }
+    } catch (_) {
+      // 等级配置失败不阻断会员详情；保留 levelName 兜底。
     }
   }
 
@@ -448,7 +470,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       _editMode ? _efCustomerType : (_member?.customerType ?? 'RETAIL');
   bool get _isWholesale => _effectiveCustomerType.toUpperCase() == 'WHOLESALE';
   List<ZxMemberLevel> get _sortedLevels =>
-      zxDemoMemberLevels.where((l) => l.active).toList()
+      _levels.where((l) => l.active).toList()
         ..sort((a, b) => a.minPoints.compareTo(b.minPoints));
   int get _availablePoints => _member?.availablePoints ?? 0;
   int get _pointBase => _member?.totalPoints ?? 0;

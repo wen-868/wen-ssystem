@@ -24,6 +24,8 @@ class ZxMasterFixtureSender implements ZxHttpSender {
   final Map<String, Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>
       ? overrides;
   final Map<String, double> _cardBalances;
+  final Map<int, Map<String, dynamic>> _spuMeta = <int, Map<String, dynamic>>{};
+  final Map<int, Map<String, dynamic>> _skuMeta = <int, Map<String, dynamic>>{};
 
   @override
   Future<ZxHttpExchangeResponse> send(ZxHttpExchangeRequest request) async {
@@ -36,6 +38,10 @@ class ZxMasterFixtureSender implements ZxHttpSender {
         ? <String, dynamic>{}
         : Map<String, dynamic>.from(jsonDecode(request.body!) as Map);
     final query = request.uri.queryParameters;
+
+    if (path == '/api/admin/members/levels/config' && request.method == 'GET') {
+      return envelopeResponse(200, data: _memberLevelsJson());
+    }
 
     if (path.startsWith('/api/store/members/')) {
       final rest = path.substring('/api/store/members/'.length);
@@ -199,6 +205,49 @@ class ZxMasterFixtureSender implements ZxHttpSender {
       return envelopeResponse(200, data: <String, dynamic>{'id': id});
     }
 
+    if (RegExp(r'^/api/admin/suppliers/\d+/purchase-orders$').hasMatch(path) &&
+        request.method == 'GET') {
+      final id = int.tryParse(path.split('/')[4]);
+      final idx =
+          id == null ? -1 : zxSupplierStore.indexWhere((e) => e.id == id);
+      if (idx < 0) {
+        return envelopeResponse(404, code: '404', msg: '供应商不存在或已失效');
+      }
+      final s = zxSupplierStore[idx];
+      return envelopeResponse(200, data: <String, dynamic>{
+        'records': s.docs
+            .map((d) => <String, dynamic>{
+                  'order_no': d.no,
+                  'supplier_id': s.id,
+                  'supplier_name': s.name,
+                  'payable_amount': d.amount,
+                  'unpaid_amount': d.amount,
+                  'order_status': _orderStatusCodeFor(d.status),
+                  'created_at': d.date,
+                  'doc_type': d.sub,
+                })
+            .toList(),
+        'total': s.docs.length,
+        'page': 1,
+        'pageSize': 50,
+      });
+    }
+
+    if (RegExp(r'^/api/admin/suppliers/\d+/stats$').hasMatch(path) &&
+        request.method == 'GET') {
+      final id = int.tryParse(path.split('/')[4]);
+      final idx =
+          id == null ? -1 : zxSupplierStore.indexWhere((e) => e.id == id);
+      if (idx < 0) {
+        return envelopeResponse(404, code: '404', msg: '供应商不存在或已失效');
+      }
+      final s = zxSupplierStore[idx];
+      return envelopeResponse(200, data: <String, dynamic>{
+        'orderCount': s.docs.length,
+        'totalAmount': s.payable,
+      });
+    }
+
     if (path.startsWith('/api/admin/suppliers/')) {
       final id = int.tryParse(path.substring('/api/admin/suppliers/'.length));
       final idx = id == null ? -1 : zxSupplierStore.indexWhere((e) => e.id == id);
@@ -246,20 +295,75 @@ class ZxMasterFixtureSender implements ZxHttpSender {
       }
       if (request.method == 'PUT') {
         final p = zxDemoProducts[idx];
-        final name = '${body['name'] ?? ''}'.trim();
-        final spec = '${body['specs'] ?? ''}'.trim();
-        final unit = '${body['unit'] ?? ''}'.trim();
-        final barcode = '${body['barcode'] ?? ''}'.trim();
+        final meta = _spuMetaFor(p);
+        // 模拟后端 zod strip：仅应用 product.controller.ts updateProduct schema 允许的键。
+        String? name;
+        if (body.containsKey('name')) name = '${body['name']}'.trim();
+        final spec = body.containsKey('specs') ? '${body['specs']}'.trim() : null;
+        final unit = body.containsKey('unit') ? '${body['unit']}'.trim() : null;
+        final barcode =
+            body.containsKey('barcode') ? '${body['barcode']}'.trim() : null;
+        if (body.containsKey('brand')) {
+          meta['brandName'] = '${body['brand']}'.trim();
+        }
+        if (body.containsKey('category')) {
+          meta['categoryName'] = '${body['category']}'.trim();
+        }
+        if (body.containsKey('mainImage')) {
+          meta['mainImage'] = '${body['mainImage']}'.trim();
+        }
+        if (body.containsKey('isNew')) meta['isNew'] = body['isNew'] == true;
+        if (body.containsKey('isRecommend')) {
+          meta['isRecommend'] = body['isRecommend'] == true;
+        }
+        if (body.containsKey('enabled')) meta['enabled'] = body['enabled'] == true;
+        if (body.containsKey('origin')) {
+          meta['origin'] = '${body['origin']}'.trim();
+        }
+        if (body.containsKey('alcoholContent')) {
+          meta['alcoholContent'] = body['alcoholContent'] == null
+              ? ''
+              : '${body['alcoholContent']}';
+        }
+        if (body.containsKey('saleChannels') && body['saleChannels'] is List) {
+          meta['saleChannels'] =
+              (body['saleChannels'] as List).map((e) => '$e').toList();
+        }
+        if (body.containsKey('status')) {
+          final st = '${body['status']}';
+          if (const <String>['DRAFT', 'ON_SALE', 'OFF_SALE'].contains(st)) {
+            meta['status'] = st;
+          }
+        }
+        // 注意：brandName/categoryId/marketingTags 等非 schema 键被 zod strip，这里同样忽略。
         zxDemoProducts[idx] = _copyProduct(
           p,
-          skuName: name.isEmpty ? p.skuName : name,
-          spuName: name.isEmpty ? p.spuName : name,
+          skuName: name == null || name.isEmpty ? null : name,
+          spuName: name == null || name.isEmpty ? null : name,
           spec: spec,
-          mainUnit: unit.isEmpty ? p.mainUnit : unit,
-          barcode: barcode.isEmpty ? p.barcode : barcode,
+          mainUnit: unit == null || unit.isEmpty ? null : unit,
+          barcode: barcode == null || barcode.isEmpty ? null : barcode,
         );
         return envelopeResponse(200, data: _productJson(zxDemoProducts[idx]));
       }
+    }
+
+    if (RegExp(r'^/api/admin/products/\d+/marketing-tags$').hasMatch(path) &&
+        request.method == 'PUT') {
+      final id = int.tryParse(path.split('/')[4]);
+      final idx =
+          id == null ? -1 : zxDemoProducts.indexWhere((p) => p.spuId == id);
+      if (idx < 0) {
+        return envelopeResponse(404, code: '404', msg: '商品不存在或已失效');
+      }
+      final meta = _spuMetaFor(zxDemoProducts[idx]);
+      meta['marketingTags'] = body['tags'] is List
+          ? (body['tags'] as List).map((e) => '$e').toList()
+          : <String>[];
+      return envelopeResponse(200, data: <String, dynamic>{
+        'spuId': id,
+        'marketingTags': meta['marketingTags'],
+      });
     }
 
     if (path.startsWith('/api/admin/products/skus/')) {
@@ -275,14 +379,27 @@ class ZxMasterFixtureSender implements ZxHttpSender {
       }
       final p = zxDemoProducts[idx];
       if (request.method == 'PUT' && action == '') {
-        final skuName = '${body['skuName'] ?? ''}'.trim();
-        zxDemoProducts[idx] = _copyProduct(
-          p,
-          skuName: skuName.isEmpty ? p.skuName : skuName,
-          traceEnabled: body.containsKey('traceEnabled')
-              ? body['traceEnabled'] == true
-              : p.traceEnabled,
-        );
+        final meta = _skuMetaFor(p);
+        if (body.containsKey('skuName')) meta['skuName'] = '${body['skuName']}';
+        if (body.containsKey('boxUnit')) meta['boxUnit'] = '${body['boxUnit']}';
+        if (body.containsKey('boxRatio')) {
+          meta['boxRatio'] = body['boxRatio'] is num
+              ? (body['boxRatio'] as num).toDouble()
+              : double.tryParse('${body['boxRatio']}') ?? meta['boxRatio'];
+        }
+        if (body.containsKey('traceEnabled')) {
+          meta['traceEnabled'] = body['traceEnabled'] == true;
+        }
+        if (body.containsKey('warningThreshold')) {
+          meta['warningThreshold'] = body['warningThreshold'] is num
+              ? (body['warningThreshold'] as num).toDouble()
+              : double.tryParse('${body['warningThreshold']}') ??
+                  meta['warningThreshold'];
+        }
+        if (body.containsKey('traceEnabled')) {
+          zxDemoProducts[idx] =
+              _copyProduct(p, traceEnabled: body['traceEnabled'] == true);
+        }
         return envelopeResponse(200, data: <String, dynamic>{'id': skuId});
       }
       if (request.method == 'PUT' && action == 'barcode') {
@@ -429,9 +546,6 @@ class ZxMasterFixtureSender implements ZxHttpSender {
     final baseRetail = mainFactor > 0 ? p.retailPrice / mainFactor : p.retailPrice;
     final baseWholesale =
         mainFactor > 0 ? p.wholesalePrice / mainFactor : p.wholesalePrice;
-    final nonBase = ordered.where((u) => u.name != base).toList();
-    final boxUnit = nonBase.isNotEmpty ? nonBase.first.name : '';
-    final boxRatio = nonBase.isNotEmpty ? nonBase.first.baseFactor : 1.0;
     final unitJson = <Map<String, dynamic>>[];
     for (var i = 0; i < ordered.length; i++) {
       final u = ordered[i];
@@ -447,22 +561,24 @@ class ZxMasterFixtureSender implements ZxHttpSender {
         'isBase': u.name == base,
       });
     }
+    final meta = _spuMetaFor(p);
+    final skuMeta = _skuMetaFor(p);
     return <String, dynamic>{
       'id': p.spuId,
       'name': p.spuName,
-      'brandName': '示例品牌',
-      'categoryName': '酒水饮料',
+      'brandName': meta['brandName'],
+      'categoryName': meta['categoryName'],
       'specs': p.spec,
       'unit': p.mainUnit,
-      'origin': '中国',
-      'alcoholContent': '53',
-      'status': 'ON_SALE',
-      'enabled': true,
-      'isNew': true,
-      'isRecommend': false,
-      'mainImage': '',
-      'saleChannels': <String>['STORE_RETAIL', 'MINIAPP_RETAIL'],
-      'marketingTags': <String>['新品推荐'],
+      'origin': meta['origin'],
+      'alcoholContent': meta['alcoholContent'],
+      'status': meta['status'],
+      'enabled': meta['enabled'],
+      'isNew': meta['isNew'],
+      'isRecommend': meta['isRecommend'],
+      'mainImage': meta['mainImage'],
+      'saleChannels': meta['saleChannels'],
+      'marketingTags': meta['marketingTags'],
       'createdAt': '2026-12-01 10:00:00',
       'updatedAt': '2026-12-20 16:30:00',
       'shelfLifeOn': p.shelfLifeOn,
@@ -470,13 +586,14 @@ class ZxMasterFixtureSender implements ZxHttpSender {
       'skus': <Map<String, dynamic>>[
         <String, dynamic>{
           'id': p.skuId,
+          'skuName': skuMeta['skuName'],
           'skuCode': 'SKU${p.skuId}',
           'barcode': p.barcode,
           'baseUnit': base,
-          'boxUnit': boxUnit,
-          'boxRatio': boxRatio,
-          'traceEnabled': p.traceEnabled,
-          'warningThreshold': 10,
+          'boxUnit': skuMeta['boxUnit'],
+          'boxRatio': skuMeta['boxRatio'],
+          'traceEnabled': skuMeta['traceEnabled'],
+          'warningThreshold': skuMeta['warningThreshold'],
           'costPrice': baseRetail * 0.7,
           'retailPrice': baseRetail,
           'wholesalePrice': baseWholesale,
@@ -554,19 +671,82 @@ class ZxMasterFixtureSender implements ZxHttpSender {
         'address': s.address,
         'remark': s.remark,
         'status': s.status,
-        'payable': s.payable,
-        'unpaidTotal': s.payable,
-        'docs': s.docs
-            .map((d) => <String, dynamic>{
-                  'no': d.no,
-                  'date': d.date,
-                  'amount': d.amount,
-                  'status': d.status,
-                  'statusType': d.statusType,
-                  'sub': d.sub,
-                })
-            .toList(),
       };
+
+  /// 商品 SPU 级字段（不全部落在 ZxProduct 模型里，测试 fixture 单独保存）。
+  Map<String, dynamic> _spuMetaFor(ZxProduct p) =>
+      _spuMeta.putIfAbsent(p.spuId, () => <String, dynamic>{
+            'brandName': '示例品牌',
+            'categoryName': '酒水饮料',
+            'origin': '中国',
+            'alcoholContent': '53',
+            'status': 'ON_SALE',
+            'enabled': true,
+            'isNew': true,
+            'isRecommend': false,
+            'mainImage': '',
+            'saleChannels': <String>['STORE_RETAIL', 'MINIAPP_RETAIL'],
+            'marketingTags': <String>['新品推荐'],
+          });
+
+  /// SKU 级字段：updateSku 后端对已给字段全量覆盖，fixture 按同样语义存储。
+  Map<String, dynamic> _skuMetaFor(ZxProduct p) =>
+      _skuMeta.putIfAbsent(p.skuId, () {
+        final base = p.baseUnit.isNotEmpty ? p.baseUnit : p.mainUnit;
+        final ordered = _orderedUnits(p);
+        final nonBase = ordered.where((u) => u.name != base).toList();
+        return <String, dynamic>{
+          'skuName': p.skuName,
+          'boxUnit': nonBase.isNotEmpty ? nonBase.first.name : '',
+          'boxRatio': nonBase.isNotEmpty ? nonBase.first.baseFactor : 1.0,
+          'traceEnabled': p.traceEnabled,
+          'warningThreshold': 10,
+        };
+      });
+
+  List<Map<String, dynamic>> _memberLevelsJson() => <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 1,
+          'levelName': '普通会员',
+          'minPoints': 0,
+          'maxPoints': 199,
+          'discountRate': 1.0,
+          'status': 'active',
+        },
+        <String, dynamic>{
+          'id': 2,
+          'levelName': '银牌会员',
+          'minPoints': 200,
+          'maxPoints': 999,
+          'discountRate': 0.95,
+          'status': 'active',
+        },
+        <String, dynamic>{
+          'id': 3,
+          'levelName': '金牌会员',
+          'minPoints': 1000,
+          'maxPoints': 999999,
+          'discountRate': 0.9,
+          'status': 'active',
+        },
+      ];
+
+  String _orderStatusCodeFor(String status) {
+    switch (status) {
+      case '暂存':
+        return 'DRAFT';
+      case '已完成':
+        return 'COMPLETED';
+      case '已退货':
+        return 'RETURNED';
+      case '已取消':
+        return 'CANCELLED';
+      case '待审核':
+        return 'PENDING';
+      default:
+        return 'COMPLETED';
+    }
+  }
 }
 
 ZxMasterApi fixtureMasterApi({

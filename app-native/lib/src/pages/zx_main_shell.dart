@@ -69,7 +69,7 @@ class _ZxMainShellState extends State<ZxMainShell> {
             onSessionExpired: _handleSessionExpired,
           ),
           ZxAiPage(onNavigate: _open),
-          const ZxFormEntryPage(),
+          ZxFormEntryPage(onSessionExpired: _handleSessionExpired),
           ZxProfilePage(
             onNavigate: _open,
             api: widget.shellApi,
@@ -183,6 +183,7 @@ class _ZxMainShellState extends State<ZxMainShell> {
             productId: id,
             api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
             authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpired,
           ),
         ),
       );

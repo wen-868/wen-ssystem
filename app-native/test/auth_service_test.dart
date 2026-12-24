@@ -776,10 +776,10 @@ void main() {
   });
 
   group('冻结与边界', () {
-    test('商品详情接线后 zx_main_shell.dart 哈希固定（仅注入真实 api/authService，无视觉改动）', () async {
+    test('商品详情接线后 zx_main_shell.dart 哈希固定（仅注入真实 api/authService 与 401 收口回调，无视觉改动）', () async {
       final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
       final digest = sha256.convert(bytes).toString().toUpperCase();
-      expect(digest, '4A2306CCDB6800C4390B08A757516960DB0D3231FD9A9ECE21152EFC15C50411');
+      expect(digest, 'D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6');
     });
   });
 }

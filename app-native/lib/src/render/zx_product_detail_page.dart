@@ -329,6 +329,11 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       if (e.isUnauthorized) {
         await _auth.expireSession();
         if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _loaded = false;
+          _loadError = null;
+        });
         widget.onSessionExpired?.call();
         return;
       }
@@ -451,6 +456,24 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   }
 
   String _str(String key) => (_model.value(key) ?? '').toString();
+
+  /// 兼容服务端 List 与本地逗号分隔字符串两类取值（saleChannels 等）。
+  List<String> _stringListOf(String key) {
+    final v = _model.value(key);
+    if (v is List) {
+      return v
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    final s = (v ?? '').toString().trim();
+    if (s.isEmpty) return const <String>[];
+    return s
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
 
   void _setValue(String key, dynamic value) {
     _model.setValue(key, value);
@@ -615,34 +638,37 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       final retail = _num(_model.value('retailPrice'));
       final wholesale = _num(_model.value('wholesalePrice'));
       final mainUnit = _str('mainUnit').trim();
-      await _api.updateProduct(spuId, {
+      final brandName = _str('brandName').trim();
+      final categoryName = _str('categoryName').trim();
+      final specs = _str('specs').trim();
+      final origin = _str('origin').trim();
+      final productBody = <String, dynamic>{
         'name': _str('spuName').trim(),
-        'specs': _str('specs').trim(),
-        'categoryId': productDetailData?.categoryId,
-        'brandName': _str('brandName').trim(),
-        'unit': mainUnit.isNotEmpty ? mainUnit : productDetailData?.unit,
-        'barcode': _str('barcode').trim(),
-        'origin': _str('origin').trim(),
-        'alcoholContent':
-            _str('alcoholContent').trim().isEmpty ? null : _num(_str('alcoholContent')),
+        // 对齐 H5 product-detail.vue 的 SPU 提交：品牌/分类按名称字符串提交。
+        'unit': mainUnit.isEmpty ? productDetailData?.unit : mainUnit,
+        'alcoholContent': _str('alcoholContent').trim().isEmpty
+            ? null
+            : _num(_str('alcoholContent')),
+        'saleChannels': _stringListOf('saleChannels'),
         'status': _str('status').isEmpty ? 'ON_SALE' : _str('status'),
-        'saleChannels': (_str('saleChannels').isEmpty
-            ? <String>[]
-            : _str('saleChannels').split(',')),
-        'marketingTags': _str('marketingTags').isEmpty
-            ? <String>[]
-            : _str('marketingTags').split(','),
-        'enabled': _str('enabled').isEmpty ? true : _str('enabled') == 'true',
-        'shelfLifeOn': _str('shelfLifeOn').isEmpty ? true : _str('shelfLifeOn') == 'true',
-        'batchOn': _str('batchOn').isEmpty ? false : _str('batchOn') == 'true',
-        'description': _str('description').trim(),
-      });
+        'isNew': _model.value('isNew') == true,
+        'isRecommend': _model.value('isRecommend') == true,
+        'enabled': _str('enabled') != 'false',
+        'shelfLifeOn': _str('shelfLifeOn') != 'false',
+        'batchOn': _str('batchOn') == 'true',
+        'mainImage': _str('mainImage').trim(),
+      };
+      if (brandName.isNotEmpty) productBody['brand'] = brandName;
+      if (categoryName.isNotEmpty) productBody['category'] = categoryName;
+      if (specs.isNotEmpty) productBody['specs'] = specs;
+      if (origin.isNotEmpty) productBody['origin'] = origin;
+      await _api.updateProduct(spuId, productBody);
+
       final skuId = productDetailData?.primarySku.id ?? _int(_model.value('skuId'));
-      // 单位链维护：按服务端单位 id 对编辑后的单位行做增/改/删；条码变更单独提交。
       if (skuId > 0) {
+        // 单位链维护：按服务端单位 id 对编辑后的单位行做增/改/删。
         final serverSku = productDetailData?.primarySku;
-        final serverUnits =
-            serverSku?.units ?? const <ZxProductUnitData>[];
+        final serverUnits = serverSku?.units ?? const <ZxProductUnitData>[];
         final editedNames = units.map((u) => u.name).toSet();
         final serverByName = <String, ZxProductUnitData>{
           for (final u in serverUnits) u.unitName: u,
@@ -678,24 +704,31 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
           await _api.updateSkuBarcode(skuId, editedBarcode);
         }
       }
-      await _api.updateSkuPrice(productDetailData?.primarySku.id ?? spuId, {
+      await _api.updateSkuPrice(skuId > 0 ? skuId : spuId, {
         'costPrice': _num(_model.value('costPrice')),
         'retailPrice': retail,
         'wholesalePrice': wholesale,
         'miniappPrice': _num(_model.value('miniappPrice')),
         'storePrice': _num(_model.value('storePrice')),
       });
-      await _api.updateSku(productDetailData?.primarySku.id ?? spuId, {
-        'skuName': _str('spuName').trim(),
-        'baseUnit': productDetailData?.unitChain.isNotEmpty == true
-            ? productDetailData!.unitChain.firstWhere((u) => u.isBase).name
-            : productDetailData?.unit,
-        'boxUnit': '',
-        'boxRatio': 1,
-        'traceEnabled': _str('traceEnabled').isEmpty ? false : _str('traceEnabled') == 'true',
-        'warningThreshold': _num(_model.value('warningThreshold')),
-      });
-
+      // 仅当追溯开关 / 预警阈值 dirty 时最小提交这两个字段：
+      // 不发送 skuName / boxUnit / boxRatio，避免清空既有 SKU 箱规格。
+      final traceNow = _str('traceEnabled') == 'true';
+      final warningNow = _num(_model.value('warningThreshold'));
+      final traceDirty = _signature(traceNow) != (_baseline['traceEnabled'] ?? '');
+      final warningDirty =
+          _signature(warningNow) != (_baseline['warningThreshold'] ?? '');
+      if (skuId > 0 && (traceDirty || warningDirty)) {
+        await _api.updateSku(skuId, <String, dynamic>{
+          'traceEnabled': traceNow,
+          'warningThreshold': warningNow,
+        });
+      }
+      // 营销标签：仅 dirty 时走独立端点 PUT /api/admin/products/:spuId/marketing-tags
+      if (_signature(_model.value('marketingTags')) !=
+          (_baseline['marketingTags'] ?? '')) {
+        await _api.setMarketingTags(spuId, _tags());
+      }
       if (!mounted) return;
       // 重新读取并刷新快照，确保本地与服务端一致
       try {
@@ -744,6 +777,9 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   /// 把从服务端刷新的商品数据回填到模型，保持 UI 与服务端一致。
   void _applyRefreshedData(ZxProductDetailData data) {
     _model.setValue('spuName', data.name);
+    _model.setValue('brandName', data.brandName);
+    _model.setValue('categoryName', data.categoryName);
+    _model.setValue('mainImage', data.mainImage);
     _model.setValue('specs', data.specs);
     _model.setValue('mainUnit', data.unitChain.isNotEmpty
         ? data.unitChain.firstWhere((u) => u.isMain).name
