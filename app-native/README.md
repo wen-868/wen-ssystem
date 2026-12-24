@@ -1,0 +1,201 @@
+# ZXForm Engine（移动端原生版）
+
+> Schema 驱动的移动端原生表单引擎——一套渲染引擎 + 有限模板集，单据定义服务端下发，改字段不发版。
+> 对应《智享全链 AI 协同与统一表单融合方案 v2.0》§2.5「手机端原生开发」的落地实现。
+
+## 一、这是什么
+
+把 v2.0 方案里"手机端只做 1 个 Schema 渲染器 + 模板集"从文档变成**可运行、可验证的 Flutter 工程**。
+当前实现按 H5 真源（`MS-MOB-NATIVE-H5-PARITY-01`）完成表单层对齐：
+
+| H5 真源 | 本工程落点 |
+|---|---|
+| `zxform/core/types.ts` / `model.ts` | `form/form_definition.dart` / `form/form_controller.dart` |
+| `zxform/renderer/ZxFormField.vue` | `render/zx_form_field.dart` |
+| `zxform/renderer/ZxFormLineItems.vue` | `render/zx_form_line_items.dart` |
+| `zxform/templates/sale-create.ts` / `form-set.ts` | `form/form_templates.dart` |
+| `components/ZxFormSetPage.vue` / `ZxSaleCreate.vue` | `render/zx_form_view.dart` |
+| `pages/functions/functions.vue` 开单入口 | `render/zx_form_entry.dart` |
+
+覆盖 9 类表单模板：销售开单、采购开单、采购入库、收款单、付款单、
+销售退货、采购退货、库存调整/盘点、往来主档（客户/供应商）。
+
+## 二、验证状态（已实际跑通）
+
+```bash
+flutter pub get
+flutter analyze     # No issues found
+flutter test        # All tests passed
+flutter build apk --release
+```
+
+- 环境：Flutter 3.50.3 / Dart 3.14.3（本机 Android SDK 36/37）
+- 测试覆盖：表单模板字段/分区顺序、规则表达式、单位换算、0 元赠送、客户重定价、
+  显隐切换、校验、页面渲染结构、启动/登录页、转场 morph-flight 时序。
+- 当前为纯原生 Flutter：不再混用 H5 页面；登录/注册/MFA/会话恢复、五主页面数据与商品/会员/供应商详情已接真实后端接口（见二·补二~四）；开单与选择商品等业务表单仍用样本数据，不伪造服务端写入。
+
+## 二·补、启动页与登录页（原生）
+
+App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启动页 logo 通过 `Hero` 共享元素飞到登录页，**原生跨页过渡**（非 WebView、非 View Transition）。
+
+| 文件 | 职责 |
+|---|---|
+| `splash/zx_logo_path.dart` | 「智」字 logo 矢量路径数据（来自你确认的 `智享全链logo_1024白底.svg`，M/Q/Z 命令，806 个二次贝塞尔） |
+| `splash/zx_logo_painter.dart` | 原生 CustomPainter 解析路径，实现「描边生长 → 填充渐显」动画，零第三方依赖 |
+| `splash/zx_auth_theme.dart` | 启动/登录页专用靛蓝紫配色令牌（从原 HTML 精确提取，与业务蓝色主题隔离） |
+| `splash/splash_page.dart` | 启动页：背景多层渐变+光晕呼吸、logo 描边动画、标题拆字入场、加载提示、4.2s 后跳转 |
+| `splash/login_page.dart` | 登录页：卡片逐行入场、logo Hero 承接、登录/注册切换、表单校验、密码显隐、进入工作台 |
+
+**视觉对齐原《智享全链_启动登录页.html》**：靛蓝紫主色（#4f46e5/#6366f1/#3730a3）、168° 背景渐变、光晕呼吸、标题流光渐变、logo fill=#22289a + stroke=#6366f1。文案一致（欢迎回来 / 正在唤醒 AI 底座 / 进入工作台 / 创建账号 等）。
+
+**导航接线**：启动页时间线结束后进入 `ZxFormApp._onSplashFinished`：读取持久会话并调用 `/api/admin/auth/me` 校验；有效会话直接进工作台，失效/401 清会话回登录页，其他失败保留会话回登录页提示。登录成功回调由 `ZxAuthService` 的真实登录结果触发，不再有占位会话。
+
+## 二·补二、真实登录 / 注册 / MFA / 会话恢复接线
+
+- **统一 API 客户端**：`lib/src/api/zx_api_client.dart`
+  - base URL 只由 `--dart-define=ZX_API_BASE_URL=http://<host>:<port>` 或显式注入；未配置时请求失败关闭，不硬编码生产地址/凭据。
+  - 统一解析 `{code, msg, data, traceId}`：仅 `code == "0"` 为成功；HTTP 2xx 但业务码非 0 按业务错误处理；401 映射为会话失效；支持超时、`ZxApiCancelToken` 取消、`X-Request-Id` 请求 ID 与安全诊断事件（只含方法/路径/请求 ID/状态码/耗时/错误码）。
+  - 认证请求自动携带 `Authorization: Bearer`、`X-Tenant-Id`、`x-csrf-token`。
+- **真实认证接口**（`lib/src/api/zx_auth_service.dart`）：
+  - `POST /api/store/auth/login`（`username` + 凭据字段 + 可选 `rememberMe`）；后端返回 `mfaRequired/mfaToken` 时进入 MFA 挑战；
+  - `POST /api/admin/auth/mfa/verify`（`mfaToken` + 6 位动态码）；
+  - `GET /api/admin/auth/me` 启动会话校验；
+  - `GET /api/tenant/register/config`（`smsVerifyEnabled`）、`POST /api/tenant/register/sms-code`、`POST /api/tenant/register`（注册为提交申请，以后端受理提示为准，不等于立即登录）。
+  - 状态机：`idle → restoring → signedIn / signedOut / restoreUnavailable`；`idle → signingIn → signedIn / mfaRequired → verifyingMfa → signedIn`；`signedIn → signedOut`。网络/超时/5xx 不清有效会话；仅明确 401 清会话。退出登录清空会话与 `ZxTenantRuntime`（资料/缓存）；待处理队列记录带入队租户 `tenantId`，不会被其他租户发送。
+- **登录页**（`lib/src/splash/login_page.dart`）：移除 700ms 本地延时伪登录与本地“注册成功”伪流程；注册表单按后端必填字段（商户名称/联系人/手机号/管理员账号/密码/确认密码）采集，`smsVerifyEnabled=true` 时显示并校验短信验证码；MFA 动态码步骤、业务拒绝/超时/网络失败均在页面显示真实结果；客户可见文案不含同步/网络实现状态词。
+- **app-private 持久化**：`lib/src/foundation/app_private_storage.dart` + `file_session_store.dart`。Android 通过 `MethodChannel("com.zhixiang.zxform_engine/storage").invokeMethod("getFilesDir")` 获取应用私有目录，会话与 outbox 写入 `<filesDir>/zxapp/state/app_state.json`（`JsonFileKeyValueStore` 原子/串行写入语义），不再使用系统临时目录；桌面开发回退 `LOCALAPPDATA`/`HOME`，测试可用 `ZX_APP_DATA_DIR` 注入。Android 原生改动仅在 `android/app/src/main/kotlin/.../MainActivity.kt`。
+- **持久诊断日志**：`lib/src/foundation/file_sync_logger.dart` 把队列/重试/HTTP 请求（含 requestId）按行写入 `<filesDir>/zxapp/diagnostics/sync.log`（512KB 轮转）；不写请求头/令牌/密码/验证码/手机号。
+- **真实 HTTP 同步传输**：`lib/src/api/http_sync_transport.dart` 替换 `ZxSyncBootstrap` 默认的 `LocalAckSyncTransport`。`SyncEndpointResolver` 默认无业务映射（本卡不接业务页面数据），未映射时抛可重试 `SYNC_ENDPOINT_UNMAPPED`，记录保持待处理并记录诊断日志，不伪造服务端成功；后续接线卡注入真实映射后，以 `X-Idempotency-Key` + 认证头 POST 到映射端点，只有服务端 `code == "0"` 才确认成功。
+- **真实后端联调说明**：本卡在本地回环 `HttpServer` 上验证了真实 HTTP 客户端链路（真实 socket、统一响应解析、401）；完整隔离后端登录/会话/401 链路在无可用隔离后端环境下如实记 `BLOCKED/UNVERIFIED`，详见中央回传卡与证据。
+
+## 二·补三、五主页面真实数据与退出入口接线
+
+- 新增 `lib/src/api/zx_shell_api.dart`：只经 `ZxApiClient`（真实 HTTP、当前会话、`ZX_API_BASE_URL`）访问后端：
+  - 经营：`GET /api/store/dashboard`、`GET /api/admin/dashboard/todos`、`GET /api/admin/dashboard/sales-trend-daily?days=7`；
+  - 商品：`GET /api/store/products`（真实支持 `keyword`/`categoryId` 服务端过滤；`records` → SKU 粒度 `ZxProduct`，缺 `skuId` 行跳过、重复去重；按返回集合做本地分页）、`GET /api/admin/products/by-barcode?barcode=`、`GET /api/admin/products/categories`；`/api/admin/products` 列表接口不消费 `categoryId`，不用于主壳分类筛选（已记 `BACKEND_HANDOFF_REQUIRED`）；
+  - 我的：`GET /api/store/me` + `GET /api/store/info`（真实账号/门店/角色）。
+- `ZxMainShell` 五页接线：经营真实看板/待办/趋势（加载、空、错误/403 业务提示、超时、重试；不回退示例数字）；商品主壳模式真实列表/搜索/分类筛选/本地分页“加载更多”/条码查询/详情入口传真实 `spuId`；我的真实账号/门店/角色与真实“退出登录”点击（调用 `ZxAuthService.logout()` → 清会话/租户运行态 → 回登录页；退出失败保留登录态并提示）。
+- 主壳数据请求 401 统一收口：`ZxAuthService.expireSession()` 清会话 + 租户运行态 + 状态置 signedOut，主壳去重后回登录页（并发多个 401 只导航一次）；403/5xx/超时保留错误态 + 重试，不清会话；我的页加载失败态仍保留“退出登录”入口。
+- 既有开单页“选择商品”模式（`selectionMode`）保持已验收行为与样本数据不变；业务表单页未改。
+- 修复既有 `Expanded` 嵌套断言：`ZxHomePage._smallMetric` 不再自行包 `Expanded`（由调用方包裹），390×844 完整 `ZxMainShell` 可渲染。
+- 测试新增 `test/zx_shell_api_test.dart`（13）与 `test/shell_data_wiring_test.dart`（20）；`page_level_test.dart` 常规商品页结构断言改用注入的脚本化 HTTP 数据；主壳哈希断言随卡面允许的变更更新为 `D5260E61…E8F6`。
+
+## 二·补四、主数据详情真实接线（商品 / 会员 / 供应商）
+
+- 新增 `lib/src/api/zx_master_api.dart`（DTO/响应映射 + 真实请求，全部经 `ZxApiClient`/当前会话）：
+  - 商品：`GET /api/admin/products/:spuId`，`PUT /api/admin/products/:spuId`、`PUT /api/admin/products/:skuId/price`、`PUT /api/admin/products/skus/:skuId`、`PUT .../skus/:skuId/barcode`、`POST .../skus/:skuId/units`、`PUT .../units/:unitId`、`DELETE .../units/:unitId`；
+  - 会员：`GET /api/store/members/:id` + `GET /api/store/members/:id/orders`、`POST /api/store/members/manage`、`PUT /api/store/members/:id`、`POST /api/admin/members/:id/points/adjust`、储值卡 `GET /api/admin/store-value-cards?customerId=`、`POST /api/admin/store-value-cards`、`POST /api/admin/store-value-cards/:cardNo/recharge`；
+  - 供应商：`GET/PUT /api/admin/suppliers/:id`、`POST /api/admin/suppliers`。
+- 三张详情页（`render/zx_product_detail_page.dart`、`zx_member_detail_page.dart`、`zx_supplier_detail_page.dart`）不再以内置示例数据作为业务数据源：按真实 ID 读取；读取 403/5xx/超时展示真实错误态 + 重试且不清会话，404 展示不存在空态，401 统一 `ZxAuthService.expireSession()` 清会话并回调登录页收口；写入（保存/新增/充值/积分调整/状态）以服务端响应为准，失败保留草稿并提示真实错误，成功后再按服务端回报刷新。401 真实入口收口已接到：主壳商品详情入口 / 主壳功能页商品入口（`onSessionExpired: _handleSessionExpired`）、`main.dart` 供应商/会员路由（`_handleSessionExpiredFromRoute` 清栈回登录页）；401 后商品详情同步退出加载态。
+- 商品保存按后端接口分别提交：商品主档、SKU 单价、SKU 基础信息、单位链增/改/删、SKU 条码；单位链映射以商品 `unit` 为主单位，不把主单位误标为基础单位；主单位/换算因子修改后开单结算读取新的主单位价格。
+- 商品主档保存字段对齐 H5/后端 `updateProduct` schema：`brand`/`category`（名称字符串）、`mainImage`、`isNew`、`isRecommend`、`enabled`、`shelfLifeOn`、`batchOn`、`unit`、`specs`、`origin`、`alcoholContent`、`saleChannels`、`status`；不再发送 `brandName`/`categoryId`/`marketingTags`；营销标签 dirty 时走独立 `PUT /api/admin/products/:spuId/marketing-tags`（`{tags: string[]}`）；`updateSku` 仅 dirty 时最小提交 `traceEnabled`/`warningThreshold`，不发 `skuName`/`boxUnit`/`boxRatio`，不清空既有 SKU 箱规格。
+- 供应商历史单据/应付改读真实接口：`GET /api/admin/suppliers/:id/purchase-orders`（`order_no`/`payable_amount`/`order_status`/`created_at` 原始行映射）与 `GET /api/admin/suppliers/:id/stats`（`totalAmount` = 应付账款，`orderCount`）；`GET /api/admin/suppliers/:id` 仅取供应商字段 + contacts。
+- 会员等级改读真实配置：`GET /api/admin/members/levels/config`（按 `minPoints` 排序、`status` 过滤启用）；等级名、进度、距下一级、升级规则均由真实配置计算，不再使用 `zxDemoMemberLevels`；配置不可得时以会员自身 `levelName` 兜底。
+- 主壳商品入口不再回退 `20001` 示例 ID：缺 ID 时展示“商品不存在或已失效”；选择商品/开单页样本数据保持既有已验收行为，不在本卡范围。
+- 测试：`test/zx_master_api_test.dart`（17：三页真实请求与映射、新增/更新/充值/积分/单位链增改删/条码，另加商品保存契约/zod strip/标签独立端点/SKU 最小提交、真实会员等级配置、供应商 purchase-orders/stats）、`test/master_data_wiring_test.dart`（12：三页 401/403/5xx/超时/404 空态/重试/保存失败保留草稿、13 个 golden 字节哈希零变更，另加真实入口 401→登录页（主壳商品入口、主壳功能页商品入口）、商品保存 H5 契约页级断言与标签 dirty 独立端点/箱规格保留、供应商历史单据/应付、会员真实等级配置）；既有会员/供应商/商品详情页面级测试经脚本化 HTTP 边界（`test/support/zx_master_fixture.dart`）运行（fixture 按后端 zod strip、updateSku 覆盖语义、purchase-orders/stats、levels/config 真实契约模拟），13 个既有 golden 零变更。
+- `zx_main_shell.dart` 本卡仅注入详情页 `api/authService`/401 收口回调并移除示例 `20001` 回退（无视觉/布局改动），当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`；`auth_service_test.dart` 的哈希断言随之更新。
+
+### 订单管理 / 订单详情真实接线（MS-MOB-NATIVE-ORDER-WIRING-01）
+
+- 新增 `lib/src/api/zx_order_api.dart`：
+  - 订单管理列表按 H5 `orders.vue` 同源来源读取：`GET /api/admin/bills/history`（主单据聚合）、`GET /api/store/sale-bills`（销售单含 `customerType`/`businessStatus`/`collectionStatus`）、`GET /api/store/sale-returns`、`GET /api/admin/receipts`、`GET /api/admin/purchase-returns`（裸数组）、`GET /api/admin/payments-new`、`GET /api/admin/instant-retail/orders`；排序/分页/分类与子标签/平台筛选/状态属性筛选/日期分节与分节计数全部来自真实响应，不再以 `zxDemoOrderManageItems` 作为业务数据源；
+  - 只读单据详情与 H5 `loadDocumentDetail` 同源：销售单 `/api/store/sale-bills/:billNo`、销售订单 `/api/admin/orders/:orderNo`、销售退货 `/api/store/sale-returns/:returnNo`、收款单 `/api/admin/receipts/:receiptNo`、采购单 `/api/admin/purchase-orders/:orderNo`、采购退货 `/api/admin/purchase-returns/:returnNo`、付款单 `/api/admin/payments-new/:paymentNo`（另兼容采购入库详情）；主表字段/单位链快照明细/金额/状态/往来单位/关联源单（`writeoffs`、`sourceBillNo`）按真实返回映射；
+- `ZxOrdersPage`：`api`/`authService`/`onSessionExpired` 接入；首载、空态、错误（403 无权限/5xx/超时）、重试、加载更多失败重试、401 清会话回登录页；点击卡片进入真实单据详情（销售单 → `sale_ticket` 只读详情，其余 → 对应单据类型只读详情；即时零售仍按 H5 提示即将开放），返回后保留筛选并刷新；
+- `ZxDocPage(detailMode)`：真实详情加载/错误/404/空单号状态与重试，401 统一 `expireSession()` 并回调一次；详情只读（不显示添加商品/扫码，底部「修改/完成开单」仅提示「当前为只读详情，不支持修改」，不写本地草稿、不调用任何写接口）；`ZxOrderDetailPage` 改为真实 `sale_order` 详情；`main.dart` 的 `/pages/orders/orders` 与 `/pages/orders/order-detail` 路由注入 `api`/`authService`/`onSessionExpired`；
+- 本机单据阶段：新增 `lib/src/form/doc_flow_stage_store.dart`（对齐 H5 `getDocFlowStage`，只读）；订单管理与详情读取本机阶段，无本机记录时按服务端真实状态推导；本卡不接开单页写入，阶段写入随交易接线卡补齐；
+- 删除 `lib/src/form/order_detail_data.dart`（旧示例订单详情）；`order_manage_data.dart` 的 `zxDemoOrderManageItems` 仅保留给四大开单页既有已验收样本数据（不在本卡范围）；
+- 既有 13 个 golden 零变更：`test/form_golden_test.dart` 的订单详情视觉基线注入固定数据仅验证版式；订单管理视觉基线经真实契约 fixture + 本机阶段种子渲染；其余来源/状态/401 行为全部由 `test/orders_manage_test.dart`、`test/order_wiring_api_test.dart`、`test/order_detail_wiring_test.dart` 经 `ZxApiClient → ZxOrderApi → HTTP` 覆盖（`test/support/zx_order_fixture.dart` 按后端契约返回 JSON）。
+
+### 四大交易开单与收付款/退货真实接线（MS-MOB-NATIVE-TRANSACTION-WIRING-01）
+
+- 新增 `lib/src/api/zx_trade_api.dart`：
+  - 选择源真实端点（经 `ZxApiClient`：Bearer / X-Tenant-Id / CSRF / 超时 / 401）：客户/会员 `GET /api/admin/members`、供应商 `GET /api/admin/suppliers`、门店 `GET /api/admin/system/stores`、销售单 `GET /api/admin/sale-bills`、采购订单 `GET /api/admin/purchase-orders`、应收 `GET /api/admin/receivables`、应付 `GET /api/admin/receivables/payables`；
+  - 提交载荷与 H5 同源：销售 `POST /api/store/sale-bills`（同 SKU 多行不合并、0 元赠送保留、动态单位链 `inputUnit/inputQty/inputFactor/mainUnit/mainFactor`）、采购 `POST /api/admin/purchase-orders` + `/:orderNo/submit`、入库 `POST /api/admin/purchase-in-stocks`（snake_case + `order_no`）、收款 `POST /api/admin/receipts`、付款 `POST /api/admin/payments-new`、销售退货 `POST /api/store/sale-returns`、采购退货 `POST /api/admin/purchase-returns`、暂存 `POST /api/store/hold-orders`、核销 `POST /api/admin/receipts/:receiptNo/writeoff` 与 `POST /api/admin/payments-new/:paymentNo/writeoff`（入参为服务端 receivableId/payableId）；
+  - `ZxTradeEndpointResolver` 把 outbox 的 (formKey, operation) 映射到真实端点；`HttpSyncTransport` 扩展服务端单号提取（billNo/orderNo/receiptNo/paymentNo/returnNo/return_no/stock_no/holdNo）；默认运行时已接入该解析器；
+- `zx_doc_page.dart`：非详情态打开即经真实接口加载选择源（客户/供应商/门店/应收应付/原单），选择器不再使用 `kDocCustomers`/`kDocSuppliers`/`zxDemoStores`/`zxDemoOrderManageItems`/`zxDemoProducts`；401 统一 `expireSession()` 并回登录页（未注入回调时自建登录页路由）；403/409/422/5xx/超时不误清会话；
+- 状态机写入：完成开单 → 真实创建销售单（服务端单号写入 `zxDocFlowStages` 并进入销售单/拣货/配送/收款阶段）；采购完成开单 → 创建并提交采购单进入验收，完成验收转采购入库，完成入库 → `POST /api/admin/purchase-in-stocks` 成功后才跳转付款单；收款/付款/退货按单据类型提交真实接口；
+- 静默提交：写入经 `SyncService.submit`（稳定幂等键 `zxLocalDocs.stableIdempotencyKey(formKey, clientId, operation)`；被业务拒绝后下一次主动重试换新尝试键）；离线可靠入队、网络恢复/前台/登录自动补传；服务端单号与核销结果以响应为准，失败不伪造成功；无应收/应付记录时提示「未匹配到可核销的应收记录/应付记录」，不视为已结清；
+- 测试：新增 `test/trade_wiring_test.dart`（34 项：载荷、真实端点契约、页面写入闭环、401/409/422/5xx、离线入队/恢复补传/幂等/应用重开、真实主数据来源、R1–R3 返工回归、R4 返工回归）；新增 `test/support/zx_trade_fixture.dart`（测试侧按后端契约返回 JSON，不进入 lib）；`page_level_test.dart` / `purchase_create_test.dart` / `returns_test.dart` / `settlement_test.dart` 改为经 fixture 运行真实接线；`auth_service_test.dart` 的「未映射端点」改用仍未接线的 `inventory.adjust`；全量 **296** 个测试通过，13 个既有 golden 字节零变更，`zx_main_shell.dart` 哈希不变。
+- 门1第1轮返工 R1–R3（2026-12-25）：
+  - R1：`HttpSyncTransport` 服务端单号提取补 `purchaseNo`（真实 `POST /api/admin/purchase-orders` 返回 `{purchaseNo}`）；fixture 改回 `{purchaseNo}`，测试断言能取号并提交到 `/api/admin/purchase-orders/:purchaseNo/submit`；
+  - R2：`fetchPurchaseOrders` 按真实列表字段 `status`/`createdDate` 解析（无 `supplierId`/`createdAt`）；`ZxOrderDocDetail` 承接详情真实 `supplierId`；`_pickSourceBill`/`_hydrateSourceBill` 优先用详情 id，其次按真实供应商列表名称匹配，`partyId<=0` 不覆盖已选值；
+  - R3：`fetchSaleBills` 不依赖列表不存在的 `customerId`；`ZxOrderDocDetail` 承接详情真实 `customerId`；`_pickSourceBill`/`_hydrateSourceBill` 优先用详情 id / 按真实客户列表名称匹配，`customerId<=0` 不覆盖已选值；
+  - fixture 改回真实字段形状（销售单列表无 `customerId`、采购订单列表无 `supplierId/createdAt/orderStatus`、采购创建响应 `{purchaseNo}`、两类详情补真实 id）；新增 6 条回归测试（purchaseNo 取号、采购订单/销售单列表映射、采购退货选原单后 supplierId 保留且可提交、付款单源单直达可提交、收款单源单直达可提交）。
+  - R4（第2轮门1复核退回，`customerName` setter 把真实 customerId 清 0）：`applyCustomerByName` 找不到客户且未带 `customerType` 时保留已写入的非零 `customerId` 并跳过重定价（无法判定价格档不误判零售）；`_hydrateSourceBill` / `_pickSourceBill` 在命中真实客户列表时补写 `customerType`；`currentCustomer` / 重定价使用非空 customer。新增 4 条回归：模型层「非示例客户名 + 无 customerType 保留 customerId」「带 customerType 保留 id」、`sale_receipt?source=` 非示例真实客户名源单直达可提交（body customerId=4901）、`sale_return` 不先选客户直接选原单（非示例真实客户名）可提交（body customerId=4901）。
+
+## 三、目录结构
+
+```
+lib/
+├── main.dart                          # App 入口 + 启动→登录→表单入口导航
+└── src/
+    ├── form/                          # 纯 Dart 表单模板/模型/规则/主数据
+    │   ├── form_definition.dart       # ZXForm 模板契约（字段/分区/规则/变体）
+    │   ├── form_templates.dart        # 9 类表单模板注册（逐字对齐 H5）
+    │   ├── form_expr.dart             # 规则表达式白名单求值
+    │   └── form_controller.dart       # 运行时模型/校验/单位换算/草稿仓
+    ├── render/                        # Flutter 原生渲染层
+    │   ├── zx_form_view.dart          # 表单页壳（分区卡片/状态/底栏/保存提交）
+    │   ├── zx_form_field.dart         # 字段模板集（含富字段）
+    │   ├── zx_form_line_items.dart    # 商品明细销售变体
+    │   ├── zx_form_sheets.dart        # 商品/往来/扫码弹层
+    │   ├── zx_form_entry.dart         # 功能页开单入口
+    │   ├── zx_doc_page.dart           # 四大开单页（create-sale.vue 真源）
+    │   ├── zx_product_detail_page.dart# 商品详情页（product-detail.vue 真源）
+    │   ├── zx_form_primitives.dart    # 按压/开关/Toast
+    │   └── zx_theme.dart              # 主题令牌
+    ├── pages/
+    │   └── zx_main_shell.dart         # 经营/商品/AI/功能/我的五页 + 胶囊底栏
+    └── splash/                        # 启动页/登录页（原生 Hero morph）
+```
+
+## 四、端到端演示（五页 Tab → 开单/详情）
+
+打开 App 后：启动页 → 登录页 → 五页 Tab（经营 / 商品 / AI / 功能 / 我的）→ 点击「销售开单 / 采购开单 / 收付款 / 退货单」等入口，或从商品页进入商品详情。
+表单页结构、字段顺序、按钮文案与 H5 真源逐字对齐：
+
+1. **销售开单**：客户、当前门店、单据日期、配送方式、交货日期、备注、是否含税、税率、商品明细、金额汇总；底部「保存 / 转销售单」。
+2. **采购开单**：供应商、门店、单据日期、到货日期、是否含税、税率、备注、商品明细、金额汇总；底部「保存 / 转入库单」。
+3. **收款单**：客户、收款方式 chips、收款日期、收款金额、备注、待核销/本次核销/预付款抵扣/实收金额；底部「保存 / 确认收款」。
+4. **库存调整/盘点**：盘点模式隐藏明细，调整模式显示明细；单位换算、0 元赠送、手填价保护均按 H5 口径。
+
+商品选择（H5 selectionMode 选择商品页）、往来选择、扫码录入均提供原生页面/弹层；保存写入内存草稿仓，不伪造服务端写入。
+
+## 五、验证与证据
+
+```bash
+cd app-native
+flutter analyze          # No issues found
+flutter test             # All tests passed（296 个测试）
+flutter build apk --release
+```
+
+- `test/form_layout_test.dart`：模板字段/分区顺序、11 类模板注册、变体隐藏、规则表达式、单位换算、0 元赠送、客户重定价、显隐切换、校验、页面渲染结构。
+- `test/startup_transition_test.dart`：morph-flight 飞行中表单不可见、640ms 揭示、无整页 scale。
+- `test/form_golden_test.dart` + `test/goldens/`：销售/采购/采购入库/收款/付款/退货页 390×844 视觉基线。
+- `test/purchase_create_test.dart`：采购开单四步流转/验收锁定/采购入库阶段切换/批次能力联动/共享壳层尺寸与按压反馈/校验与完成入库跳转付款单。
+- `test/settlement_test.dart` + `goldens/form-receipt.png` / `form-payment.png`：收付款开单分组切换、客户/供应商联动待核销单据与不可核销状态过滤、核销金额联动、预付款抵扣、付款方式内联下拉、source 路由流转与空态纯立方体图标。
+- `test/returns_test.dart` + `goldens/form-return.png` / `form-pur-return.png`：退货单分组切换、去掉顶部关联原单、客户/供应商在上与关联销售单/关联采购订单按类型筛选及不可退状态过滤、选中带出往来单位与商品明细、退货原因/仓库与应收应付汇总。
+- `test/member_detail_test.dart` + `goldens/member-detail-view.png` / `member-detail-new.png`：会员表单查看/编辑/new=1 新增、概览/基本信息/会员等级/标签备注/状态/历史单据、系统拨号、充值/调整积分弹窗与单据明细浮层。
+- `test/supplier_detail_test.dart` + `goldens/supplier-detail-view.png` / `supplier-detail-new.png`：供应商表单查看/编辑/id=new 新增、概览/基本信息/结算信息与银行卡/备注/状态/历史单据、系统拨号、单据明细浮层。
+- `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
+- `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理真实读取（页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放/403/5xx/超时/401/真实命名路由 401 回登录页）。
+- `test/order_wiring_api_test.dart`：订单列表多来源端点/映射契约与 7 类单据只读详情真实读取、404/空单号/未知类型。
+- `test/order_detail_wiring_test.dart`：只读详情真实字段/商品行/单位链/只读动作不发写请求、404/空单号/401/403/5xx/超时重试。
+
+## 六、边界（诚实标注）
+
+- 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复、经营/商品/我的三页与商品/会员/供应商三张详情页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
+- 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
+- 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
+- `zx_main_shell.dart` 在本卡仅做详情页 `api/authService`/401 收口回调注入与移除示例 `20001` 回退，无视觉/布局改动；当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`。
+- 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
+- 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
+- 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。
+- 生产出包前仍需对齐正式签名、生产包名与版本号；当前 release 仍为 debug signing、`com.zhixiang.zxform_engine`、`1.0.0+1`。
+
+## 七、技术约束
+
+- Flutter 3.50.3 / Dart 3.14.3；Android SDK platform 36 / 37。
+- 使用 `material_ui` 兼容包消除 Flutter 3.50 弃用告警；`flutter analyze` EXIT 0。
+- 业务依赖尽量收敛在 `form/`（纯 Dart）与 `render/`（Flutter UI），不引入 WebView 或 H5 混渲染。

@@ -1,0 +1,1257 @@
+/// 四大开单页 + 商品详情页面级回归断言（对齐 H5 create-sale.vue / product-detail.vue）。
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zxform_engine/src/api/zx_api_client.dart';
+import 'package:zxform_engine/src/api/zx_shell_api.dart';
+import 'package:zxform_engine/src/form/doc_config.dart';
+import 'package:zxform_engine/src/form/doc_flow_stage_store.dart';
+import 'package:zxform_engine/src/form/form_controller.dart';
+import 'package:zxform_engine/src/form/form_templates.dart';
+import 'package:zxform_engine/src/form/product_archive_template.dart';
+import 'package:zxform_engine/src/pages/zx_main_shell.dart';
+import 'package:zxform_engine/src/render/zx_doc_page.dart';
+import 'package:zxform_engine/src/render/zx_form_field.dart';
+import 'package:zxform_engine/src/render/zx_form_view.dart';
+import 'package:zxform_engine/src/render/zx_product_detail_page.dart';
+import 'package:zxform_engine/src/render/zx_order_detail_page.dart';
+import 'package:zxform_engine/src/foundation/memory_adapters.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
+
+import 'support/zx_test_support.dart';
+import 'support/zx_master_fixture.dart';
+import 'support/zx_order_fixture.dart';
+import 'support/zx_trade_fixture.dart';
+
+late ZxTradeHarness _trade;
+
+/// 主壳商品页已改接真实接口：为沿用既有视觉结构断言，注入脚本化 HTTP 边界响应
+///（展示真实数据路径；选择模式仍走既有开单页样本数据）。
+ZxShellApi _productsFixtureApi() {
+  final sender = ScriptedHttpSender((req) async {
+    if (req.uri.path == '/api/admin/products/categories') {
+      return envelopeResponse(200, data: <String, dynamic>{'list': <dynamic>[]});
+    }
+    if (req.uri.path == '/api/store/products') {
+      return envelopeResponse(200, data: <String, dynamic>{
+        'records': <dynamic>[
+          <String, dynamic>{
+            'skuId': 20001,
+            'spuId': 20001,
+            'productName': '飞天茅台 53度 2026年 原箱',
+            'skuName': '500ml×6',
+            'categoryId': 1,
+            'retailPrice': '12.5',
+            'wholesalePrice': '11.5',
+            'availableQty': 120,
+          },
+        ],
+      });
+    }
+    return envelopeResponse(404, code: '404', msg: 'not found');
+  });
+  final client = ZxApiClient(
+    config: const ZxApiConfig(baseUrl: 'https://api.example.test'),
+    sessionStore: MemorySessionStorePort(initial: testSession()),
+    sender: sender,
+  );
+  return ZxShellApi(client: client);
+}
+
+void _setView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    zxDocFlowStages.clear();
+    _trade = ZxTradeHarness();
+  });
+  tearDown(() {
+    ZxSyncBootstrap.resetForTest();
+  });
+
+  group('四大开单页 docConfig 对齐 H5', () {
+    test('按钮文案与字段开关', () {
+      final sale = resolveDocConfig('sale_order');
+      expect(sale.title, '销售开单');
+      expect(sale.actions.map((a) => a.label).toList(), ['保存', '完成开单', '分享']);
+      expect(sale.showStore, isTrue);
+      expect(sale.showCustomer, isTrue);
+      expect(sale.showDelivery, isTrue);
+      expect(sale.showTax, isTrue);
+      expect(sale.showDeposit, isTrue);
+
+      final purchase = resolveDocConfig('pur_order');
+      expect(
+          purchase.actions.map((a) => a.label).toList(), ['保存', '转入库单', '分享']);
+      expect(purchase.customerLabel, '');
+      expect(purchase.showSupplier, isTrue);
+
+      final receipt = resolveDocConfig('sale_receipt');
+      expect(
+          receipt.actions.map((a) => a.label).toList(), ['保存', '确认收款', '分享']);
+      expect(receipt.receiptCustomerLabel, '收款客户');
+      expect(receipt.paymentLabel, '收款方式');
+      expect(receipt.showVerify, isTrue);
+      expect(receipt.showReceiptCustomer, isTrue);
+
+      final ret = resolveDocConfig('sale_return');
+      expect(ret.actions.map((a) => a.label).toList(), ['保存', '分享']);
+      expect(ret.showReturnHeader, isTrue);
+      expect(ret.showReason, isTrue);
+      expect(ret.receiptCustomerLabel, '客户');
+
+      final purIn = resolveDocConfig('pur_inbound');
+      expect(purIn.title, '采购入库');
+      expect(purIn.showBatch, isTrue);
+      expect(purIn.actions.map((a) => a.label).toList(), ['保存', '完成入库', '分享']);
+
+      final purPay = resolveDocConfig('pur_payment');
+      expect(purPay.title, '付款单');
+      expect(purPay.paymentLabel, '付款方式');
+      expect(purPay.orderDateLabel, '付款日期');
+      expect(purPay.actions.map((a) => a.label).toList(), ['保存', '确认付款', '分享']);
+
+      final purRet = resolveDocConfig('pur_return');
+      expect(purRet.title, '采购退货');
+      expect(purRet.showSupplier, isTrue);
+      expect(purRet.showReason, isTrue);
+      expect(purRet.showReturnHeader, isTrue);
+
+      final ticket = resolveDocConfig('sale_ticket');
+      expect(ticket.title, '销售单');
+      expect(ticket.actions.map((a) => a.label).toList(), ['保存', '转收款单', '分享']);
+      // H5 选项文案
+      expect(kDeliveryOptions, ['送货上门', '到店自提', '物流配送']);
+      expect(kReturnReasons.first, '质量问题');
+      expect(kReturnReasons.contains('规格不符'), isTrue);
+    });
+  });
+
+  group('四大开单页渲染结构', () {
+    testWidgets('销售开单：蓝色门店卡 + 图标行 + 三按钮底栏', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('销售开单'), findsOneWidget);
+      // H5 四步流转条：业务员开单 → 仓管员拣货录入 → 配送员配送 → 财务收款
+      expect(find.text('业务员'), findsOneWidget);
+      expect(find.text('仓管员'), findsOneWidget);
+      expect(find.text('配送员'), findsOneWidget);
+      expect(find.text('财务'), findsOneWidget);
+      expect(find.text('当前门店'), findsOneWidget);
+      expect(find.text('客户'), findsWidgets);
+      expect(find.text('配送方式'), findsOneWidget);
+      expect(find.text('金额汇总'), findsOneWidget);
+      expect(find.text('0 项'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('完成开单'), findsOneWidget);
+      expect(find.text('分享'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_forward), findsNothing);
+    });
+
+    testWidgets('收款单：收款单/付款单分组 + 收款客户/方式/日期 + 核销区 + 确认收款', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'sale_receipt')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('收款单'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-tab-sale_receipt')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsOneWidget);
+      // 已按逻辑修正移除「关联销售单」行
+      expect(find.text('关联销售单'), findsNothing);
+      expect(find.text('收款客户'), findsOneWidget);
+      expect(find.text('收款方式'), findsOneWidget);
+      expect(find.text('收款日期'), findsOneWidget);
+      expect(find.text('待核销单据'), findsOneWidget);
+      expect(find.text('暂无可核销单据'), findsOneWidget);
+      expect(find.text('收款金额'), findsOneWidget);
+      expect(find.text('确认收款'), findsOneWidget);
+      expect(find.text('完成收款'), findsNothing);
+    });
+
+    testWidgets('采购开单 / 采购入库 / 付款单 / 采购退货 / 销售单渲染结构', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'pur_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('采购开单'), findsOneWidget);
+      expect(find.text('采购员'), findsOneWidget);
+      expect(find.text('供应商'), findsOneWidget);
+      expect(find.text('到货日期'), findsOneWidget);
+      expect(find.text('完成开单'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('分享'), findsOneWidget);
+      expect(find.text('转入库单'), findsNothing);
+
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'pur_inbound')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('采购入库'), findsOneWidget);
+      expect(find.text('批次号'), findsNothing);
+      expect(find.text('到票状态'), findsOneWidget);
+      expect(find.text('退回'), findsOneWidget);
+      expect(find.text('完成入库'), findsOneWidget);
+      expect(find.text('转付款单'), findsNothing);
+
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'pur_payment')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('付款单'), findsWidgets);
+      expect(find.text('关联采购订单'), findsNothing);
+      expect(find.text('供应商'), findsOneWidget);
+      expect(find.text('付款方式'), findsOneWidget);
+      expect(find.text('付款日期'), findsOneWidget);
+      expect(find.text('预付款抵扣'), findsWidgets);
+      expect(find.text('付款金额'), findsOneWidget);
+      expect(find.text('收款金额'), findsNothing);
+      expect(find.text('确认付款'), findsOneWidget);
+
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'pur_return')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('采购退货'), findsWidgets);
+      expect(find.text('供应商'), findsOneWidget);
+      expect(find.text('请选择供应商'), findsOneWidget);
+      expect(find.text('关联原单：请选择'), findsNothing);
+      expect(find.text('关联采购订单'), findsOneWidget);
+      expect(find.text('请选择采购订单'), findsOneWidget);
+      expect(find.text('退货原因'), findsOneWidget);
+      expect(find.text('应付金额'), findsOneWidget);
+
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'sale_ticket')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('销售单'), findsOneWidget);
+      expect(find.text('退回'), findsOneWidget);
+      expect(find.text('完成拣货'), findsOneWidget);
+      expect(find.text('转收款单'), findsNothing);
+    });
+
+    testWidgets('销售退货：客户 + 关联销售单 + 退货原因 + 退货仓库', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'sale_return')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('销售退货'), findsWidgets);
+      expect(find.text('关联原单：请选择'), findsNothing);
+      expect(find.text('客户'), findsOneWidget);
+      expect(find.text('关联销售单'), findsOneWidget);
+      expect(find.text('请选择销售单'), findsOneWidget);
+      expect(find.text('退货原因'), findsOneWidget);
+      expect(find.text('退货仓库'), findsOneWidget);
+    });
+  });
+
+  group('商品详情页面级对齐', () {
+    test('模板七段分区顺序与关键字段（对齐 H5 预览页）', () {
+      expect(productArchiveDefinition.sections.map((s) => s.title).toList(), [
+        '基本信息',
+        '单位信息',
+        '价格信息',
+        '库存信息',
+        '销售渠道',
+        '扩展信息',
+        '标签与标记',
+      ]);
+      final labels = productArchiveDefinition.sections[0].fields
+          .map((f) => f.label)
+          .toList();
+      expect(labels, contains('商品名称'));
+      expect(labels, contains('商品品牌'));
+      expect(labels, contains('商品分类'));
+      expect(labels, contains('规格/净含量'));
+      expect(labels, contains('主单位'));
+      expect(labels, contains('商品条码'));
+      expect(labels, contains('产地'));
+      expect(labels, contains('酒精度'));
+      expect(labels, contains('状态'));
+      expect(kFormDefinitions.containsKey('product.archive'), isTrue);
+    });
+
+    testWidgets('商品详情：页头/状态/七张卡片/悬浮底栏', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(find.text('商品信息'), findsOneWidget);
+      expect(find.text('已保存'), findsOneWidget);
+      for (final title in [
+        '基本信息',
+        '单位信息',
+        '价格信息',
+        '库存信息',
+        '销售渠道',
+        '扩展信息',
+        '标签与标记'
+      ]) {
+        expect(find.text(title), findsWidgets);
+      }
+      expect(find.text('内容未变更'), findsOneWidget);
+      expect(find.text('修改'), findsOneWidget);
+      expect(find.text('暂无商品'), findsNothing);
+    });
+
+    testWidgets('商品详情：单位信息 / 五档价格 / 派生值', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+
+      // 单位信息：辅单位换算标题 + 6 瓶 = 1 箱 + 已保存态隐藏操作按钮
+      expect(find.text('单位信息'), findsWidgets);
+      expect(find.textContaining('辅单位换算'), findsOneWidget);
+      expect(find.textContaining('6 瓶 = 1 箱'), findsOneWidget);
+      expect(find.textContaining('添加辅单位'), findsNothing);
+
+      // 价格矩阵：H5 SYSTEM_PRICE_TYPES 顺序 成本/批发/零售/门店/小程序
+      final costY = tester.getTopLeft(find.text('成本价')).dy;
+      final wsY = tester.getTopLeft(find.text('批发价')).dy;
+      final rtY = tester.getTopLeft(find.text('零售价')).dy;
+      final storeY = tester.getTopLeft(find.text('门店价')).dy;
+      final miniY = tester.getTopLeft(find.text('小程序价')).dy;
+      expect(
+          costY < wsY && wsY < rtY && rtY < storeY && storeY < miniY, isTrue);
+      // 12.5 × 6 = 75（辅单位列自动换算；全局小数位自适应去尾零）
+      expect(find.text('75'), findsWidgets);
+      // 派生毛利 / 库存拆解 / 库存金额
+      expect(find.text('¥3.75 · 30.0%'), findsOneWidget);
+      expect(find.text('120瓶'), findsOneWidget);
+      expect(find.text('¥1050'), findsWidgets);
+    });
+
+    testWidgets('商品详情：修改后真实改动计数 + 取消还原', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(find.text('已保存'), findsOneWidget);
+      await tester.tap(find.text('修改'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('编辑中'), findsOneWidget);
+      expect(find.text('取消'), findsOneWidget);
+      expect(find.textContaining('添加辅单位'), findsOneWidget);
+
+      final off = find.text('下架');
+      await tester.ensureVisible(off);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(off);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('有 1 项改动未保存'), findsOneWidget);
+      expect(find.text('未保存'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('已保存'), findsOneWidget);
+      expect(find.text('内容未变更'), findsOneWidget);
+      // 清空 Toast 定时器
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('商品详情：锁定态红框引导 + 添加辅单位直接追加一行', (tester) async {
+      final original = zxDemoProducts[0];
+      addTearDown(() {
+        zxDemoProducts[0] = original;
+      });
+      _setView(tester);
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+      // 已保存态点击字段 → 底栏「修改」按钮红色闪框引导，不再弹黑色提示
+      await tester.tap(find.text('商品品牌'));
+      await tester.pump(const Duration(milliseconds: 300));
+      final editGuide = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('zx-guide-edit')),
+      );
+      expect((editGuide.decoration as BoxDecoration).border, isNotNull);
+      expect(find.textContaining('已保存状态不可修改'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+
+      await tester.tap(find.text('修改'));
+      await tester.pump(const Duration(milliseconds: 300));
+      final addBtn = find.text('添加辅单位');
+      await tester.ensureVisible(addBtn);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(addBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      // 直接追加一行内联单位行（含单位名称输入），不出现内容弹窗
+      expect(find.textContaining('新辅单位接在当前最后一个单位之后'), findsNothing);
+      final nameField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '单位',
+      );
+      expect(nameField, findsOneWidget);
+      await tester.enterText(nameField, '提');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('1 箱 = 1 提'), findsOneWidget);
+      expect(find.textContaining('有 1 项改动未保存'), findsOneWidget);
+
+      // 1 箱 = 4 提：输入时保持用户输入方向，不被因子归一化翻成 4 箱 = 1 提
+      final factorFields = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '1',
+      );
+      expect(factorFields, findsNWidgets(4));
+      await tester.enterText(factorFields.at(3), '4');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('1 箱 = 4 提'), findsOneWidget);
+      expect(find.textContaining('4 箱 = 1 提'), findsNothing);
+
+      // 保存后再次编辑并取消：保留上次保存的辅单位与换算，不回退到初始演示数据
+      await tester.tap(find.text('保存'));
+      await tester.pump(const Duration(milliseconds: 400));
+      // 标题栏「已保存」徽标 + 右上角轻提示「已保存」
+      expect(find.text('已保存'), findsWidgets);
+      expect(find.textContaining('1 箱 = 4 提'), findsOneWidget);
+      // 1 箱 = 4 提 → 1 提 = 1.5 瓶；零售价 12.5 × 1.5 = 18.75（不能反向算成 300）
+      expect(find.text('18.75'), findsWidgets);
+      expect(find.text('300'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.tap(find.text('修改'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('下架'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('下架'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('取消'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('已保存'), findsOneWidget);
+      expect(find.textContaining('1 箱 = 4 提'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('商品详情：主单位关联基础/辅单位并同步开单结算', (tester) async {
+      final original = zxDemoProducts[0];
+      addTearDown(() {
+        zxDemoProducts[0] = original;
+      });
+      _setView(tester);
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.tap(find.text('修改'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 添加辅单位 提：1 箱 = 4 提
+      final addBtn = find.text('添加辅单位');
+      await tester.ensureVisible(addBtn);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(addBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final nameField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '单位',
+      );
+      await tester.enterText(nameField, '提');
+      await tester.pump(const Duration(milliseconds: 300));
+      final factorFields = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '1',
+      );
+      await tester.enterText(factorFields.at(3), '4');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('1 箱 = 4 提'), findsOneWidget);
+
+      // 主单位候选关联基础单位 + 全部辅单位
+      final mainUnitRow = find.text('主单位');
+      await tester.ensureVisible(mainUnitRow);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(mainUnitRow);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const ValueKey('zx-drop-unit-瓶')), findsOneWidget);
+      expect(find.byKey(const ValueKey('zx-drop-unit-箱')), findsOneWidget);
+      expect(find.byKey(const ValueKey('zx-drop-unit-提')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('zx-drop-unit-提')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const ValueKey('zx-drop-unit-提')));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('提'), findsWidgets);
+
+      // 保存后商品主数据同步：主单位=提，SKU 价格按主单位存储 12.5 × 1.5 = 18.75
+      await tester.tap(find.text('保存'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(zxDemoProducts[0].mainUnit, '提');
+      expect(zxDemoProducts[0].retailPrice, closeTo(18.75, 1e-6));
+
+      // 开单默认按主单位“提”结算，切换基础单位“瓶”自动折算
+      final order = ZxFormModel(definition: saleCreateDefinition);
+      final row = order.addProduct(zxDemoProducts[0]);
+      expect(row.mainUnit, '提');
+      expect(row.inputUnit, '提');
+      expect(row.unitPrice, closeTo(18.75, 1e-6));
+      expect(row.amount, closeTo(18.75, 1e-6));
+      order.updateRow('items', row.id, (r) => r.inputUnit = '瓶');
+      final switched = order.rows('items').first;
+      expect(switched.amount, closeTo(12.5, 1e-6));
+      expect(
+        zxUnitRelationText(
+          switched.units.firstWhere((u) => u.name == '瓶'),
+          '提',
+          switched.units,
+        ),
+        '1.5瓶 = 1提',
+      );
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('商品详情：点空白关闭下拉 + 添加辅单位无弹窗', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.tap(find.text('修改'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 行内下拉：点空白收起
+      await tester.tap(find.text('商品品牌'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('飞天茅台'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('飞天茅台'), findsNothing);
+
+      // 分类下拉：与品牌/规格同款行内展开，点空白收起
+      await tester.tap(find.text('商品分类'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('休闲食品'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('休闲食品'), findsNothing);
+
+      // 输入框输入内容后点空白：自动提交保存并收起
+      await tester.tap(find.text('商品品牌'));
+      await tester.pump(const Duration(milliseconds: 200));
+      final customBrand = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '自定义商品品牌',
+      );
+      expect(customBrand, findsOneWidget);
+      await tester.enterText(customBrand, '测试品牌');
+      await tester.pump();
+      expect(tester.widget<TextField>(customBrand).controller?.text, '测试品牌');
+      await tester.tapAt(const Offset(5, 300));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(customBrand, findsNothing);
+      expect(find.text('测试品牌'), findsOneWidget);
+
+      // 添加辅单位：直接追加一行，不存在弹窗内容
+      final addBtn = find.text('添加辅单位');
+      await tester.ensureVisible(addBtn);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(addBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('新辅单位接在当前最后一个单位之后'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.hintText == '单位'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 2));
+    });
+  });
+
+  group('商品列表 / 选择商品页面对齐 H5 products.vue', () {
+    testWidgets('常规模式：标题/搜索/操作卡/批零双价/库存', (tester) async {
+      _setView(tester);
+      final paths = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ZxProductsPage(onNavigate: paths.add, api: _productsFixtureApi()),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.text('商品'), findsOneWidget);
+      expect(find.text('搜索商品名/条码/品牌'), findsOneWidget);
+      expect(find.text('建议核价'), findsOneWidget);
+      expect(find.text('批量调价'), findsOneWidget);
+      expect(find.text('价格异常'), findsOneWidget);
+      expect(find.text('批 ¥11.5'), findsOneWidget);
+      expect(find.text('零 ¥12.5'), findsOneWidget);
+      expect(find.text('库 120'), findsOneWidget);
+      expect(find.text('选择商品'), findsNothing);
+
+      await tester.tap(find.text('飞天茅台 53度 2026年 原箱'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(paths, ['/pages/products/product-detail?id=20001']);
+    });
+
+    testWidgets('选择模式：无操作卡/已选面板/汇总/选好了回传', (tester) async {
+      _setView(tester);
+      List<int>? pickedQtys;
+      int? pickedKinds;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ZxProductsPage(
+            onNavigate: (_) {},
+            selectionMode: true,
+            onConfirm: (products, qtys) {
+              pickedKinds = products.length;
+              pickedQtys = qtys;
+            },
+          ),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('选择商品'), findsOneWidget);
+      expect(find.text('建议核价'), findsNothing);
+      expect(find.text('选好了'), findsNothing);
+
+      await tester.tap(find.text('飞天茅台 53度 2026年 原箱'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('1 种 · 1 件'), findsOneWidget);
+      expect(find.text('共 ¥12.5'), findsOneWidget);
+      expect(find.text('选好了'), findsOneWidget);
+
+      // 展开已选商品面板并 +1
+      await tester.tap(find.text('1 种 · 1 件'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('已选商品'), findsOneWidget);
+      await tester.tap(find.text('+').first);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('1 种 · 2 件'), findsOneWidget);
+      expect(find.text('共 ¥25'), findsOneWidget);
+
+      await tester.tap(find.text('选好了'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(pickedKinds, 1);
+      expect(pickedQtys, [2]);
+      await tester.pump(const Duration(milliseconds: 2200));
+    });
+
+    testWidgets('开单页「添加商品」经真实商品接口选择并回填', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.ensureVisible(find.text('添加商品'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('添加商品'));
+      await tester.pumpAndSettle();
+      // 真实商品来源：GET /api/store/products + 商品详情单位链，不再走示例商品选择页。
+      expect(find.text('选择商品'), findsOneWidget);
+      expect(find.text('可口可乐 330ml×24'), findsWidgets);
+      await tester.tap(find.text('可口可乐 330ml×24').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('销售开单'), findsOneWidget);
+      expect(find.text('可口可乐 330ml×24'), findsWidgets);
+      expect(
+        _trade.sender.requests.any((r) =>
+            r.method == 'GET' && r.path == '/api/store/products'),
+        isTrue,
+      );
+      await tester.pump(const Duration(seconds: 2));
+    });
+  });
+
+  group('开单状态流转（对齐 H5 create-sale.vue 双状态机）', () {
+    testWidgets('销售开单：开单 → 拣货录入 → 配送 → 收款全流转', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('待确认 · 编辑中'), findsOneWidget);
+
+      await tester.tap(find.text('保存'));
+      await tester.pump(const Duration(milliseconds: 300));
+      // 缺项不弹黑色提示：商品明细卡片红框闪烁引导
+      final productsFlash = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('zx-doc-flash-products')),
+      );
+      expect((productsFlash.decoration as BoxDecoration).border, isNotNull);
+      expect(find.text('请先添加商品'), findsNothing);
+      expect(find.text('待确认 · 编辑中'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 2500));
+
+      // 通过真实选择商品页添加一件商品
+      await tester.ensureVisible(find.text('添加商品'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('添加商品'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('农夫山泉 550ml×24').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('农夫山泉 550ml×24'), findsOneWidget);
+      expect(find.text('1 项'), findsOneWidget);
+
+      // 选择真实客户（收款单提交需要真实 customerId，不能以示例客户名代替）
+      await tester.ensureVisible(find.text('散客'));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.text('散客').first);
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.tap(find.text('兴盛超市').last);
+      await tester.pump(const Duration(milliseconds: 300));
+      // 数量输入框铺满胶囊中间区域
+      final qtyFinder = find
+          .byWidgetPredicate((w) =>
+              w is EditableText &&
+              w.style.fontWeight == FontWeight.w700 &&
+              w.style.fontFamily == 'monospace')
+          .first;
+      final qtyBox =
+          find.ancestor(of: qtyFinder, matching: find.byType(ZxBoundTextField));
+      expect(tester.getSize(qtyBox), const Size(36, 24));
+      expect(tester.getSize(qtyFinder).width, 36);
+      expect(
+        (tester.getRect(qtyFinder).center.dy - tester.getRect(qtyBox).center.dy)
+            .abs(),
+        lessThan(0.5),
+      );
+
+      double textWidth(String text, TextStyle style) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style.copyWith(height: 1.0)),
+          maxLines: 1,
+          textDirection: TextDirection.ltr,
+        )..layout();
+        return painter.width;
+      }
+
+      Future<void> verifyNumberInput(
+        Finder finder,
+        String value,
+        double contentWidth,
+      ) async {
+        await tester.ensureVisible(finder);
+        await tester.enterText(finder, value);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        final field = tester.widget<EditableText>(finder);
+        final style = field.style;
+        expect(textWidth(value, style) <= contentWidth + 0.01, isTrue);
+        expect(style.fontSize! <= 14, isTrue);
+        expect(style.fontSize! >= 3, isTrue);
+        final liveScroll = tester.state<ScrollableState>(
+            find.descendant(of: finder, matching: find.byType(Scrollable)));
+        expect(liveScroll.position.pixels, 0);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final blurredScroll = tester.state<ScrollableState>(
+            find.descendant(of: finder, matching: find.byType(Scrollable)));
+        expect(blurredScroll.position.pixels, 0);
+      }
+
+      // 单价：输入区铺满内框，5 位数完整显示并垂直居中
+      final priceFinder = find
+          .byWidgetPredicate((w) =>
+              w is EditableText &&
+              w.style.fontWeight == FontWeight.w600 &&
+              w.style.fontFamily == 'monospace' &&
+              w.textAlign == TextAlign.right)
+          .first;
+      final priceBox = find.ancestor(
+          of: priceFinder, matching: find.byType(ZxBoundTextField));
+      expect(tester.getSize(priceBox), const Size(54, 27));
+      expect(tester.getSize(priceFinder).width, 54);
+      expect(
+        (tester.getRect(priceFinder).center.dy -
+                tester.getRect(priceBox).center.dy)
+            .abs(),
+        lessThan(0.5),
+      );
+      await verifyNumberInput(priceFinder, '12345', 52);
+      await verifyNumberInput(priceFinder, '123456789', 52);
+      await tester.enterText(priceFinder, '2');
+      await tester.pump(const Duration(milliseconds: 200));
+      // 数量：3 位数完整显示，超长时缩小字号且失焦后仍完整显示
+      await verifyNumberInput(qtyFinder, '123', 34);
+      await verifyNumberInput(qtyFinder, '123456789', 34);
+      await tester.enterText(qtyFinder, '1');
+      await tester.pump(const Duration(milliseconds: 200));
+      // 商品行单位胶囊：瓶 → 箱 → 瓶，金额随主单位结算价折算（2 × 24 = 48）
+      expect(find.text('¥2'), findsWidgets);
+      await tester.tap(find.text('瓶'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('¥48'), findsWidgets);
+      await tester.tap(find.text('箱'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('¥2'), findsWidgets);
+
+      // 完成开单 → 销售单（拣货录入，只读锁定）
+      await tester.tap(find.text('完成开单'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('销售单'), findsOneWidget);
+      expect(find.text('已保存'), findsOneWidget);
+      expect(find.text('退回'), findsOneWidget);
+      expect(find.text('完成拣货'), findsOneWidget);
+      expect(find.text('1 项'), findsOneWidget);
+
+      // 退回上一级 → 销售开单，商品保留
+      await tester.tap(find.text('退回'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('销售开单'), findsOneWidget);
+      expect(find.text('待确认 · 编辑中'), findsOneWidget);
+      expect(find.text('完成开单'), findsOneWidget);
+      expect(find.text('1 项'), findsOneWidget);
+
+      // 再次完成开单 → 完成拣货 → 配送阶段
+      await tester.tap(find.text('完成开单'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('完成拣货'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('销售单'), findsOneWidget);
+      expect(find.text('完成配送'), findsOneWidget);
+      expect(find.text('退回'), findsOneWidget);
+
+      // 完成配送 → 收款单阶段（四个状态全部流转）
+      await tester.tap(find.text('完成配送'));
+      await tester.pumpAndSettle();
+      expect(find.text('收款单'), findsOneWidget);
+      expect(find.text('完成收款'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('兴盛超市'), findsWidgets);
+
+      await tester.tap(find.text('完成收款'));
+      await tester.pumpAndSettle();
+      // 新销售单尚无应收记录：收款登记成功，但不得宣称已核销/结清。
+      expect(find.textContaining('未匹配到可核销的应收记录'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('销售开单：拣货扫码录追溯码并联动校验流转', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.ensureVisible(find.text('添加商品'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('添加商品'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('飞天茅台 53度 2026年 原箱').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // 开单阶段不展示追溯码入口
+      expect(find.text('扫描追溯码'), findsNothing);
+
+      // 进入拣货阶段：出现扫码录码框，且没有手动输入框
+      await tester.tap(find.text('完成开单'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('销售单'), findsOneWidget);
+      expect(find.text('扫描追溯码'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) =>
+            w is TextField && (w.decoration?.hintText ?? '').contains('追溯码')),
+        findsNothing,
+      );
+
+      // 未录追溯码：完成拣货被拦截并红框闪烁到追溯码
+      await tester.ensureVisible(find.text('完成拣货'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('完成拣货'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('完成配送'), findsNothing);
+      expect(
+        find.byWidgetPredicate((w) =>
+            w is DecoratedBox &&
+            w.key.toString().contains('zx-doc-flash-trace:')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(milliseconds: 2500));
+
+      Future<void> scanTrace(String code) async {
+        await tester.ensureVisible(find.text('扫码'));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text('扫码'));
+        await tester.pump(const Duration(milliseconds: 350));
+        final field = find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.hintText == '录入 / 扫描条码');
+        expect(field, findsOneWidget);
+        await tester.enterText(field, code);
+        await tester.tap(find.text('确认'));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // 扫码录入第一条追溯码，直接显示在框内
+      await scanTrace('TR-20261223-001');
+      expect(find.text('TR-20261223-001'), findsOneWidget);
+
+      // 多条追溯码：默认折叠单行，下拉箭头展开全部
+      await scanTrace('TR-20261223-002');
+      expect(find.text('TR-20261223-002'), findsOneWidget);
+      expect(find.byIcon(Icons.keyboard_arrow_down), findsOneWidget);
+      final arrowRot = find.ancestor(
+          of: find.byIcon(Icons.keyboard_arrow_down),
+          matching: find.byType(AnimatedRotation));
+      expect(tester.widget<AnimatedRotation>(arrowRot).turns, 0);
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.widget<AnimatedRotation>(arrowRot).turns, 0.5);
+      await tester.tap(find.text('×').last);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('TR-20261223-002'), findsNothing);
+
+      // 录码后可完成拣货，追溯码随行带入配送阶段
+      await tester.tap(find.text('完成拣货'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('完成配送'), findsOneWidget);
+      expect(find.text('TR-20261223-001'), findsOneWidget);
+
+      // 配送阶段删除追溯码后完成配送被拦截
+      await tester.tap(find.text('×'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('TR-20261223-001'), findsNothing);
+      await tester.tap(find.text('完成配送'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('收款单'), findsNothing);
+
+      // 重新扫码录入后完成配送进入收款单
+      await tester.pump(const Duration(milliseconds: 2500));
+      await scanTrace('TR-20261223-002');
+      await tester.tap(find.text('完成配送'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('收款单'), findsOneWidget);
+      expect(find.text('完成收款'), findsOneWidget);
+    });
+
+    testWidgets('销售开单：有效期按商品关联并在商品行录入', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(const MaterialApp(
+        locale: Locale('zh', 'CN'),
+        supportedLocales: [Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ZxDocPage(docKey: 'sale_order'),
+      ));
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.ensureVisible(find.text('添加商品'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('添加商品'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('飞天茅台 53度 2026年 原箱').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // 开单阶段不显示有效期，也不在表单顶部放独立有效期栏
+      expect(find.text('有效期至'), findsNothing);
+
+      await tester.tap(find.text('完成开单'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('销售单'), findsOneWidget);
+      expect(find.text('有效期至'), findsOneWidget);
+      expect(find.text('请选择'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('有效期至'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('有效期至'));
+      await tester.pumpAndSettle();
+      expect(find.text('取消'), findsOneWidget);
+      expect(find.text('确定'), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+
+      final now = DateTime.now();
+      String two(int v) => v.toString().padLeft(2, '0');
+      final today = '${now.year}-${two(now.month)}-${two(now.day)}';
+      expect(find.text(today), findsNWidgets(2));
+      expect(find.text('请选择'), findsNothing);
+      // 排空开单成功提示的定时器
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('销售开单：配送方式行内下拉覆盖不顶行 + 物流字段联动', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      final dateY = tester.getTopLeft(find.text('单据日期')).dy;
+      await tester.tap(find.text('配送方式'));
+      await tester.pump(const Duration(milliseconds: 250));
+      // 行内下拉覆盖在后续行之上，不把单据日期顶下去
+      expect(tester.getTopLeft(find.text('单据日期')).dy, dateY);
+      expect(find.text('物流配送'), findsOneWidget);
+      await tester.tap(find.text('物流配送'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('到店自提'), findsNothing);
+      expect(find.text('配送费'), findsOneWidget);
+      expect(find.text('物流单号'), findsOneWidget);
+      await tester.tap(find.text('配送方式'));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.text('送货上门'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('配送费'), findsNothing);
+      expect(find.text('物流单号'), findsNothing);
+    });
+
+    testWidgets('销售开单：日期选择使用正规中文日历', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(const MaterialApp(
+        locale: Locale('zh', 'CN'),
+        supportedLocales: [Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: ZxDocPage(docKey: 'sale_order'),
+      ));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('单据日期'));
+      await tester.pumpAndSettle();
+      expect(find.text('取消'), findsOneWidget);
+      expect(find.text('确定'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('收款单/付款单/采购入库主操作校验与加载文案', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'sale_receipt')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('编辑中'), findsOneWidget);
+      await tester.tap(find.text('确认收款'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('请选择收款客户'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'pur_payment')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('确认付款'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('请选择供应商'), findsWidgets);
+      await tester.pump(const Duration(seconds: 2));
+
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxDocPage(docKey: 'pur_inbound')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('完成入库'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+          find.byKey(const ValueKey('zx-doc-flash-products')), findsOneWidget);
+      expect(find.text('请至少添加一个商品'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('分享单据弹层：链接/二维码/有效期/提取码/客户确认回执/微信卡片', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('分享'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('分享单据'), findsOneWidget);
+      expect(find.text('单据二维码'), findsOneWidget);
+      expect(find.text('链接有效期'), findsOneWidget);
+      expect(find.text('半年'), findsOneWidget);
+      expect(find.text('1年'), findsOneWidget);
+      expect(find.text('永久'), findsOneWidget);
+      expect(find.text('需要提取码'), findsOneWidget);
+      expect(find.text('允许客户确认回执'), findsOneWidget);
+      expect(find.text('微信分享卡片'), findsOneWidget);
+      expect(find.text('分享到微信 / 系统'), findsOneWidget);
+      expect(find.text('取消'), findsOneWidget);
+      expect(find.text('预览客户页面 ›'), findsOneWidget);
+      // 切换有效期 chip
+      await tester.tap(find.text('永久'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('分享单据'), findsNothing);
+    });
+
+    testWidgets('右上角三点 → 打印下拉菜单', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('蓝牙打印'), findsOneWidget);
+      expect(find.text('电脑打印'), findsOneWidget);
+      expect(find.text('云打印'), findsOneWidget);
+      expect(find.text('云盒打印'), findsOneWidget);
+      expect(find.text('打印预览'), findsOneWidget);
+      await tester.tap(find.text('打印预览'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('打印预览'), findsNothing);
+      expect(find.textContaining('打印预览能力待接入'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+    });
+  });
+
+  group('生产文案清理（H5 没有的本地/演示字样不进入页面）', () {
+    testWidgets('开单页 / 通用表单页 / 商品详情页无本地字样', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.textContaining('本地'), findsNothing);
+      expect(find.textContaining('演示'), findsNothing);
+
+      await tester.pumpWidget(
+          const MaterialApp(home: ZxFormView(formKey: 'inventory.adjust')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.textContaining('本地'), findsNothing);
+      expect(find.textContaining('演示'), findsNothing);
+
+      await tester.pumpWidget(
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(find.textContaining('本地'), findsNothing);
+      expect(find.textContaining('演示'), findsNothing);
+    });
+  });
+  group('订单详情页面级对齐（H5 pages/orders/order-detail.vue）', () {
+    testWidgets('订单详情：标题/状态/流程/只读字段/底部动作与返回', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(ctx).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ZxOrderDetailPage(
+                      orderNo: 'ORD202612230001',
+                      api: fixtureOrderApi(),
+                    ),
+                  ),
+                ),
+                child: const Text('打开订单'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('打开订单'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pumpAndSettle();
+
+      expect(find.text('销售开单详情'), findsOneWidget);
+      expect(find.text('待确认 · 已保存'), findsOneWidget);
+      // 四步流程
+      for (final label in [
+        '业务员',
+        '仓管员',
+        '配送员',
+        '财务',
+        '开单',
+        '拣货录入',
+        '配送',
+        '收款'
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('默认门店'), findsOneWidget);
+      expect(find.text('张先生'), findsOneWidget);
+      expect(find.text('送货上门'), findsOneWidget);
+      expect(find.text('2026-12-23'), findsOneWidget);
+      // 真实 /api/admin/orders/:orderNo 不返回 expectedDate：交货日期如实显示占位。
+      expect(find.text('请选择'), findsOneWidget);
+      expect(find.text('2026-12-24'), findsNothing);
+      // 商品明细只读，不显示添加/扫码/追溯码/有效期
+      expect(find.text('2 项'), findsOneWidget);
+      expect(find.text('飞天茅台 53度 2026年 原箱'), findsOneWidget);
+      expect(find.text('农夫山泉 550ml×24'), findsOneWidget);
+      expect(find.text('¥25'), findsOneWidget);
+      expect(find.text('¥27'), findsWidgets);
+      expect(find.text('添加商品'), findsNothing);
+      expect(find.text('扫码'), findsNothing);
+      expect(find.text('有效期至'), findsNothing);
+      // 备注、税率、汇总
+      expect(find.text('客户要求上午送达'), findsNothing);
+      expect(find.text('请输入备注信息（选填）'), findsOneWidget);
+      expect(find.text('不含税'), findsOneWidget);
+      expect(find.text('商品总额'), findsOneWidget);
+      // 锁定态：H5 .fr-arrow / .toggle-switch display:none
+      final infoArrows = find.descendant(
+          of: find.byType(AnimatedRotation),
+          matching: find.byIcon(Icons.chevron_right));
+      expect(infoArrows, findsNothing);
+      expect(find.byKey(const ValueKey('doc-tax-switch')), findsNothing);
+      // 底部动作：修改 / 完成开单 / 分享
+      expect(find.text('修改'), findsOneWidget);
+      expect(find.text('完成开单'), findsOneWidget);
+      expect(find.text('分享'), findsOneWidget);
+      expect(find.text('保存'), findsNothing);
+
+      // 修改 / 完成开单：只读详情，不发写请求、不写本地草稿、不自动返回
+      await tester.tap(find.text('修改'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('当前为只读详情，不支持修改'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+
+      await tester.tap(find.text('完成开单'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('当前为只读详情，不支持修改'), findsOneWidget);
+      expect(find.text('销售开单详情'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pumpAndSettle();
+      expect(find.text('销售开单详情'), findsOneWidget);
+      expect(find.text('打开订单'), findsNothing);
+    });
+
+    testWidgets('订单详情：编辑态仍保留表单箭头与含税开关', (tester) async {
+      _setView(tester);
+      await tester
+          .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const ValueKey('doc-tax-switch')), findsOneWidget);
+      final infoArrows = find.descendant(
+          of: find.byType(AnimatedRotation),
+          matching: find.byIcon(Icons.chevron_right));
+      expect(infoArrows, findsNWidgets(2));
+    });
+
+    testWidgets('订单详情：已完成订单状态与空单号处理', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrderDetailPage(
+          orderNo: 'ORD202612230002',
+          api: fixtureOrderApi(),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pumpAndSettle();
+      expect(find.text('销售开单详情'), findsOneWidget);
+      expect(find.text('已确认 · 已保存'), findsOneWidget);
+      expect(find.text('兴盛超市'), findsOneWidget);
+      expect(find.text('1 项'), findsOneWidget);
+      expect(find.text('可口可乐 330ml×24'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrderDetailPage(
+          orderNo: '',
+          api: fixtureOrderApi(),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('销售开单详情'), findsOneWidget);
+      expect(find.text('缺少单据编号'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrderDetailPage(
+          orderNo: 'ORD-NOT-FOUND',
+          api: fixtureOrderApi(),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('销售开单详情'), findsOneWidget);
+      expect(find.text('单据不存在或已失效'), findsOneWidget);
+      expect(find.text('单据详情加载失败'), findsNothing);
+    });
+  });
+}
