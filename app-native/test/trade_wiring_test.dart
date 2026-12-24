@@ -91,6 +91,68 @@ Future<void> _tapAndSettle(WidgetTester tester, String text) async {
 Finder _editableOf(Key key) =>
     find.descendant(of: find.byKey(key), matching: find.byType(EditableText));
 
+/// R4 真实客户：名称不在 zxDemoCustomers / kDocCustomers 示例表中（id 4901）。
+Map<String, ZxTradeOverride> _realNameCustomerOverrides() => <String, ZxTradeOverride>{
+      'GET /api/admin/members': (req) async => envelopeResponse(200,
+          data: <String, dynamic>{
+            'records': <dynamic>[
+              <String, dynamic>{
+                'id': 4901,
+                'name': '接口客户甲',
+                'phone': '13900004901',
+                'customerType': 'WHOLESALE',
+              },
+            ],
+            'total': 1,
+          }),
+      // 真实 /api/admin/sale-bills 列表形状：无 customerId、无 totalAmount。
+      'GET /api/admin/sale-bills': (req) async => envelopeResponse(200,
+          data: <String, dynamic>{
+            'records': <dynamic>[
+              <String, dynamic>{
+                'storeId': 1001,
+                'billNo': 'XS202612250001',
+                'customerName': '接口客户甲',
+                'customerMobile': '',
+                'itemCount': 1,
+                'paymentMethod': null,
+                'receivableAmount': 88,
+                'receivedAmount': 0,
+                'unreceivedAmount': 88,
+                'collectionStatus': 'UNPAID',
+                'businessStatus': 'UNPAID',
+                'createdAt': '2026-12-24T10:00:00.000Z',
+              },
+            ],
+            'total': 1,
+          }),
+      'GET /api/store/sale-bills/XS202612250001': (req) async =>
+          envelopeResponse(200,
+              data: <String, dynamic>{
+                'billNo': 'XS202612250001',
+                'customerId': 4901,
+                'customerName': '接口客户甲',
+                'businessStatus': 'UNPAID',
+                'collectionStatus': 'UNPAID',
+                'receivableAmount': 88,
+                'createdAt': '2026-12-24T10:00:00.000Z',
+                'remark': '',
+                'items': <dynamic>[
+                  <String, dynamic>{
+                    'skuId': 10001,
+                    'skuName': '飞天茅台 53度 2026年 原箱',
+                    'inputUnit': '瓶',
+                    'inputQty': 1,
+                    'unitPrice': 88,
+                    'mainUnit': '瓶',
+                    'mainFactor': 1,
+                    'quantity': 1,
+                    'subtotalAmount': 88,
+                  },
+                ],
+              }),
+    };
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -936,6 +998,76 @@ void main() {
       expect((post.single.body['amount'] as num).toDouble(), 75);
       expect(h.sender.writeoffs.length, 1);
       expect(h.sender.writeoffs.single['refId'], 7001);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  group('R4 返工回归（非示例真实客户名，customerId 不被 setter 清 0）', () {
+    test('R4 模型：真实客户名（非示例）且未带 customerType 时保留已写入 customerId', () {
+      final model =
+          ZxFormModel(definition: resolveFormDefinition('sale.return'));
+      model.setValue('customerId', 9001);
+      model.setValue('customerName', '真实新客户（非示例）');
+      expect(model.value('customerId'), 9001);
+      expect((model.value('customerType') ?? '').toString(), isEmpty);
+    });
+
+    test('R4 模型：带真实 customerType 时 customerId 保留，且手填价不被覆盖', () {
+      final model =
+          ZxFormModel(definition: resolveFormDefinition('sale.return'));
+      model.setValue('customerType', 'WHOLESALE');
+      model.setValue('customerId', 9002);
+      model.setValue('customerName', '真实新客户（非示例）');
+      expect(model.value('customerId'), 9002);
+    });
+
+    testWidgets('R4 收款单源单直达：非示例真实客户名且未先选客户，customerId 保留并可提交',
+        (tester) async {
+      _setView(tester);
+      final h = ZxTradeHarness(
+          sender: ZxTradeFixtureSender(overrides: _realNameCustomerOverrides()));
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_receipt', sourceBill: 'XS202612250001');
+      expect(find.text('接口客户甲'), findsOneWidget);
+      await _tapAndSettle(tester, '确认收款');
+      final post = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' && r.path == '/api/admin/receipts')
+          .toList();
+      expect(post.length, 1);
+      expect(post.single.body['customerId'], 4901);
+      expect((post.single.body['amount'] as num).toDouble(), 88);
+      expect(find.textContaining('请选择收款客户'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('R4 销售退货：不先选客户、直接选原单（非示例真实客户名）→ customerId 仍保留并提交',
+        (tester) async {
+      _setView(tester);
+      final h = ZxTradeHarness(
+          sender: ZxTradeFixtureSender(overrides: _realNameCustomerOverrides()));
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_return');
+      await tester.ensureVisible(find.text('关联销售单'));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.text('关联销售单'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('XS202612250001 ¥88'), findsOneWidget);
+      await tester.tap(find.text('XS202612250001 ¥88'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('1 项'), findsOneWidget);
+      expect(find.text('接口客户甲'), findsWidgets);
+      await _tapAndSettle(tester, '保存');
+      await tester.pump(const Duration(milliseconds: 400));
+      final post = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' && r.path == '/api/store/sale-returns')
+          .toList();
+      expect(post.length, 1);
+      expect(post.single.body['customerId'], 4901);
+      expect(post.single.body['sourceBillNo'], 'XS202612250001');
       await tester.pump(const Duration(seconds: 3));
     });
   });

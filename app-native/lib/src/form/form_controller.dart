@@ -595,6 +595,7 @@ class ZxFormModel extends ChangeNotifier {
   void applyCustomerByName(String name) {
     ZxParty? customer;
     final explicitType = (_values['customerType'] ?? '').toString();
+    final existingId = int.tryParse('${_values['customerId'] ?? ''}') ?? 0;
     for (final c in zxDemoCustomers) {
       if (c.name == name) {
         customer = c;
@@ -605,15 +606,24 @@ class ZxFormModel extends ChangeNotifier {
     if (explicitType.isNotEmpty &&
         (customer == null || customer.type != explicitType)) {
       customer = ZxParty(
-        id: int.tryParse('${_values['customerId'] ?? ''}') ?? 0,
+        id: existingId,
         name: name,
         type: explicitType,
       );
     }
-    _values['customerId'] = customer?.id ?? 0;
+    if (customer == null) {
+      // 未知客户（非内置示例、且未带 customerType）：保留已写入的真实 customerId，
+      // 无法判定价格档时不重定价，避免把批发/手填价误当零售或把真实 id 清 0。
+      _values['customerName'] = name;
+      return;
+    }
+    if (customer.id > 0) {
+      _values['customerId'] = customer.id;
+    } else if (existingId > 0) {
+      _values['customerId'] = existingId;
+    }
     _values['customerName'] = name;
-    final isWholesale =
-        (customer?.type ?? '').toUpperCase().contains('WHOLESALE');
+    final isWholesale = customer.type.toUpperCase().contains('WHOLESALE');
     for (final row in rows('items')) {
       if (row.priceManual) continue;
       final next = isWholesale

@@ -438,6 +438,16 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     return 0;
   }
 
+  /// 真实客户类型（批发/零售）——按已加载的真实客户列表名称匹配；未命中返回空串（不猜）。
+  String _customerTypeFromMasters(String name) {
+    final target = name.trim();
+    if (target.isEmpty) return '';
+    for (final c in _customers) {
+      if (c.name.trim() == target) return c.type;
+    }
+    return '';
+  }
+
   String _dispatchErrorText(SyncDispatchResult r, String fallback) {
     final msg = (r.businessMessage ?? '').trim();
     return msg.isNotEmpty ? msg : fallback;
@@ -1294,6 +1304,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           ? item.partyId
           : _partyIdFromMasters(isPurchase, item.partyName);
       if (isReceipt || _docKey == 'sale_return') {
+        final ctype = _customerTypeFromMasters(item.partyName);
+        if (ctype.isNotEmpty) _model.setValue('customerType', ctype);
         if (resolvedId > 0) _model.setValue('customerId', resolvedId);
         _model.setValue('customerName', item.partyName);
       } else {
@@ -4311,6 +4323,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           _toast('原单详情加载失败，请稍后重试');
           return;
         }
+      }
+      if (!isPurchase) {
+        // 选原单时若已加载真实客户列表，同时带出真实客户性质，避免价格档/重定价误判。
+        final ctype = _customerTypeFromMasters(resolvedName);
+        if (ctype.isNotEmpty) _model.setValue('customerType', ctype);
       }
       if (resolvedPartyId > 0) {
         _model.setValue(
