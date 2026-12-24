@@ -32,6 +32,24 @@ class ZxOrderManageItem {
     this.deliveryStatus,
     this.retryEntry,
   });
+
+  ZxOrderManageItem copyWith({String? customerType}) {
+    return ZxOrderManageItem(
+      billType: billType,
+      billNo: billNo,
+      partyName: partyName,
+      amount: amount,
+      status: status,
+      createdAt: createdAt,
+      platform: platform,
+      customerType: customerType ?? this.customerType,
+      goodsName: goodsName,
+      localStage: localStage,
+      statusReason: statusReason,
+      deliveryStatus: deliveryStatus,
+      retryEntry: retryEntry,
+    );
+  }
 }
 
 String _ts(int month, int day, int hour, int minute) {

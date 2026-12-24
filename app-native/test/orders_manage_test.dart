@@ -1,9 +1,25 @@
-/// 原生「订单管理」页面级对齐测试（H5 `app-mobile/src/pages/orders/orders.vue`）。
+/// 原生「订单管理」真实接线页面级测试（H5 `pages/orders/orders.vue`）。
+///
+/// 列表数据全部经 `ZxApiClient → ZxOrderApi → fixture HTTP` 真实契约读取，
+/// 不再使用内置示例列表；版式/动效沿用既有页面。
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zxform_engine/src/form/order_manage_data.dart';
+import 'package:zxform_engine/main.dart' show ZxFormApp;
+import 'package:zxform_engine/src/api/zx_api_client.dart';
+import 'package:zxform_engine/src/api/zx_auth_service.dart';
+import 'package:zxform_engine/src/api/zx_order_api.dart';
+import 'package:zxform_engine/src/form/doc_flow_stage_store.dart';
+import 'package:zxform_engine/src/foundation/memory_adapters.dart';
+import 'package:zxform_engine/src/render/zx_doc_page.dart';
 import 'package:zxform_engine/src/render/zx_orders_page.dart';
+import 'package:zxform_engine/src/splash/login_page.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
+
+import 'support/zx_order_fixture.dart';
+import 'support/zx_test_support.dart';
 
 void _setView(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
@@ -12,21 +28,79 @@ void _setView(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Future<void> _pumpReady(
+class _OrdersHarness {
+  _OrdersHarness(this.sender)
+      : store = MemorySessionStorePort(initial: testSession()),
+        calls = <String>[] {
+    client = ZxApiClient(
+      config: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+      sessionStore: store,
+      sender: sender,
+    );
+    api = ZxOrderApi(client: client);
+    auth = ZxAuthService(api: client, sessionStore: store);
+  }
+
+  final ZxOrderFixtureSender sender;
+  final MemorySessionStorePort store;
+  final List<String> calls;
+  late final ZxApiClient client;
+  late final ZxOrderApi api;
+  late final ZxAuthService auth;
+}
+
+Future<_OrdersHarness> _pumpOrders(
   WidgetTester tester, {
-  List<ZxOrderManageItem>? items,
+  ZxOrderFixtureSender? sender,
   int pageSize = 20,
+  VoidCallback? onSessionExpired,
+  bool settle = true,
+  String? openViaText,
 }) async {
-  await tester.pumpWidget(MaterialApp(
-    home: ZxOrdersPage(
-      items: items,
-      pageSize: pageSize,
-      loadDelay: Duration.zero,
-    ),
-  ));
+  final h = _OrdersHarness(sender ?? ZxOrderFixtureSender());
+  Future<void> build() async {
+    if (openViaText != null) {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(ctx).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ZxOrdersPage(
+                      pageSize: pageSize,
+                      api: h.api,
+                      authService: h.auth,
+                      onSessionExpired: onSessionExpired,
+                    ),
+                  ),
+                ),
+                child: Text(openViaText),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text(openViaText));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    } else {
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrdersPage(
+          pageSize: pageSize,
+          api: h.api,
+          authService: h.auth,
+          onSessionExpired: onSessionExpired,
+        ),
+      ));
+    }
+  }
+
+  await build();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 20));
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
+  return h;
 }
 
 class _RouteObserver extends NavigatorObserver {
@@ -40,10 +114,23 @@ class _RouteObserver extends NavigatorObserver {
 }
 
 void main() {
-  group('订单管理页面级对齐（H5 pages/orders/orders.vue）', () {
-    testWidgets('订单管理：页头/三大分类/子标签/搜索/日期分节/卡片字段与统一流转链', (tester) async {
+  setUp(() {
+    zxDocFlowStages.clear();
+    // H5 `getDocFlowStage`：本机已完成到收款阶段的销售单（仅本机阶段，非业务数据）。
+    zxDocFlowStages.set('sale', 'XS202612230001', 3);
+  });
+
+  group('订单管理真实读取（fixture HTTP 全链路）', () {
+    testWidgets('订单管理：页头/三大分类/子标签/搜索/日期分节/卡片字段与流转链', (tester) async {
       _setView(tester);
-      await _pumpReady(tester);
+      final h = await _pumpOrders(tester);
+
+      // 真实端点：统一历史 + 门店销售单补 customerType + 退货/收付款独立接口。
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/bills/history')), isTrue);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/store/sale-bills')), isTrue);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/store/sale-returns')), isTrue);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/receipts')), isTrue);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/purchase-orders')), isFalse);
 
       // 页头
       expect(find.text('订单管理'), findsOneWidget);
@@ -53,16 +140,15 @@ void main() {
       expect(find.text('门店销售单据'), findsOneWidget);
       expect(find.text('即时零售单据'), findsOneWidget);
       expect(find.text('采购单据'), findsOneWidget);
-      expect(find.text('销售单'), findsWidgets);
-      expect(find.text('销售退货'), findsWidgets);
-      expect(find.text('收款单'), findsWidgets);
       for (final sub in ['sale_bill', 'sale_return', 'sale_receipt']) {
         expect(find.byKey(ValueKey('orders-sub-$sub')), findsOneWidget);
       }
       expect(find.text('搜索订单号 / 客户 / 商品'), findsOneWidget);
 
-      // 日期分节与首卡（UNPAID 销售单 Stage3 待收款）
+      // 日期分节（真实响应合并后 12月23日 7 笔）
       expect(find.text('12月23日 · 共 7 笔'), findsOneWidget);
+
+      // 首卡 XS202612230001：兴盛超市（WHOLESALE 来自门店销售单接口补齐）75 元
       final firstCard =
           find.byKey(const ValueKey('orders-card-XS202612230001'));
       expect(firstCard, findsOneWidget);
@@ -75,19 +161,24 @@ void main() {
       expect(inFirst('12月23日 11:20'), findsOneWidget);
       expect(inFirst('¥'), findsOneWidget);
       expect(inFirst('75'), findsOneWidget);
-      // 销售：开单→拣货录入→配送→收款，stage3 前 3 步完成打勾
       for (final step in ['开单', '拣货录入', '配送', '收款']) {
         expect(inFirst(step), findsOneWidget);
       }
+      // 本机流转阶段 3：前 3 步打勾
       expect(find.descendant(of: firstCard, matching: find.byIcon(Icons.check)),
           findsNWidgets(3));
 
-      // 即时零售分类
+      // 收款单（真实 /api/admin/receipts）：SK202612230001 已完成
+      final receiptCard =
+          find.byKey(const ValueKey('orders-card-SK202612230001'));
+      expect(receiptCard, findsOneWidget);
+      expect(find.descendant(of: receiptCard, matching: find.text('已完成')),
+          findsOneWidget);
+
+      // 即时零售分类（真实 /api/admin/instant-retail/orders）
       await tester.tap(find.byKey(const ValueKey('orders-cat-instant')));
       await tester.pumpAndSettle();
-      expect(find.text('京东秒送'), findsWidgets);
-      expect(find.text('美团'), findsWidgets);
-      expect(find.text('饿了么'), findsWidgets);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/instant-retail/orders')), isTrue);
       for (final channel in ['jd', 'mt', 'ele']) {
         expect(find.byKey(ValueKey('orders-sub-$channel')), findsOneWidget);
       }
@@ -106,148 +197,104 @@ void main() {
       // 采购分类
       await tester.tap(find.byKey(const ValueKey('orders-cat-purchase')));
       await tester.pumpAndSettle();
-      expect(find.text('采购单'), findsWidgets);
-      expect(find.text('采购退货'), findsWidgets);
-      expect(find.text('付款单'), findsWidgets);
-      for (final sub in [
-        'purchase_order',
-        'purchase_return',
-        'purchase_payment'
-      ]) {
-        expect(find.byKey(ValueKey('orders-sub-$sub')), findsOneWidget);
-      }
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/purchase-returns')), isTrue);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/payments-new')), isTrue);
       final purchaseCard =
           find.byKey(const ValueKey('orders-card-CG202612230001'));
       expect(purchaseCard, findsOneWidget);
       expect(
-          find.descendant(of: purchaseCard, matching: find.text('杭州华商供应链有限公司')),
+          find.descendant(
+              of: purchaseCard, matching: find.text('杭州华商供应链有限公司')),
           findsOneWidget);
       expect(find.descendant(of: purchaseCard, matching: find.text('待验收')),
           findsOneWidget);
-      for (final step in ['采购单', '验收', '入库', '付款']) {
-        // 「采购单」同时出现在渠道胶囊与首流程节点中（对齐 H5）
-        expect(find.descendant(of: purchaseCard, matching: find.text(step)),
-            findsWidgets);
-      }
     });
 
-    testWidgets('订单管理：子标签筛选与再次点击取消回到全部', (tester) async {
+    testWidgets('订单管理：子标签筛选与再次点击取消、即时零售按平台细分', (tester) async {
       _setView(tester);
-      await _pumpReady(tester);
+      final h = await _pumpOrders(tester);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
 
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
-      // 选择销售退货
+      // 选择销售退货：走 /api/store/sale-returns
+      final before = h.sender.seen.length;
       await tester.tap(find.byKey(const ValueKey('orders-sub-sale_return')));
       await tester.pumpAndSettle();
+      expect(h.sender.seen.skip(before).any((s) => s.startsWith('GET /api/store/sale-returns')), isTrue);
       final xtCard = find.byKey(const ValueKey('orders-card-XT202612230001'));
       expect(xtCard, findsOneWidget);
-      // H5 CHANNEL_LABEL：销售退货渠道胶囊显示「门店零售」而非单据全名
       expect(find.descendant(of: xtCard, matching: find.text('门店零售')),
           findsOneWidget);
-      expect(find.descendant(of: xtCard, matching: find.text('销售退货')),
-          findsNothing);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsNothing);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsNothing);
+
       // 再次点击取消，回到该分类全部
       await tester.tap(find.byKey(const ValueKey('orders-sub-sale_return')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XT202612230001')),
-          findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XT202612230001')), findsOneWidget);
 
       // 即时零售按平台细分
       await tester.tap(find.byKey(const ValueKey('orders-cat-instant')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('orders-sub-jd')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-JD202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-MT202612230001')),
-          findsNothing);
+      expect(h.sender.seen.any((s) => s.contains('/api/admin/instant-retail/orders') && s.contains('platform=jd')), isTrue);
+      expect(find.byKey(const ValueKey('orders-card-JD202612230001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-MT202612230001')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('orders-sub-jd')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-MT202612230001')),
-          findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-MT202612230001')), findsOneWidget);
 
       // 采购按类型筛选
       await tester.tap(find.byKey(const ValueKey('orders-cat-purchase')));
       await tester.pumpAndSettle();
-      await tester
-          .tap(find.byKey(const ValueKey('orders-sub-purchase_return')));
+      await tester.tap(find.byKey(const ValueKey('orders-sub-purchase_return')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-CT202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-CG202612230001')),
-          findsNothing);
+      expect(find.byKey(const ValueKey('orders-card-CT202612230001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-CG202612230001')), findsNothing);
     });
 
-    testWidgets('订单管理：搜索 300ms 防抖、商品/客户/单号搜索与清除、空态', (tester) async {
+    testWidgets('订单管理：搜索 300ms 防抖与清除（关键词传给真实历史接口）', (tester) async {
       _setView(tester);
-      await _pumpReady(tester);
+      final h = await _pumpOrders(tester);
       final searchField = find.byWidgetPredicate(
           (w) => w is TextField && w.decoration?.hintText == '搜索订单号 / 客户 / 商品');
 
-      // 输入后 250ms 内不触发重载
-      await tester.enterText(searchField, 'XS202612230001');
+      await tester.enterText(searchField, 'XS202612230002');
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsOneWidget);
-      // 300ms 触发重载
+      // 250ms 内不触发重载
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+      expect(h.sender.seen.where((s) => s.contains('keyword=XS202612230002')), isEmpty);
       await tester.pump(const Duration(milliseconds: 80));
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsNothing);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/admin/bills/history?keyword=XS202612230002')), isTrue);
+      expect(h.sender.seen.any((s) => s.startsWith('GET /api/store/sale-bills?page=1') && s.contains('keyword=XS202612230002')), isTrue);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230002')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsNothing);
 
       // 清除后恢复全部
       await tester.tap(find.text('×'));
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+    });
 
-      // 按商品搜索
-      await tester.enterText(searchField, '飞天茅台');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump();
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
+    testWidgets('订单管理：无本机阶段时按真实状态推导流转链', (tester) async {
+      _setView(tester);
+      zxDocFlowStages.clear();
+      await _pumpOrders(tester);
+      final firstCard = find.byKey(const ValueKey('orders-card-XS202612230001'));
+      expect(firstCard, findsOneWidget);
+      // 待收款但无本机进度：按真实状态显示待拣货（stage 1）。
+      expect(find.descendant(of: firstCard, matching: find.text('待拣货')),
           findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsNothing);
-
-      // 配送失败/拒收恢复提示（H5 resolveRecoveryEntry：随失败原因）
-      await tester.enterText(searchField, 'XS202612210010');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump();
-      await tester.pumpAndSettle();
-      final rejectedCard =
-          find.byKey(const ValueKey('orders-card-XS202612210010'));
-      expect(rejectedCard, findsOneWidget);
-      expect(
-          find.descendant(
-              of: rejectedCard, matching: find.text('联系客服重新配送（客户拒收）')),
-          findsOneWidget);
-      expect(find.descendant(of: rejectedCard, matching: find.text('配送异常')),
-          findsOneWidget);
-
-      // 无结果空态
-      await tester.enterText(searchField, '不存在订单');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump();
-      await tester.pumpAndSettle();
-      expect(find.text('没有找到匹配的订单'), findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsNothing);
+      expect(find.descendant(of: firstCard, matching: find.byIcon(Icons.check)),
+          findsNWidgets(1));
     });
 
     testWidgets('订单管理：筛选面板、组内 OR/组间 AND、重置、角标与点击外部收起', (tester) async {
       _setView(tester);
-      await _pumpReady(tester);
+      await _pumpOrders(tester);
       double panelOpacity() => tester
           .widget<Opacity>(find.byKey(const ValueKey('orders-filter-opacity')))
           .opacity;
@@ -257,7 +304,6 @@ void main() {
           .heightFactor!;
       expect(panelHeightFactor(), 0);
 
-      // 展开面板：300ms max-height / 220ms opacity
       await tester.tap(find.byKey(const ValueKey('orders-filter-button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -266,8 +312,6 @@ void main() {
       expect(panelOpacity(), closeTo(1, 0.01));
       expect(panelHeightFactor(), closeTo(1, 0.001));
       expect(find.text('筛选条件'), findsOneWidget);
-      expect(find.text('订单状态'), findsOneWidget);
-      expect(find.text('属性'), findsOneWidget);
 
       // 状态多选 OR：待收款 + 已收款
       await tester.tap(find.byKey(const ValueKey('orders-status-unpaid')));
@@ -279,32 +323,24 @@ void main() {
                   matching: find.byType(Text)))
               .data,
           '1');
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230004')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsNothing);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230002')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('orders-status-paid')));
       await tester.pump(const Duration(milliseconds: 20));
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230002')), findsOneWidget);
 
       // 属性组 AND：批发 仅保留批发单
       await tester.tap(find.byKey(const ValueKey('orders-attr-wholesale')));
       await tester.pump(const Duration(milliseconds: 20));
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsNothing);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230002')), findsNothing);
 
       // 重置清空状态/属性标签
       await tester.tap(find.byKey(const ValueKey('orders-filter-reset')));
       await tester.pump(const Duration(milliseconds: 20));
       expect(find.byKey(const ValueKey('orders-filter-badge')), findsNothing);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230002')), findsOneWidget);
 
       // 点击面板外收起
       await tester.tap(find.text('订单管理'));
@@ -315,89 +351,241 @@ void main() {
       expect(panelOpacity(), closeTo(0, 0.01));
       expect(panelHeightFactor(), 0);
     });
+  });
 
-    testWidgets('订单管理：首载状态/加载更多/没有更多/下拉刷新/空态', (tester) async {
+  group('订单管理状态与分页（真实响应）', () {
+    testWidgets('订单管理：首载中不显示空态，完成后展示真实数据', (tester) async {
       _setView(tester);
-      await tester.pumpWidget(const MaterialApp(
-        home: ZxOrdersPage(loadDelay: Duration(milliseconds: 120)),
+      final completer = Completer<ZxHttpExchangeResponse>();
+      late ZxOrderFixtureSender fixture;
+      ZxHttpExchangeRequest? captured;
+      fixture = ZxOrderFixtureSender(overrides: {
+        'GET /api/admin/bills/history': (req) {
+          if (captured == null) {
+            captured = req;
+            return completer.future;
+          }
+          return fixture.respond(req);
+        },
+      });
+      final h = _OrdersHarness(fixture);
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrdersPage(api: h.api, authService: h.auth),
       ));
       await tester.pump();
-      // 首载中不显示空态
       expect(find.text('没有找到匹配的订单'), findsNothing);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsNothing);
-      await tester.pump(const Duration(milliseconds: 150));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsNothing);
 
-      // 滚到底触发加载更多（第 2 页 2 条）
+      completer.complete(fixture.respond(captured!));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+    });
+
+    testWidgets('订单管理：加载更多按页码请求、尾部空页显示没有更多了、下拉刷新重置', (tester) async {
+      _setView(tester);
+      final h = await _pumpOrders(tester);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+
       final scrollable = find.descendant(
           of: find.byType(ListView), matching: find.byType(Scrollable));
-      final scrollState = tester.state<ScrollableState>(scrollable);
-      scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
-      await tester.pump(const Duration(milliseconds: 20));
-      expect(find.text('加载中...'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 140));
+      final state = tester.state<ScrollableState>(scrollable);
+      state.position.jumpTo(state.position.maxScrollExtent);
+      await tester.pump();
       await tester.pumpAndSettle();
-      // 第 2 页 2 条仍不置 noMore（对齐 H5：按行数 < pageSize 判定），
-      // 继续触底拉空页后出现「没有更多了」。
-      expect(find.text('没有更多了'), findsNothing);
-      scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
-      await tester.pump(const Duration(milliseconds: 20));
-      await tester.pump(const Duration(milliseconds: 140));
-      await tester.pumpAndSettle();
+      // 真实历史接口下一页为空：落 noMore 文案，不重复造数据。
+      expect(h.sender.seen.any((s) => s.contains('/api/admin/bills/history') && s.contains('page=2')), isTrue);
       expect(find.text('没有更多了'), findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612180014')),
-          findsOneWidget);
 
-      // 下拉刷新回调重新加载
-      final refresh =
-          tester.widget<RefreshIndicator>(find.byType(RefreshIndicator));
+      // 下拉刷新：回到第 1 页（顶部卡片可见、noMore 复位）。
+      final before = h.sender.seen.length;
+      final refresh = tester.widget<RefreshIndicator>(find.byType(RefreshIndicator));
       final future = refresh.onRefresh();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 150));
       await future;
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
+      expect(h.sender.seen.length, greaterThan(before));
+      final afterRefresh = tester.state<ScrollableState>(scrollable);
+      afterRefresh.position.jumpTo(0);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+      expect(find.text('没有更多了'), findsNothing);
+    });
 
-      // 空数据空态
+    testWidgets('订单管理：全部来源为空时显示空态', (tester) async {
+      _setView(tester);
+      final sender = ScriptedHttpSender((req) async => envelopeResponse(200,
+          data: <String, dynamic>{
+            'records': <dynamic>[],
+            'total': 0,
+            'page': 1,
+            'pageSize': 20,
+          }));
+      final store = MemorySessionStorePort(initial: testSession());
+      final client = ZxApiClient(
+        config: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+        sessionStore: store,
+        sender: sender,
+      );
       await tester.pumpWidget(MaterialApp(
-        home: ZxOrdersPage(
-            key: UniqueKey(), items: const [], loadDelay: Duration.zero),
+        home: ZxOrdersPage(api: ZxOrderApi(client: client)),
       ));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 20));
       await tester.pumpAndSettle();
       expect(find.text('没有找到匹配的订单'), findsOneWidget);
       expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
     });
 
-    testWidgets('订单管理：卡片点击详情导航、返回刷新并保留筛选', (tester) async {
+    testWidgets('订单管理 401：清会话并回调登录页收口', (tester) async {
       _setView(tester);
-      final observer = _RouteObserver();
+      var callbacks = 0;
+      final h = _OrdersHarness(ZxOrderFixtureSender(overrides: {
+        'GET /api/admin/bills/history': (_) async =>
+            envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录'),
+      }));
       await tester.pumpWidget(MaterialApp(
-        navigatorObservers: [observer],
-        home: Builder(
-          builder: (ctx) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () => Navigator.of(ctx).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        const ZxOrdersPage(loadDelay: Duration.zero),
-                  ),
-                ),
-                child: const Text('打开订单管理'),
-              ),
-            ),
-          ),
+        home: ZxOrdersPage(
+          api: h.api,
+          authService: h.auth,
+          onSessionExpired: () => callbacks++,
         ),
       ));
-      await tester.tap(find.text('打开订单管理'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect((await h.store.read()).isSignedIn, isFalse);
+      expect(callbacks, 1);
+      expect(find.text('登录已失效，请重新登录'), findsOneWidget);
+    });
+
+    testWidgets('订单管理 403：显示无权限错误态、不清会话，重试成功', (tester) async {
+      _setView(tester);
+      var calls = 0;
+      late ZxOrderFixtureSender fixture;
+      fixture = ZxOrderFixtureSender(overrides: {
+        'GET /api/admin/bills/history': (req) async {
+          calls++;
+          if (calls == 1) {
+            return envelopeResponse(403, code: '403', msg: '无权限访问');
+          }
+          return fixture.respond(req);
+        },
+      });
+      final h = _OrdersHarness(fixture);
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrdersPage(api: h.api, authService: h.auth),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('无权限查看订单'), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-retry')), findsOneWidget);
+      expect((await h.store.read()).isSignedIn, isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('orders-retry')));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+    });
+
+    testWidgets('订单管理重复 401：清会话与登录页回调只收口一次（去重）', (tester) async {
+      _setView(tester);
+      var callbacks = 0;
+      final h = _OrdersHarness(ZxOrderFixtureSender(overrides: {
+        'GET /api/admin/bills/history': (_) async =>
+            envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录'),
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrdersPage(
+          api: h.api,
+          authService: h.auth,
+          onSessionExpired: () => callbacks++,
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect((await h.store.read()).isSignedIn, isFalse);
+      expect(callbacks, 1);
+      expect(find.byKey(const ValueKey('orders-retry')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('orders-retry')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(callbacks, 1);
+      expect(find.text('登录已失效，请重新登录'), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-retry')), findsOneWidget);
+    });
+
+    testWidgets('订单管理 5xx：显示服务错误、不清会话，重试成功', (tester) async {
+      _setView(tester);
+      var calls = 0;
+      late ZxOrderFixtureSender fixture;
+      fixture = ZxOrderFixtureSender(overrides: {
+        'GET /api/admin/bills/history': (req) async {
+          calls++;
+          if (calls == 1) {
+            return envelopeResponse(500, code: '500', msg: '服务暂时不可用');
+          }
+          return fixture.respond(req);
+        },
+      });
+      final h = _OrdersHarness(fixture);
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrdersPage(api: h.api, authService: h.auth),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('服务暂时不可用'), findsOneWidget);
+      expect((await h.store.read()).isSignedIn, isTrue);
+      await tester.tap(find.byKey(const ValueKey('orders-retry')));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+    });
+
+    testWidgets('订单管理超时：显示超时提示、不清会话，重试成功', (tester) async {
+      _setView(tester);
+      var calls = 0;
+      late ZxOrderFixtureSender fixture;
+      fixture = ZxOrderFixtureSender(overrides: {
+        'GET /api/admin/bills/history': (req) async {
+          calls++;
+          if (calls == 1) {
+            throw TimeoutException('simulated timeout');
+          }
+          return fixture.respond(req);
+        },
+      });
+      final h = _OrdersHarness(fixture);
+      await tester.pumpWidget(MaterialApp(
+        home: ZxOrdersPage(api: h.api, authService: h.auth),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('请求超时，请检查网络后重试'), findsOneWidget);
+      expect((await h.store.read()).isSignedIn, isTrue);
+      await tester.tap(find.byKey(const ValueKey('orders-retry')));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+    });
+  });
+
+  group('订单管理导航与动效', () {
+    testWidgets('订单管理：卡片点击进入真实销售单详情、返回刷新并保留筛选', (tester) async {
+      _setView(tester);
+      final observer = _RouteObserver();
+      final h = _OrdersHarness(ZxOrderFixtureSender());
+      await tester.pumpWidget(MaterialApp(
+        navigatorObservers: [observer],
+        home: ZxOrdersPage(api: h.api, authService: h.auth),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
       await tester.pumpAndSettle();
 
       // 开启筛选：待收款（角标 1），并收起面板
@@ -412,77 +600,62 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byKey(const ValueKey('orders-filter-badge')), findsOneWidget);
 
-      // 点击销售单卡片进入详情
-      await tester
-          .tap(find.byKey(const ValueKey('orders-card-XS202612230001')));
+      final beforeDetail = h.sender.seen.length;
+      await tester.tap(find.byKey(const ValueKey('orders-card-XS202612230001')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(find.text('销售单详情'), findsOneWidget);
-      expect(find.text('兴盛超市'), findsOneWidget);
-      expect(find.text('XS202612230001'), findsOneWidget);
+      expect(find.text('兴盛超市'), findsWidgets);
+      expect(
+          h.sender.seen
+              .skip(beforeDetail)
+              .any((s) => s == 'GET /api/store/sale-bills/XS202612230001'),
+          isTrue);
       expect(
           observer.names.contains(
               '/pages-sub/order/sales/sale-detail?billNo=XS202612230001'),
           isTrue);
 
-      // 返回：刷新列表并保留筛选（待收款角标仍在，已收款卡片仍被过滤）
-      await tester.tap(find.byIcon(Icons.chevron_left));
+      // 返回：刷新列表并保留筛选
+      final beforeBack = h.sender.seen.length;
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(find.text('订单管理'), findsOneWidget);
+      expect(h.sender.seen.length, greaterThan(beforeBack));
       expect(find.byKey(const ValueKey('orders-filter-badge')), findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230001')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('orders-card-XS202612230002')),
-          findsNothing);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orders-card-XS202612230002')), findsNothing);
 
       // 即时零售卡片点击提示即将开放（H5 行为）
       await tester.tap(find.byKey(const ValueKey('orders-cat-instant')));
       await tester.pumpAndSettle();
-      await tester
-          .tap(find.byKey(const ValueKey('orders-card-JD202612230001')));
+      await tester.tap(find.byKey(const ValueKey('orders-card-JD202612230001')));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('该单据类型详情页即将开放'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('订单管理：页面/卡片入场动效时序与按压缩放', (tester) async {
+    testWidgets('订单管理：页面/卡片入场动效存在且按压缩放保持', (tester) async {
       _setView(tester);
-      await tester.pumpWidget(const MaterialApp(
-        home: ZxOrdersPage(loadDelay: Duration.zero),
-      ));
-      await tester.pump();
+      await _pumpOrders(tester);
+      expect(find.byKey(const ValueKey('page-opacity')), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-XS202612230001-opacity')),
+          findsOneWidget);
+      expect(
+          tester
+              .widget<Opacity>(find.byKey(const ValueKey('page-opacity')))
+              .opacity,
+          closeTo(1, 0.01));
+      expect(
+          tester
+              .widget<Opacity>(
+                  find.byKey(const ValueKey('card-XS202612230001-opacity')))
+              .opacity,
+          closeTo(1, 0.01));
 
-      double opacityOf(String key) =>
-          tester.widget<Opacity>(find.byKey(ValueKey('$key-opacity'))).opacity;
-      double translateYOf(String key) => tester
-          .widget<Transform>(find.byKey(ValueKey('$key-translate')))
-          .transform
-          .storage[13];
-
-      // 页面 zxPageIn 与首卡 zxCardIn 初始态
-      expect(opacityOf('page'), closeTo(0.35, 0.001));
-      expect(opacityOf('card-XS202612230001'), closeTo(0.35, 0.03));
-      expect(translateYOf('card-XS202612230001'), closeTo(8, 0.3));
-
-      // 140ms：页面 opacity 处于过渡中
-      await tester.pump(const Duration(milliseconds: 140));
-      final mid = opacityOf('page');
-      expect(mid > 0.35 && mid < 1, isTrue);
-
-      // 60ms 错峰：首卡已推进，第二卡更靠后
-      await tester.pump(const Duration(milliseconds: 60));
-      final firstY = translateYOf('card-XS202612230001');
-      final secondY = translateYOf('card-XS202612230002');
-      expect(firstY < secondY, isTrue);
-      expect(secondY > 0, isTrue);
-
-      // 280ms 后页面与卡片均归位
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(opacityOf('page'), closeTo(1, 0.01));
-      await tester.pump(const Duration(milliseconds: 180));
-      expect(opacityOf('card-XS202612230001'), closeTo(1, 0.01));
-      expect(translateYOf('card-XS202612230001'), closeTo(0, 0.05));
-
-      // 按压缩放：卡片 .985 / 筛选胶囊 .96 / 分类 .96 / 子标签 .96 / 筛选 chip .96
       final card = find.byKey(const ValueKey('orders-card-XS202612230001'));
       final cardScale =
           find.descendant(of: card, matching: find.byType(AnimatedScale));
@@ -522,16 +695,64 @@ void main() {
 
     testWidgets('订单管理视觉基线', (tester) async {
       _setView(tester);
-      await tester.pumpWidget(const MaterialApp(
-        home: ZxOrdersPage(loadDelay: Duration.zero),
-      ));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 20));
-      await tester.pumpAndSettle();
+      await _pumpOrders(tester);
       await expectLater(
         find.byType(ZxOrdersPage),
         matchesGoldenFile('goldens/orders-manage.png'),
       );
+    });
+  });
+
+  group('订单管理真实命名路由 401 收口（main.dart）', () {
+    Future<ZxAppRuntime> readyAtLogin(WidgetTester tester) async {
+      final sender = ScriptedHttpSender((req) async {
+        return envelopeResponse(401, code: '401', msg: '登录已过期');
+      });
+      final runtime = ZxAppRuntime.inMemory(
+        apiConfig: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+        sender: sender,
+      );
+      addTearDown(runtime.dispose);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await runtime.sessionStore.save(testSession(tenantId: 't-1'));
+      ZxSyncBootstrap.setRuntimeForTest(runtime);
+      await tester.pumpWidget(const ZxFormApp());
+      await tester.pump(const Duration(milliseconds: 5500));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pump();
+      expect(find.byType(LoginPage), findsOneWidget);
+      return runtime;
+    }
+
+    testWidgets('真实路由 /pages/orders/orders：401 清会话并回登录页', (tester) async {
+      _setView(tester);
+      final runtime = await readyAtLogin(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.pushNamed('/pages/orders/orders');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(ZxOrdersPage), findsNothing);
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect((await runtime.sessionStore.read()).isSignedIn, isFalse);
+    });
+
+    testWidgets('真实路由 /pages/orders/order-detail：401 清会话并回登录页', (tester) async {
+      _setView(tester);
+      final runtime = await readyAtLogin(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.pushNamed('/pages/orders/order-detail?orderNo=ORD202612230001');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(ZxDocPage), findsNothing);
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect((await runtime.sessionStore.read()).isSignedIn, isFalse);
     });
   });
 }

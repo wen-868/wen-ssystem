@@ -3,17 +3,22 @@
 /// 不是通用 ZXForm 的自动分区：本页按 docKey 条件渲染图标行、商品明细、
 /// 待核销、金额汇总、三按钮底栏；字段/文案/按钮/颜色/间距逐字对齐 H5。
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/zx_api_client.dart';
+import '../api/zx_auth_service.dart';
+import '../api/zx_order_api.dart';
 import '../form/doc_config.dart';
+import '../form/doc_flow_stage_store.dart';
 import '../form/form_controller.dart';
 import '../form/form_templates.dart';
-import '../form/order_detail_data.dart';
 import '../form/order_manage_data.dart';
 import '../pages/zx_main_shell.dart' show ZxProductsPage;
+import '../sync/sync_service.dart';
 import 'zx_form_field.dart';
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
@@ -25,6 +30,9 @@ class ZxDocPage extends StatefulWidget {
   final bool detailMode;
   final String? billNo;
   final String? sourceBill;
+  final ZxOrderApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
 
   const ZxDocPage({
     Key? key,
@@ -33,6 +41,9 @@ class ZxDocPage extends StatefulWidget {
     this.detailMode = false,
     this.billNo,
     this.sourceBill,
+    this.api,
+    this.authService,
+    this.onSessionExpired,
   }) : super(key: key);
 
   @override
@@ -72,8 +83,16 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   bool _submitting = false;
   int _saleStage = 0;
   int _purchaseStage = 0;
+  bool _detailLoading = false;
+  bool _detailNotFound = false;
+  String? _detailError;
+  int _detailSeq = 0;
+  bool _sessionHandling = false;
   String _flowBillNo = '';
   String _purchaseOrderNo = '';
+  late final ZxOrderApi _orderApi =
+      widget.api ?? ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
   bool get _isSaleFlow =>
       widget.docKey == 'sale_order' || widget.docKey == 'sale_ticket';
   bool get _isPurchaseFlow =>
@@ -87,6 +106,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   bool get _hasSourceFlow =>
       _isSettlementWidget && (widget.sourceBill ?? '').trim().isNotEmpty;
   String get _docKey {
+    if (widget.detailMode) return widget.docKey;
     if (_isSaleFlow) {
       if (_saleStage == 0) return 'sale_order';
       if (_saleStage == 1 || _saleStage == 2) return 'sale_ticket';
@@ -196,7 +216,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (_deliveryOverlay.isShowing) _deliveryOverlay.hide();
     if (_paymentOverlay.isShowing) _paymentOverlay.hide();
     _traceKeys.clear();
-    _cfg = resolveDocConfig(widget.detailMode ? 'sale_order' : widget.docKey);
+    _cfg = resolveDocConfig(widget.docKey);
     _saleStage = (!widget.detailMode && widget.docKey == 'sale_ticket') ? 1 : 0;
     _purchaseStage = widget.docKey == 'pur_inbound' ? 2 : 0;
     _settlementDoc = (!widget.detailMode &&
@@ -242,35 +262,140 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _invoiceStatus = 'pending';
     _prepayDeduct =
         _isSettlementWidget && widget.docKey == 'pur_payment' ? '0' : '';
+    _detailLoading = false;
+    _detailError = null;
+    _detailNotFound = false;
+    _sessionHandling = false;
     if (widget.detailMode) {
-      _applyDetailInit();
+      _detailLoading = true;
+      final seq = ++_detailSeq;
+      unawaited(_loadDetail(seq));
     } else if (_hasSourceFlow) {
       _hydrateSourceBill(widget.sourceBill!.trim(), notify: false);
     }
     _model.addListener(_onModelChanged);
   }
 
-  void _applyDetailInit() {
-    final detail = zxFindOrderDetail(widget.billNo ?? '');
-    if (detail == null) {
-      _saved = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _toast('订单不存在');
+  Future<void> _loadDetail(int seq) async {
+    final no = (widget.billNo ?? '').trim();
+    if (no.isEmpty) {
+      if (!mounted || seq != _detailSeq) return;
+      setState(() {
+        _detailLoading = false;
+        _detailNotFound = true;
       });
       return;
     }
+    try {
+      final detail = await _orderApi.fetchOrderDetail(widget.docKey, no);
+      if (!mounted || seq != _detailSeq) return;
+      _detailLoading = false;
+      _detailNotFound = false;
+      _detailError = null;
+      _applyDetailData(detail);
+      if (mounted) setState(() {});
+    } on ZxApiException catch (e) {
+      if (!mounted || seq != _detailSeq) return;
+      if (e.isUnauthorized) {
+        final expired = _sessionHandling;
+        if (!expired) {
+          _sessionHandling = true;
+          try {
+            await _auth.expireSession();
+          } catch (_) {
+            // 尽力清理会话，仍进入登录页收口。
+          }
+        }
+        if (!mounted) return;
+        setState(() {
+          _detailLoading = false;
+          _detailError = '登录已失效，请重新登录';
+        });
+        if (!expired) widget.onSessionExpired?.call();
+        return;
+      }
+      setState(() {
+        _detailLoading = false;
+        final notFound = e.httpStatus == 404 || e.code == '404';
+        _detailNotFound = notFound;
+        if (notFound) {
+          _detailError = null;
+        } else if (e.httpStatus == 403 || e.code == '403') {
+          _detailError = '无权限查看该单据';
+        } else {
+          _detailError =
+              e.userMessage.isNotEmpty ? e.userMessage : '加载失败，请稍后重试';
+        }
+      });
+    } catch (_) {
+      if (!mounted || seq != _detailSeq) return;
+      setState(() {
+        _detailLoading = false;
+        _detailNotFound = false;
+        _detailError = '加载失败，请稍后重试';
+      });
+    }
+  }
+
+  void _retryDetail() {
+    final seq = ++_detailSeq;
+    setState(() {
+      _detailLoading = true;
+      _detailError = null;
+      _detailNotFound = false;
+    });
+    unawaited(_loadDetail(seq));
+  }
+
+  void _applyDetailData(ZxOrderDocDetail detail) {
     _saved = true;
     _orderStatus = detail.confirmed ? 'confirmed' : 'pending';
-    _sourceBill = detail.orderNo;
-    _deliveryMethod = detail.deliveryMethod;
+    _sourceBill =
+        detail.sourceBillNo.isNotEmpty ? detail.sourceBillNo : detail.billNo;
+    _deliveryMethod =
+        detail.deliveryMethod.isNotEmpty ? detail.deliveryMethod : '送货上门';
     _orderDate = detail.orderDate.isNotEmpty ? detail.orderDate : _today();
     _deliveryDate = detail.deliveryDate;
     _remark = detail.remark;
     _taxIncluded = detail.taxIncluded;
     _taxRate = zxFormatEditable(detail.taxRate);
     _deposit = zxFormatEditable(detail.deposit);
+    _returnReason = detail.returnReason;
+    _paymentMethod =
+        detail.paymentMethod.isNotEmpty ? detail.paymentMethod : 'CASH';
+    _receiptAmount = detail.docKey == 'sale_receipt' ||
+            detail.docKey == 'pur_payment'
+        ? zxFormatEditable(detail.amount)
+        : '';
+    _shipping = '0';
+    _logisticsNo = '';
+    _batchNo = '';
+    _prepayDeduct = detail.docKey == 'pur_payment' ? '0' : '';
+    _verifiedDocs
+      ..clear()
+      ..addAll([
+        for (final w in detail.writeoffs)
+          _VerifiedDoc(
+            no: w.no,
+            amount: w.amount,
+            checked: true,
+            verifyAmount: w.amount,
+          ),
+      ]);
+    if (detail.docKey == 'sale_ticket') {
+      final local = zxDocFlowStages.get('sale', detail.billNo);
+      _saleStage = (local ?? detail.flowStage ?? 1).clamp(0, 4);
+    } else if (detail.docKey == 'pur_order') {
+      final local = zxDocFlowStages.get('purchase', detail.billNo);
+      _purchaseStage = (local ?? detail.flowStage ?? 0).clamp(0, 4);
+    }
+    _model.setRows('items', []);
     _model.setValue('customerName', detail.customerName);
-    _model.setValue('storeName', detail.storeName);
+    _model.setValue('supplierName', detail.supplierName);
+    _model.setValue(
+      'storeName',
+      detail.storeName.isNotEmpty ? detail.storeName : zxDefaultStoreName,
+    );
     for (final item in detail.items) {
       _model.addRow('items', item.copy());
     }
@@ -549,16 +674,6 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (_submitting) return;
     if (action.share || action.label == '分享') {
       _openShareSheet();
-      return;
-    }
-    if (widget.detailMode) {
-      if (action.label == '修改') {
-        _toast('该单据暂不支持修改');
-      } else if (action.label == '完成开单' ||
-          action.label == '完成验收' ||
-          action.label == '完成入库') {
-        _submitOrderDetail();
-      }
       return;
     }
     switch (_purchaseStage) {
@@ -877,6 +992,18 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.detailMode &&
+        (_detailLoading || _detailError != null || _detailNotFound)) {
+      return Scaffold(
+        backgroundColor: ZxColors.background,
+        body: Column(
+          children: [
+            _buildHeader(context),
+            Expanded(child: _buildDetailState()),
+          ],
+        ),
+      );
+    }
     final bottom = MediaQuery.of(context).padding.bottom;
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     return Scaffold(
@@ -1000,6 +1127,78 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
               child: _buildBottomBar(bottom),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDetailState() {
+    if (_detailLoading) {
+      return const Center(
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: ZxColors.primary,
+          ),
+        ),
+      );
+    }
+    final error = _detailError;
+    if (error != null && error.isNotEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20.8, vertical: 60),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 36, color: ZxColors.gray300),
+              const SizedBox(height: 10),
+              const Text(
+                '单据详情加载失败',
+                key: ValueKey('order-detail-error'),
+                style: TextStyle(fontSize: 15, color: ZxColors.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                error,
+                key: ValueKey('order-detail-error-message'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                key: const ValueKey('order-detail-retry'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _retryDetail,
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Text(
+                    '重试',
+                    style: TextStyle(fontSize: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final no = (widget.billNo ?? '').trim();
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20.8, vertical: 80),
+        child: Text(
+          no.isEmpty ? '缺少单据编号' : '单据不存在或已失效',
+          key: const ValueKey('order-detail-empty'),
+          style: const TextStyle(fontSize: 15, color: ZxColors.gray400),
+        ),
       ),
     );
   }
@@ -2967,36 +3166,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   bool get _isReturnDoc => _docKey == 'sale_return' || _docKey == 'pur_return';
 
-  void _submitOrderDetail() {
-    if (_model.rows('items').isEmpty) {
-      _flashInvalid('products');
-      return;
-    }
-    setState(() => _submitting = true);
-    Future<void>.delayed(const Duration(milliseconds: 240), () {
-      if (!mounted) return;
-      _saveDraft(status: 'synced');
-      setState(() => _submitting = false);
-      Future<void>.delayed(const Duration(milliseconds: 1500), () {
-        if (mounted && Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
-        }
-      });
-    });
-  }
-
   void _onSaleFlowAction(ZxDocAction action) {
     if (_submitting) return;
     if (action.share || action.label == '分享') {
       _openShareSheet();
-      return;
-    }
-    if (widget.detailMode) {
-      if (action.label == '修改') {
-        _toast('该单据暂不支持修改');
-      } else if (action.label == '完成开单') {
-        _submitOrderDetail();
-      }
       return;
     }
     switch (_saleStage) {
@@ -3025,6 +3198,15 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   void _onActionTap(ZxDocAction action) {
     if (_submitting) return;
+    if (widget.detailMode) {
+      // 只读详情：不写本地草稿、不调用任何写接口；仅保留分享。
+      if (action.share || action.label == '分享') {
+        _openShareSheet();
+      } else {
+        _toast('当前为只读详情，不支持修改');
+      }
+      return;
+    }
     if (_isSaleFlow) {
       _onSaleFlowAction(action);
       return;

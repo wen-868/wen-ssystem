@@ -24,6 +24,7 @@ import 'src/sync/sync_service.dart';
 import 'src/foundation/platform_ports.dart';
 import 'src/api/zx_auth_service.dart';
 import 'src/api/zx_master_api.dart';
+import 'src/api/zx_order_api.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -177,7 +178,12 @@ class ZxFormApp extends StatelessWidget {
         return MaterialPageRoute<void>(builder: (_) => const ZxMainShell());
       case '/pages/orders/orders':
         return MaterialPageRoute<void>(
-          builder: (_) => const ZxOrdersPage(),
+          settings: settings,
+          builder: (_) => ZxOrdersPage(
+            api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
         );
       case '/pages-sub/product/suppliers/detail':
         final query = uri?.queryParameters ?? const <String, String>{};
@@ -247,7 +253,13 @@ class ZxFormApp extends StatelessWidget {
           orderNo = (args['orderNo'] ?? args['billNo'] ?? '').toString();
         }
         return MaterialPageRoute<void>(
-          builder: (_) => ZxOrderDetailPage(orderNo: orderNo),
+          settings: settings,
+          builder: (_) => ZxOrderDetailPage(
+            orderNo: orderNo,
+            api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
         );
       default:
         return null;

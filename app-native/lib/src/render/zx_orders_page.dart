@@ -7,8 +7,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/zx_api_client.dart';
+import '../api/zx_auth_service.dart';
+import '../api/zx_order_api.dart';
+import '../form/doc_flow_stage_store.dart';
 import '../form/form_controller.dart';
 import '../form/order_manage_data.dart';
+import '../sync/sync_service.dart';
+import 'zx_doc_page.dart';
 import 'zx_form_primitives.dart';
 import 'zx_theme.dart';
 
@@ -24,15 +30,17 @@ class _OrderCatDef {
 class ZxOrdersPage extends StatefulWidget {
   final VoidCallback? onBack;
   final int pageSize;
-  final Duration loadDelay;
-  final List<ZxOrderManageItem>? items;
+  final ZxOrderApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
 
   const ZxOrdersPage({
     Key? key,
     this.onBack,
     this.pageSize = 20,
-    this.loadDelay = const Duration(milliseconds: 120),
-    this.items,
+    this.api,
+    this.authService,
+    this.onSessionExpired,
   }) : super(key: key);
 
   @override
@@ -96,6 +104,14 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     'purchase_payment': 'purchase_payment',
   };
 
+  static const Map<String, String> _docDetailKey = {
+    'sale_return': 'sale_return',
+    'sale_receipt': 'sale_receipt',
+    'purchase_order': 'pur_order',
+    'purchase_return': 'pur_return',
+    'purchase_payment': 'pur_payment',
+  };
+
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _filterContentKey = GlobalKey();
@@ -117,8 +133,13 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   bool _noMore = false;
   int _page = 1;
   int _requestSeq = 0;
+  String? _errorMessage;
+  bool _loadMoreFailed = false;
+  bool _sessionHandling = false;
 
-  List<ZxOrderManageItem> get _items => widget.items ?? zxDemoOrderManageItems;
+  late final ZxOrderApi _api =
+      widget.api ?? ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
 
   _OrderCatDef get _activeCatDef =>
       _cats.firstWhere((c) => c.key == _activeCat);
@@ -173,41 +194,58 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     }
   }
 
-  Future<List<ZxOrderManageItem>> _loadPageData(int pageNo) async {
-    if (widget.loadDelay > Duration.zero) {
-      await Future<void>.delayed(widget.loadDelay);
-    }
-    final keyword = _keyword.trim().toLowerCase();
-    final cat = _activeCatDef;
-    final catKeys = cat.options.map((e) => e.$1).toSet();
-    final rows = _items.where((item) {
-      if (cat.mode == 'channel') {
-        if (item.billType != 'instant') return false;
-        if (_activeChannel.isNotEmpty && item.platform != _activeChannel) {
-          return false;
-        }
-      } else {
-        if (_activeType.isNotEmpty) {
-          if (item.billType != _activeType) return false;
-        } else if (!catKeys.contains(item.billType)) {
-          return false;
-        }
+  String _errorText(ZxApiException e) {
+    if (e.httpStatus == 403 || e.code == '403') return '无权限查看订单';
+    final message = e.userMessage;
+    if (message.isNotEmpty) return message;
+    if (e.kind == ZxApiErrorKind.timeout) return '请求超时，请稍后重试';
+    return '加载失败，请稍后重试';
+  }
+
+  Future<void> _handleSessionExpired() async {
+    if (_sessionHandling) {
+      // 并发/重复 401 去重：已收口过会话失效，只把当前加载态落到错误展示，不再清会话或回调。
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+          _errorMessage = '登录已失效，请重新登录';
+        });
       }
-      if (keyword.isEmpty) return true;
-      return item.billNo.toLowerCase().contains(keyword) ||
-          item.partyName.toLowerCase().contains(keyword) ||
-          item.goodsName.toLowerCase().contains(keyword);
-    }).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    final start = (pageNo - 1) * widget.pageSize;
-    if (start >= rows.length) return [];
-    return rows.skip(start).take(widget.pageSize).toList();
+      return;
+    }
+    _sessionHandling = true;
+    try {
+      await _auth.expireSession();
+    } catch (_) {
+      // expireSession 自身容错；这里兜底保证仍进入登录页收口。
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _loadingMore = false;
+      _errorMessage = '登录已失效，请重新登录';
+    });
+    widget.onSessionExpired?.call();
+  }
+
+  Future<List<ZxOrderManageItem>> _loadPageData(int pageNo) {
+    return _api.fetchOrderList(
+      category: _activeCat,
+      billType: _activeType,
+      platform: _activeChannel,
+      keyword: _keyword.trim(),
+      page: pageNo,
+      pageSize: widget.pageSize,
+    );
   }
 
   Future<void> _loadOrders({required bool replace}) async {
     final seq = ++_requestSeq;
     setState(() {
       _loading = true;
+      _errorMessage = null;
+      _loadMoreFailed = false;
       if (replace) {
         _orderList = [];
         _page = 1;
@@ -225,11 +263,24 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
         }
         _noMore = rows.length < widget.pageSize;
         _loading = false;
+        _errorMessage = null;
+      });
+    } on ZxApiException catch (e) {
+      if (!mounted || seq != _requestSeq) return;
+      if (e.isUnauthorized) {
+        await _handleSessionExpired();
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _errorMessage = _errorText(e);
       });
     } catch (_) {
       if (!mounted || seq != _requestSeq) return;
-      setState(() => _loading = false);
-      showZxToast(context, '加载失败');
+      setState(() {
+        _loading = false;
+        _errorMessage = '加载失败，请稍后重试';
+      });
     }
   }
 
@@ -241,8 +292,11 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   }
 
   Future<void> _onLoadMore() async {
-    if (_loadingMore || _noMore || _loading) return;
-    setState(() => _loadingMore = true);
+    if (_loadingMore || _noMore || _loading || _loadMoreFailed) return;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreFailed = false;
+    });
     final nextPage = _page + 1;
     try {
       final rows = await _loadPageData(nextPage);
@@ -256,9 +310,24 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
         }
         _loadingMore = false;
       });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _handleSessionExpired();
+        return;
+      }
+      setState(() {
+        _loadingMore = false;
+        _loadMoreFailed = true;
+      });
+      showZxToast(context, _errorText(e));
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loadingMore = false);
+      setState(() {
+        _loadingMore = false;
+        _loadMoreFailed = true;
+      });
+      showZxToast(context, '加载失败，请稍后重试');
     }
   }
 
@@ -414,6 +483,18 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     return groups.entries.map((e) => (e.key, e.value)).toList();
   }
 
+  /// H5 `getDocFlowStage`：本机单据流转阶段（没有本地记录时返回 null）。
+  int? _localStageOf(ZxOrderManageItem item) {
+    if (item.billType == 'sale_bill') {
+      return zxDocFlowStages.get('sale', item.billNo);
+    }
+    if (item.billType == 'purchase_order' ||
+        item.billType == 'purchase_in_stock') {
+      return zxDocFlowStages.get('purchase', item.billNo);
+    }
+    return null;
+  }
+
   ZxOrderFlowInfo _flowInfo(ZxOrderManageItem item) {
     final s = item.status.toUpperCase();
     if (item.platform != null || item.billType == 'instant') {
@@ -444,7 +525,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
       if (s == 'VOIDED' || s == 'CANCELLED') {
         return const ZxOrderFlowInfo(steps, 0, '已作废');
       }
-      final local = item.localStage;
+      final local = _localStageOf(item);
       if (local != null && local < 4) {
         if (local == 0) return const ZxOrderFlowInfo(steps, 0, '待开单');
         if (local == 1) return const ZxOrderFlowInfo(steps, 1, '待拣货');
@@ -487,7 +568,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
       if (s == 'CANCELLED' || s == 'VOIDED') {
         return const ZxOrderFlowInfo(steps, 0, '已取消');
       }
-      final local = item.localStage;
+      final local = _localStageOf(item);
       if (local != null && local < 4) {
         if (local == 1) return const ZxOrderFlowInfo(steps, 1, '待验收');
         if (local == 2) return const ZxOrderFlowInfo(steps, 2, '待入库');
@@ -648,7 +729,8 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
       return;
     }
     final detailType = _docDetailType[item.billType];
-    if (item.billType != 'sale_bill' && detailType == null) {
+    final detailKey = _docDetailKey[item.billType];
+    if (item.billType != 'sale_bill' && (detailType == null || detailKey == null)) {
       showZxToast(context, '该单据类型详情页即将开放');
       return;
     }
@@ -658,7 +740,14 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: routeName),
-        builder: (_) => _ZxBillDetailPage(item: item),
+        builder: (_) => ZxDocPage(
+          docKey: item.billType == 'sale_bill' ? 'sale_ticket' : detailKey!,
+          detailMode: true,
+          billNo: item.billNo,
+          api: _api,
+          authService: _auth,
+          onSessionExpired: widget.onSessionExpired,
+        ),
       ),
     );
     if (!mounted) return;
@@ -707,7 +796,9 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
                     children: [
                       if (_loading && _orderList.isEmpty)
                         const SizedBox(height: 200)
-                      else if (displayed.isEmpty && !_loading)
+                      else if (_errorMessage != null && _orderList.isEmpty)
+                        _buildError(_errorMessage!)
+                      else if (displayed.isEmpty)
                         _OrdersEnter(
                           motionKey: 'empty',
                           duration: const Duration(milliseconds: 280),
@@ -748,7 +839,8 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
                             ),
                         ],
                       ],
-                      if (_orderList.isNotEmpty) _buildLoadMore(),
+                      if (_orderList.isNotEmpty && _errorMessage == null)
+                        _buildLoadMore(),
                     ],
                   ),
                 ),
@@ -1316,6 +1408,46 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     );
   }
 
+  Widget _buildError(String message) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20.8, vertical: 54),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.error_outline,
+            size: 46,
+            color: ZxColors.gray300,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15, color: ZxColors.gray500),
+          ),
+          const SizedBox(height: 14),
+          GestureDetector(
+            key: const ValueKey('orders-retry'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _reload,
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ZxColors.primary,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Text(
+                '重试',
+                style: TextStyle(fontSize: 14, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCard(ZxOrderManageItem item) {
     final flow = _flowInfo(item);
     final badgeClass = _displayStatusClass(item);
@@ -1550,6 +1682,25 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
         ),
       );
     }
+    if (_loadMoreFailed) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12.48),
+        child: Center(
+          child: GestureDetector(
+            key: const ValueKey('orders-load-more-retry'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              setState(() => _loadMoreFailed = false);
+              _onLoadMore();
+            },
+            child: const Text(
+              '加载失败，点击重试',
+              style: TextStyle(fontSize: 13, color: ZxColors.primary),
+            ),
+          ),
+        ),
+      );
+    }
     return const SizedBox(height: 24.96);
   }
 }
@@ -1742,176 +1893,5 @@ class _OrdersEnterState extends State<_OrdersEnter>
       },
       child: widget.child,
     );
-  }
-}
-
-class _ZxBillDetailPage extends StatelessWidget {
-  final ZxOrderManageItem item;
-
-  const _ZxBillDetailPage({required this.item});
-
-  String get _title {
-    switch (item.billType) {
-      case 'sale_bill':
-        return '销售单详情';
-      case 'sale_return':
-        return '销售退货详情';
-      case 'sale_receipt':
-        return '收款单详情';
-      case 'purchase_order':
-        return '采购单详情';
-      case 'purchase_return':
-        return '采购退货详情';
-      case 'purchase_payment':
-        return '付款单详情';
-      case 'instant':
-        return '即时零售详情';
-      default:
-        return '单据详情';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: ZxColors.surface,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Container(
-              height: 46,
-              padding: const EdgeInsets.only(right: 16.64),
-              decoration: const BoxDecoration(
-                color: ZxColors.surface,
-                boxShadow: [
-                  BoxShadow(
-                      color: ZxColors.black04,
-                      blurRadius: 4,
-                      offset: Offset(0, 1)),
-                ],
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(width: 2.08),
-                  ZxPressable(
-                    pressedScale: 0.88,
-                    onTap: () => Navigator.of(context).pop(),
-                    child: const SizedBox(
-                      width: 45.76,
-                      height: 45.76,
-                      child: Center(
-                        child: Icon(Icons.chevron_left,
-                            size: 22, color: ZxColors.gray700),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12.48),
-                  Expanded(
-                    child: Text(
-                      _title,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        color: ZxColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16.64),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12.48),
-                    decoration: BoxDecoration(
-                      color: ZxColors.surface,
-                      borderRadius: BorderRadius.circular(12.48),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x0D000000),
-                          blurRadius: 5,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        _detailRow('客户',
-                            item.partyName.isEmpty ? '—' : item.partyName),
-                        _detailRow('单号', item.billNo),
-                        _detailRow(
-                            '状态', _OrdersDetailTexts.status(item.status)),
-                        _detailRow('金额', '¥${zxFormatMoney(item.amount)}'),
-                        _detailRow('下单时间', item.createdAt),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          Text(label,
-              style: const TextStyle(fontSize: 13, color: ZxColors.gray400)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 15, color: ZxColors.gray700),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _OrdersDetailTexts {
-  static String status(String status) {
-    switch (status.toUpperCase()) {
-      case 'UNPAID':
-      case 'PENDING_PAYMENT':
-        return '待收款';
-      case 'PAID':
-        return '已收款';
-      case 'PARTIAL':
-        return '部分收款';
-      case 'PENDING':
-        return '待确认';
-      case 'CONFIRMED':
-      case 'APPROVED':
-        return '已确认';
-      case 'COMPLETED':
-        return '已完成';
-      case 'REJECTED':
-        return '已驳回';
-      case 'DELIVERY_FAILED':
-        return '配送失败';
-      case 'VOIDED':
-        return '已作废';
-      case 'ACCEPTED':
-        return '待配送';
-      case 'DELIVERING':
-        return '配送中';
-      case 'CANCELLED':
-        return '已取消';
-      case 'REFUNDING':
-        return '退款中';
-      default:
-        return status;
-    }
   }
 }

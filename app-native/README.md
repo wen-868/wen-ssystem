@@ -95,6 +95,17 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 - 测试：`test/zx_master_api_test.dart`（17：三页真实请求与映射、新增/更新/充值/积分/单位链增改删/条码，另加商品保存契约/zod strip/标签独立端点/SKU 最小提交、真实会员等级配置、供应商 purchase-orders/stats）、`test/master_data_wiring_test.dart`（12：三页 401/403/5xx/超时/404 空态/重试/保存失败保留草稿、13 个 golden 字节哈希零变更，另加真实入口 401→登录页（主壳商品入口、主壳功能页商品入口）、商品保存 H5 契约页级断言与标签 dirty 独立端点/箱规格保留、供应商历史单据/应付、会员真实等级配置）；既有会员/供应商/商品详情页面级测试经脚本化 HTTP 边界（`test/support/zx_master_fixture.dart`）运行（fixture 按后端 zod strip、updateSku 覆盖语义、purchase-orders/stats、levels/config 真实契约模拟），13 个既有 golden 零变更。
 - `zx_main_shell.dart` 本卡仅注入详情页 `api/authService`/401 收口回调并移除示例 `20001` 回退（无视觉/布局改动），当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`；`auth_service_test.dart` 的哈希断言随之更新。
 
+### 订单管理 / 订单详情真实接线（MS-MOB-NATIVE-ORDER-WIRING-01）
+
+- 新增 `lib/src/api/zx_order_api.dart`：
+  - 订单管理列表按 H5 `orders.vue` 同源来源读取：`GET /api/admin/bills/history`（主单据聚合）、`GET /api/store/sale-bills`（销售单含 `customerType`/`businessStatus`/`collectionStatus`）、`GET /api/store/sale-returns`、`GET /api/admin/receipts`、`GET /api/admin/purchase-returns`（裸数组）、`GET /api/admin/payments-new`、`GET /api/admin/instant-retail/orders`；排序/分页/分类与子标签/平台筛选/状态属性筛选/日期分节与分节计数全部来自真实响应，不再以 `zxDemoOrderManageItems` 作为业务数据源；
+  - 只读单据详情与 H5 `loadDocumentDetail` 同源：销售单 `/api/store/sale-bills/:billNo`、销售订单 `/api/admin/orders/:orderNo`、销售退货 `/api/store/sale-returns/:returnNo`、收款单 `/api/admin/receipts/:receiptNo`、采购单 `/api/admin/purchase-orders/:orderNo`、采购退货 `/api/admin/purchase-returns/:returnNo`、付款单 `/api/admin/payments-new/:paymentNo`（另兼容采购入库详情）；主表字段/单位链快照明细/金额/状态/往来单位/关联源单（`writeoffs`、`sourceBillNo`）按真实返回映射；
+- `ZxOrdersPage`：`api`/`authService`/`onSessionExpired` 接入；首载、空态、错误（403 无权限/5xx/超时）、重试、加载更多失败重试、401 清会话回登录页；点击卡片进入真实单据详情（销售单 → `sale_ticket` 只读详情，其余 → 对应单据类型只读详情；即时零售仍按 H5 提示即将开放），返回后保留筛选并刷新；
+- `ZxDocPage(detailMode)`：真实详情加载/错误/404/空单号状态与重试，401 统一 `expireSession()` 并回调一次；详情只读（不显示添加商品/扫码，底部「修改/完成开单」仅提示「当前为只读详情，不支持修改」，不写本地草稿、不调用任何写接口）；`ZxOrderDetailPage` 改为真实 `sale_order` 详情；`main.dart` 的 `/pages/orders/orders` 与 `/pages/orders/order-detail` 路由注入 `api`/`authService`/`onSessionExpired`；
+- 本机单据阶段：新增 `lib/src/form/doc_flow_stage_store.dart`（对齐 H5 `getDocFlowStage`，只读）；订单管理与详情读取本机阶段，无本机记录时按服务端真实状态推导；本卡不接开单页写入，阶段写入随交易接线卡补齐；
+- 删除 `lib/src/form/order_detail_data.dart`（旧示例订单详情）；`order_manage_data.dart` 的 `zxDemoOrderManageItems` 仅保留给四大开单页既有已验收样本数据（不在本卡范围）；
+- 既有 13 个 golden 零变更：`test/form_golden_test.dart` 的订单详情视觉基线注入固定数据仅验证版式；订单管理视觉基线经真实契约 fixture + 本机阶段种子渲染；其余来源/状态/401 行为全部由 `test/orders_manage_test.dart`、`test/order_wiring_api_test.dart`、`test/order_detail_wiring_test.dart` 经 `ZxApiClient → ZxOrderApi → HTTP` 覆盖（`test/support/zx_order_fixture.dart` 按后端契约返回 JSON）。
+
 ## 三、目录结构
 
 ```
@@ -138,7 +149,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（220 个测试）
+flutter test             # All tests passed（262 个测试）
 flutter build apk --release
 ```
 
@@ -151,7 +162,9 @@ flutter build apk --release
 - `test/member_detail_test.dart` + `goldens/member-detail-view.png` / `member-detail-new.png`：会员表单查看/编辑/new=1 新增、概览/基本信息/会员等级/标签备注/状态/历史单据、系统拨号、充值/调整积分弹窗与单据明细浮层。
 - `test/supplier_detail_test.dart` + `goldens/supplier-detail-view.png` / `supplier-detail-new.png`：供应商表单查看/编辑/id=new 新增、概览/基本信息/结算信息与银行卡/备注/状态/历史单据、系统拨号、单据明细浮层。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
-- `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放。
+- `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理真实读取（页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放/403/5xx/超时/401/真实命名路由 401 回登录页）。
+- `test/order_wiring_api_test.dart`：订单列表多来源端点/映射契约与 7 类单据只读详情真实读取、404/空单号/未知类型。
+- `test/order_detail_wiring_test.dart`：只读详情真实字段/商品行/单位链/只读动作不发写请求、404/空单号/401/403/5xx/超时重试。
 
 ## 六、边界（诚实标注）
 
