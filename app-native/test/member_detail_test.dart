@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/render/zx_member_detail_page.dart';
 
+import 'support/zx_master_fixture.dart';
+
 void _setView(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -32,9 +34,11 @@ Future<void> _pumpMember(
       memberId: memberId,
       isNew: isNew,
       onBack: onBack,
+      api: fixtureMasterApi(),
     ),
   ));
   await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump();
 }
 
 Finder _editableOf(Key key) =>
@@ -406,7 +410,10 @@ void main() {
               child: TextButton(
                 onPressed: () => Navigator.of(ctx).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const ZxMemberDetailPage(isNew: true),
+                    builder: (_) => ZxMemberDetailPage(
+                      isNew: true,
+                      api: fixtureMasterApi(),
+                    ),
                   ),
                 ),
                 child: const Text('打开新增会员'),

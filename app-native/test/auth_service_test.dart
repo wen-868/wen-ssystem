@@ -776,10 +776,10 @@ void main() {
   });
 
   group('冻结与边界', () {
-    test('主壳接线后 zx_main_shell.dart 哈希为本卡基线（变更经卡面允许）', () async {
+    test('商品详情接线后 zx_main_shell.dart 哈希固定（仅注入真实 api/authService，无视觉改动）', () async {
       final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
       final digest = sha256.convert(bytes).toString().toUpperCase();
-      expect(digest, 'D5260E6152E3F33EDCE4559DEF028C730FEAB94FC6B7EA4C77046D89E30CE8F6');
+      expect(digest, '4A2306CCDB6800C4390B08A757516960DB0D3231FD9A9ECE21152EFC15C50411');
     });
   });
 }

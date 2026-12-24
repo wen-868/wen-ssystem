@@ -17,6 +17,7 @@ import 'package:zxform_engine/src/render/zx_order_detail_page.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
 
 import 'support/zx_test_support.dart';
+import 'support/zx_master_fixture.dart';
 
 /// 主壳商品页已改接真实接口：为沿用既有视觉结构断言，注入脚本化 HTTP 边界响应
 ///（展示真实数据路径；选择模式仍走既有开单页样本数据）。
@@ -266,7 +267,7 @@ void main() {
     testWidgets('商品详情：页头/状态/七张卡片/悬浮底栏', (tester) async {
       _setView(tester);
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
       expect(find.text('商品信息'), findsOneWidget);
       expect(find.text('已保存'), findsOneWidget);
@@ -289,7 +290,7 @@ void main() {
     testWidgets('商品详情：单位信息 / 五档价格 / 派生值', (tester) async {
       _setView(tester);
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
 
       // 单位信息：辅单位换算标题 + 6 瓶 = 1 箱 + 已保存态隐藏操作按钮
@@ -317,7 +318,7 @@ void main() {
     testWidgets('商品详情：修改后真实改动计数 + 取消还原', (tester) async {
       _setView(tester);
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
       expect(find.text('已保存'), findsOneWidget);
       await tester.tap(find.text('修改'));
@@ -349,7 +350,7 @@ void main() {
       });
       _setView(tester);
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
       // 已保存态点击字段 → 底栏「修改」按钮红色闪框引导，不再弹黑色提示
       await tester.tap(find.text('商品品牌'));
@@ -420,7 +421,7 @@ void main() {
       });
       _setView(tester);
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
       await tester.tap(find.text('修改'));
       await tester.pump(const Duration(milliseconds: 300));
@@ -489,7 +490,7 @@ void main() {
     testWidgets('商品详情：点空白关闭下拉 + 添加辅单位无弹窗', (tester) async {
       _setView(tester);
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
       await tester.tap(find.text('修改'));
       await tester.pump(const Duration(milliseconds: 300));
@@ -1077,7 +1078,7 @@ void main() {
       expect(find.textContaining('演示'), findsNothing);
 
       await tester.pumpWidget(
-          const MaterialApp(home: ZxProductDetailPage(productId: '20001')));
+          MaterialApp(home: ZxProductDetailPage(productId: '20001', api: fixtureMasterApi())));
       await tester.pump(const Duration(milliseconds: 1200));
       expect(find.textContaining('本地'), findsNothing);
       expect(find.textContaining('演示'), findsNothing);

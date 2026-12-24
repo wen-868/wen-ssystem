@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_auth_service.dart';
 import '../api/zx_api_client.dart';
+import '../api/zx_master_api.dart';
 import '../api/zx_shell_api.dart';
 import '../foundation/platform_ports.dart';
 import '../form/form_controller.dart';
@@ -178,8 +179,11 @@ class _ZxMainShellState extends State<ZxMainShell> {
       final id = uri?.queryParameters['id'] ?? '';
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              ZxProductDetailPage(productId: id.isEmpty ? '20001' : id),
+          builder: (_) => ZxProductDetailPage(
+            productId: id,
+            api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+          ),
         ),
       );
       return;

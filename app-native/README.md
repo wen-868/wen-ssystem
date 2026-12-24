@@ -32,7 +32,7 @@ flutter build apk --release
 - 环境：Flutter 3.50.3 / Dart 3.14.3（本机 Android SDK 36/37）
 - 测试覆盖：表单模板字段/分区顺序、规则表达式、单位换算、0 元赠送、客户重定价、
   显隐切换、校验、页面渲染结构、启动/登录页、转场 morph-flight 时序。
-- 当前为纯原生 Flutter：不再混用 H5 页面；登录/注册/MFA/会话恢复已接真实后端接口（见二·补二），业务页面主数据仍为内置示例，不伪造服务端写入。
+- 当前为纯原生 Flutter：不再混用 H5 页面；登录/注册/MFA/会话恢复、五主页面数据与商品/会员/供应商详情已接真实后端接口（见二·补二~四）；开单与选择商品等业务表单仍用样本数据，不伪造服务端写入。
 
 ## 二·补、启动页与登录页（原生）
 
@@ -80,6 +80,18 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 - 修复既有 `Expanded` 嵌套断言：`ZxHomePage._smallMetric` 不再自行包 `Expanded`（由调用方包裹），390×844 完整 `ZxMainShell` 可渲染。
 - 测试新增 `test/zx_shell_api_test.dart`（13）与 `test/shell_data_wiring_test.dart`（20）；`page_level_test.dart` 常规商品页结构断言改用注入的脚本化 HTTP 数据；主壳哈希断言随卡面允许的变更更新为 `D5260E61…E8F6`。
 
+## 二·补四、主数据详情真实接线（商品 / 会员 / 供应商）
+
+- 新增 `lib/src/api/zx_master_api.dart`（DTO/响应映射 + 真实请求，全部经 `ZxApiClient`/当前会话）：
+  - 商品：`GET /api/admin/products/:spuId`，`PUT /api/admin/products/:spuId`、`PUT /api/admin/products/:skuId/price`、`PUT /api/admin/products/skus/:skuId`、`PUT .../skus/:skuId/barcode`、`POST .../skus/:skuId/units`、`PUT .../units/:unitId`、`DELETE .../units/:unitId`；
+  - 会员：`GET /api/store/members/:id` + `GET /api/store/members/:id/orders`、`POST /api/store/members/manage`、`PUT /api/store/members/:id`、`POST /api/admin/members/:id/points/adjust`、储值卡 `GET /api/admin/store-value-cards?customerId=`、`POST /api/admin/store-value-cards`、`POST /api/admin/store-value-cards/:cardNo/recharge`；
+  - 供应商：`GET/PUT /api/admin/suppliers/:id`、`POST /api/admin/suppliers`。
+- 三张详情页（`render/zx_product_detail_page.dart`、`zx_member_detail_page.dart`、`zx_supplier_detail_page.dart`）不再以内置示例数据作为业务数据源：按真实 ID 读取；读取 403/5xx/超时展示真实错误态 + 重试且不清会话，404 展示不存在空态，401 统一 `ZxAuthService.expireSession()` 清会话并回调登录页收口；写入（保存/新增/充值/积分调整/状态）以服务端响应为准，失败保留草稿并提示真实错误，成功后再按服务端回报刷新。
+- 商品保存按后端接口分别提交：商品主档、SKU 单价、SKU 基础信息、单位链增/改/删、SKU 条码；单位链映射以商品 `unit` 为主单位，不把主单位误标为基础单位；主单位/换算因子修改后开单结算读取新的主单位价格。
+- 主壳商品入口不再回退 `20001` 示例 ID：缺 ID 时展示“商品不存在或已失效”；选择商品/开单页样本数据保持既有已验收行为，不在本卡范围。
+- 测试：`test/zx_master_api_test.dart`（13：三页真实请求与映射、新增/更新/充值/积分/单位链增改删/条码）、`test/master_data_wiring_test.dart`（7：三页 401/403/5xx/超时/404 空态/重试/保存失败保留草稿、13 个 golden 字节哈希零变更）；既有会员/供应商/商品详情页面级测试经脚本化 HTTP 边界（`test/support/zx_master_fixture.dart`）运行，13 个既有 golden 零变更。
+- `zx_main_shell.dart` 本卡仅注入详情页 `api/authService` 并移除示例 `20001` 回退（无视觉/布局改动），当前哈希 `4A2306CCDB6800C4390B08A757516960DB0D3231FD9A9ECE21152EFC15C50411`；`auth_service_test.dart` 的哈希断言随之更新。
+
 ## 三、目录结构
 
 ```
@@ -123,7 +135,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（190 个测试）
+flutter test             # All tests passed（210 个测试）
 flutter build apk --release
 ```
 
@@ -140,10 +152,10 @@ flutter build apk --release
 
 ## 六、边界（诚实标注）
 
-- 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复与经营/商品/我的三页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
+- 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复、经营/商品/我的三页与商品/会员/供应商三张详情页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
 - 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
 - 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
-- 本卡允许最小修改 `zx_main_shell.dart`（数据源/回调/退出点击与既有 `Expanded` 断言修复），只做数据绑定与状态占位，未重做布局/视觉；当前哈希 `D5260E6152E3F33EDCE4559DEF028C730FEAB94FC6B7EA4C77046D89E30CE8F6`。
+- `zx_main_shell.dart` 在本卡仅做详情页 `api/authService` 注入与移除示例 `20001` 回退，无视觉/布局改动；当前哈希 `4A2306CCDB6800C4390B08A757516960DB0D3231FD9A9ECE21152EFC15C50411`。
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。

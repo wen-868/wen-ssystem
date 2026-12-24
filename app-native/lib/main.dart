@@ -23,6 +23,7 @@ import 'src/render/zx_orders_page.dart';
 import 'src/sync/sync_service.dart';
 import 'src/foundation/platform_ports.dart';
 import 'src/api/zx_auth_service.dart';
+import 'src/api/zx_master_api.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -172,6 +173,8 @@ class ZxFormApp extends StatelessWidget {
           builder: (_) => ZxSupplierDetailPage(
             supplierId: id,
             isNew: isNew,
+            api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
           ),
         );
       case '/pages-sub/marketing/member/member-detail':
@@ -180,7 +183,12 @@ class ZxFormApp extends StatelessWidget {
         final isNew = query['new'] == '1';
         return MaterialPageRoute<void>(
           settings: settings,
-          builder: (_) => ZxMemberDetailPage(memberId: id, isNew: isNew),
+          builder: (_) => ZxMemberDetailPage(
+            memberId: id,
+            isNew: isNew,
+            api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+          ),
         );
       case '/pages/sales/returns':
         final query = uri?.queryParameters ?? const <String, String>{};

@@ -5,9 +5,15 @@
 /// 查看态底部「充值 / 调整积分 / 修改」，编辑态「取消 / 保存」，
 /// 充值 / 调整积分弹窗与历史单据底部详情浮层。
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/zx_api_client.dart';
+import '../api/zx_auth_service.dart';
+import '../api/zx_master_api.dart';
+import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField;
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
@@ -215,32 +221,22 @@ void zxResetMemberDemoData() {
     ..addAll(_zxInitialMembers());
 }
 
-ZxMember? _findMember(int id) {
-  for (final m in zxMemberStore) {
-    if (m.id == id) return m.copy();
-  }
-  return null;
-}
-
-void _saveMemberToStore(ZxMember m) {
-  final idx = zxMemberStore.indexWhere((e) => e.id == m.id);
-  if (idx >= 0) {
-    zxMemberStore[idx] = m.copy();
-  } else {
-    zxMemberStore.add(m.copy());
-  }
-}
-
 class ZxMemberDetailPage extends StatefulWidget {
   final int memberId;
   final bool isNew;
   final VoidCallback? onBack;
+  final ZxMasterApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
 
   const ZxMemberDetailPage({
     Key? key,
     this.memberId = 0,
     this.isNew = false,
     this.onBack,
+    this.api,
+    this.authService,
+    this.onSessionExpired,
   }) : super(key: key);
 
   @override
@@ -285,6 +281,11 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   String _dialogType = ''; // recharge | points
   String _dlgInput = '';
   bool _docSheetVisible = false;
+  String? _error;
+
+  late final ZxMasterApi _api =
+      widget.api ?? ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
 
   @override
   void initState() {
@@ -317,6 +318,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
     _dialogType = '';
     _dlgInput = '';
     _docSheetVisible = false;
+    _error = null;
     _tagCtrl.clear();
     if (_isNew) {
       final blank = ZxMember(
@@ -332,10 +334,78 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       _editMode = true;
       _fillEditForm(blank);
     } else {
-      _member = _findMember(widget.memberId);
+      _member = null;
       _editMode = false;
-      if (_member != null) _fillEditForm(_member!);
+      unawaited(_fetchMember());
     }
+  }
+
+  Future<void> _fetchMember() async {
+    try {
+      final data = await _api.fetchMember(widget.memberId);
+      if (!mounted) return;
+      setState(() {
+        _member = _mapMember(data);
+        _fillEditForm(_member!);
+        _error = null;
+      });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      setState(() {
+        _member = null;
+        // 404 为「会员不存在」空态，不属于加载失败错误态
+        _error = (e.httpStatus == 404 || e.code == '404') ? null : e.userMessage;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _member = null;
+        _error = '加载失败，请稍后重试';
+      });
+    }
+  }
+
+  ZxMember _mapMember(ZxMasterMemberData d) {
+    return ZxMember(
+      id: d.id,
+      name: d.name,
+      mobile: d.mobile,
+      customerType: d.customerType,
+      levelName: d.levelName,
+      status: d.status,
+      availablePoints: d.availablePoints,
+      totalPoints: d.totalPoints,
+      balance: d.balance,
+      totalSpent: d.totalSpent,
+      lastConsumeAt: d.lastConsumeAt,
+      createdAt: d.createdAt,
+      cardNo: d.cardNo,
+      contact: d.contact,
+      gender: d.gender,
+      birthday: d.birthday,
+      province: d.province,
+      city: d.city,
+      district: d.district,
+      address: d.address,
+      tags: d.tags,
+      remark: d.remark,
+      orders: d.orders
+          .map((o) => ZxMemberOrder(
+                billNo: o.billNo,
+                receivableAmount: o.receivableAmount,
+                receivedAmount: o.receivedAmount,
+                collectionStatus: o.collectionStatus,
+                businessStatus: o.businessStatus,
+                createdAt: o.createdAt,
+              ))
+          .toList(),
+    );
   }
 
   @override
@@ -578,7 +648,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
     });
   }
 
-  void _saveEdit() {
+  Future<void> _saveEdit() async {
     final m = _member;
     if (m == null) return;
     if (_efName.trim().isEmpty) {
@@ -590,87 +660,94 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       return;
     }
     final tags = _splitTags(_efTags).join(',');
-    final levelName = _isWholesale
-        ? '批发客户'
-        : (() {
-            final updated = m.copy()
-              ..customerType = _efCustomerType
-              ..totalPoints = m.totalPoints
-              ..availablePoints = m.availablePoints;
-            final pts = updated.totalPoints;
-            ZxMemberLevel? cur;
-            for (final l in _sortedLevels) {
-              if (pts >= l.minPoints) {
-                cur = l;
-              } else {
-                break;
-              }
-            }
-            return cur?.name ?? '普通会员';
-          })();
-    if (_isNew) {
-      final nextId =
-          zxMemberStore.fold<int>(0, (mx, e) => e.id > mx ? e.id : mx) + 1;
-      final created = ZxMember(
-        id: nextId,
-        name: _efName.trim(),
-        mobile: _efMobile.trim(),
-        customerType: _efCustomerType,
-        levelName: levelName,
-        status: m.status,
-        availablePoints: 0,
-        totalPoints: 0,
-        balance: 0,
-        totalSpent: 0,
-        createdAt: _formatDate(DateTime.now().toString()),
-        cardNo: _efCardNo.trim(),
-        contact: _efContact.trim(),
-        gender: _efGender,
-        birthday: _efBirthday.trim(),
-        province: _efProvince.trim(),
-        city: _efCity.trim(),
-        district: _efDistrict.trim(),
-        address: _efAddress.trim(),
-        tags: tags,
-        remark: _efRemark.trim(),
-      );
-      _saveMemberToStore(created);
-      // 对齐 H5 saveEdit(new)：成功后面板仍保持新增编辑态，600ms 后返回；
-      // 无上一页（无可返回路由）时保持新增编辑态不回退为详情。
-      Future<void>.delayed(const Duration(milliseconds: 600), () {
-        if (!mounted) return;
-        _goBack();
+    final body = <String, dynamic>{
+      'name': _efName.trim(),
+      'mobile': _efMobile.trim(),
+      'customerType': _efCustomerType,
+      'cardNo': _efCardNo.trim(),
+      'contact': _efContact.trim(),
+      'gender': _efGender,
+      'birthday': _efBirthday.trim(),
+      'province': _efProvince.trim(),
+      'city': _efCity.trim(),
+      'district': _efDistrict.trim(),
+      'address': _efAddress.trim(),
+      'tags': tags,
+      'remark': _efRemark.trim(),
+    };
+    try {
+      final ZxMasterMemberData saved;
+      if (_isNew) {
+        final res = await _api.createMember(body);
+        saved = res;
+      } else {
+        saved = await _api.updateMember(widget.memberId, body);
+      }
+      if (!mounted) return;
+      setState(() {
+        _member = _mapMember(saved);
+        if (!_isNew) _fillEditForm(_member!);
+        _editMode = _isNew ? true : false;
+        _editDirty = false;
+        _invalidField = null;
+        _error = null;
       });
-      return;
+      if (_isNew) {
+        // 对齐 H5 saveEdit(new)：成功后面板仍保持新增编辑态，600ms 后返回；
+        // 无上一页（无可返回路由）时保持新增编辑态不回退为详情。
+        Future<void>.delayed(const Duration(milliseconds: 600), () {
+          if (!mounted) return;
+          _goBack();
+        });
+      }
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      _toast(e.userMessage);
+    } catch (_) {
+      if (!mounted) return;
+      _toast('保存失败，请稍后重试');
     }
-    m.name = _efName.trim();
-    m.mobile = _efMobile.trim();
-    m.customerType = _efCustomerType;
-    m.levelName = levelName;
-    m.cardNo = _efCardNo.trim();
-    m.contact = _efContact.trim();
-    m.gender = _efGender;
-    m.birthday = _efBirthday.trim();
-    m.province = _efProvince.trim();
-    m.city = _efCity.trim();
-    m.district = _efDistrict.trim();
-    m.address = _efAddress.trim();
-    m.tags = tags;
-    m.remark = _efRemark.trim();
-    _saveMemberToStore(m);
-    setState(() {
-      _editMode = false;
-      _editDirty = false;
-      _invalidField = null;
-    });
   }
 
-  void _toggleStatus() {
+  Future<void> _toggleStatus() async {
     final m = _member;
     if (m == null || !_editMode) return;
     final next = m.status == 1 ? 0 : 1;
-    setState(() => m.status = next);
-    _saveMemberToStore(m);
+    if (!_isNew) {
+      try {
+        final saved = await _api.updateMember(
+          widget.memberId,
+          <String, dynamic>{'status': next},
+        );
+        if (!mounted) return;
+        setState(() {
+          _member = _mapMember(saved);
+          _editDirty = false;
+        });
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        if (e.isUnauthorized) {
+          await _auth.expireSession();
+          if (!mounted) return;
+          widget.onSessionExpired?.call();
+          return;
+        }
+        _toast(e.userMessage);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        _toast('状态更新失败，请稍后重试');
+        return;
+      }
+    } else {
+      setState(() => m.status = next);
+    }
     _toast(next == 1 ? '账户已恢复正常' : '账户已冻结');
   }
 
@@ -741,7 +818,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
     });
   }
 
-  void _confirmDialog() {
+  Future<void> _confirmDialog() async {
     final m = _member;
     if (m == null) return;
     final raw = _dlgInput.trim();
@@ -755,12 +832,32 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
         _toast('充值金额需大于 0');
         return;
       }
-      setState(() {
-        m.balance += v;
-        _dialogType = '';
-        _dlgInput = '';
-      });
-      _saveMemberToStore(m);
+      try {
+        final saved = await _api.rechargeMember(
+          customerId: m.id,
+          customerName: m.name,
+          amount: v,
+        );
+        if (!mounted) return;
+        setState(() {
+          _member = _mapMember(saved);
+          _fillEditForm(_member!);
+          _dialogType = '';
+          _dlgInput = '';
+        });
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        if (e.isUnauthorized) {
+          await _auth.expireSession();
+          if (!mounted) return;
+          widget.onSessionExpired?.call();
+          return;
+        }
+        _toast(e.userMessage);
+      } catch (_) {
+        if (!mounted) return;
+        _toast('充值失败，请稍后重试');
+      }
       return;
     }
     final delta = v.round();
@@ -768,13 +865,34 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       _toast('积分不能为负数');
       return;
     }
-    setState(() {
-      m.availablePoints += delta;
-      m.totalPoints = (m.totalPoints + delta).clamp(0, 999999999);
-      _dialogType = '';
-      _dlgInput = '';
-    });
-    _saveMemberToStore(m);
+    try {
+      await _api.adjustMemberPoints(
+        m.id,
+        points: delta,
+        type: 'ADJUST',
+        remark: '会员管理手工调整',
+      );
+      final saved = await _api.fetchMember(m.id);
+      if (!mounted) return;
+      setState(() {
+        _member = _mapMember(saved);
+        _fillEditForm(_member!);
+        _dialogType = '';
+        _dlgInput = '';
+      });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      _toast(e.userMessage);
+    } catch (_) {
+      if (!mounted) return;
+      _toast('积分调整失败，请稍后重试');
+    }
   }
 
   void _toast(String message, {bool success = false}) {
@@ -892,6 +1010,51 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   }
 
   Widget _buildMemberNotFound() {
+    final error = _error;
+    if (error != null && error.isNotEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20.8, vertical: 60),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 36, color: ZxColors.gray300),
+              const SizedBox(height: 10),
+              Text(
+                '会员信息加载失败',
+                style: const TextStyle(
+                    fontSize: 15, color: ZxColors.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 13, color: ZxColors.gray500),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => unawaited(_fetchMember()),
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Text(
+                    '重试',
+                    style: TextStyle(fontSize: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return const Center(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 20.8, vertical: 80),

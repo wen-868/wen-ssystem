@@ -11,18 +11,42 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
 import '../form/form_controller.dart';
 import '../form/product_archive_template.dart';
+import '../api/zx_api_client.dart';
+import '../api/zx_auth_service.dart';
+import '../api/zx_master_api.dart';
+import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField, ZxScanIcon;
 import 'zx_form_primitives.dart';
 import 'zx_theme.dart';
 
+double _num(dynamic value) {
+  if (value is num) return value.toDouble();
+  return double.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+int _int(dynamic value) {
+  if (value is num) return value.round();
+  return int.tryParse(value?.toString() ?? '') ?? 0;
+}
+
 class ZxProductDetailPage extends StatefulWidget {
   final String? productId;
   final VoidCallback? onBack;
+  final ZxMasterApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
 
-  const ZxProductDetailPage({Key? key, this.productId, this.onBack})
-      : super(key: key);
+  const ZxProductDetailPage({
+    Key? key,
+    this.productId,
+    this.onBack,
+    this.api,
+    this.authService,
+    this.onSessionExpired,
+  }) : super(key: key);
 
   @override
   State<ZxProductDetailPage> createState() => _ZxProductDetailPageState();
@@ -84,6 +108,10 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   late final Animation<double> _enterAnim;
   late final AnimationController _pulseCtrl;
   late ZxFormModel _model;
+  bool _loaded = false;
+  bool _loading = true;
+  bool _listenerAttached = false;
+  String? _loadError;
   bool _editable = false;
   bool _dirty = false;
   Map<String, String> _baseline = {};
@@ -106,8 +134,16 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   final Map<ZxUnit, FocusNode> _newUnitNameFocus = <ZxUnit, FocusNode>{};
   final Set<ZxUnit> _newUnitRefs = <ZxUnit>{};
 
+  /// 当前服务端读取的商品快照（供保存后刷新与价格计算使用）。
+  ZxProductDetailData? productDetailData;
+
   /// 单位换算行内正在编辑的 a/b 原始输入（a 上一级 = b 本级），避免换算因子归一化把方向翻转。
   final Map<ZxUnit, List<String>> _unitPairs = <ZxUnit, List<String>>{};
+
+  late final ZxMasterApi _api =
+      widget.api ?? ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
+
 
   static const TextStyle _labelStyle = TextStyle(
     fontSize: 13,
@@ -135,18 +171,20 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
           setState(() => _guideTarget = null);
         }
       });
-    _initModel();
+    unawaited(_initModel());
   }
 
   @override
   void didUpdateWidget(covariant ZxProductDetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.productId != widget.productId) _initModel();
+    if (oldWidget.productId != widget.productId) {
+      unawaited(_initModel());
+    }
   }
 
   @override
   void dispose() {
-    _model.removeListener(_onModelChanged);
+    if (_listenerAttached) _model.removeListener(_onModelChanged);
     _enterCtrl.dispose();
     _pulseCtrl.dispose();
     _customCtrl.dispose();
@@ -260,65 +298,107 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     });
   }
 
-  void _initModel() {
-    final product = _findProduct();
-    final units = _normalizedUnits(product);
-    final mainName = product?.mainUnit ?? '';
-    var mainFactor = 1.0;
-    for (final u in units) {
-      if (u.name == mainName && u.baseFactor > 0) {
-        mainFactor = u.baseFactor;
-        break;
-      }
+  Future<void> _initModel() async {
+    if (!mounted) return;
+    _loading = true;
+    _loadError = null;
+    if (_loaded) {
+      setState(() {
+        _loaded = false;
+      });
     }
-    // 商品 SKU 价格按主单位存储（H5 口径），详情价格表按基础单位展示与换算。
-    final retailMain = product?.retailPrice ?? 0;
-    final wholesaleMain = product?.wholesalePrice ?? 0;
-    final retail = mainFactor > 0 ? retailMain / mainFactor : retailMain;
-    final wholesale =
-        mainFactor > 0 ? wholesaleMain / mainFactor : wholesaleMain;
+
+    final rawId = widget.productId ?? '';
+    final id = int.tryParse(rawId);
+    if (rawId.isEmpty || id == null) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loaded = false;
+        _loadError = null;
+      });
+      return;
+    }
+
+    final ZxProductDetailData product;
+    try {
+      product = await _api.fetchProductDetail(id);
+      productDetailData = product;
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _loaded = false;
+        _loadError =
+            (e.httpStatus == 404 || e.code == '404') ? null : e.userMessage;
+      });
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loaded = false;
+        _loadError = '加载失败，请稍后重试';
+      });
+      return;
+    }
+    if (!mounted) return;
+
+    final units = product.unitChain;
+    final mainUnit = units.isNotEmpty
+        ? units.firstWhere((u) => u.isMain).name
+        : product.unit;
     final values = <String, dynamic>{
-      'spuId': product?.spuId ?? 0,
-      'skuId': product?.skuId ?? 0,
-      'spuName': product?.spuName ?? '示例商品',
-      'brandName': '示例品牌',
-      'categoryName': '酒水饮料',
-      'specs': product?.spec ?? '',
-      'mainUnit': product?.mainUnit ?? '瓶',
-      'barcode': product?.barcode ?? '',
-      'origin': '中国',
-      'alcoholContent': '53',
-      'status': 'ON_SALE',
-      'mainImage': '',
+      'spuId': product.spuId,
+      'skuId': product.primarySku.id,
+      'spuName': product.name,
+      'brandName': product.brandName,
+      'categoryName': product.categoryName,
+      'specs': product.specs,
+      'mainUnit': mainUnit,
+      'barcode': product.primarySku.barcode,
+      'origin': product.origin,
+      'alcoholContent': product.alcoholContent,
+      'status': product.status,
+      'mainImage': product.mainImage,
       'units': units,
-      'retailPrice': retail,
-      'wholesalePrice': wholesale,
-      'costPrice': retail * 0.7,
-      'miniappPrice': retail,
-      'storePrice': retail,
-      'availableQty': product?.availableQty ?? 0,
-      'warningThreshold': 10,
-      'saleChannels': ['STORE_RETAIL', 'MINIAPP_RETAIL'],
-      'enabled': true,
-      'traceEnabled': product?.traceEnabled ?? false,
-      'shelfLifeOn': product?.shelfLifeOn ?? true,
-      'batchOn': false,
-      'onSale': true,
-      'createdAt': '2026-12-01 10:00:00',
-      'updatedAt': '2026-12-20 16:30:00',
-      'marketingTags': ['新品推荐'],
-      'isNew': true,
-      'isRecommend': false,
+      'retailPrice': product.primarySku.retailPrice,
+      'wholesalePrice': product.primarySku.wholesalePrice,
+      'costPrice': product.primarySku.costPrice,
+      'miniappPrice': product.primarySku.miniappPrice,
+      'storePrice': product.primarySku.storePrice,
+      'availableQty': product.primarySku.availableQty,
+      'warningThreshold': product.primarySku.warningThreshold,
+      'saleChannels': product.saleChannels,
+      'enabled': product.enabled,
+      'traceEnabled': product.primarySku.traceEnabled,
+      'shelfLifeOn': product.shelfLifeOn,
+      'batchOn': product.batchOn,
+      'onSale': product.status == 'ON_SALE',
+      'createdAt': product.createdAt,
+      'updatedAt': product.updatedAt,
+      'marketingTags': product.marketingTags,
+      'isNew': product.isNew,
+      'isRecommend': product.isRecommend,
     };
-    _model = ZxFormModel(
+    final model = ZxFormModel(
       definition: productArchiveDefinition,
       tenantId: 'T001',
       values: values,
     );
+    if (_listenerAttached) {
+      _model.removeListener(_onModelChanged);
+    }
+    _model = model;
+    _listenerAttached = true;
     _model.addListener(_onModelChanged);
-    _editable = widget.productId == null ||
-        widget.productId == '0' ||
-        widget.productId!.isEmpty;
+    _editable = false;
     _dirty = false;
     _editSnapshot = null;
     _editPairOrder = null;
@@ -329,36 +409,12 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     _tagCtrl.clear();
     _unitPairs.clear();
     _releaseUnitFocusNodesAfterBuild();
+    setState(() {
+      _loading = false;
+      _loaded = true;
+      _loadError = null;
+    });
   }
-
-  ZxProduct? _findProduct() {
-    if (widget.productId == null || widget.productId!.isEmpty) return null;
-    final id = int.tryParse(widget.productId!);
-    if (id == null) return null;
-    for (final p in zxDemoProducts) {
-      if (p.spuId == id || p.skuId == id) return p;
-    }
-    return null;
-  }
-
-  /// 单位链：基础单位在前，其余单位保持接口/数据原始顺序（对齐 H5 loadDetail）。
-  List<ZxUnit> _normalizedUnits(ZxProduct? product) {
-    if (product == null || product.units.isEmpty) return <ZxUnit>[];
-    final baseName =
-        product.baseUnit.isNotEmpty ? product.baseUnit : product.mainUnit;
-    final mainName =
-        product.mainUnit.isNotEmpty ? product.mainUnit : product.baseUnit;
-    final list = product.units.map((u) {
-      final copy = u.copy();
-      copy.isBase = copy.name == baseName;
-      copy.isMain = copy.name == mainName;
-      return copy;
-    }).toList();
-    final base = list.where((u) => u.isBase).toList();
-    final others = list.where((u) => !u.isBase).toList();
-    return [...base, ...others];
-  }
-
   static String _signature(dynamic v) {
     if (v == null) return '';
     if (v is List<ZxUnit>) {
@@ -530,7 +586,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     return null;
   }
 
-  void _save() {
+  Future<void> _save() async {
     _syncUnitsFromPairs();
     final units = _units();
     for (final u in units) {
@@ -548,85 +604,193 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       _guide(target == 'retailPrice' ? 'retailPrice' : 'spuName');
       return;
     }
-    _persistToDemoProduct();
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _editable = false;
-      _dirty = false;
-      _editSnapshot = null;
-      _editPairOrder = null;
-      _dropOpen = null;
-      _imagePanelOpen = false;
-      _imageLinkOpen = false;
-      _releaseNewUnitFocusNodesAfterBuild();
-      _baseline = {
-        for (final key in _trackedKeys) key: _signature(_model.value(key)),
-      };
-    });
-    _toast('已保存', success: true);
+
+    final spuId = _int(_model.value('spuId'));
+    if (spuId == 0) {
+      _toast('商品编号不存在，请刷新后重试');
+      return;
+    }
+
+    try {
+      final retail = _num(_model.value('retailPrice'));
+      final wholesale = _num(_model.value('wholesalePrice'));
+      final mainUnit = _str('mainUnit').trim();
+      await _api.updateProduct(spuId, {
+        'name': _str('spuName').trim(),
+        'specs': _str('specs').trim(),
+        'categoryId': productDetailData?.categoryId,
+        'brandName': _str('brandName').trim(),
+        'unit': mainUnit.isNotEmpty ? mainUnit : productDetailData?.unit,
+        'barcode': _str('barcode').trim(),
+        'origin': _str('origin').trim(),
+        'alcoholContent':
+            _str('alcoholContent').trim().isEmpty ? null : _num(_str('alcoholContent')),
+        'status': _str('status').isEmpty ? 'ON_SALE' : _str('status'),
+        'saleChannels': (_str('saleChannels').isEmpty
+            ? <String>[]
+            : _str('saleChannels').split(',')),
+        'marketingTags': _str('marketingTags').isEmpty
+            ? <String>[]
+            : _str('marketingTags').split(','),
+        'enabled': _str('enabled').isEmpty ? true : _str('enabled') == 'true',
+        'shelfLifeOn': _str('shelfLifeOn').isEmpty ? true : _str('shelfLifeOn') == 'true',
+        'batchOn': _str('batchOn').isEmpty ? false : _str('batchOn') == 'true',
+        'description': _str('description').trim(),
+      });
+      final skuId = productDetailData?.primarySku.id ?? _int(_model.value('skuId'));
+      // 单位链维护：按服务端单位 id 对编辑后的单位行做增/改/删；条码变更单独提交。
+      if (skuId > 0) {
+        final serverSku = productDetailData?.primarySku;
+        final serverUnits =
+            serverSku?.units ?? const <ZxProductUnitData>[];
+        final editedNames = units.map((u) => u.name).toSet();
+        final serverByName = <String, ZxProductUnitData>{
+          for (final u in serverUnits) u.unitName: u,
+        };
+        for (final u in units) {
+          final body = <String, dynamic>{
+            'unitName': u.name,
+            'ratio': u.baseFactor,
+            'barcode': u.barcode,
+            'retailPrice': u.price ?? 0,
+            'wholesalePrice': u.price ?? 0,
+            'storePrice': u.price ?? 0,
+            'miniappPrice': u.price ?? 0,
+          };
+          final existing = serverByName[u.name];
+          if (existing == null) {
+            await _api.addSkuUnit(skuId, body);
+          } else if (existing.ratio != u.baseFactor ||
+              existing.barcode != u.barcode ||
+              existing.unitName != u.name) {
+            await _api.updateSkuUnit(skuId, existing.id, body);
+          }
+        }
+        for (final old in serverUnits) {
+          if (!editedNames.contains(old.unitName)) {
+            await _api.deleteSkuUnit(skuId, old.id);
+          }
+        }
+        final editedBarcode = _str('barcode').trim();
+        if (serverSku != null &&
+            editedBarcode.isNotEmpty &&
+            editedBarcode != serverSku.barcode) {
+          await _api.updateSkuBarcode(skuId, editedBarcode);
+        }
+      }
+      await _api.updateSkuPrice(productDetailData?.primarySku.id ?? spuId, {
+        'costPrice': _num(_model.value('costPrice')),
+        'retailPrice': retail,
+        'wholesalePrice': wholesale,
+        'miniappPrice': _num(_model.value('miniappPrice')),
+        'storePrice': _num(_model.value('storePrice')),
+      });
+      await _api.updateSku(productDetailData?.primarySku.id ?? spuId, {
+        'skuName': _str('spuName').trim(),
+        'baseUnit': productDetailData?.unitChain.isNotEmpty == true
+            ? productDetailData!.unitChain.firstWhere((u) => u.isBase).name
+            : productDetailData?.unit,
+        'boxUnit': '',
+        'boxRatio': 1,
+        'traceEnabled': _str('traceEnabled').isEmpty ? false : _str('traceEnabled') == 'true',
+        'warningThreshold': _num(_model.value('warningThreshold')),
+      });
+
+      if (!mounted) return;
+      // 重新读取并刷新快照，确保本地与服务端一致
+      try {
+        final refreshed = await _api.fetchProductDetail(spuId);
+        productDetailData = refreshed;
+        _applyRefreshedData(refreshed);
+      } catch (_) {
+        // 刷新失败不阻断保存结果，保留当前模型
+      }
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _editable = false;
+        _dirty = false;
+        _editSnapshot = null;
+        _editPairOrder = null;
+        _dropOpen = null;
+        _imagePanelOpen = false;
+        _imageLinkOpen = false;
+        _releaseNewUnitFocusNodesAfterBuild();
+        _baseline = {
+          for (final key in _trackedKeys) key: _signature(_model.value(key)),
+        };
+      });
+      _toast('已保存', success: true);
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      setState(() {
+        _editable = true;
+      });
+      _toast(e.userMessage);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _editable = true;
+      });
+      _toast('保存失败，请稍后重试');
+    }
   }
 
-  /// 原生端暂未接后台：保存时把商品主数据写回内存商品库，供商品列表/开单页读取。
-  void _persistToDemoProduct() {
-    final productId = widget.productId;
-    if (productId == null || productId.isEmpty) return;
-    final idx = zxDemoProducts.indexWhere(
-      (p) => p.spuId.toString() == productId || p.skuId.toString() == productId,
-    );
-    if (idx < 0) return;
-    final old = zxDemoProducts[idx];
-    final name = _str('spuName').trim();
-    final units = _units().map((u) => u.copy()).toList();
-    if (units.isEmpty) {
-      final baseName =
-          _str('mainUnit').trim().isEmpty ? '瓶' : _str('mainUnit').trim();
-      units.add(
-        ZxUnit(name: baseName, baseFactor: 1, isBase: true, isMain: true),
-      );
+  /// 把从服务端刷新的商品数据回填到模型，保持 UI 与服务端一致。
+  void _applyRefreshedData(ZxProductDetailData data) {
+    _model.setValue('spuName', data.name);
+    _model.setValue('specs', data.specs);
+    _model.setValue('mainUnit', data.unitChain.isNotEmpty
+        ? data.unitChain.firstWhere((u) => u.isMain).name
+        : data.unit);
+    _model.setValue('barcode', data.primarySku.barcode);
+    _model.setValue('origin', data.origin);
+    _model.setValue('alcoholContent', data.alcoholContent);
+    _model.setValue('status', data.status);
+    _model.setValue('retailPrice', data.primarySku.retailPrice);
+    _model.setValue('wholesalePrice', data.primarySku.wholesalePrice);
+    _model.setValue('costPrice', data.primarySku.costPrice);
+    _model.setValue('miniappPrice', data.primarySku.miniappPrice);
+    _model.setValue('storePrice', data.primarySku.storePrice);
+    _model.setValue('availableQty', data.primarySku.availableQty);
+    _model.setValue('warningThreshold', data.primarySku.warningThreshold);
+    _model.setValue('saleChannels', data.saleChannels);
+    _model.setValue('enabled', data.enabled);
+    _model.setValue('traceEnabled', data.primarySku.traceEnabled);
+    _model.setValue('shelfLifeOn', data.shelfLifeOn);
+    _model.setValue('batchOn', data.batchOn);
+    _model.setValue('marketingTags', data.marketingTags);
+    _model.setValue('isNew', data.isNew);
+    _model.setValue('isRecommend', data.isRecommend);
+    final refreshedUnits = data.unitChain;
+    if (refreshedUnits.isNotEmpty) {
+      _model.setValue('units', refreshedUnits);
     }
-    final baseName =
-        units.firstWhere((u) => u.isBase, orElse: () => units.first).name;
-    var mainUnit = _str('mainUnit').trim();
-    if (mainUnit.isEmpty ||
-        (units.length > 1 && !units.any((u) => u.name == mainUnit))) {
-      mainUnit = baseName;
-      _setValue('mainUnit', mainUnit);
-    }
-    for (final u in units) {
-      u.isBase = u.name == baseName;
-      u.isMain = u.name == mainUnit;
-    }
-    var mainFactor = 1.0;
-    for (final u in units) {
-      if (u.name == mainUnit && u.baseFactor > 0) {
-        mainFactor = u.baseFactor;
-        break;
-      }
-    }
-    final baseRetail = zxToNumber(_model.value('retailPrice'));
-    final baseWholesale = zxToNumber(_model.value('wholesalePrice'));
-    zxDemoProducts[idx] = ZxProduct(
-      skuId: old.skuId,
-      spuId: old.spuId,
-      skuName: name.isEmpty ? old.skuName : name,
-      spuName: name.isEmpty ? old.spuName : name,
-      spec: _str('specs').trim(),
-      barcode: _str('barcode').trim(),
-      mainUnit: mainUnit,
-      baseUnit: baseName,
-      units: units,
-      // ZxProduct 价格字段按主单位存储，供商品列表与开单结算直接使用。
-      retailPrice: baseRetail * mainFactor,
-      wholesalePrice: baseWholesale * mainFactor,
-      availableQty: zxToNumber(_model.value('availableQty')),
-      traceEnabled: _model.value('traceEnabled') == true,
-      shelfLifeOn: _model.value('shelfLifeOn') == true,
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
+    if (!_loaded) {
+      return Scaffold(
+        backgroundColor: ZxColors.background,
+        body: Column(
+          children: [
+            _buildHeader(),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _buildUnavailable(),
+            ),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: ZxColors.background,
       body: Column(
@@ -682,6 +846,61 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildUnavailable() {
+    final error = _loadError;
+    if (error != null && error.isNotEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20.8, vertical: 60),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 36, color: ZxColors.gray300),
+              const SizedBox(height: 10),
+              const Text(
+                '商品信息加载失败',
+                style: TextStyle(fontSize: 15, color: ZxColors.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => unawaited(_initModel()),
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Text(
+                    '重试',
+                    style: TextStyle(fontSize: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 20.8, vertical: 80),
+        child: Text(
+          '商品不存在或已失效',
+          style: TextStyle(fontSize: 15, color: ZxColors.gray400),
+        ),
       ),
     );
   }

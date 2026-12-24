@@ -6,6 +6,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/zx_master_api.dart';
+import '../sync/sync_service.dart';
 import 'zx_form_primitives.dart';
 import 'zx_doc_page.dart';
 import 'zx_product_detail_page.dart';
@@ -203,7 +205,11 @@ class ZxFormEntryPage extends StatelessWidget {
         builder: (_) => docKey != null
             ? ZxDocPage(docKey: docKey)
             : isProduct
-                ? ZxProductDetailPage(productId: '20001')
+                ? ZxProductDetailPage(
+                    productId: '20001',
+                    api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+                    authService: ZxSyncBootstrap.auth,
+                  )
                 : ZxFormView(
                     formKey: entry.formKey,
                     variant: entry.variant,

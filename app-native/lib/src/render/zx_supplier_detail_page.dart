@@ -4,9 +4,15 @@
 /// 概览、基本信息、结算信息（含结算银行卡）、备注、状态设置、历史单据；
 /// 查看态底部「修改」，编辑态「取消 / 保存」，历史单据明细浮层。
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/zx_api_client.dart';
+import '../api/zx_auth_service.dart';
+import '../api/zx_master_api.dart';
+import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField;
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
@@ -248,32 +254,22 @@ void zxResetSupplierDemoData() {
     ..addAll(_zxInitialSuppliers());
 }
 
-ZxSupplier? _findSupplier(int id) {
-  for (final s in zxSupplierStore) {
-    if (s.id == id) return s.copy();
-  }
-  return null;
-}
-
-void _saveSupplierToStore(ZxSupplier s) {
-  final idx = zxSupplierStore.indexWhere((e) => e.id == s.id);
-  if (idx >= 0) {
-    zxSupplierStore[idx] = s.copy();
-  } else {
-    zxSupplierStore.add(s.copy());
-  }
-}
-
 class ZxSupplierDetailPage extends StatefulWidget {
   final int supplierId;
   final bool isNew;
   final VoidCallback? onBack;
+  final ZxMasterApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
 
   const ZxSupplierDetailPage({
     Key? key,
     this.supplierId = 0,
     this.isNew = false,
     this.onBack,
+    this.api,
+    this.authService,
+    this.onSessionExpired,
   }) : super(key: key);
 
   @override
@@ -291,6 +287,11 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
   bool _editDirty = false;
   bool _invalidName = false;
   bool _docVisible = false;
+  String? _error;
+
+  late final ZxMasterApi _api =
+      widget.api ?? ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
 
   String _efName = '';
   String _efShortName = '';
@@ -334,6 +335,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
     _editDirty = false;
     _invalidName = false;
     _docVisible = false;
+    _error = null;
     if (_isNew) {
       final blank = ZxSupplier(
         id: 0,
@@ -345,11 +347,80 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       _editMode = true;
       _fillEditForm(blank);
       _efSettlementType = 'MONTHLY';
-    } else {
-      _detail = _findSupplier(widget.supplierId);
-      _editMode = false;
-      if (_detail != null) _fillEditForm(_detail!);
+      return;
     }
+    _detail = null;
+    _editMode = false;
+    unawaited(_fetchSupplier());
+  }
+
+  Future<void> _fetchSupplier() async {
+    try {
+      final data = await _api.fetchSupplier(widget.supplierId);
+      if (!mounted) return;
+      setState(() {
+        _detail = _mapSupplier(data);
+        _fillEditForm(_detail!);
+        _error = null;
+      });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      setState(() {
+        _detail = null;
+        // 404 为「供应商不存在」空态，不属于加载失败错误态
+        _error = (e.httpStatus == 404 || e.code == '404') ? null : e.userMessage;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _detail = null;
+        _error = '加载失败，请稍后重试';
+      });
+    }
+  }
+
+  ZxSupplier _mapSupplier(ZxMasterSupplierData d) {
+    return ZxSupplier(
+      id: d.id,
+      supplierCode: d.supplierCode,
+      name: d.name,
+      shortName: d.shortName,
+      supplyType: d.supplyType,
+      contactPerson: d.contactPerson,
+      contactMobile: d.contactMobile,
+      phone: d.phone,
+      wechat: d.wechat,
+      email: d.email,
+      settlementType: d.settlementType,
+      settlementDay: d.settlementDay,
+      taxRate: d.taxRate,
+      bankName: d.bankName,
+      bankAccount: d.bankAccount,
+      bankAccountName: d.bankAccountName,
+      province: d.province,
+      city: d.city,
+      district: d.district,
+      address: d.address,
+      remark: d.remark,
+      status: d.status,
+      payable: d.payable,
+      docs: d.docs
+          .map((doc) => ZxSupplierDoc(
+                no: doc.no,
+                date: doc.date,
+                amount: doc.amount,
+                status: doc.status,
+                statusType: doc.statusType,
+                sub: doc.sub,
+              ))
+          .toList(),
+    );
   }
 
   @override
@@ -524,74 +595,98 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
     });
   }
 
-  void _submitEdit() {
+  Future<void> _submitEdit() async {
     final d = _detail;
     if (d == null) return;
     if (_efName.trim().isEmpty) {
       setState(() => _invalidName = true);
       return;
     }
-    if (_isNew) {
-      final nextId =
-          zxSupplierStore.fold<int>(0, (mx, e) => e.id > mx ? e.id : mx) + 1;
-      final created = ZxSupplier(
-        id: nextId,
-        supplierCode:
-            'GYS${DateTime.now().millisecondsSinceEpoch % 10000000000000}',
-        name: _efName.trim(),
-        shortName: _efShortName.trim(),
-        supplyType: _efSupplyType.trim(),
-        contactPerson: _efContactPerson.trim(),
-        contactMobile: _efContactMobile.trim(),
-        settlementType: _efSettlementType,
-        settlementDay: int.tryParse(_efSettlementDay.trim()),
-        province: _efProvince.trim(),
-        city: _efCity.trim(),
-        district: _efDistrict.trim(),
-        address: _efAddress.trim(),
-        remark: _efRemark.trim(),
-        status: d.status,
-      );
-      _saveSupplierToStore(created);
-      // 对齐 H5 submitEdit(new)：成功后退出编辑态，700ms 后返回上一页。
+    final body = <String, dynamic>{
+      'name': _efName.trim(),
+      'shortName': _efShortName.trim(),
+      'supplyType': _efSupplyType.trim(),
+      'contactPerson': _efContactPerson.trim(),
+      'contactMobile': _efContactMobile.trim(),
+      'settlementType': _efSettlementType,
+      'settlementDay': int.tryParse(_efSettlementDay.trim()),
+      'province': _efProvince.trim(),
+      'city': _efCity.trim(),
+      'district': _efDistrict.trim(),
+      'address': _efAddress.trim(),
+      'remark': _efRemark.trim(),
+    };
+    try {
+      final ZxMasterSupplierData saved;
+      if (_isNew) {
+        saved = await _api.createSupplier(body);
+      } else {
+        saved = await _api.updateSupplier(widget.supplierId, body);
+      }
+      if (!mounted) return;
       setState(() {
+        _detail = _mapSupplier(saved);
+        _fillEditForm(_detail!);
         _editMode = false;
         _editDirty = false;
         _invalidName = false;
+        _error = null;
       });
-      Future<void>.delayed(const Duration(milliseconds: 700), () {
+      if (_isNew) {
+        // 对齐 H5 submitEdit(new)：成功后退出编辑态，700ms 后返回上一页。
+        Future<void>.delayed(const Duration(milliseconds: 700), () {
+          if (!mounted) return;
+          _goBack();
+        });
+      }
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
         if (!mounted) return;
-        _goBack();
-      });
-      return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      _toast(e.userMessage);
+    } catch (_) {
+      if (!mounted) return;
+      _toast('保存失败，请稍后重试');
     }
-    d.name = _efName.trim();
-    d.shortName = _efShortName.trim();
-    d.supplyType = _efSupplyType.trim();
-    d.contactPerson = _efContactPerson.trim();
-    d.contactMobile = _efContactMobile.trim();
-    d.settlementType = _efSettlementType;
-    d.settlementDay = int.tryParse(_efSettlementDay.trim());
-    d.province = _efProvince.trim();
-    d.city = _efCity.trim();
-    d.district = _efDistrict.trim();
-    d.address = _efAddress.trim();
-    d.remark = _efRemark.trim();
-    _saveSupplierToStore(d);
-    setState(() {
-      _editMode = false;
-      _editDirty = false;
-      _invalidName = false;
-    });
   }
 
-  void _toggleStatus() {
+  Future<void> _toggleStatus() async {
     final d = _detail;
     if (d == null || !_editMode) return;
-    setState(() {
-      d.status = d.status == 1 ? 0 : 1;
-    });
-    if (!_isNew) _saveSupplierToStore(d);
+    final next = d.status == 1 ? 0 : 1;
+    if (!_isNew) {
+      try {
+        final updated = await _api.updateSupplier(
+          widget.supplierId,
+          <String, dynamic>{'status': next},
+        );
+        if (!mounted) return;
+        setState(() {
+          _detail = _mapSupplier(updated);
+          _editDirty = false;
+        });
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        if (e.isUnauthorized) {
+          await _auth.expireSession();
+          if (!mounted) return;
+          widget.onSessionExpired?.call();
+          return;
+        }
+        _toast(e.userMessage);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        _toast('状态更新失败，请稍后重试');
+        return;
+      }
+    } else {
+      setState(() => d.status = next);
+    }
   }
 
   Future<void> _pickSupplyType() async {
@@ -724,6 +819,51 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
   }
 
   Widget _buildNotFound() {
+    final error = _error;
+    if (error != null && error.isNotEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20.8, vertical: 60),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 36, color: ZxColors.gray300),
+              const SizedBox(height: 10),
+              Text(
+                '供应商信息加载失败',
+                style: const TextStyle(
+                    fontSize: 15, color: ZxColors.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 13, color: ZxColors.gray500),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => unawaited(_fetchSupplier()),
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Text(
+                    '重试',
+                    style: TextStyle(fontSize: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return const Center(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 20.8, vertical: 80),
