@@ -39,6 +39,7 @@ class ZxMainShell extends StatefulWidget {
 
 class _ZxMainShellState extends State<ZxMainShell> {
   late ZxTab _tab;
+  bool _handlingSessionExpired = false;
 
   @override
   void initState() {
@@ -54,8 +55,18 @@ class _ZxMainShellState extends State<ZxMainShell> {
       body: IndexedStack(
         index: _tab.index,
         children: [
-          ZxHomePage(onNavigate: _open, api: widget.shellApi),
-          ZxProductsPage(onNavigate: _open, api: widget.shellApi),
+          ZxHomePage(
+            onNavigate: _open,
+            api: widget.shellApi,
+            authService: widget.authService,
+            onSessionExpired: _handleSessionExpired,
+          ),
+          ZxProductsPage(
+            onNavigate: _open,
+            api: widget.shellApi,
+            authService: widget.authService,
+            onSessionExpired: _handleSessionExpired,
+          ),
           ZxAiPage(onNavigate: _open),
           const ZxFormEntryPage(),
           ZxProfilePage(
@@ -63,6 +74,7 @@ class _ZxMainShellState extends State<ZxMainShell> {
             api: widget.shellApi,
             authService: widget.authService,
             onLoggedOut: _openLoginAfterLogout,
+            onSessionExpired: _handleSessionExpired,
           ),
         ],
       ),
@@ -197,14 +209,28 @@ class _ZxMainShellState extends State<ZxMainShell> {
       (route) => false,
     );
   }
+
+  /// 主壳数据请求 401 统一去重：多个并发请求同时 401 时只导航一次登录页。
+  void _handleSessionExpired() {
+    if (_handlingSessionExpired) return;
+    _handlingSessionExpired = true;
+    _openLoginAfterLogout();
+  }
 }
 
 class ZxHomePage extends StatefulWidget {
   final void Function(String path) onNavigate;
   final ZxShellApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
 
-  const ZxHomePage({Key? key, required this.onNavigate, this.api})
-      : super(key: key);
+  const ZxHomePage({
+    Key? key,
+    required this.onNavigate,
+    this.api,
+    this.authService,
+    this.onSessionExpired,
+  }) : super(key: key);
 
   @override
   State<ZxHomePage> createState() => _ZxHomePageState();
@@ -213,6 +239,7 @@ class ZxHomePage extends StatefulWidget {
 class _ZxHomePageState extends State<ZxHomePage> {
   late final ZxShellApi _api =
       widget.api ?? ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
 
   bool _loading = true;
   String? _error;
@@ -247,10 +274,15 @@ class _ZxHomePageState extends State<ZxHomePage> {
       });
     } on ZxApiException catch (e) {
       if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+      }
       setState(() {
         _loading = false;
         _error = e.userMessage;
       });
+      if (e.isUnauthorized) widget.onSessionExpired?.call();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -580,6 +612,9 @@ class ZxProductsPage extends StatefulWidget {
   final VoidCallback? onBack;
   final void Function(List<ZxProduct> products, List<int> qtys)? onConfirm;
   final ZxShellApi? api;
+  final ZxAuthService? authService;
+  final VoidCallback? onSessionExpired;
+  final int pageSize;
 
   const ZxProductsPage({
     Key? key,
@@ -588,6 +623,9 @@ class ZxProductsPage extends StatefulWidget {
     this.onBack,
     this.onConfirm,
     this.api,
+    this.authService,
+    this.onSessionExpired,
+    this.pageSize = 20,
   }) : super(key: key);
 
   @override
@@ -602,6 +640,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
 
   late final ZxShellApi _api =
       widget.api ?? ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _barcodeCtrl = TextEditingController();
 
@@ -620,6 +659,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   @override
   void initState() {
     super.initState();
+    _pageSize = widget.pageSize;
     if (!widget.selectionMode) unawaited(_loadInitial());
   }
 
@@ -660,10 +700,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
       });
     } on ZxApiException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.userMessage;
-      });
+      await _handleApiError(e);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -697,10 +734,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
       });
     } on ZxApiException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _loadingMore = false;
-        _error = e.userMessage;
-      });
+      await _handleApiError(e);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -713,6 +747,25 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   void _onSearch([String? value]) {
     _keyword = (value ?? _searchCtrl.text).trim();
     unawaited(_loadInitial());
+  }
+
+  Future<void> _handleApiError(ZxApiException e) async {
+    if (e.isUnauthorized) {
+      await _auth.expireSession();
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        _error = e.userMessage;
+      });
+      widget.onSessionExpired?.call();
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _loadingMore = false;
+      _error = e.userMessage;
+    });
   }
 
   void _clearSearch() {
@@ -771,10 +824,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
       if (product == null) _toast('未找到该条码对应的商品');
     } on ZxApiException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.userMessage;
-      });
+      await _handleApiError(e);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1918,6 +1968,7 @@ class ZxProfilePage extends StatefulWidget {
   final ZxShellApi? api;
   final ZxAuthService? authService;
   final VoidCallback? onLoggedOut;
+  final VoidCallback? onSessionExpired;
 
   const ZxProfilePage({
     Key? key,
@@ -1925,6 +1976,7 @@ class ZxProfilePage extends StatefulWidget {
     this.api,
     this.authService,
     this.onLoggedOut,
+    this.onSessionExpired,
   }) : super(key: key);
 
   @override
@@ -1963,10 +2015,15 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       });
     } on ZxApiException catch (e) {
       if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+      }
       setState(() {
         _loading = false;
         _error = e.userMessage;
       });
+      if (e.isUnauthorized) widget.onSessionExpired?.call();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -2007,14 +2064,15 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
             _pageHeader('我的'),
             if (_loading)
               const _ZxLoadingBlock(label: '正在加载账号信息')
-            else if (_error != null)
+            else if (_error != null) ...[
               _ZxStatePanel(
                 icon: Icons.error_outline,
                 title: '账号信息加载失败',
                 message: _error,
                 onRetry: _load,
-              )
-            else ...[
+              ),
+              _logoutButton(),
+            ] else ...[
               _accountCard(_profile!),
               _shortcuts(),
               _menuSection('门店管理', const [

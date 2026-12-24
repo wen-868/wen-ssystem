@@ -25,22 +25,20 @@ ZxShellApi _productsFixtureApi() {
     if (req.uri.path == '/api/admin/products/categories') {
       return envelopeResponse(200, data: <String, dynamic>{'list': <dynamic>[]});
     }
-    if (req.uri.path == '/api/admin/products') {
+    if (req.uri.path == '/api/store/products') {
       return envelopeResponse(200, data: <String, dynamic>{
         'records': <dynamic>[
           <String, dynamic>{
             'skuId': 20001,
             'spuId': 20001,
-            'name': '飞天茅台 53度 2026年 原箱',
-            'specs': '500ml×6',
+            'productName': '飞天茅台 53度 2026年 原箱',
+            'skuName': '500ml×6',
+            'categoryId': 1,
             'retailPrice': '12.5',
             'wholesalePrice': '11.5',
             'availableQty': 120,
           },
         ],
-        'total': 1,
-        'page': 1,
-        'pageSize': 20,
       });
     }
     return envelopeResponse(404, code: '404', msg: 'not found');

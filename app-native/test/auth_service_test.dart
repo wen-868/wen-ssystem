@@ -779,7 +779,7 @@ void main() {
     test('主壳接线后 zx_main_shell.dart 哈希为本卡基线（变更经卡面允许）', () async {
       final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
       final digest = sha256.convert(bytes).toString().toUpperCase();
-      expect(digest, 'F80630CE4D0D2628D67926C29F000B65D9945799E2CB93DA99A56B84BCE77CCA');
+      expect(digest, 'D5260E6152E3F33EDCE4559DEF028C730FEAB94FC6B7EA4C77046D89E30CE8F6');
     });
   });
 }

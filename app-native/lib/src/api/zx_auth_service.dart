@@ -443,6 +443,22 @@ class ZxAuthService {
     _set(const ZxAuthState(phase: ZxAuthPhase.signedOut));
   }
 
+  /// 会话失效（任意数据接口返回 401）统一收口：清会话 + 租户运行态 + 状态机置 signedOut。
+  /// 存储清理异常不阻断失效流程：尽力清会话，仍清租户运行态并置 signedOut。
+  Future<void> expireSession() async {
+    try {
+      await _sessionStore.clear();
+    } catch (_) {
+      // 存储清理失败不阻断会话失效流程。
+    }
+    _tenantRuntime.clear();
+    _set(const ZxAuthState(
+      phase: ZxAuthPhase.signedOut,
+      errorCode: '401',
+      errorMessage: '登录已失效，请重新登录',
+    ));
+  }
+
   Future<ZxRegisterConfigResult> fetchRegisterConfig() async {
     try {
       final res = await _api.request(

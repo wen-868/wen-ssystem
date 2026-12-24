@@ -126,49 +126,43 @@ void main() {
     expect(await api.fetchSalesTrend(), isEmpty);
   });
 
-  test('商品列表：分页/关键词/分类参数，records 映射为 SKU 粒度并跳过无 skuId/重复行', () async {
+  test('商品列表：GET /api/store/products 带 keyword/categoryId；records 映射并跳过无 skuId/重复行', () async {
     final sender = ScriptedHttpSender((req) async {
-      expect(req.uri.path, '/api/admin/products');
-      expect(req.uri.queryParameters['page'], '2');
-      expect(req.uri.queryParameters['pageSize'], '20');
+      expect(req.method, 'GET');
+      expect(req.uri.path, '/api/store/products');
       expect(req.uri.queryParameters['keyword'], '茅台');
       expect(req.uri.queryParameters['categoryId'], '33');
+      expect(req.uri.queryParameters.containsKey('page'), isFalse);
+      expect(req.uri.queryParameters.containsKey('pageSize'), isFalse);
+      expect(req.headers['Authorization'], 'Bearer token-abc');
       return envelopeResponse(200, data: <String, dynamic>{
         'records': <dynamic>[
           <String, dynamic>{
             'skuId': 101,
             'spuId': 201,
-            'name': '真实商品A',
-            'specs': '500ml',
-            'baseUnit': '瓶',
+            'productName': '真实商品A',
+            'skuName': '500ml',
             'barcode': '690123',
             'retailPrice': '12.50',
             'wholesalePrice': '10.00',
             'availableQty': 9,
-            'status': 'ON_SALE',
           },
-          <String, dynamic>{'spuId': 202, 'name': '缺SKU行'},
-          <String, dynamic>{
-            'skuId': 101,
-            'spuId': 201,
-            'name': '重复SKU行',
-          },
+          <String, dynamic>{'spuId': 202, 'productName': '缺SKU行'},
+          <String, dynamic>{'skuId': 101, 'spuId': 201, 'productName': '重复SKU行'},
           <String, dynamic>{
             'skuId': 102,
             'spuId': 203,
-            'name': '真实商品B',
+            'productName': '真实商品B',
+            'skuName': '真实商品B',
             'retailPrice': 8,
             'wholesalePrice': 7,
             'availableQty': 0,
           },
         ],
-        'total': 45,
-        'page': 2,
-        'pageSize': 20,
       });
     });
     final page = await _apiWith(sender).fetchProducts(
-      page: 2,
+      page: 1,
       pageSize: 20,
       keyword: '茅台',
       categoryId: 33,
@@ -182,26 +176,55 @@ void main() {
     expect(page.items.first.wholesalePrice, closeTo(10, 1e-9));
     expect(page.items.first.availableQty, closeTo(9, 1e-9));
     expect(page.items.last.skuId, 102);
-    expect(page.total, 45);
-    expect(page.page, 2);
-    expect(page.hasMore, isTrue);
+    expect(page.items.last.spec, '');
+    expect(page.total, 2);
+    expect(page.hasMore, isFalse);
+  });
+
+  test('商品列表：服务端 records 无分页 → 本地按 page/pageSize 切片，hasMore 基于真实返回总数', () async {
+    final records = <Map<String, dynamic>>[
+      for (var i = 1; i <= 5; i++)
+        <String, dynamic>{
+          'skuId': i,
+          'spuId': 100 + i,
+          'productName': '商品$i',
+          'skuName': '规格$i',
+          'retailPrice': '$i.00',
+          'wholesalePrice': '$i.00',
+          'availableQty': i,
+        },
+    ];
+    final sender = ScriptedHttpSender((req) async {
+      expect(req.uri.path, '/api/store/products');
+      return envelopeResponse(200, data: <String, dynamic>{'records': records});
+    });
+    final api = _apiWith(sender);
+
+    final p1 = await api.fetchProducts(page: 1, pageSize: 2);
+    expect(p1.items.map((p) => p.skuId).toList(), <int>[1, 2]);
+    expect(p1.total, 5);
+    expect(p1.page, 1);
+    expect(p1.hasMore, isTrue);
+
+    final p3 = await api.fetchProducts(page: 3, pageSize: 2);
+    expect(p3.items.map((p) => p.skuId).toList(), <int>[5]);
+    expect(p3.hasMore, isFalse);
+
+    final p4 = await api.fetchProducts(page: 4, pageSize: 2);
+    expect(p4.items, isEmpty);
+    expect(p4.hasMore, isFalse);
   });
 
   test('商品列表：空 records 返回空列表且无更多', () async {
-    final sender = ScriptedHttpSender(
-      (_) async => envelopeResponse(200, data: <String, dynamic>{
-        'records': <dynamic>[],
-        'total': 0,
-        'page': 1,
-        'pageSize': 20,
-      }),
-    );
+    final sender = ScriptedHttpSender((req) async {
+      expect(req.uri.path, '/api/store/products');
+      return envelopeResponse(200, data: const <String, dynamic>{'records': <dynamic>[]});
+    });
     final page = await _apiWith(sender).fetchProducts();
     expect(page.items, isEmpty);
     expect(page.total, 0);
     expect(page.hasMore, isFalse);
   });
-
   test('条码查询：GET by-barcode?barcode=... 命中与未命中', () async {
     var call = 0;
     final sender = ScriptedHttpSender((req) async {

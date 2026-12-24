@@ -72,12 +72,13 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 
 - 新增 `lib/src/api/zx_shell_api.dart`：只经 `ZxApiClient`（真实 HTTP、当前会话、`ZX_API_BASE_URL`）访问后端：
   - 经营：`GET /api/store/dashboard`、`GET /api/admin/dashboard/todos`、`GET /api/admin/dashboard/sales-trend-daily?days=7`；
-  - 商品：`GET /api/admin/products`（`page/pageSize/keyword/categoryId`，`records` → SKU 粒度 `ZxProduct`，缺 `skuId` 行跳过、重复 `skuId` 去重）、`GET /api/admin/products/by-barcode?barcode=`、`GET /api/admin/products/categories`；
+  - 商品：`GET /api/store/products`（真实支持 `keyword`/`categoryId` 服务端过滤；`records` → SKU 粒度 `ZxProduct`，缺 `skuId` 行跳过、重复去重；按返回集合做本地分页）、`GET /api/admin/products/by-barcode?barcode=`、`GET /api/admin/products/categories`；`/api/admin/products` 列表接口不消费 `categoryId`，不用于主壳分类筛选（已记 `BACKEND_HANDOFF_REQUIRED`）；
   - 我的：`GET /api/store/me` + `GET /api/store/info`（真实账号/门店/角色）。
-- `ZxMainShell` 五页接线：经营真实看板/待办/趋势（加载、空、错误、401/业务提示、超时、重试；不回退示例数字）；商品主壳模式真实列表/搜索/分页“加载更多”/分类/条码查询/详情入口传真实 `spuId`；我的真实账号/门店/角色与真实“退出登录”点击（调用 `ZxAuthService.logout()` → 清会话/租户运行态 → 回登录页；退出失败保留登录态并提示）。
+- `ZxMainShell` 五页接线：经营真实看板/待办/趋势（加载、空、错误/403 业务提示、超时、重试；不回退示例数字）；商品主壳模式真实列表/搜索/分类筛选/本地分页“加载更多”/条码查询/详情入口传真实 `spuId`；我的真实账号/门店/角色与真实“退出登录”点击（调用 `ZxAuthService.logout()` → 清会话/租户运行态 → 回登录页；退出失败保留登录态并提示）。
+- 主壳数据请求 401 统一收口：`ZxAuthService.expireSession()` 清会话 + 租户运行态 + 状态置 signedOut，主壳去重后回登录页（并发多个 401 只导航一次）；403/5xx/超时保留错误态 + 重试，不清会话；我的页加载失败态仍保留“退出登录”入口。
 - 既有开单页“选择商品”模式（`selectionMode`）保持已验收行为与样本数据不变；业务表单页未改。
 - 修复既有 `Expanded` 嵌套断言：`ZxHomePage._smallMetric` 不再自行包 `Expanded`（由调用方包裹），390×844 完整 `ZxMainShell` 可渲染。
-- 测试新增 `test/zx_shell_api_test.dart`（12）与 `test/shell_data_wiring_test.dart`（15）；`page_level_test.dart` 常规商品页结构断言改用注入的脚本化 HTTP 数据；主壳哈希断言随卡面允许的变更更新为 `F80630CE…77CCA`。
+- 测试新增 `test/zx_shell_api_test.dart`（13）与 `test/shell_data_wiring_test.dart`（20）；`page_level_test.dart` 常规商品页结构断言改用注入的脚本化 HTTP 数据；主壳哈希断言随卡面允许的变更更新为 `D5260E61…E8F6`。
 
 ## 三、目录结构
 
@@ -122,7 +123,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（184 个测试）
+flutter test             # All tests passed（190 个测试）
 flutter build apk --release
 ```
 
@@ -142,7 +143,7 @@ flutter build apk --release
 - 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复与经营/商品/我的三页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
 - 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
 - 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
-- 本卡允许最小修改 `zx_main_shell.dart`（数据源/回调/退出点击与既有 `Expanded` 断言修复），只做数据绑定与状态占位，未重做布局/视觉；当前哈希 `F80630CE4D0D2628D67926C29F000B65D9945799E2CB93DA99A56B84BCE77CCA`。
+- 本卡允许最小修改 `zx_main_shell.dart`（数据源/回调/退出点击与既有 `Expanded` 断言修复），只做数据绑定与状态占位，未重做布局/视觉；当前哈希 `D5260E6152E3F33EDCE4559DEF028C730FEAB94FC6B7EA4C77046D89E30CE8F6`。
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。

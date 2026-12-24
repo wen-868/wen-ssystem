@@ -169,7 +169,8 @@ ZxProduct? _mapProductRow(Map<String, dynamic> r) {
   if (skuId == null) return null;
   final spuId = _positiveInt(r['spuId']) ?? 0;
   final name = _str(r['name'] ?? r['spuName'] ?? r['productName'] ?? r['skuName']);
-  final spec = _str(r['specs'] ?? r['spec'] ?? r['skuName']);
+  final rawSkuName = _str(r['skuName']);
+  final spec = _str(r['specs'] ?? r['spec'] ?? (rawSkuName != name ? rawSkuName : ''));
   final retail = _num(r['retailPrice'] ?? r['price']);
   final wholesale = r['wholesalePrice'] != null
       ? _num(r['wholesalePrice'])
@@ -259,20 +260,21 @@ class ZxShellApi {
     String keyword = '',
     int? categoryId,
   }) async {
+    // 主壳商品名录取门店在售商品接口：/api/store/products 真正支持 keyword 与 categoryId
+    // （/api/admin/products 只消费 page/pageSize/keyword，不消费 categoryId，不能做分类筛选）。
     final res = await _client.request(
       'GET',
-      '/api/admin/products',
+      '/api/store/products',
       query: <String, String>{
-        'page': '$page',
-        'pageSize': '$pageSize',
         if (keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
         if (categoryId != null) 'categoryId': '$categoryId',
       },
     );
     final data = res.data;
     final raw = data is Map ? _unwrapMap(data) : <String, dynamic>{};
-    final recordsRaw = raw['records'] ?? raw['list'] ?? (data is List ? data : const <dynamic>[]);
-    final out = <ZxProduct>[];
+    final recordsRaw =
+        raw['records'] ?? raw['list'] ?? (data is List ? data : const <dynamic>[]);
+    final all = <ZxProduct>[];
     final seen = <int>{};
     if (recordsRaw is List) {
       for (final item in recordsRaw) {
@@ -280,18 +282,21 @@ class ZxShellApi {
         final product = _mapProductRow(Map<String, dynamic>.from(item));
         if (product == null) continue;
         if (!seen.add(product.skuId)) continue;
-        out.add(product);
+        all.add(product);
       }
     }
-    final rawTotal = _intOrNull(raw['total']);
-    final rawPage = _intOrNull(raw['page']);
-    final rawPageSize = _intOrNull(raw['pageSize']);
-    final effectivePage = (rawPage != null && rawPage > 0) ? rawPage : page;
-    final effectivePageSize = (rawPageSize != null && rawPageSize > 0) ? rawPageSize : pageSize;
-    final total = rawTotal == null ? out.length : rawTotal;
+    // /api/store/products 单次最多返回 50 条且无分页参数：按其真实返回集合做本地分页，
+    // total 即真实返回条数；超过 50 条的规模化分页需后端扩展（见回传 BACKEND_HANDOFF_REQUIRED）。
+    final effectivePage = page < 1 ? 1 : page;
+    final effectivePageSize = pageSize < 1 ? 20 : pageSize;
+    final start = (effectivePage - 1) * effectivePageSize;
+    final end = start + effectivePageSize;
+    final items = start >= all.length
+        ? const <ZxProduct>[]
+        : all.sublist(start, end > all.length ? all.length : end);
     return ZxShellProductPage(
-      items: out,
-      total: total < out.length ? out.length : total,
+      items: items,
+      total: all.length,
       page: effectivePage,
       pageSize: effectivePageSize,
     );
