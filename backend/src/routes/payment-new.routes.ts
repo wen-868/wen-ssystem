@@ -1,6 +1,8 @@
 import { Router } from "express";
 import type { RouteConfig } from "../shared/auto-routes";
 import { requirePermission } from "../middleware/rbac-auth";
+import { idempotentCreate } from "../middleware/request-idempotency";
+import { REQUEST_IDEMPOTENCY_ACTIONS } from "../services/idempotency/request-idempotency.service";
 
 import * as paymentNewController from "../controllers/admin/payment-new.controller";
 
@@ -9,7 +11,8 @@ export const paymentNewRouter = Router();
 // 「范围控制」名单（断言 READONLY 仍 200），且 app-mobile 开单页有写调用点
 //（`pages/sales/create-sale.vue:2218`）⇒ 已被 `rbac-g1-wiring.test.ts:283` / `rbac-g2-wiring.test.ts:327-337`
 // 锁为「C 类待裁」，本批不自行改口径（见回执 §三）。
-paymentNewRouter.post("/", paymentNewController.createPayment);
+// MS-TOTAL-TRANSACTION-IDEMPOTENCY-01：创建付款单支持请求头 X-Idempotency-Key（既有权限口径不变，不新增权限码）
+paymentNewRouter.post("/", idempotentCreate(REQUEST_IDEMPOTENCY_ACTIONS.PAYMENT_CREATE), paymentNewController.createPayment);
 paymentNewRouter.get("/", paymentNewController.listPayments);
 paymentNewRouter.get("/:paymentNo", paymentNewController.getPaymentDetail);
 paymentNewRouter.post("/:paymentNo/writeoff", requirePermission("finance:payment"), paymentNewController.writeoffPayment);

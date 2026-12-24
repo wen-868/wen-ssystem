@@ -3,13 +3,17 @@ import type { RouteConfig } from "../shared/auto-routes";
 
 import { asyncHandler } from "../middleware/async-handler";
 import { requirePermission } from "../middleware/rbac-auth";
+import { idempotentCreate } from "../middleware/request-idempotency";
+import { REQUEST_IDEMPOTENCY_ACTIONS } from "../services/idempotency/request-idempotency.service";
 import * as controller from "../controllers/admin/sale-return.controller";
 
 export const saleReturnRouter = Router();
 
 saleReturnRouter.get("/", asyncHandler(controller.listSaleReturns));
 saleReturnRouter.get("/:returnNo", asyncHandler(controller.getSaleReturnDetail));
-saleReturnRouter.post("/", asyncHandler(controller.createSaleReturn));
+// MS-TOTAL-TRANSACTION-IDEMPOTENCY-01：创建销售退货单支持请求头 X-Idempotency-Key；
+// /api/store/sale-returns 与 /api/admin/sale-returns 双挂载共用同一服务端 action（同一操作幂等契约）
+saleReturnRouter.post("/", idempotentCreate(REQUEST_IDEMPOTENCY_ACTIONS.SALE_RETURN_CREATE), asyncHandler(controller.createSaleReturn));
 // S3-224（第 43 项 B2 批 6 · 销售域接线）：退货审核 / 驳回挂 `sale:return`（同文件 `/:returnNo/refund` 的既有码）。
 // 使用者：admin-web 与 app-mobile 均**无页面调用点**（app-mobile `store.ts:829/834` 仅有封装）；
 // 生产持有 `sale:return` = SUPER_ADMIN / OPERATION_ADMIN / STORE_MANAGER / STORE_OPERATOR ⇒ 零回归。

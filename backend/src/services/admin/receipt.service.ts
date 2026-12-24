@@ -66,6 +66,8 @@ interface IdRow {
 export async function createReceipt(params: { customerId: number; customerName?: string; receiptType: string; amount: number; paymentMethod?: string; bankAccountId?: number; receivedDate?: string; remark?: string; operatorId: number; tenantId: string }) {
   const { customerId, customerName, receiptType, amount, paymentMethod, bankAccountId, receivedDate, remark, operatorId, tenantId } = params;
   const receiptNo = makeBizNo("SK");
+  // 说明：被请求幂等中间件包裹时，shared/db 的环境事务会把这条 INSERT 路由到幂等事务连接，
+  // 与 SUCCEEDED 快照同事务提交/回滚；不在幂等上下文内时仍是原先的连接池自动提交。
   await queryWithTenant(
     `INSERT INTO t_receipt (receipt_no, customer_id, customer_name, receipt_type, amount, payment_method, bank_account_id, received_date, remark, operator_id, status, tenant_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?)`,

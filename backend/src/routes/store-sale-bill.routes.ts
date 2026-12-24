@@ -9,13 +9,16 @@ import {
   PERM_SALE_FULFILLMENT_DELIVER,
 } from "../shared/sale-permission-codes";
 import * as saleBillController from "../controllers/store/sale-bill.controller";
+import { idempotentCreate } from "../middleware/request-idempotency";
+import { REQUEST_IDEMPOTENCY_ACTIONS } from "../services/idempotency/request-idempotency.service";
 export { storeSaleBillItemSchema, normalizeStoreSaleBillItem } from "../schemas/store-sale-bill";
 
 export const storeSaleBillRouter = Router();
 export const storePosChannelRouter = Router();
 
 storeSaleBillRouter.get("/", saleBillController.listSaleBills);
-storeSaleBillRouter.post("/", requirePermission("sale:create"), saleBillController.createSaleBill);
+// MS-TOTAL-TRANSACTION-IDEMPOTENCY-01：创建销售单支持请求头 X-Idempotency-Key（权限门之后接入，401/403 不占用键）
+storeSaleBillRouter.post("/", requirePermission("sale:create"), idempotentCreate(REQUEST_IDEMPOTENCY_ACTIONS.SALE_BILL_CREATE), saleBillController.createSaleBill);
 storeSaleBillRouter.get("/overdue", saleBillController.listOverdueBills);
 storeSaleBillRouter.get("/overdue/check", saleBillController.checkOverdueBills);
 // MS-TOTAL-SALE-FULFILLMENT-FLOW-01：销售单统一履约（路由顺序：静态 /fulfillment/queue 在 /:billNo 之前）。

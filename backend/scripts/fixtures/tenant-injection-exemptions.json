@@ -202,6 +202,12 @@
       "contains": "SELECT ib.sku_id AS skuId, ps.sku_name AS skuName, ib.stock_type AS st",
       "verdict": "ok-runtime",
       "reason": "[自动] SQL 带 `${}` 插值：上方 60 行有 `tenant_id = ?` 形态谓词；JOIN 1 处；见 raw/77-interp-analysis.txt。"
+    },
+    {
+      "file": "shared/db.ts",
+      "arg": "sql",
+      "verdict": "ok-passthrough",
+      "reason": "库内透传/分派（MS-TOTAL-TRANSACTION-IDEMPOTENCY-01）：shared/db.ts 的 queryWithTenant 在无环境事务时原样转交 rawDb.queryWithTenant（config/database.ts 同一注入器），在环境事务内用 shared/tenant-sql-inject.ts 的等价 tenant_id 改写（与池路径逐例一致，见 __tests__/shared/tenant-sql-inject-parity.test.ts）后走事务连接；queryOneWithTenant / executeWithTenant 只是把 sql 转交 queryWithTenant。三个间接调用点均由入口统一做租户注入，无独立 SQL。"
     }
   ]
 }

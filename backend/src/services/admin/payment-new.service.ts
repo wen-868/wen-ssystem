@@ -64,6 +64,8 @@ interface PayableIdBalanceRow {
 export async function createPayment(params: { supplierId: number; supplierName?: string; paymentType: string; amount: number; paymentMethod?: string; bankAccountId?: number; paidDate?: string; remark?: string; operatorId: number; tenantId: string }) {
   const { supplierId, supplierName, paymentType, amount, paymentMethod, bankAccountId, paidDate, remark, operatorId, tenantId } = params;
   const paymentNo = makeBizNo("FK");
+  // 说明：被请求幂等中间件包裹时，shared/db 的环境事务会把这条 INSERT 路由到幂等事务连接，
+  // 与 SUCCEEDED 快照同事务提交/回滚；不在幂等上下文内时仍是原先的连接池自动提交。
   await queryWithTenant(
     `INSERT INTO t_payment (payment_no, supplier_id, supplier_name, payment_type, amount, payment_method, bank_account_id, paid_date, remark, operator_id, status, tenant_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?)`,
