@@ -106,6 +106,17 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
 - 删除 `lib/src/form/order_detail_data.dart`（旧示例订单详情）；`order_manage_data.dart` 的 `zxDemoOrderManageItems` 仅保留给四大开单页既有已验收样本数据（不在本卡范围）；
 - 既有 13 个 golden 零变更：`test/form_golden_test.dart` 的订单详情视觉基线注入固定数据仅验证版式；订单管理视觉基线经真实契约 fixture + 本机阶段种子渲染；其余来源/状态/401 行为全部由 `test/orders_manage_test.dart`、`test/order_wiring_api_test.dart`、`test/order_detail_wiring_test.dart` 经 `ZxApiClient → ZxOrderApi → HTTP` 覆盖（`test/support/zx_order_fixture.dart` 按后端契约返回 JSON）。
 
+### 四大交易开单与收付款/退货真实接线（MS-MOB-NATIVE-TRANSACTION-WIRING-01）
+
+- 新增 `lib/src/api/zx_trade_api.dart`：
+  - 选择源真实端点（经 `ZxApiClient`：Bearer / X-Tenant-Id / CSRF / 超时 / 401）：客户/会员 `GET /api/admin/members`、供应商 `GET /api/admin/suppliers`、门店 `GET /api/admin/system/stores`、销售单 `GET /api/admin/sale-bills`、采购订单 `GET /api/admin/purchase-orders`、应收 `GET /api/admin/receivables`、应付 `GET /api/admin/receivables/payables`；
+  - 提交载荷与 H5 同源：销售 `POST /api/store/sale-bills`（同 SKU 多行不合并、0 元赠送保留、动态单位链 `inputUnit/inputQty/inputFactor/mainUnit/mainFactor`）、采购 `POST /api/admin/purchase-orders` + `/:orderNo/submit`、入库 `POST /api/admin/purchase-in-stocks`（snake_case + `order_no`）、收款 `POST /api/admin/receipts`、付款 `POST /api/admin/payments-new`、销售退货 `POST /api/store/sale-returns`、采购退货 `POST /api/admin/purchase-returns`、暂存 `POST /api/store/hold-orders`、核销 `POST /api/admin/receipts/:receiptNo/writeoff` 与 `POST /api/admin/payments-new/:paymentNo/writeoff`（入参为服务端 receivableId/payableId）；
+  - `ZxTradeEndpointResolver` 把 outbox 的 (formKey, operation) 映射到真实端点；`HttpSyncTransport` 扩展服务端单号提取（billNo/orderNo/receiptNo/paymentNo/returnNo/return_no/stock_no/holdNo）；默认运行时已接入该解析器；
+- `zx_doc_page.dart`：非详情态打开即经真实接口加载选择源（客户/供应商/门店/应收应付/原单），选择器不再使用 `kDocCustomers`/`kDocSuppliers`/`zxDemoStores`/`zxDemoOrderManageItems`/`zxDemoProducts`；401 统一 `expireSession()` 并回登录页（未注入回调时自建登录页路由）；403/409/422/5xx/超时不误清会话；
+- 状态机写入：完成开单 → 真实创建销售单（服务端单号写入 `zxDocFlowStages` 并进入销售单/拣货/配送/收款阶段）；采购完成开单 → 创建并提交采购单进入验收，完成验收转采购入库，完成入库 → `POST /api/admin/purchase-in-stocks` 成功后才跳转付款单；收款/付款/退货按单据类型提交真实接口；
+- 静默提交：写入经 `SyncService.submit`（稳定幂等键 `zxLocalDocs.stableIdempotencyKey(formKey, clientId, operation)`；被业务拒绝后下一次主动重试换新尝试键）；离线可靠入队、网络恢复/前台/登录自动补传；服务端单号与核销结果以响应为准，失败不伪造成功；无应收/应付记录时提示「未匹配到可核销的应收记录/应付记录」，不视为已结清；
+- 测试：新增 `test/trade_wiring_test.dart`（24 项：载荷、真实端点契约、页面写入闭环、401/409/422/5xx、离线入队/恢复补传/幂等/应用重开、真实主数据来源）；新增 `test/support/zx_trade_fixture.dart`（测试侧按后端契约返回 JSON，不进入 lib）；`page_level_test.dart` / `purchase_create_test.dart` / `returns_test.dart` / `settlement_test.dart` 改为经 fixture 运行真实接线；`auth_service_test.dart` 的「未映射端点」改用仍未接线的 `inventory.adjust`；全量 **286** 个测试通过，13 个既有 golden 字节零变更，`zx_main_shell.dart` 哈希不变。
+
 ## 三、目录结构
 
 ```
@@ -149,7 +160,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（262 个测试）
+flutter test             # All tests passed（286 个测试）
 flutter build apk --release
 ```
 

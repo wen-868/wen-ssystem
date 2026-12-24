@@ -11,14 +11,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
+import '../api/zx_master_api.dart';
 import '../api/zx_order_api.dart';
+import '../api/zx_shell_api.dart';
+import '../api/zx_trade_api.dart';
+import '../foundation/platform_ports.dart';
 import '../form/doc_config.dart';
 import '../form/doc_flow_stage_store.dart';
 import '../form/form_controller.dart';
 import '../form/form_templates.dart';
-import '../form/order_manage_data.dart';
-import '../pages/zx_main_shell.dart' show ZxProductsPage;
+import '../pages/zx_main_shell.dart' show ZxMainShell;
+import '../splash/login_page.dart';
 import '../sync/sync_service.dart';
+import '../sync/sync_models.dart';
 import 'zx_form_field.dart';
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
@@ -33,6 +38,7 @@ class ZxDocPage extends StatefulWidget {
   final ZxOrderApi? api;
   final ZxAuthService? authService;
   final VoidCallback? onSessionExpired;
+  final ZxTradeApi? tradeApi;
 
   const ZxDocPage({
     Key? key,
@@ -44,6 +50,7 @@ class ZxDocPage extends StatefulWidget {
     this.api,
     this.authService,
     this.onSessionExpired,
+    this.tradeApi,
   }) : super(key: key);
 
   @override
@@ -93,6 +100,28 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   late final ZxOrderApi _orderApi =
       widget.api ?? ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient);
   late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
+  late final ZxTradeApi _tradeApi =
+      widget.tradeApi ?? ZxTradeApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxShellApi _shellApi =
+      ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient);
+  late final ZxMasterApi _masterApi =
+      ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
+  SyncService get _syncService => ZxSyncBootstrap.instance;
+
+  // 真实主数据（选择器数据源）；加载失败只影响对应选择器，不回退示例数据。
+  List<ZxParty> _customers = <ZxParty>[];
+  List<ZxParty> _suppliers = <ZxParty>[];
+  List<ZxParty> _stores = <ZxParty>[];
+  List<ZxTradeSourceBill> _saleBills = <ZxTradeSourceBill>[];
+  List<ZxTradeSourceBill> _purchaseOrders = <ZxTradeSourceBill>[];
+  List<ZxTradeBalance> _receivables = <ZxTradeBalance>[];
+  List<ZxTradeBalance> _payables = <ZxTradeBalance>[];
+  bool _mastersLoading = false;
+  bool _mastersLoaded = false;
+  String _mastersError = '';
+  Future<void>? _mastersFuture;
+  int _submitAttempt = 0;
+  int _selectedStoreId = 0;
   bool get _isSaleFlow =>
       widget.docKey == 'sale_order' || widget.docKey == 'sale_ticket';
   bool get _isPurchaseFlow =>
@@ -274,6 +303,177 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       _hydrateSourceBill(widget.sourceBill!.trim(), notify: false);
     }
     _model.addListener(_onModelChanged);
+    if (!widget.detailMode) {
+      _mastersFuture = _loadTradeMasters();
+    }
+  }
+
+  // ───────────────────────── 真实主数据 / 会话收口 ─────────────────────────
+
+  Future<T> _guardMaster<T>(Future<T> f, T fallback, String label) async {
+    try {
+      return await f;
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) rethrow;
+      _mastersError =
+          e.userMessage.isNotEmpty ? e.userMessage : '$label加载失败，请稍后重试';
+      return fallback;
+    }
+  }
+
+  /// 真实选择源：客户/供应商/门店/关联原单/应收应付全部经 `ZxTradeApi` 读取。
+  Future<void> _loadTradeMasters() async {
+    if (_mastersLoading || widget.detailMode) return;
+    _mastersLoading = true;
+    _mastersError = '';
+    final key = widget.docKey;
+    // 收付款/退货页可在同一页面内切换销售/采购分组，两方主数据都要加载。
+    final tabbedSettlement = key == 'sale_receipt' || key == 'pur_payment';
+    final tabbedReturn = key == 'sale_return' || key == 'pur_return';
+    final isSale = key == 'sale_order' ||
+        key == 'sale_ticket' ||
+        tabbedSettlement ||
+        tabbedReturn;
+    final isPurchase = key == 'pur_order' ||
+        key == 'pur_inbound' ||
+        tabbedSettlement ||
+        tabbedReturn;
+    try {
+      if (isSale) {
+        _customers = await _guardMaster(_tradeApi.fetchCustomers(), const <ZxParty>[], '客户');
+      }
+      if (isPurchase) {
+        _suppliers = await _guardMaster(_tradeApi.fetchSuppliers(), const <ZxParty>[], '供应商');
+      }
+      _stores = await _guardMaster(_tradeApi.fetchStores(), const <ZxParty>[], '门店');
+      if (key == 'sale_order' || key == 'sale_ticket' || tabbedSettlement) {
+        _receivables = await _guardMaster(_tradeApi.fetchReceivables(), const <ZxTradeBalance>[], '应收');
+      }
+      if (tabbedSettlement) {
+        _payables = await _guardMaster(_tradeApi.fetchPayables(), const <ZxTradeBalance>[], '应付');
+      }
+      if (tabbedReturn || tabbedSettlement) {
+        _saleBills = await _guardMaster(_tradeApi.fetchSaleBills(), const <ZxTradeSourceBill>[], '销售单');
+      }
+      if (tabbedReturn || tabbedSettlement) {
+        _purchaseOrders = await _guardMaster(_tradeApi.fetchPurchaseOrders(), const <ZxTradeSourceBill>[], '采购订单');
+      }
+    } on ZxApiException catch (e) {
+      _mastersLoading = false;
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _mastersError = e.userMessage.isNotEmpty ? e.userMessage : '加载失败，请稍后重试';
+    } catch (_) {
+      _mastersLoading = false;
+      _mastersError = '加载失败，请稍后重试';
+    }
+    _mastersLoaded = true;
+    _mastersLoading = false;
+    if (!mounted) return;
+    if (widget.detailMode) return;
+    if (_hasSourceFlow) {
+      _hydrateSourceBill(_sourceBill, notify: false);
+    }
+    setState(() {});
+  }
+
+  Future<void> _awaitMasters() async {
+    if (_mastersLoaded) return;
+    await (_mastersFuture ?? Future<void>.value());
+  }
+
+  /// 401 统一收口：清会话 / 租户运行态，回登录页（并发 401 只处理一次）。
+  Future<void> _onUnauthorized() async {
+    if (_sessionHandling) return;
+    _sessionHandling = true;
+    try {
+      await _auth.expireSession();
+    } catch (_) {
+      // 清理失败仍进入登录页收口。
+    }
+    if (!mounted) return;
+    final cb = widget.onSessionExpired;
+    if (cb != null) {
+      cb();
+      return;
+    }
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/login'),
+        builder: (loginContext) => LoginPage(
+          onLoginSuccess: () {
+            ZxSyncBootstrap.defaultLifecycle.emit(AppLifecycleSignal.resumed);
+            Navigator.of(loginContext).pushReplacement(
+              MaterialPageRoute<void>(builder: (_) => const ZxMainShell()),
+            );
+          },
+          initialNotice: '登录已失效，请重新登录',
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
+  int _intValue(String key) => int.tryParse('${_model.value(key) ?? ''}') ?? 0;
+
+  /// 真实门店 id：用户从真实门店列表选择；未选择时取真实列表首项，不以示例门店 id 提交。
+  int _resolveStoreId() {
+    if (_stores.isEmpty) return 0;
+    if (_selectedStoreId > 0 && _stores.any((s) => s.id == _selectedStoreId)) {
+      return _selectedStoreId;
+    }
+    return _stores.first.id;
+  }
+
+  String _dispatchErrorText(SyncDispatchResult r, String fallback) {
+    final msg = (r.businessMessage ?? '').trim();
+    return msg.isNotEmpty ? msg : fallback;
+  }
+
+  String _idemFor(String operation) {
+    final suffix = _submitAttempt == 0 ? '' : '-r$_submitAttempt';
+    return zxLocalDocs.stableIdempotencyKey(
+      formKey: _cfg.formKey,
+      clientId: _localId,
+      operation: '$operation$suffix',
+    );
+  }
+
+  /// 经统一 outbox 提交（离线可靠入队、恢复自动补传、重复点击按同一幂等键去重）。
+  Future<SyncDispatchResult?> _dispatch({
+    required String operation,
+    required Map<String, dynamic> payload,
+  }) async {
+    try {
+      final idem = _idemFor(operation);
+      final result = await _syncService.submit(
+        recordId: 'outbox-${_cfg.formKey}-$_localId-$operation-${DateTime.now().millisecondsSinceEpoch}',
+        idempotencyKey: idem,
+        formKey: _cfg.formKey,
+        operation: operation,
+        payload: payload,
+      );
+      if (result.isRejected) {
+        final unauthorized = result.httpStatus == 401 ||
+            result.businessCode == 'UNAUTHORIZED' ||
+            result.businessCode == 'AUTH_REQUIRED';
+        if (unauthorized) {
+          await _onUnauthorized();
+          return result;
+        }
+        // 业务拒绝：下一次用户主动重试使用新的一次性键（不会命中已终结的旧记录）。
+        _submitAttempt++;
+      }
+      return result;
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return null;
+      }
+      rethrow;
+    }
   }
 
   Future<void> _loadDetail(int seq) async {
@@ -297,21 +497,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     } on ZxApiException catch (e) {
       if (!mounted || seq != _detailSeq) return;
       if (e.isUnauthorized) {
-        final expired = _sessionHandling;
-        if (!expired) {
-          _sessionHandling = true;
-          try {
-            await _auth.expireSession();
-          } catch (_) {
-            // 尽力清理会话，仍进入登录页收口。
-          }
-        }
-        if (!mounted) return;
         setState(() {
           _detailLoading = false;
           _detailError = '登录已失效，请重新登录';
         });
-        if (!expired) widget.onSessionExpired?.call();
+        if (!_sessionHandling) {
+          await _onUnauthorized();
+        }
         return;
       }
       setState(() {
@@ -488,15 +680,57 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     });
   }
 
-  void _handoffToWarehouse() {
+  Future<void> _handoffToWarehouse() async {
+    if (_submitting) return;
     if (_model.rows('items').isEmpty) {
       _flashInvalid('products');
       return;
     }
-    if (_flowBillNo.isEmpty) {
-      _flowBillNo = 'XS${DateTime.now().millisecondsSinceEpoch % 100000000}';
+    if (_flowBillNo.isNotEmpty) {
+      _setSaleStage(1);
+      return;
     }
-    _setSaleStage(1);
+    setState(() => _submitting = true);
+    try {
+      final payload = ZxTradePayload.saleCreate(
+        model: _model,
+        remark: _remark,
+        storeId: _resolveStoreId(),
+      );
+      final dispatch = await _dispatch(operation: 'submit', payload: payload);
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (dispatch == null) return;
+      if (dispatch.isRejected) {
+        _toast(_dispatchErrorText(dispatch, '提交失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        _toast('已保存，稍后继续处理', success: true);
+        return;
+      }
+      final billNo = (dispatch.serverId ?? '').trim();
+      if (billNo.isEmpty) {
+        _toast('提交已完成，但未取得单据编号，请稍后核对');
+        return;
+      }
+      _flowBillNo = billNo;
+      zxDocFlowStages.set('sale', billNo, 1);
+      _toast('已完成开单', success: true);
+      _setSaleStage(1);
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '提交失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('提交失败，请稍后重试');
+    }
   }
 
   void _returnToPrevSaleStage() {
@@ -524,6 +758,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       return;
     }
     if (!_ensureTraceComplete()) return;
+    if (_flowBillNo.isNotEmpty) {
+      zxDocFlowStages.set('sale', _flowBillNo, 2);
+    }
     _setSaleStage(2);
   }
 
@@ -544,6 +781,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
     final amount = _model.goodsAmount();
     _sourceBill = _flowBillNo;
+    if (_flowBillNo.isNotEmpty) {
+      zxDocFlowStages.set('sale', _flowBillNo, 3);
+    }
     _setSaleStage(3);
     setState(() {
       _receiptAmount = amount > 0 ? zxFormatEditable(amount) : '0';
@@ -589,7 +829,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     });
   }
 
-  void _handoffPurchaseToReview() {
+  Future<void> _handoffPurchaseToReview() async {
+    if (_submitting) return;
     if (_model.rows('items').isEmpty) {
       _flashInvalid('products');
       return;
@@ -599,12 +840,76 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       _flashInvalid('supplier');
       return;
     }
-    if (_purchaseOrderNo.isEmpty) {
-      _purchaseOrderNo =
-          'CG${DateTime.now().millisecondsSinceEpoch % 100000000}';
+    if (_intValue('supplierId') <= 0) {
+      _flashInvalid('supplier');
+      _toast('请选择供应商');
+      return;
     }
-    _orderStatus = 'pending';
-    _setPurchaseStage(1);
+    final storeId = _resolveStoreId();
+    if (storeId <= 0) {
+      _toast('未加载到门店，请稍后重试');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      if (_purchaseOrderNo.isEmpty) {
+        final payload = ZxTradePayload.purchaseCreate(
+          model: _model,
+          remark: _remark,
+          storeId: storeId,
+          taxRate: _taxIncluded ? zxToNumber(_taxRate) / 100 : 0,
+        );
+        final dispatch = await _dispatch(operation: 'submit', payload: payload);
+        if (!mounted) return;
+        if (dispatch == null) {
+          setState(() => _submitting = false);
+          return;
+        }
+        if (dispatch.isRejected) {
+          setState(() => _submitting = false);
+          _toast(_dispatchErrorText(dispatch, '采购开单提交失败'));
+          return;
+        }
+        if (dispatch.isQueued) {
+          setState(() => _submitting = false);
+          _toast('已保存，稍后继续处理', success: true);
+          return;
+        }
+        final orderNo = (dispatch.serverId ?? '').trim();
+        if (orderNo.isEmpty) {
+          setState(() => _submitting = false);
+          _toast('采购单已提交，但未取得单号，请稍后核对');
+          return;
+        }
+        _purchaseOrderNo = orderNo;
+      }
+      // DRAFT → PENDING：真实提交采购单进入验收流转（重复调用为幂等提交）。
+      await _tradeApi.submitPurchaseOrder(_purchaseOrderNo);
+      if (!mounted) return;
+      zxDocFlowStages.set('purchase', _purchaseOrderNo, 1);
+      setState(() {
+        _submitting = false;
+        _orderStatus = 'pending';
+      });
+      _setPurchaseStage(1);
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      final detail = e.userMessage.isNotEmpty ? e.userMessage : '请稍后重试';
+      _toast(_purchaseOrderNo.isNotEmpty
+          ? '采购单已创建，提交验收未成功：$detail'
+          : (e.userMessage.isNotEmpty ? e.userMessage : '采购开单提交失败'));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast(_purchaseOrderNo.isNotEmpty
+          ? '采购单已创建，提交验收未成功，请稍后重试'
+          : '采购开单提交失败');
+    }
   }
 
   void _completePurchaseReview() {
@@ -627,6 +932,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       _invoiceStatus = 'pending';
       _orderStatus = 'pending';
     });
+    if (_purchaseOrderNo.isNotEmpty) {
+      zxDocFlowStages.set('purchase', _purchaseOrderNo, 2);
+    }
   }
 
   void _returnToPrevPurchaseStage() {
@@ -638,7 +946,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _setPurchaseStage(0);
   }
 
-  void _completePurchaseInbound() {
+  Future<void> _completePurchaseInbound() async {
+    if (_submitting) return;
     if (_model.rows('items').isEmpty) {
       _flashInvalid('products');
       return;
@@ -653,12 +962,55 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       _flashInvalid('store');
       return;
     }
-    if (_submitting) return;
+    if (_intValue('supplierId') <= 0) {
+      _flashInvalid('supplier');
+      _toast('请选择供应商');
+      return;
+    }
+    final storeId = _resolveStoreId();
+    if (storeId <= 0) {
+      _toast('未加载到门店，请稍后重试');
+      return;
+    }
     setState(() => _submitting = true);
-    Future<void>.delayed(const Duration(milliseconds: 240), () {
+    try {
+      final payload = ZxTradePayload.purchaseInbound(
+        model: _model,
+        remark: _remark,
+        storeId: storeId,
+        orderNo: _purchaseOrderNo,
+      );
+      final dispatch = await _dispatch(operation: 'submit', payload: payload);
       if (!mounted) return;
+      if (dispatch == null) {
+        setState(() => _submitting = false);
+        return;
+      }
+      if (dispatch.isRejected) {
+        setState(() => _submitting = false);
+        _toast(_dispatchErrorText(dispatch, '入库失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        setState(() => _submitting = false);
+        _toast('已保存，稍后继续处理', success: true);
+        return;
+      }
+      final stockNo = (dispatch.serverId ?? '').trim();
+      if (stockNo.isEmpty) {
+        setState(() => _submitting = false);
+        _toast('提交已完成，但未取得入库单号，请稍后核对');
+        return;
+      }
+      if (_purchaseOrderNo.isNotEmpty) {
+        zxDocFlowStages.set('purchase', _purchaseOrderNo, 3);
+      }
       _saveDraft(status: 'synced');
-      setState(() => _submitting = false);
+      setState(() {
+        _submitting = false;
+        _saved = true;
+      });
+      _toast('已完成入库', success: true);
       // H5 convertDoc('pur_payment')：跨组后跳转收付款页「付款单」
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
@@ -667,7 +1019,19 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           builder: (_) => const ZxDocPage(docKey: 'pur_payment'),
         ),
       );
-    });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '入库失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('入库失败，请稍后重试');
+    }
   }
 
   void _onPurchaseFlowAction(ZxDocAction action) {
@@ -696,30 +1060,109 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
-  void _submitFlowReceipt() {
+  Future<void> _submitFlowReceipt() async {
+    if (_submitting) return;
     final customer = (_model.value('customerName') ?? '').toString();
     if (customer.isEmpty) {
       _flashInvalid('receiptCustomer');
       return;
     }
-    if (zxToNumber(_receiptAmount) <= 0) {
+    final amount = zxToNumber(_receiptAmount);
+    if (amount <= 0) {
       _flashInvalid('amount');
       return;
     }
+    final customerId = _intValue('customerId');
+    if (customerId <= 0) {
+      _toast('请选择收款客户');
+      return;
+    }
     setState(() => _submitting = true);
-    Future<void>.delayed(const Duration(milliseconds: 240), () {
+    try {
+      final payload = ZxTradePayload.receiptCreate(
+        customerId: customerId,
+        customerName: customer,
+        amount: amount,
+        paymentMethod: _paymentMethod,
+        orderDate: _orderDate,
+        remark: _remark,
+      );
+      final dispatch = await _dispatch(operation: 'submit', payload: payload);
+      if (!mounted) return;
+      if (dispatch == null) {
+        setState(() => _submitting = false);
+        return;
+      }
+      if (dispatch.isRejected) {
+        setState(() => _submitting = false);
+        _toast(_dispatchErrorText(dispatch, '收款失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        setState(() => _submitting = false);
+        _toast('已保存，稍后继续处理', success: true);
+        return;
+      }
+      final receiptNo = (dispatch.serverId ?? '').trim();
+      final checked = _verifiedDocs
+          .where((d) => d.checked && d.verifyAmount > 0)
+          .toList();
+      final refs = checked.where((d) => d.refId > 0).toList();
+      var writeoffOk = 0;
+      String? writeoffError;
+      for (final d in refs) {
+        try {
+          await _tradeApi.writeoffReceipt(
+            receiptNo: receiptNo,
+            receivableId: d.refId,
+            writeoffAmount: d.verifyAmount,
+          );
+          writeoffOk++;
+        } on ZxApiException catch (e) {
+          if (e.isUnauthorized) {
+            if (mounted) setState(() => _submitting = false);
+            await _onUnauthorized();
+            return;
+          }
+          writeoffError = e.userMessage.isNotEmpty ? e.userMessage : '核销失败，请稍后重试';
+          break;
+        } catch (_) {
+          writeoffError = '核销失败，请稍后重试';
+          break;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _submitting = false;
         _saved = true;
       });
-      _toast('已完成收款', success: true);
+      if (writeoffError != null) {
+        _toast('收款已登记；核销未完成：$writeoffError');
+      } else if (checked.isNotEmpty && refs.isEmpty) {
+        _toast('收款已登记；未匹配到可核销的应收记录');
+      } else if (refs.isNotEmpty && writeoffOk == refs.length) {
+        _toast('已完成收款，已核销 $writeoffOk 笔', success: true);
+      } else {
+        _toast('已完成收款', success: true);
+      }
       Future<void>.delayed(const Duration(milliseconds: 1200), () {
         if (mounted && Navigator.of(context).canPop()) {
           Navigator.of(context).pop();
         }
       });
-    });
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '收款失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('收款失败，请稍后重试');
+    }
   }
 
   List<ZxDocAction> get _activeActions {
@@ -781,41 +1224,31 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
-  static const Set<String> _nonVerifiableStatuses = {
-    'PAID',
-    'COMPLETED',
-    'VOIDED',
-    'CANCELLED',
-    'CANCELED',
-    'REJECTED',
-    'DRAFT',
-    'REFUNDED',
-    'REFUNDING',
-    'CLOSED',
-    'SUCCESS',
-    '已付款',
-    '已完成',
-    '已作废',
-    '已取消',
-    '已驳回',
-    '草稿',
-  };
-
-  bool _isVerifiableBill(ZxOrderManageItem item) =>
-      !_nonVerifiableStatuses.contains(item.status.trim().toUpperCase());
 
   List<_VerifiedDoc> _buildVerifiedDocsForParty(String party) {
     final name = party.trim();
     if (name.isEmpty) return <_VerifiedDoc>[];
-    final billType = _docKey == 'sale_receipt' ? 'sale_bill' : 'purchase_order';
-    final rows = zxDemoOrderManageItems
-        .where((e) =>
-            e.billType == billType &&
-            e.partyName == name &&
-            _isVerifiableBill(e))
-        .toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return [for (final r in rows) _VerifiedDoc(no: r.billNo, amount: r.amount)];
+    final isReceipt = _docKey == 'sale_receipt';
+    final balances = isReceipt ? _receivables : _payables;
+    final partyId = _intValue(isReceipt ? 'customerId' : 'supplierId');
+    final out = <_VerifiedDoc>[];
+    for (final b in balances) {
+      final matched = partyId > 0
+          ? b.partyId == partyId
+          : b.partyName.trim() == name;
+      if (!matched) continue;
+      if (b.balance <= 0) continue;
+      final st = b.status.trim().toUpperCase();
+      if (st == 'CLOSED' || st == 'SETTLED' || st == 'PAID' || st == 'VOIDED') {
+        continue;
+      }
+      out.add(_VerifiedDoc(
+        no: b.sourceNo.isNotEmpty ? b.sourceNo : 'YS-${b.id}',
+        amount: b.balance,
+        refId: b.id,
+      ));
+    }
+    return out;
   }
 
   void _refreshVerifiedDocsForParty() {
@@ -833,8 +1266,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final id = no.trim();
     if (id.isEmpty) return;
     _sourceBill = id;
-    ZxOrderManageItem? item;
-    for (final m in zxDemoOrderManageItems) {
+    final isPurchase = _docKey == 'pur_payment' || _docKey == 'pur_return';
+    final pool = isPurchase ? _purchaseOrders : _saleBills;
+    ZxTradeSourceBill? item;
+    for (final m in pool) {
       if (m.billNo == id) {
         item = m;
         break;
@@ -842,23 +1277,25 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
     if (item != null) {
       final isReceipt = _docKey == 'sale_receipt';
-      _model.setValue(isReceipt ? 'customerId' : 'supplierId', 0);
-      _model.setValue(
-          isReceipt ? 'customerName' : 'supplierName', item.partyName);
+      if (isReceipt || _docKey == 'sale_return') {
+        _model.setValue('customerId', item.partyId);
+        _model.setValue('customerName', item.partyName);
+      } else {
+        _model.setValue('supplierId', item.partyId);
+        _model.setValue('supplierName', item.partyName);
+      }
       _verifiedDocs
         ..clear()
         ..addAll(_buildVerifiedDocsForParty(item.partyName));
-      if (_isVerifiableBill(item)) {
-        if (!_verifiedDocs.any((d) => d.no == id)) {
-          _verifiedDocs.insert(0, _VerifiedDoc(no: id, amount: item.amount));
-        }
-        final hit = _verifiedDocs.firstWhere((d) => d.no == id);
-        hit.checked = true;
-        if (hit.verifyAmount <= 0) hit.verifyAmount = item.amount;
-        _receiptAmount = zxFormatEditable(item.amount);
-      } else {
-        _receiptAmount = '0';
+      if (!_verifiedDocs.any((d) => d.no == id)) {
+        _verifiedDocs.insert(0, _VerifiedDoc(no: id, amount: item.amount));
       }
+      final hit = _verifiedDocs.firstWhere((d) => d.no == id);
+      hit.checked = true;
+      if (hit.verifyAmount <= 0) {
+        hit.verifyAmount = hit.amount > 0 ? hit.amount : item.amount;
+      }
+      _receiptAmount = zxFormatEditable(item.amount);
       _prepayDeduct = _docKey == 'pur_payment' ? '0' : '';
     }
     if (notify && mounted) setState(() {});
@@ -918,8 +1355,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final party = _docKey == 'pur_return'
         ? (_model.value('supplierName') ?? '').toString()
         : (_model.value('customerName') ?? '').toString();
-    ZxOrderManageItem? src;
-    for (final r in zxDemoOrderManageItems) {
+    final pool = _docKey == 'pur_return' ? _purchaseOrders : _saleBills;
+    ZxTradeSourceBill? src;
+    for (final r in pool) {
       if (r.billNo == _sourceBill) {
         src = r;
         break;
@@ -3174,7 +3612,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
     switch (_saleStage) {
       case 0:
-        _handoffToWarehouse();
+        if (action.label == '保存') {
+          _handleDraft();
+        } else {
+          _handoffToWarehouse();
+        }
         break;
       case 1:
         if (action.label == '退回') {
@@ -3237,44 +3679,56 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _handlePrimary(action);
   }
 
-  void _handleDraft() {
+  Future<void> _handleDraft() async {
+    if (_submitting) return;
     if ((widget.docKey == 'sale_order' || widget.docKey == 'pur_inbound') &&
         _model.rows('items').isEmpty) {
       _flashInvalid('products');
       return;
     }
+    if ((widget.docKey == 'sale_order' || widget.docKey == 'pur_inbound')) {
+      // 暂存/挂单走真实 `POST /api/store/hold-orders`，以服务端挂单号为准。
+      setState(() => _submitting = true);
+      try {
+        final payload = ZxTradePayload.holdOrder(model: _model, remark: _remark);
+        final dispatch = await _dispatch(operation: 'draft', payload: payload);
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        if (dispatch == null) return;
+        if (dispatch.isRejected) {
+          _toast(_dispatchErrorText(dispatch, '暂存失败，请稍后重试'));
+          return;
+        }
+        if (dispatch.isQueued) {
+          _toast('已保存，稍后继续处理', success: true);
+          return;
+        }
+        _saveDraft();
+        setState(() => _saved = true);
+        final holdNo = (dispatch.serverId ?? '').trim();
+        _toast(holdNo.isEmpty ? '已暂存' : '已暂存（$holdNo）', success: true);
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        _toast(e.userMessage.isNotEmpty ? e.userMessage : '暂存失败，请稍后重试');
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        _toast('暂存失败，请稍后重试');
+      }
+      return;
+    }
     _saveDraft();
     setState(() => _saved = true);
-    if (widget.docKey == 'sale_order' || widget.docKey == 'pur_inbound') {
-      final holdNo = 'HD${DateTime.now().millisecondsSinceEpoch % 100000000}';
-      _toast('已暂存（$holdNo）', success: true);
-    } else {
-      _toast('已暂存草稿', success: true);
-    }
-  }
-
-  String _primaryToast() {
-    switch (_docKey) {
-      case 'sale_order':
-        return '已完成开单';
-      case 'sale_ticket':
-        return '销售单已创建，已转收款单';
-      case 'pur_order':
-        return '采购订单已创建，已转入库单';
-      case 'pur_inbound':
-        return '已确认入库，已转付款单';
-      case 'sale_receipt':
-        return '已确认收款';
-      case 'pur_payment':
-        return '已确认付款';
-      case 'sale_return':
-      case 'pur_return':
-        return '已提交退货';
-    }
-    return '提交成功';
+    _toast('已暂存草稿', success: true);
   }
 
   Future<void> _handlePrimary(ZxDocAction action) async {
+    if (_submitting) return;
     final items = _model.rows('items');
     final supplier = (_model.value('supplierName') ?? '').toString();
     final customer = (_model.value('customerName') ?? '').toString();
@@ -3325,23 +3779,236 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         }
         break;
     }
-    setState(() => _submitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 240));
-    if (!mounted) return;
-    _saveDraft(status: 'synced');
-    setState(() {
-      _submitting = false;
-      _saved = true;
-      if (widget.docKey == 'sale_order' || widget.docKey == 'pur_order') {
-        _orderStatus = 'confirmed';
-      }
-    });
-    _toast(_primaryToast(), success: true);
-    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+    if (_docKey == 'sale_receipt') {
+      await _submitFlowReceipt();
+      return;
+    }
+    if (_docKey == 'pur_payment') {
+      await _submitPaymentDoc();
+      return;
+    }
+    if (_docKey == 'sale_return') {
+      await _submitSaleReturnDoc();
+      return;
+    }
+    if (_docKey == 'pur_return') {
+      await _submitPurchaseReturnDoc();
+      return;
+    }
+  }
+
+  void _popAfterDone() {
+    Future<void>.delayed(const Duration(milliseconds: 1200), () {
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
     });
+  }
+
+  /// 采购付款：`POST /api/admin/payments-new`，核销调用真实 `writeoff` 并以其返回为准。
+  Future<void> _submitPaymentDoc() async {
+    final supplier = (_model.value('supplierName') ?? '').toString();
+    final supplierId = _intValue('supplierId');
+    if (supplierId <= 0) {
+      _toast('请选择供应商');
+      return;
+    }
+    final amount = zxToNumber(_receiptAmount);
+    if (amount <= 0) {
+      _toast('请输入付款金额');
+      return;
+    }
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final payload = ZxTradePayload.paymentCreate(
+        supplierId: supplierId,
+        supplierName: supplier,
+        amount: amount,
+        paymentMethod: _paymentMethod,
+        orderDate: _orderDate,
+        remark: _remark,
+      );
+      final dispatch = await _dispatch(operation: 'submit', payload: payload);
+      if (!mounted) return;
+      if (dispatch == null) {
+        setState(() => _submitting = false);
+        return;
+      }
+      if (dispatch.isRejected) {
+        setState(() => _submitting = false);
+        _toast(_dispatchErrorText(dispatch, '付款失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        setState(() => _submitting = false);
+        _toast('已保存，稍后继续处理', success: true);
+        return;
+      }
+      final paymentNo = (dispatch.serverId ?? '').trim();
+      final checked =
+          _verifiedDocs.where((d) => d.checked && d.verifyAmount > 0).toList();
+      final refs = checked.where((d) => d.refId > 0).toList();
+      var writeoffOk = 0;
+      String? writeoffError;
+      for (final d in refs) {
+        try {
+          await _tradeApi.writeoffPayment(
+            paymentNo: paymentNo,
+            payableId: d.refId,
+            writeoffAmount: d.verifyAmount,
+          );
+          writeoffOk++;
+        } on ZxApiException catch (e) {
+          if (e.isUnauthorized) {
+            if (mounted) setState(() => _submitting = false);
+            await _onUnauthorized();
+            return;
+          }
+          writeoffError = e.userMessage.isNotEmpty ? e.userMessage : '核销失败，请稍后重试';
+          break;
+        } catch (_) {
+          writeoffError = '核销失败，请稍后重试';
+          break;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _saved = true;
+      });
+      if (writeoffError != null) {
+        _toast('付款已登记；核销未完成：$writeoffError');
+      } else if (checked.isNotEmpty && refs.isEmpty) {
+        _toast('付款已登记；未匹配到可核销的应付记录，不能视为已结清');
+      } else if (refs.isNotEmpty && writeoffOk == refs.length) {
+        _toast('已确认付款，已核销 $writeoffOk 笔', success: true);
+      } else {
+        _toast('已确认付款', success: true);
+      }
+      _popAfterDone();
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '付款失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('付款失败，请稍后重试');
+    }
+  }
+
+  /// 销售退货：`POST /api/store/sale-returns`（camelCase）。
+  Future<void> _submitSaleReturnDoc() async {
+    final storeId = _resolveStoreId();
+    if (storeId <= 0) {
+      _toast('未加载到门店，请稍后重试');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final payload = ZxTradePayload.saleReturn(
+        model: _model,
+        storeId: storeId,
+        sourceBillNo: _sourceBill,
+        remark: _remark,
+      );
+      final dispatch = await _dispatch(operation: 'submit', payload: payload);
+      if (!mounted) return;
+      if (dispatch == null) {
+        setState(() => _submitting = false);
+        return;
+      }
+      if (dispatch.isRejected) {
+        setState(() => _submitting = false);
+        _toast(_dispatchErrorText(dispatch, '提交失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        setState(() => _submitting = false);
+        _toast('已保存，稍后继续处理', success: true);
+        return;
+      }
+      _saveDraft(status: 'synced');
+      setState(() {
+        _submitting = false;
+        _saved = true;
+      });
+      _toast('已提交退货', success: true);
+      _popAfterDone();
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '提交失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('提交失败，请稍后重试');
+    }
+  }
+
+  /// 采购退货：`POST /api/admin/purchase-returns`（snake_case）。
+  Future<void> _submitPurchaseReturnDoc() async {
+    if (_intValue('supplierId') <= 0) {
+      _toast('请选择供应商');
+      return;
+    }
+    final storeId = _resolveStoreId();
+    if (storeId <= 0) {
+      _toast('未加载到门店，请稍后重试');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final payload = ZxTradePayload.purchaseReturn(
+        model: _model,
+        storeId: storeId,
+        remark: _remark,
+      );
+      final dispatch = await _dispatch(operation: 'submit', payload: payload);
+      if (!mounted) return;
+      if (dispatch == null) {
+        setState(() => _submitting = false);
+        return;
+      }
+      if (dispatch.isRejected) {
+        setState(() => _submitting = false);
+        _toast(_dispatchErrorText(dispatch, '提交失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        setState(() => _submitting = false);
+        _toast('已保存，稍后继续处理', success: true);
+        return;
+      }
+      _saveDraft(status: 'synced');
+      setState(() {
+        _submitting = false;
+        _saved = true;
+      });
+      _toast('已提交退货', success: true);
+      _popAfterDone();
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '提交失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('提交失败，请稍后重试');
+    }
   }
 
   void _saveDraft({String status = 'draft'}) {
@@ -3376,45 +4043,104 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _openProductPicker() async {
-    // H5 create-sale.vue openProductPicker → 导航到 /pages/products/product-select
-    // （即 products.vue 的 selectionMode），选择后一次性回填所选商品与数量。
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (ctx) => ZxProductsPage(
-          onNavigate: (_) {},
-          selectionMode: true,
-          onConfirm: (products, qtys) {
-            for (var i = 0; i < products.length; i++) {
-              _model.addProduct(products[i], qty: qtys[i].toDouble());
-            }
-            Navigator.of(ctx).pop();
-            _toast('已添加 ${products.length} 种商品', success: true);
-          },
-        ),
-      ),
+    if (_submitting) return;
+    final List<ZxProduct> products;
+    try {
+      final page = await _shellApi.fetchProducts(pageSize: 100);
+      products = page.items;
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '商品加载失败，请稍后重试');
+      return;
+    } catch (_) {
+      _toast('商品加载失败，请稍后重试');
+      return;
+    }
+    if (!mounted) return;
+    final picked = await showZxPickerSheet<ZxProduct>(
+      context: context,
+      title: '选择商品',
+      searchable: true,
+      searchPlaceholder: '搜索商品名/条码/规格',
+      emptyText: '没有匹配的商品',
+      maxHeightFactor: 0.7,
+      options: <ZxSheetOption<ZxProduct>>[
+        for (final p in products)
+          ZxSheetOption<ZxProduct>(
+            title: p.spuName.isNotEmpty ? p.spuName : p.skuName,
+            subtitle: p.spec,
+            meta:
+                '¥${zxFormatMoney(p.retailPrice)} · 库${zxFormatQty(p.availableQty ?? 0)}',
+            value: p,
+          ),
+      ],
     );
+    if (picked == null) return;
+    var product = picked;
+    try {
+      // 真实单位链来自商品详情（sku.units）；详情不可用时按列表字段退化，不伪造单位。
+      final detail = await _masterApi.fetchProductDetail(picked.spuId);
+      product = ZxTradeProducts.enrich(picked, detail);
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+    } catch (_) {
+      // 保留列表字段（无动态单位链），提交仍按行单位与原值交给服务端。
+    }
+    if (!mounted) return;
+    final row = _model.addProduct(product);
+    _toast('已添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
   }
 
   Future<void> _openScanAdd() async {
     final code = await showZxScanSheet(context);
     if (code == null || code.trim().isEmpty) return;
-    final product = _model.findProductByBarcode(code.trim());
-    if (product == null) {
+    try {
+      final matched = await _shellApi.fetchProductByBarcode(code.trim());
+      if (!mounted) return;
+      if (matched == null) {
+        _toast('未找到条码 $code 对应商品');
+        return;
+      }
+      var product = matched;
+      try {
+        final detail = await _masterApi.fetchProductDetail(matched.spuId);
+        product = ZxTradeProducts.enrich(matched, detail);
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      final row = _model.addProduct(product);
+      _toast('扫码添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '未找到条码 $code 对应商品');
+    } catch (_) {
       _toast('未找到条码 $code 对应商品');
-      return;
     }
-    _model.addProduct(product);
-    _toast('扫码添加 ${product.skuName}', success: true);
   }
 
   Future<void> _pickCustomer() async {
+    await _awaitMasters();
+    if (!mounted) return;
     final picked = await showZxPickerSheet<ZxParty>(
       context: context,
       title: '选择客户',
       searchable: true,
       searchPlaceholder: '搜索客户名称/手机号',
       options: [
-        for (final p in kDocCustomers)
+        for (final p in _customers)
           ZxSheetOption<ZxParty>(
             title: p.name,
             subtitle: p.mobile.isNotEmpty ? p.mobile : p.type,
@@ -3422,9 +4148,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             value: p,
           ),
       ],
-      emptyText: '暂无客户',
+      emptyText: _mastersError.isNotEmpty ? _mastersError : '暂无客户',
     );
     if (picked != null) {
+      _model.setValue('customerType', picked.type);
       _model.setValue('customerId', picked.id);
       _model.setValue('customerName', picked.name);
       if (_docKey == 'sale_receipt') {
@@ -3440,13 +4167,15 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _pickSupplier() async {
+    await _awaitMasters();
+    if (!mounted) return;
     final picked = await showZxPickerSheet<ZxParty>(
       context: context,
       title: '选择供应商',
       searchable: true,
       searchPlaceholder: '搜索供应商名称/手机号',
       options: [
-        for (final p in kDocSuppliers)
+        for (final p in _suppliers)
           ZxSheetOption<ZxParty>(
             title: p.name,
             subtitle: p.mobile.isNotEmpty ? p.mobile : p.type,
@@ -3454,7 +4183,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             value: p,
           ),
       ],
-      emptyText: '未加载到供应商',
+      emptyText: _mastersError.isNotEmpty ? _mastersError : '未加载到供应商',
     );
     if (picked != null) {
       _model.setValue('supplierId', picked.id);
@@ -3472,44 +4201,39 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _pickStore() async {
+    await _awaitMasters();
+    if (!mounted) return;
     final picked = await showZxPickerSheet<ZxParty>(
       context: context,
       title: '选择门店',
       searchable: false,
       options: [
-        for (final p in zxDemoStores)
+        for (final p in _stores)
           ZxSheetOption<ZxParty>(title: p.name, meta: '选择', value: p),
       ],
-      emptyText: '未加载到门店',
+      emptyText: _mastersError.isNotEmpty ? _mastersError : '未加载到门店',
     );
     if (picked != null) {
+      _selectedStoreId = picked.id;
       _model.setValue('storeId', picked.id);
       _model.setValue('storeName', picked.name);
     }
   }
 
-  bool _isReturnSourceAllowed(ZxOrderManageItem item) {
-    final s = item.status.trim().toUpperCase();
-    // 销售退货排除 作废/取消/驳回；采购退货另排除 草稿。
-    const blocked = {'VOIDED', 'CANCELLED', 'CANCELED', 'REJECTED'};
-    if (blocked.contains(s)) return false;
-    if (_docKey == 'pur_return' && s == 'DRAFT') return false;
-    return true;
-  }
-
   Future<void> _pickSourceBill() async {
+    await _awaitMasters();
+    if (!mounted) return;
     final isPurchase = _docKey == 'pur_return' || _docKey == 'pur_payment';
-    final billType = isPurchase ? 'purchase_order' : 'sale_bill';
+    final pool = isPurchase ? _purchaseOrders : _saleBills;
     final party = _docKey == 'pur_return'
         ? (_model.value('supplierName') ?? '').toString()
         : (_docKey == 'sale_return'
             ? (_model.value('customerName') ?? '').toString()
             : '');
-    final rows = zxDemoOrderManageItems
+    final rows = pool
         .where((e) =>
-            e.billType == billType &&
             (party.isEmpty || e.partyName == party) &&
-            _isReturnSourceAllowed(e))
+            ZxTradePayload.returnSourceAllowed(_docKey, e.status))
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final picked = await showZxPickerSheet<String>(
@@ -3522,13 +4246,15 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             value: r.billNo,
           ),
       ],
-      emptyText: party.isEmpty
+      emptyText: _mastersError.isNotEmpty
+          ? _mastersError
+          : party.isEmpty
           ? (isPurchase ? '暂无采购订单' : '暂无销售单')
           : (isPurchase ? '该供应商暂无可关联采购订单' : '该客户暂无可关联销售单'),
       maxHeightFactor: 0.6,
     );
     if (picked == null) return;
-    ZxOrderManageItem? hit;
+    ZxTradeSourceBill? hit;
     for (final r in rows) {
       if (r.billNo == picked) {
         hit = r;
@@ -3536,51 +4262,33 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
     }
     if (hit != null) {
-      _model.setValue(isPurchase ? 'supplierId' : 'customerId', 0);
+      _model.setValue(isPurchase ? 'supplierId' : 'customerId', hit.partyId);
       _model.setValue(
           isPurchase ? 'supplierName' : 'customerName', hit.partyName);
       if (_isReturnDoc) {
-        _model.setRows('items', []);
-        _model.addRow('items', _returnSourceItem(hit));
+        // 原单带出的商品/金额/单位以服务端详情为准。
+        try {
+          final detail = await _orderApi.fetchOrderDetail(
+            isPurchase ? 'pur_order' : 'sale_ticket',
+            hit.billNo,
+          );
+          if (!mounted) return;
+          _model.setRows('items', detail.items.map((it) => it.copy()).toList());
+          _model.recalculateAll(silent: true);
+        } on ZxApiException catch (e) {
+          if (e.isUnauthorized) {
+            await _onUnauthorized();
+            return;
+          }
+          _toast(e.userMessage.isNotEmpty ? e.userMessage : '原单详情加载失败，请稍后重试');
+          return;
+        } catch (_) {
+          _toast('原单详情加载失败，请稍后重试');
+          return;
+        }
       }
     }
     setState(() => _sourceBill = picked);
-  }
-
-  ZxLineItem _returnSourceItem(ZxOrderManageItem order) {
-    ZxProduct? prod;
-    for (final p in zxDemoProducts) {
-      if (p.skuName == order.goodsName || p.spuName == order.goodsName) {
-        prod = p;
-        break;
-      }
-    }
-    final mainUnit = (prod != null && prod.mainUnit.isNotEmpty)
-        ? prod.mainUnit
-        : (prod != null && prod.units.isNotEmpty ? prod.units.first.name : '件');
-    return ZxLineItem(
-      id: '',
-      skuId: (prod?.skuId ?? 90000).toString(),
-      spuId: (prod?.spuId ?? 90000).toString(),
-      skuName: order.goodsName,
-      productName: order.goodsName,
-      spec: prod?.spec ?? '',
-      barcode: prod?.barcode ?? '',
-      inputUnit: mainUnit,
-      inputQty: 1,
-      unitPrice: order.amount,
-      mainUnit: mainUnit,
-      units: prod?.units.map((u) => u.copy()).toList() ?? const [],
-      priceType: _cfg.docMain == 'purchase' ? 'WHOLESALE' : 'RETAIL',
-      traceEnabled: prod?.traceEnabled ?? false,
-      traceCodes: const [],
-      shelfLifeOn: prod?.shelfLifeOn ?? false,
-      expiryDate: '',
-      availableQty: prod?.availableQty,
-      baseUnit: prod?.baseUnit ?? mainUnit,
-      retailPrice: prod?.retailPrice,
-      wholesalePrice: prod?.wholesalePrice,
-    );
   }
 
   Future<void> _pickReturnReason() async {
@@ -5429,12 +6137,14 @@ class _DocFlowBarState extends State<_DocFlowBar>
 class _VerifiedDoc {
   final String no;
   final double amount;
+  final int refId;
   bool checked;
   double verifyAmount;
 
   _VerifiedDoc({
     required this.no,
     required this.amount,
+    this.refId = 0,
     this.checked = false,
     this.verifyAmount = 0,
   });

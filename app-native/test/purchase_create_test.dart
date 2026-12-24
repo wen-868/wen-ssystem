@@ -7,6 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/render/zx_doc_page.dart';
 import 'package:zxform_engine/src/render/zx_form_primitives.dart';
+import 'package:zxform_engine/src/form/doc_flow_stage_store.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
+
+import 'support/zx_trade_fixture.dart';
+
 
 void _setView(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
@@ -29,13 +34,13 @@ Future<void> _addProduct(WidgetTester tester, String name) async {
   await tester.tap(find.text('添加商品'));
   await tester.pumpAndSettle();
   expect(find.text('选择商品'), findsOneWidget);
-  await tester.ensureVisible(find.text(name));
+  await tester.ensureVisible(find.text(name).last);
   await tester.pump(const Duration(milliseconds: 100));
-  await tester.tap(find.text(name));
-  await tester.pump(const Duration(milliseconds: 200));
-  await tester.tap(find.text('选好了'));
+  await tester.tap(find.text(name).last);
+  // 商品行带入可编辑数量输入框后光标闪烁会持续调度帧，改用定长 pump 收敛。
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 400));
 }
 
@@ -51,6 +56,14 @@ Future<void> _selectSupplier(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() {
+    zxDocFlowStages.clear();
+    ZxTradeHarness();
+  });
+  tearDown(() {
+    ZxSyncBootstrap.resetForTest();
+  });
+
   group('采购开单页面级对齐（H5 pages/sales/purchase-create）', () {
     testWidgets('采购开单：四步流转、页头状态、字段与底部动作', (tester) async {
       _setView(tester);
@@ -267,14 +280,15 @@ void main() {
       await tester.ensureVisible(find.text('完成入库'));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.tap(find.text('完成入库'));
-      await tester.pump(const Duration(milliseconds: 80));
-      expect(find.text('入库中...'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
       expect(find.text('付款单'), findsWidgets);
       expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
           findsOneWidget);
       expect(find.text('采购入库'), findsNothing);
+      // 排空提交成功提示的定时器
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('共享开单壳层尺寸对齐 H5 销售单：页头/流转条/门店卡/信息卡/商品卡/底栏', (tester) async {

@@ -9,6 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/render/zx_doc_page.dart';
 import 'package:zxform_engine/src/render/zx_form_primitives.dart';
 import 'package:zxform_engine/src/render/zx_theme.dart';
+import 'package:zxform_engine/src/form/doc_flow_stage_store.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
+
+import 'support/zx_trade_fixture.dart';
+
 
 void _setView(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
@@ -43,6 +48,14 @@ Finder _editableOf(Key key) =>
     find.descendant(of: find.byKey(key), matching: find.byType(EditableText));
 
 void main() {
+  setUp(() {
+    zxDocFlowStages.clear();
+    ZxTradeHarness();
+  });
+  tearDown(() {
+    ZxSyncBootstrap.resetForTest();
+  });
+
   group('收付款开单页面级对齐（H5 pages/sales/settlement）', () {
     testWidgets('收款单：分组 tabs、字段、核销空态纯立方体图标与汇总底栏', (tester) async {
       _setView(tester);

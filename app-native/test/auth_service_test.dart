@@ -611,7 +611,9 @@ void main() {
       final result = await runtime.sync.submit(
         recordId: 'r-unmapped',
         idempotencyKey: 'idem-unmapped',
-        formKey: 'sale.create',
+        // 交易表单族（sale.create 等）已由接线卡映射到真实端点；
+        // 未接线的表单族仍必须显式 SYNC_ENDPOINT_UNMAPPED 失败关闭。
+        formKey: 'inventory.adjust',
         operation: 'submit',
         payload: const <String, dynamic>{'a': 1},
       );

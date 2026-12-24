@@ -577,6 +577,14 @@ class ZxFormModel extends ChangeNotifier {
   ZxParty? currentCustomer() {
     final name = (_values['customerName'] ?? '').toString();
     if (name.isEmpty) return null;
+    final explicitType = (_values['customerType'] ?? '').toString();
+    if (explicitType.isNotEmpty) {
+      return ZxParty(
+        id: int.tryParse('${_values['customerId'] ?? ''}') ?? 0,
+        name: name,
+        type: explicitType,
+      );
+    }
     for (final c in zxDemoCustomers) {
       if (c.name == name) return c;
     }
@@ -586,11 +594,21 @@ class ZxFormModel extends ChangeNotifier {
   /// 客户性质变化：仅重定价未手填的行（手填价保持）。
   void applyCustomerByName(String name) {
     ZxParty? customer;
+    final explicitType = (_values['customerType'] ?? '').toString();
     for (final c in zxDemoCustomers) {
       if (c.name == name) {
         customer = c;
         break;
       }
+    }
+    // 真实客户（来自 /api/admin/members）不在内置示例表内：以选客时写入的真实类型为准。
+    if (explicitType.isNotEmpty &&
+        (customer == null || customer.type != explicitType)) {
+      customer = ZxParty(
+        id: int.tryParse('${_values['customerId'] ?? ''}') ?? 0,
+        name: name,
+        type: explicitType,
+      );
     }
     _values['customerId'] = customer?.id ?? 0;
     _values['customerName'] = name;

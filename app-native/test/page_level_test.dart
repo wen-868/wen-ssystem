@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/api/zx_shell_api.dart';
 import 'package:zxform_engine/src/form/doc_config.dart';
+import 'package:zxform_engine/src/form/doc_flow_stage_store.dart';
 import 'package:zxform_engine/src/form/form_controller.dart';
 import 'package:zxform_engine/src/form/form_templates.dart';
 import 'package:zxform_engine/src/form/product_archive_template.dart';
@@ -15,10 +16,14 @@ import 'package:zxform_engine/src/render/zx_form_view.dart';
 import 'package:zxform_engine/src/render/zx_product_detail_page.dart';
 import 'package:zxform_engine/src/render/zx_order_detail_page.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
 
 import 'support/zx_test_support.dart';
 import 'support/zx_master_fixture.dart';
 import 'support/zx_order_fixture.dart';
+import 'support/zx_trade_fixture.dart';
+
+late ZxTradeHarness _trade;
 
 /// 主壳商品页已改接真实接口：为沿用既有视觉结构断言，注入脚本化 HTTP 边界响应
 ///（展示真实数据路径；选择模式仍走既有开单页样本数据）。
@@ -62,6 +67,13 @@ void _setView(WidgetTester tester) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    zxDocFlowStages.clear();
+    _trade = ZxTradeHarness();
+  });
+  tearDown(() {
+    ZxSyncBootstrap.resetForTest();
+  });
 
   group('四大开单页 docConfig 对齐 H5', () {
     test('按钮文案与字段开关', () {
@@ -613,7 +625,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 2200));
     });
 
-    testWidgets('开单页「添加商品」进入选择商品页并回填数量', (tester) async {
+    testWidgets('开单页「添加商品」经真实商品接口选择并回填', (tester) async {
       _setView(tester);
       await tester
           .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
@@ -622,16 +634,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('添加商品'));
       await tester.pumpAndSettle();
-      expect(find.byType(ZxProductsPage), findsOneWidget);
+      // 真实商品来源：GET /api/store/products + 商品详情单位链，不再走示例商品选择页。
       expect(find.text('选择商品'), findsOneWidget);
-      expect(find.text('添加商品'), findsNothing);
-
-      await tester.tap(find.text('可口可乐 330ml×24'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.text('选好了'));
-      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('可口可乐 330ml×24'), findsWidgets);
+      await tester.tap(find.text('可口可乐 330ml×24').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('销售开单'), findsOneWidget);
       expect(find.text('可口可乐 330ml×24'), findsWidgets);
+      expect(
+        _trade.sender.requests.any((r) =>
+            r.method == 'GET' && r.path == '/api/store/products'),
+        isTrue,
+      );
       await tester.pump(const Duration(seconds: 2));
     });
   });
@@ -660,14 +677,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('添加商品'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('农夫山泉 550ml×24'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.text('选好了'));
+      await tester.tap(find.text('农夫山泉 550ml×24').last);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('农夫山泉 550ml×24'), findsOneWidget);
       expect(find.text('1 项'), findsOneWidget);
+
+      // 选择真实客户（收款单提交需要真实 customerId，不能以示例客户名代替）
+      await tester.ensureVisible(find.text('散客'));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.text('散客').first);
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.tap(find.text('兴盛超市').last);
+      await tester.pump(const Duration(milliseconds: 300));
       // 数量输入框铺满胶囊中间区域
       final qtyFinder = find
           .byWidgetPredicate((w) =>
@@ -783,15 +807,16 @@ void main() {
 
       // 完成配送 → 收款单阶段（四个状态全部流转）
       await tester.tap(find.text('完成配送'));
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
       expect(find.text('收款单'), findsOneWidget);
       expect(find.text('完成收款'), findsOneWidget);
       expect(find.text('保存'), findsOneWidget);
-      expect(find.text('散客'), findsWidgets);
+      expect(find.text('兴盛超市'), findsWidgets);
 
       await tester.tap(find.text('完成收款'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('已完成收款'), findsOneWidget);
+      await tester.pumpAndSettle();
+      // 新销售单尚无应收记录：收款登记成功，但不得宣称已核销/结清。
+      expect(find.textContaining('未匹配到可核销的应收记录'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
     });
 
@@ -805,10 +830,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('添加商品'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('飞天茅台 53度 2026年 原箱'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.text('选好了'));
+      await tester.tap(find.text('飞天茅台 53度 2026年 原箱').last);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -909,10 +933,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('添加商品'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('飞天茅台 53度 2026年 原箱'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.text('选好了'));
+      await tester.tap(find.text('飞天茅台 53度 2026年 原箱').last);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -939,6 +962,8 @@ void main() {
       final today = '${now.year}-${two(now.month)}-${two(now.day)}';
       expect(find.text(today), findsNWidgets(2));
       expect(find.text('请选择'), findsNothing);
+      // 排空开单成功提示的定时器
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('销售开单：配送方式行内下拉覆盖不顶行 + 物流字段联动', (tester) async {

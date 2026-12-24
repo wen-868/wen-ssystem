@@ -90,9 +90,16 @@ class HttpSyncTransport implements SyncTransport {
       );
       final data = res.dataAsMap;
       final duplicate = data['duplicate'] == true;
-      final serverId = _nonEmpty(data['id']) ??
-          _nonEmpty(data['serverId']) ??
-          _nonEmpty(data['billNo']);
+      final serverId = _nonEmpty(data['billNo']) ??
+          _nonEmpty(data['orderNo']) ??
+          _nonEmpty(data['receiptNo']) ??
+          _nonEmpty(data['paymentNo']) ??
+          _nonEmpty(data['returnNo']) ??
+          _nonEmpty(data['return_no']) ??
+          _nonEmpty(data['stock_no']) ??
+          _nonEmpty(data['holdNo']) ??
+          _nonEmpty(data['id']) ??
+          _nonEmpty(data['serverId']);
       _log('info', 'sync.http.ok', {
         'recordId': record.recordId,
         'requestId': res.requestId,

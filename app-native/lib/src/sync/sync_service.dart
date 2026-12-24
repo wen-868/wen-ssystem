@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../api/http_sync_transport.dart';
+import '../api/zx_trade_api.dart';
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
 import '../foundation/app_private_storage.dart';
@@ -157,7 +158,8 @@ class ZxAppRuntime {
       network: net,
       sessionStore: sess,
       lifecycle: life,
-      transport: transport ?? HttpSyncTransport(client: client, logger: log),
+      transport: transport ??
+            HttpSyncTransport(client: client, logger: log, resolver: const ZxTradeEndpointResolver()),
       clock: clock,
       logger: log,
     );
@@ -216,7 +218,12 @@ class ZxAppRuntime {
       network: net,
       sessionStore: sess,
       lifecycle: life,
-      transport: HttpSyncTransport(client: client, logger: log, clock: clock),
+      transport: HttpSyncTransport(
+        client: client,
+        logger: log,
+        clock: clock,
+        resolver: const ZxTradeEndpointResolver(),
+      ),
       clock: clock,
       logger: log,
     );

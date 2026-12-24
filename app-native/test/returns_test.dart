@@ -10,6 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/render/zx_doc_page.dart';
 import 'package:zxform_engine/src/render/zx_form_primitives.dart';
 import 'package:zxform_engine/src/render/zx_theme.dart';
+import 'package:zxform_engine/src/form/doc_flow_stage_store.dart';
+import 'package:zxform_engine/src/sync/sync_service.dart';
+
+import 'support/zx_trade_fixture.dart';
+
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
@@ -61,6 +66,14 @@ Future<void> _pickSource(
 }
 
 void main() {
+  setUp(() {
+    zxDocFlowStages.clear();
+    ZxTradeHarness();
+  });
+  tearDown(() {
+    ZxSyncBootstrap.resetForTest();
+  });
+
   group('退货单页面级对齐（H5 pages/sales/returns）', () {
     testWidgets('销售退货：分组 tabs、客户在上/关联销售单在下、字段与应收汇总', (tester) async {
       _setView(tester);
