@@ -16,6 +16,11 @@ import {
   parseIdempotencyKey,
   isIdempotentSuccess,
 } from "../../../services/idempotency/request-idempotency.service";
+import {
+  getAmbientTransaction,
+  registerAfterAmbientCommit,
+  runInAmbientTransaction,
+} from "../../../shared/tx-context";
 
 describe("规范化请求体摘要", () => {
   it("对象键顺序无关：摘要一致", () => {
@@ -67,6 +72,32 @@ describe("X-Idempotency-Key 解析", () => {
     expect(parseIdempotencyKey("k".repeat(129))).toEqual({ kind: "invalid", reason: "too_long" });
     expect(parseIdempotencyKey("abc\ndef")).toEqual({ kind: "invalid", reason: "control_chars" });
     expect(parseIdempotencyKey("abc\treq")).toEqual({ kind: "invalid", reason: "control_chars" });
+    // 逐码点边界：0x00 / 0x1F / 0x7F 拒绝；0x20(空格，trim 后仍合法) 与 0x7E 允许
+    expect(parseIdempotencyKey("abc\u0000")).toEqual({ kind: "invalid", reason: "control_chars" });
+    expect(parseIdempotencyKey("abc\u001f")).toEqual({ kind: "invalid", reason: "control_chars" });
+    expect(parseIdempotencyKey("abc\u007f")).toEqual({ kind: "invalid", reason: "control_chars" });
+    expect(parseIdempotencyKey("ab\u007ec")).toEqual({ kind: "valid", key: "ab~c" });
+    expect(parseIdempotencyKey("  ab c  ")).toEqual({ kind: "valid", key: "ab c" });
+  });
+});
+
+describe("环境事务提交后副作用（tx-context）", () => {
+  it("事务外注册返回 false；事务内注册收集到 afterCommit；事务结束即失活、回调由提交方在 commit 后执行", async () => {
+    expect(registerAfterAmbientCommit(() => undefined)).toBe(false);
+    const calls: string[] = [];
+    let registered = false;
+    const result = await runInAmbientTransaction({} as never, async () => {
+      registered = registerAfterAmbientCommit(() => calls.push("after-commit"));
+      expect(getAmbientTransaction()).toBeDefined();
+      return 42;
+    });
+    expect(registered).toBe(true);
+    expect(result.value).toBe(42);
+    expect(result.afterCommit).toHaveLength(1);
+    expect(calls).toHaveLength(0); // 事务执行期间不运行
+    expect(getAmbientTransaction()).toBeUndefined(); // 结束后已失活
+    for (const hook of result.afterCommit) hook();
+    expect(calls).toEqual(["after-commit"]);
   });
 });
 

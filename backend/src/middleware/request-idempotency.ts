@@ -141,7 +141,8 @@ export function idempotentCreate(action: RequestIdempotencyAction): RequestHandl
     }).catch((err: unknown) => {
       logger.error(`[request-idempotency] failed: ${err instanceof Error ? err.message : String(err)}`);
       if (!res.headersSent) {
-        res.status(500).json(fail("幂等处理失败，请稍后重试", "500"));
+        // 交回 Express 全局错误处理：领域唯一键冲突等保持无幂等头时一致的 4xx 映射，其它异常按既有 500 口径
+        next(err);
       }
     });
   };

@@ -63,6 +63,18 @@ export type IdempotencyKeyParse =
   | { kind: "invalid"; reason: "empty" | "too_long" | "control_chars" };
 
 /**
+ * 是否含 ASCII 控制字符（0x00–0x1F 或 0x7F）。
+ * 逐码点判断，与正则 /[\u0000-\u001f\u007f]/ 等价，但避免 no-control-regex ESLint 规则报错。
+ */
+function hasControlChar(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
  * 解析 X-Idempotency-Key：
  *  - 未携带（undefined/null）⇒ absent（保持既有行为）；
  *  - 去除首尾空白后为空、超过 128 或含控制字符 ⇒ invalid（稳定 400，不截断、不静默忽略）。
@@ -73,7 +85,7 @@ export function parseIdempotencyKey(headerValue: string | string[] | undefined |
   const key = raw.trim();
   if (key.length === 0) return { kind: "invalid", reason: "empty" };
   if (key.length > IDEMPOTENCY_KEY_MAX_LENGTH) return { kind: "invalid", reason: "too_long" };
-  if (/[\u0000-\u001f\u007f]/.test(key)) return { kind: "invalid", reason: "control_chars" };
+  if (hasControlChar(key)) return { kind: "invalid", reason: "control_chars" };
   return { kind: "valid", key };
 }
 
@@ -110,6 +122,19 @@ class IdempotentHandlerFailure extends Error {
     this.name = "IdempotentHandlerFailure";
     this.statusCode = statusCode;
     this.body = body;
+  }
+}
+
+/**
+ * 幂等槽唯一键冲突（仅包裹 insertProcessing 的 ER_DUP_ENTRY）。
+ * 其它位置的唯一键冲突（领域写入 / 快照更新）绝不按"已有幂等记录"处理：
+ * 原样抛出，由中间件交回 Express 错误处理（保持无幂等头时一致的错误语义），
+ * 不会被误判为已有记录并重试至 IDEMPOTENCY_IN_PROGRESS。
+ */
+class IdempotencySlotOccupiedError extends Error {
+  constructor() {
+    super("idempotency slot already occupied");
+    this.name = "IdempotencySlotOccupiedError";
   }
 }
 
@@ -197,9 +222,16 @@ export async function executeRequestIdempotent<T>(
   for (let attempt = 0; attempt < 4; attempt++) {
     // ① 抢占执行权 + 领域写入 + 成功快照，全部在同一事务内
     let firstResponse: CapturedHttpResponse<T> | null = null;
+    let afterCommit: Array<() => void> = [];
     try {
-      firstResponse = await transaction(async (conn) => {
-        await insertProcessing(conn, { tenantId, action, idempotencyKey, payloadHash, ttlDays });
+      const txResult = await transaction(async (conn) => {
+        try {
+          await insertProcessing(conn, { tenantId, action, idempotencyKey, payloadHash, ttlDays });
+        } catch (err) {
+          // 仅"插入幂等槽"撞唯一键才是已有记录/并发占位；其它位置的 ER_DUP_ENTRY 不得误判
+          if (isDuplicateKeyError(err)) throw new IdempotencySlotOccupiedError();
+          throw err;
+        }
         return runInAmbientTransaction(conn, async () => {
           const res = await execute();
           if (!isIdempotentSuccess(res.statusCode, res.body)) {
@@ -215,6 +247,8 @@ export async function executeRequestIdempotent<T>(
           return res;
         });
       });
+      firstResponse = txResult.value;
+      afterCommit = txResult.afterCommit;
     } catch (err) {
       if (err instanceof IdempotentHandlerFailure) {
         log("rolled_back", { ...logFields, outcome: "failed_response_rolled_back", statusCode: err.statusCode });
@@ -224,7 +258,7 @@ export async function executeRequestIdempotent<T>(
         log("in_progress", { ...logFields, outcome: "lock_wait_timeout" });
         return { kind: "in_progress" };
       }
-      if (!isDuplicateKeyError(err)) throw err;
+      if (!(err instanceof IdempotencySlotOccupiedError)) throw err;
 
       // ② 已有记录（或并发请求先插入）：核对摘要与状态
       const existing = await readRecord(tenantId, action, idempotencyKey);
@@ -267,6 +301,19 @@ export async function executeRequestIdempotent<T>(
 
     // 首次执行成功并已提交
     if (firstResponse) {
+      // 提交成功后才执行"提交后副作用"（如外部推送/通知回写）；注册回调失败不影响已提交结果
+      for (const hook of afterCommit) {
+        try {
+          hook();
+        } catch (err) {
+          logger.warn(
+            `[request-idempotency] after_commit_hook_failed ${JSON.stringify({
+              ...logFields,
+              message: err instanceof Error ? err.message : String(err),
+            })}`
+          );
+        }
+      }
       log("succeeded", { ...logFields, outcome: "first_success", statusCode: firstResponse.statusCode });
       return { kind: "executed", statusCode: firstResponse.statusCode, body: firstResponse.body };
     }

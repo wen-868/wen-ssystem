@@ -9,6 +9,8 @@ import { sendNotificationWithPush } from "../admin/notification-sender.service";
 import { appendOrderProgressEvent, saleBillEvent } from "../../shared/order-progress-events";
 import { AppError } from "../../shared/app-error";
 import logger from "../../shared/logger";
+// MS-TOTAL-TRANSACTION-IDEMPOTENCY-01：处于请求幂等的环境事务时，外部推送/通知回写推迟到事务提交成功后
+import { registerAfterAmbientCommit } from "../../shared/tx-context";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import {
   queueWarehouseNotificationOnConn,
@@ -488,7 +490,17 @@ export async function createSaleBill(params: {
       tasks,
     };
   });
-  await dispatchSaleNotifications(out.tasks);
+  // MS-TOTAL-TRANSACTION-IDEMPOTENCY-01：环境事务内（幂等中间件包裹）不在此处同步推送——
+  // 注册为"提交后副作用"，由外层事务提交成功后执行（回滚则不执行），避免"已推送但单据回滚"的窗口；
+  // 非环境事务（既有直接调用路径）行为不变：仍在此处 await。
+  const deferredToCommit = registerAfterAmbientCommit(() => {
+    void dispatchSaleNotifications(out.tasks).catch((e) =>
+      logger.warn(`[sale-bill] 提交后通知推送失败: ${e instanceof Error ? e.message : String(e)}`)
+    );
+  });
+  if (!deferredToCommit) {
+    await dispatchSaleNotifications(out.tasks);
+  }
   return out.result;
 }
 

@@ -18,6 +18,8 @@ const h = vi.hoisted(() => {
   const behavior = new Map<string, { delayMs?: number; fail?: boolean }>();
   /** 下一次 markSucceeded 对这些 action 抛错（模拟"成功快照写入失败"） */
   const failMark = new Set<string>();
+  /** 下一次 markSucceeded 对这些 action 抛领域侧 ER_DUP_ENTRY（模拟"非幂等槽的唯一键冲突"） */
+  const failMarkDup = new Set<string>();
   let seq = 0;
 
   const keyOf = (tenantId: string, action: string, key: string) => `${tenantId}|${action}|${key}`;
@@ -62,6 +64,13 @@ const h = vi.hoisted(() => {
       if (failMark.has(p.action)) {
         failMark.delete(p.action);
         throw new Error("simulated snapshot write failure");
+      }
+      if (failMarkDup.has(p.action)) {
+        failMarkDup.delete(p.action);
+        const dup: any = new Error("Duplicate entry for key uk_domain_other");
+        dup.code = "ER_DUP_ENTRY";
+        dup.errno = 1062;
+        throw dup;
       }
       const k = keyOf(p.tenantId, p.action, p.idempotencyKey);
       const rec = store.get(k);
@@ -111,6 +120,7 @@ const h = vi.hoisted(() => {
     calls.clear();
     behavior.clear();
     failMark.clear();
+    failMarkDup.clear();
     seq = 0;
   }
 
@@ -123,7 +133,7 @@ const h = vi.hoisted(() => {
     });
   }
 
-  return { store, calls, behavior, failMark, keyOf, repo, transaction, reset, seedStaleProcessing, controllerMock };
+  return { store, calls, behavior, failMark, failMarkDup, keyOf, repo, transaction, reset, seedStaleProcessing, controllerMock };
 });
 
 vi.mock("../../services/idempotency/request-idempotency.repo", () => h.repo);
@@ -561,5 +571,16 @@ describe("MS-TOTAL-TRANSACTION-IDEMPOTENCY-01 · 7 类端点幂等矩阵", () =>
     expect(replay.body.data.docNo).toBe(retry.body.data.docNo);
     expect(replay.headers["x-idempotency-replayed"]).toBe("true");
     expect(h.calls.get(row.op)?.length).toBe(2); // 首次失败 1 次 + 重试成功 1 次
+  });
+
+  it("非幂等槽的唯一键冲突（领域/快照侧 ER_DUP_ENTRY）不被误判为已有记录：不重试、不返回 409 in_progress", async () => {
+    const row = ROUTES[0];
+    const key = nextKey("domaindup");
+    h.failMarkDup.add(row.action);
+    const res = await post(row, { key });
+    // 事务回滚 + 原样交回 Express 错误处理（本测试 app 统一 500）；绝不能当成"幂等槽已存在"重试
+    expect(res.status).toBe(500);
+    expect(h.calls.get(row.op)?.length).toBe(1);
+    expect(h.store.size).toBe(0);
   });
 });
