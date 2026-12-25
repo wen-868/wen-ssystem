@@ -9,10 +9,9 @@ import '../foundation/platform_ports.dart';
 import 'android_webview_adapter.dart';
 import 'bridge_protocol.dart';
 import 'hybrid_session.dart';
-import 'platform_method_channel_port.dart';
+import 'platform_capabilities.dart';
 import 'webview_policy.dart';
 import 'zx_hybrid_container.dart';
-import 'zx_platform_capability_hub.dart';
 
 /// 从编译期环境读取受控域名白名单（默认空 → fail-closed）。
 /// 用法：--dart-define=ZX_HYBRID_ALLOWED_HOSTS=app.example.com,shop.example.com
@@ -42,11 +41,9 @@ ZxHybridWebViewContainer buildAndroidHybridContainer({
     store: sessionStore,
     clock: const SystemClockPort(),
   );
-  final capabilities = ZxPlatformCapabilityHub(
-    platform: const PlatformMethodChannelPort(),
-  );
+  // 与既有原生页面共用同一个 Hub/端口实例，避免两套平台调用语义漂移。
   final bridge = ZxBridgeDispatcher(
-    capabilities: capabilities,
+    capabilities: zxPlatformCapabilities,
     session: session,
     onUnauthorized: onSessionExpired,
   );

@@ -1,4 +1,7 @@
 /// 通用 WebView 容器 Widget 测试（Fake 适配器，不依赖 Android/WebView 插件）。
+///
+/// 状态机由适配器的真实加载生命周期回调（started/finished/error）驱动：
+/// 导航请求被允许不再直接等于 ready；失败进入可重试 error；空入口进入 empty。
 library;
 
 import 'dart:convert';
@@ -10,6 +13,7 @@ import '../../lib/src/hybrid/bridge_protocol.dart';
 import '../../lib/src/hybrid/hybrid_ports.dart';
 import '../../lib/src/hybrid/webview_policy.dart';
 import '../../lib/src/hybrid/zx_hybrid_container.dart';
+import '../../lib/src/hybrid/zx_platform_capability_hub.dart';
 import '../support/fake_webview_adapter.dart';
 
 class _FakeSession implements ZxHybridSessionProvider {
@@ -61,6 +65,18 @@ class _FakeCaps implements ZxPlatformCapabilityPort {
   }
 }
 
+/// 抛未授权异常的真实平台方法端口：经真实 ZxPlatformCapabilityHub 折叠为
+/// `{available:false, code:UNAUTHORIZED}`，用于覆盖生产装配路径。
+class _ThrowingPlatformPort implements ZxPlatformMethodPort {
+  int calls = 0;
+  @override
+  Future<Map<String, dynamic>> invoke(
+      String channel, String method, Map<String, dynamic> args) async {
+    calls++;
+    throw const ZxBridgeUnauthorizedException();
+  }
+}
+
 ZxWebViewUrlPolicy _policy() => const ZxWebViewUrlPolicy(
       allowedHosts: <String>{'app.zhixiang.com'},
       allowedBundlePrefixes: <String>{'zx-bundle://assets/'},
@@ -90,7 +106,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  testWidgets('初始 loading，导航成功进入 ready 并展示平台视图', (tester) async {
+  testWidgets('初始 loading，导航放行与 onPageStarted 仍 loading，onPageFinished 才 ready', (tester) async {
     final adapter = FakeWebViewAdapter();
     final session = _FakeSession();
     final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
@@ -98,9 +114,22 @@ void main() {
         url: 'https://app.zhixiang.com/page');
     expect(find.byKey(const ValueKey('hybrid-loading')), findsOneWidget);
     expect(adapter.loadedUrls, <String>['https://app.zhixiang.com/page']);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsNothing);
+
     final decision = await adapter.simulateNavigation('https://app.zhixiang.com/page');
     expect(decision, 'navigate');
     await tester.pump(const Duration(milliseconds: 50));
+    // 关键：放行导航不等于加载成功，仍保持 loading。
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsNothing);
+
+    adapter.simulatePageStarted('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsOneWidget);
+
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsNothing);
     expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
   });
 
@@ -128,7 +157,40 @@ void main() {
     expect(find.byKey(const ValueKey('hybrid-error')), findsOneWidget);
   });
 
-  testWidgets('加载失败显示 error，点击重试后重新加载', (tester) async {
+  testWidgets('真实加载失败（onWebResourceError 主框架）进入 error，点击重试加载成功恢复 ready', (tester) async {
+    final adapter = FakeWebViewAdapter();
+    final session = _FakeSession();
+    final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
+    await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
+        url: 'https://app.zhixiang.com/page');
+    adapter.simulatePageStarted('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    adapter.simulateWebResourceError(
+      errorCode: -2,
+      description: 'net::ERR_NAME_NOT_RESOLVED',
+      url: 'https://app.zhixiang.com/page',
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-error')), findsOneWidget);
+    expect(find.text('页面暂时无法打开'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsNothing);
+
+    await tester.tap(find.text('重试'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(adapter.loadedUrls, <String>[
+      'https://app.zhixiang.com/page',
+      'https://app.zhixiang.com/page',
+    ]);
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsOneWidget);
+
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-error')), findsNothing);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
+  });
+
+  testWidgets('loadUrl 同步抛错也进入 error，重试后恢复', (tester) async {
     final adapter = FakeWebViewAdapter()..throwOnLoad = true;
     final session = _FakeSession();
     final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
@@ -139,9 +201,45 @@ void main() {
     await tester.tap(find.text('重试'));
     await tester.pump(const Duration(milliseconds: 50));
     expect(adapter.loadedUrls, <String>['https://app.zhixiang.com/page']);
-    await adapter.simulateNavigation('https://app.zhixiang.com/page');
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsOneWidget);
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
+  });
+
+  testWidgets('子资源错误不覆盖已 ready 页面', (tester) async {
+    final adapter = FakeWebViewAdapter();
+    final session = _FakeSession();
+    final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
+    await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
+        url: 'https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
+
+    adapter.simulateWebResourceError(
+      errorCode: -6,
+      description: 'net::ERR_CONNECTION_REFUSED',
+      url: 'https://app.zhixiang.com/static/logo.png',
+      isMainFrame: false,
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-error')), findsNothing);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
+  });
+
+  testWidgets('空 URL 入口进入可达的 empty 状态，不加载也不误报错误', (tester) async {
+    final adapter = FakeWebViewAdapter();
+    final session = _FakeSession();
+    final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
+    await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
+        url: '   ');
+    expect(adapter.loadedUrls, isEmpty);
+    expect(adapter.loadedBundles, isEmpty);
+    expect(find.byKey(const ValueKey('hybrid-empty')), findsOneWidget);
+    expect(find.text('暂无内容'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hybrid-error')), findsNothing);
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsNothing);
   });
 
   testWidgets('ready 后导航到未登记外链被 prevent 并回调', (tester) async {
@@ -153,6 +251,7 @@ void main() {
         url: 'https://app.zhixiang.com/page',
         onExternalBlocked: (_) => blocked++);
     await adapter.simulateNavigation('https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
     await tester.pump(const Duration(milliseconds: 50));
     final decision = await adapter.simulateNavigation('https://evil.example.com/x');
     expect(decision, 'prevent');
@@ -181,6 +280,7 @@ void main() {
     await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
         url: 'https://app.zhixiang.com/page');
     await adapter.simulateNavigation('https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
     await tester.pump(const Duration(milliseconds: 50));
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 50));
@@ -194,6 +294,7 @@ void main() {
     await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
         url: 'https://app.zhixiang.com/page');
     await adapter.simulateNavigation('https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
     await tester.pump(const Duration(milliseconds: 50));
 
     // 未握手直接调 dial → 拒绝 NOT_HANDSHAKED
@@ -227,16 +328,18 @@ void main() {
     expect(resp2['data']['invoked'], 'phone.dial');
   });
 
-  testWidgets('401 经 Bridge 回原生清会话且重复 401 去重', (tester) async {
+  testWidgets('真实 Hub 装配：capability 401 回原生清会话且两次 401 去重', (tester) async {
     final adapter = FakeWebViewAdapter();
     final session = _FakeSession();
-    final caps = _FakeCaps()..throwUnauthorized = true;
-    final bridge = ZxBridgeDispatcher(capabilities: caps, session: session);
+    final port = _ThrowingPlatformPort();
+    final hub = ZxPlatformCapabilityHub(platform: port);
+    final bridge = ZxBridgeDispatcher(capabilities: hub, session: session);
     var expiredCalls = 0;
     await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
         url: 'https://app.zhixiang.com/page',
         onSessionExpired: () => expiredCalls++);
     await adapter.simulateNavigation('https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
     await tester.pump(const Duration(milliseconds: 50));
 
     final hs = jsonEncode(<String, dynamic>{
@@ -248,22 +351,25 @@ void main() {
     adapter.simulateMessage('ZX_NATIVE_BRIDGE', hs);
     await tester.pump(const Duration(milliseconds: 50));
 
-    // 触发两次 401（scanner/scan 能力抛未授权）
-    adapter.simulateMessage('ZX_NATIVE_BRIDGE', jsonEncode(<String, dynamic>{
-      'method': ZxBridgeMethodRegistry.scannerScan,
-      'version': 1,
-      'requestId': 'scan-1',
-      'args': <String, dynamic>{},
-    }));
-    adapter.simulateMessage('ZX_NATIVE_BRIDGE', jsonEncode(<String, dynamic>{
-      'method': ZxBridgeMethodRegistry.scannerScan,
-      'version': 1,
-      'requestId': 'scan-2',
-      'args': <String, dynamic>{},
-    }));
+    // 生产装配路径：真实 Hub 把端口 401 折叠成 {available:false, code:UNAUTHORIZED}。
+    // 两次调用快速连发，去抖窗口内只通知一次原生。
+    for (final id in <String>['dial-1', 'dial-2']) {
+      adapter.simulateMessage('ZX_NATIVE_BRIDGE', jsonEncode(<String, dynamic>{
+        'method': ZxBridgeMethodRegistry.phoneDial,
+        'version': 1,
+        'requestId': id,
+        'args': <String, dynamic>{'phoneNumber': '13800000000'},
+      }));
+    }
     await tester.pump(const Duration(milliseconds: 100));
-    expect(session.expireCalls, 1);
-    expect(expiredCalls, 1);
+    expect(port.calls, 2, reason: '两次请求都经真实 Hub 到端口');
+    expect(session.expireCalls, 1, reason: '会话只清一次');
+    expect(expiredCalls, 1, reason: 'onSessionExpired 只回调一次');
+    expect(session.signedIn, isFalse, reason: '会话已被清掉');
+    expect(session.tenantId, isNull);
+    final last = jsonDecode(adapter.postedMessages.last) as Map<String, dynamic>;
+    expect(last['ok'], isFalse);
+    expect(last['code'], ZxBridgeErrors.unauthorized);
   });
 
   testWidgets('能力不可用返回 UNAVAILABLE，不伪造成功', (tester) async {
@@ -273,6 +379,7 @@ void main() {
     await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
         url: 'https://app.zhixiang.com/page');
     await adapter.simulateNavigation('https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
     await tester.pump(const Duration(milliseconds: 50));
     adapter.simulateMessage('ZX_NATIVE_BRIDGE', jsonEncode(<String, dynamic>{
       'method': ZxBridgeMethodRegistry.handshake,

@@ -57,6 +57,31 @@ class ZxWebViewNavigationEvent {
   final String? errorDescription;
 }
 
+/// WebView 加载生命周期事件类型（由平台适配层的真实加载回调上报）。
+enum ZxWebViewLoadEventType { started, finished, error }
+
+/// WebView 加载生命周期事件：映射 onPageStarted / onPageFinished / onWebResourceError。
+///
+/// 容器只依据这些真实加载事件在 loading → ready / error 之间切换，
+/// 不再把「导航请求被允许」当作加载成功。
+class ZxWebViewLoadEvent {
+  const ZxWebViewLoadEvent({
+    required this.type,
+    required this.url,
+    this.isMainFrame = true,
+    this.errorCode,
+    this.errorDescription,
+  });
+
+  final ZxWebViewLoadEventType type;
+  final String url;
+
+  /// 子资源（图片/脚本等）失败不应让整页进入 error；适配层过滤后仍保留标记。
+  final bool isMainFrame;
+  final int? errorCode;
+  final String? errorDescription;
+}
+
 /// WebView 平台适配接口；唯一容器通过本接口驱动，不直接持有插件类。
 abstract class ZxWebViewAdapter {
   Future<void> loadUrl(String url);
@@ -76,6 +101,9 @@ abstract class ZxWebViewAdapter {
       FutureOr<ZxNavigationDecision> Function(ZxWebViewNavigationEvent)? decide);
 
   void setOnMessage(void Function(String channel, String payload)? listener);
+
+  /// 绑定真实加载生命周期：started → loading；finished → ready；error → error/重试。
+  void setOnLoadEvent(void Function(ZxWebViewLoadEvent event)? listener);
 
   /// 构建平台 Widget（由平台适配层提供，业务层不感知具体插件）。
   Object buildView();

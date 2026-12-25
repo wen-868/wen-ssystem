@@ -7,20 +7,17 @@
 
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
 import '../api/zx_master_api.dart';
+import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField;
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
 import 'zx_theme.dart';
-
-const MethodChannel _zxPhoneChannel =
-    MethodChannel('com.zhixiang.zxform_engine/phone');
 
 class ZxMemberLevel {
   final String name;
@@ -630,15 +627,12 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   Future<void> _callPhone(String raw) async {
     final number = raw.trim();
     if (number.isEmpty) return;
-    try {
-      await _zxPhoneChannel.invokeMethod<void>('dial', {
-        'phoneNumber': number,
-      });
-    } on PlatformException catch (e) {
-      if (mounted) _toast(e.message ?? '无法拨打电话');
-    } on MissingPluginException {
-      if (mounted) _toast('当前设备不支持拨号');
-    }
+    final result = await zxPlatformCapabilities.invoke(
+      'phone.dial',
+      <String, dynamic>{'phoneNumber': number},
+    );
+    if (!mounted || result['available'] == true) return;
+    _toast(zxDialFailureMessage(result));
   }
 
   void _startEdit() {

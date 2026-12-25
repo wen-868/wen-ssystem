@@ -431,6 +431,11 @@ class ZxBridgeDispatcher {
         final code = (result['code']?.toString() ?? '').isNotEmpty
             ? result['code'].toString()
             : ZxBridgeErrors.capabilityUnavailable;
+        // Hub 会把 capability 的 401 折叠为 available=false 结果，
+        // 这里同样走统一去抖回原生清会话，避免真实装配下 401 丢失。
+        if (code == ZxBridgeErrors.unauthorized) {
+          _notifyUnauthorized(now ?? DateTime.now());
+        }
         _audit(spec.uri, code);
         return ZxBridgeResponse.error(
           id,

@@ -15,6 +15,23 @@ abstract class ZxPlatformMethodPort {
   );
 }
 
+/// 平台能力调用结果码（不绑定 Android；页面按码决定提示文案）。
+abstract final class ZxPlatformErrors {
+  /// 平台通道未注册（如非 Android 设备），需与普通调用失败区分。
+  static const channelMissing = 'CHANNEL_MISSING';
+}
+
+/// 平台方法调用失败（由端口适配层抛出，Hub 转为 available=false 结果，不伪造成功）。
+class ZxPlatformInvocationException implements Exception {
+  const ZxPlatformInvocationException(this.message, {this.code});
+
+  /// 用户可读信息（不含敏感数据）。
+  final String message;
+
+  /// 可选结果码；缺省由 Hub 归入 INTERNAL_ERROR。
+  final String? code;
+}
+
 /// 统一能力目录（能力名 → 通道与方法；未在表中即不可用）。
 class ZxCapabilityRoute {
   const ZxCapabilityRoute({
@@ -119,6 +136,12 @@ class ZxPlatformCapabilityHub implements ZxPlatformCapabilityPort {
         'available': false,
         'code': ZxBridgeErrors.unauthorized,
         'message': '登录已失效，请重新登录',
+      };
+    } on ZxPlatformInvocationException catch (e) {
+      return <String, dynamic>{
+        'available': false,
+        'code': e.code ?? ZxBridgeErrors.internalError,
+        'message': e.message,
       };
     } catch (_) {
       return <String, dynamic>{

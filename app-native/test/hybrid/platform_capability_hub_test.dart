@@ -101,7 +101,24 @@ void main() {
       expect(r['available'], isFalse);
       expect(r['code'], ZxBridgeErrors.internalError);
     });
+
+    test('端口抛 ZxPlatformInvocationException 时保留错误码与用户文案（通道缺失）', () async {
+      final hub = ZxPlatformCapabilityHub(platform: _InvocationFailingPlatform());
+      final r = await hub.invoke('phone.dial', <String, dynamic>{'phoneNumber': '13800000000'});
+      expect(r['available'], isFalse);
+      expect(r['code'], ZxPlatformErrors.channelMissing);
+      expect(r['message'], '当前设备不支持拨号');
+    });
   });
+}
+
+class _InvocationFailingPlatform implements ZxPlatformMethodPort {
+  @override
+  Future<Map<String, dynamic>> invoke(
+      String channel, String method, Map<String, dynamic> args) async {
+    throw const ZxPlatformInvocationException('当前设备不支持拨号',
+        code: ZxPlatformErrors.channelMissing);
+  }
 }
 
 class _FakeHub {

@@ -30,6 +30,10 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
     _controller.setNavigationDelegate(
       NavigationDelegate(
         onNavigationRequest: _onNavigationRequest,
+        // 真实加载生命周期：容器据此驱动 loading/ready/error/retry。
+        onPageStarted: _onPageStarted,
+        onPageFinished: _onPageFinished,
+        onWebResourceError: _onWebResourceError,
       ),
     );
   }
@@ -39,6 +43,7 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
   FutureOr<ZxNavigationDecision> Function(ZxWebViewNavigationEvent)?
       _decideNavigation;
   void Function(String channel, String payload)? _onMessage;
+  void Function(ZxWebViewLoadEvent event)? _onLoadEvent;
 
   /// 容器绑定导航决策函数：返回 `navigate` 即放行，`prevent` 则阻止导航；
   /// Bridge URL 由容器拦截并不再进入 WebView。
@@ -57,6 +62,43 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
       onMessageReceived: (message) {
         _onMessage?.call('ZX_NATIVE_BRIDGE', message.message);
       },
+    );
+  }
+
+  @override
+  void setOnLoadEvent(void Function(ZxWebViewLoadEvent event)? listener) {
+    _onLoadEvent = listener;
+  }
+
+  void _onPageStarted(String url) {
+    _onLoadEvent?.call(ZxWebViewLoadEvent(
+      type: ZxWebViewLoadEventType.started,
+      url: url,
+    ));
+  }
+
+  void _onPageFinished(String url) {
+    _onLoadEvent?.call(ZxWebViewLoadEvent(
+      type: ZxWebViewLoadEventType.finished,
+      url: url,
+    ));
+  }
+
+  void _onWebResourceError(WebResourceError error) {
+    final event = mapWebResourceError(error);
+    if (event != null) _onLoadEvent?.call(event);
+  }
+
+  /// 把 webview_flutter 的 WebResourceError 映射为纯 Dart 加载事件。
+  /// 子资源（isForMainFrame == false）失败不影响整页，返回 null 由调用方忽略。
+  static ZxWebViewLoadEvent? mapWebResourceError(WebResourceError error) {
+    if (error.isForMainFrame == false) return null;
+    return ZxWebViewLoadEvent(
+      type: ZxWebViewLoadEventType.error,
+      url: error.url ?? '',
+      isMainFrame: true,
+      errorCode: error.errorCode,
+      errorDescription: error.description,
     );
   }
 
@@ -138,6 +180,7 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
     // 本层仅释放引用监听。
     _decideNavigation = null;
     _onMessage = null;
+    _onLoadEvent = null;
   }
 
   /// 固定模板 JSON 编码：仅输出基本标量与嵌套对象/数组，不序列化函数。

@@ -55,6 +55,7 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
     widget.bridge.bindUnauthorizedHandler(_handleUnauthorized);
     widget.adapter.setNavigationDecide(_onNavigationDecide);
     widget.adapter.setOnMessage(_onMessage);
+    widget.adapter.setOnLoadEvent(_onLoadEvent);
     _startLoad();
   }
 
@@ -65,6 +66,17 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
   }
 
   Future<void> _startLoad() async {
+    // 空入口没有可加载的页面内容：进入可达的 empty 状态，而不是误报网络错误。
+    if (widget.url.trim().isEmpty) {
+      if (mounted) {
+        setState(() {
+          _state = ZxWebViewLoadState.empty;
+          _errorMessage = '';
+          _blockedUrl = null;
+        });
+      }
+      return;
+    }
     final verdict = widget.policy.validate(widget.url);
     if (!verdict.allowed) {
       if (mounted) {
@@ -104,6 +116,36 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
         });
       }
     }
+  }
+
+  /// 真实加载生命周期（onPageStarted / onPageFinished / onWebResourceError 映射）。
+  /// 只认主框架事件；loading → ready 只在 finished 后成立，失败进入可重试 error。
+  void _onLoadEvent(ZxWebViewLoadEvent event) {
+    if (!event.isMainFrame || !mounted) return;
+    if (event.type == ZxWebViewLoadEventType.started) {
+      setState(() {
+        _state = ZxWebViewLoadState.loading;
+        _errorMessage = '';
+        _blockedUrl = null;
+      });
+    } else if (event.type == ZxWebViewLoadEventType.finished) {
+      setState(() {
+        _state = ZxWebViewLoadState.ready;
+        _errorMessage = '';
+        _blockedUrl = null;
+      });
+      unawaited(_refreshCanGoBack());
+    } else if (event.type == ZxWebViewLoadEventType.error) {
+      setState(() {
+        _state = ZxWebViewLoadState.error;
+        _errorMessage = '页面暂时无法打开';
+      });
+    }
+  }
+
+  Future<void> _refreshCanGoBack() async {
+    final can = await widget.adapter.canGoBack();
+    if (mounted) _canGoBack = can;
   }
 
   /// 导航决策：Bridge URI 拦截（不进入 WebView）+ 白名单校验。
@@ -151,15 +193,8 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
       return ZxNavigationDecision.prevent;
     }
 
-    if (mounted) {
-      setState(() {
-        _state = event.url.trim().isEmpty
-            ? ZxWebViewLoadState.empty
-            : ZxWebViewLoadState.ready;
-        _errorMessage = '';
-        _blockedUrl = null;
-      });
-    }
+    // 放行导航不等于加载成功：不在这里置 ready，
+    // 由适配层 onPageStarted/onPageFinished/onWebResourceError 的真实回调驱动状态。
     _canGoBack = await widget.adapter.canGoBack();
     return ZxNavigationDecision.navigate;
   }

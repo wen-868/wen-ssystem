@@ -60,4 +60,64 @@ void main() {
     expect(manifest.contains('android.permission.INTERNET'), isTrue);
     expect(manifest.contains('android:usesCleartextTraffic="false"'), isTrue);
   });
+
+  test('Android 适配层注册真实加载回调并映射为端口事件', () {
+    final src = File('lib/src/hybrid/android_webview_adapter.dart').readAsStringSync();
+    expect(src.contains('onPageStarted:'), isTrue, reason: '需注册 onPageStarted');
+    expect(src.contains('onPageFinished:'), isTrue, reason: '需注册 onPageFinished');
+    expect(src.contains('onWebResourceError:'), isTrue, reason: '需注册 onWebResourceError');
+    expect(src.contains('ZxWebViewLoadEventType.started'), isTrue);
+    expect(src.contains('ZxWebViewLoadEventType.finished'), isTrue);
+    expect(src.contains('ZxWebViewLoadEventType.error'), isTrue);
+  });
+
+  test('既有会员/供应商详情页拨号统一走平台能力接口，不再直接持有 phone MethodChannel', () {
+    const pages = <String>[
+      'lib/src/render/zx_member_detail_page.dart',
+      'lib/src/render/zx_supplier_detail_page.dart',
+    ];
+    for (final path in pages) {
+      final src = File(path).readAsStringSync();
+      expect(src.contains('com.zhixiang.zxform_engine/phone'), isFalse,
+          reason: '$path 不应再直接引用 phone 通道');
+      expect(src.contains('MethodChannel('), isFalse,
+          reason: '$path 不应直接创建 MethodChannel');
+      expect(src.contains('invokeMethod'), isFalse,
+          reason: '$path 不应直接 invokeMethod');
+      expect(src.contains('zxPlatformCapabilities'), isTrue,
+          reason: '$path 应经共享平台能力入口调用');
+      expect(src.contains("'phone.dial'"), isTrue,
+          reason: '$path 应使用统一能力名 phone.dial');
+    }
+
+    // 全 lib 中 phone 通道名只允许出现在统一能力路由表（Hub）里。
+    final allLib = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'));
+    var hubSeen = 0;
+    for (final f in allLib) {
+      final normalized = f.path.replaceAll('\\', '/');
+      final src = f.readAsStringSync();
+      if (normalized.endsWith('lib/src/hybrid/zx_platform_capability_hub.dart')) {
+        expect(src.contains('com.zhixiang.zxform_engine/phone'), isTrue);
+        hubSeen++;
+        continue;
+      }
+      expect(src.contains('com.zhixiang.zxform_engine/phone'), isFalse,
+          reason: '${f.path} 不应散落 phone 平台通道调用');
+    }
+    expect(hubSeen, 1);
+  });
+
+  test('混合容器装配与既有页面共用同一个共享能力入口', () {
+    final runtime = File('lib/src/hybrid/hybrid_runtime.dart').readAsStringSync();
+    expect(runtime.contains('platform_capabilities.dart'), isTrue);
+    expect(runtime.contains('capabilities: zxPlatformCapabilities'), isTrue);
+    expect(runtime.contains('PlatformMethodChannelPort()'), isFalse,
+        reason: '装配不得再新建第二套端口实例');
+    final shared = File('lib/src/hybrid/platform_capabilities.dart').readAsStringSync();
+    expect(shared.contains('ZxPlatformCapabilityHub('), isTrue);
+    expect(shared.contains('PlatformMethodChannelPort()'), isTrue);
+  });
 }

@@ -20,6 +20,39 @@ class FakeWebViewAdapter implements ZxWebViewAdapter {
 
   FutureOr<ZxNavigationDecision> Function(ZxWebViewNavigationEvent)? _decide;
   void Function(String channel, String payload)? _onMessage;
+  void Function(ZxWebViewLoadEvent event)? _onLoadEvent;
+
+  /// 模拟平台 onPageStarted。
+  void simulatePageStarted(String url) {
+    _onLoadEvent?.call(ZxWebViewLoadEvent(
+      type: ZxWebViewLoadEventType.started,
+      url: url,
+    ));
+  }
+
+  /// 模拟平台 onPageFinished。
+  void simulatePageFinished(String url) {
+    _onLoadEvent?.call(ZxWebViewLoadEvent(
+      type: ZxWebViewLoadEventType.finished,
+      url: url,
+    ));
+  }
+
+  /// 模拟平台 onWebResourceError（适配层映射后的纯 Dart 事件）。
+  void simulateWebResourceError({
+    required int errorCode,
+    String description = '',
+    String url = '',
+    bool isMainFrame = true,
+  }) {
+    _onLoadEvent?.call(ZxWebViewLoadEvent(
+      type: ZxWebViewLoadEventType.error,
+      url: url,
+      isMainFrame: isMainFrame,
+      errorCode: errorCode,
+      errorDescription: description,
+    ));
+  }
 
   /// 模拟平台层触发一次主框架导航，返回容器决策。
   Future<String> simulateNavigation(String url, {bool isMainFrame = true}) async {
@@ -81,11 +114,17 @@ class FakeWebViewAdapter implements ZxWebViewAdapter {
   }
 
   @override
+  void setOnLoadEvent(void Function(ZxWebViewLoadEvent event)? listener) {
+    _onLoadEvent = listener;
+  }
+
+  @override
   Object buildView() => const SizedBox(key: ValueKey('fake-webview-view'));
 
   @override
   void dispose() {
     _decide = null;
     _onMessage = null;
+    _onLoadEvent = null;
   }
 }

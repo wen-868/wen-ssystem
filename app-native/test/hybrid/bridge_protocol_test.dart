@@ -1,10 +1,24 @@
 /// 版本化 JS Bridge 分派器单元测试：握手/未知方法/版本不匹配/schema/会话/401 去重/能力不可用。
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/src/hybrid/bridge_protocol.dart';
 import '../../lib/src/hybrid/hybrid_ports.dart';
+import '../../lib/src/hybrid/zx_platform_capability_hub.dart';
+
+/// 会抛未授权异常的真实平台方法端口（走真实 ZxPlatformCapabilityHub 折叠路径）。
+class _ThrowingPlatformPort implements ZxPlatformMethodPort {
+  int calls = 0;
+  @override
+  Future<Map<String, dynamic>> invoke(
+      String channel, String method, Map<String, dynamic> args) async {
+    calls++;
+    throw const ZxBridgeUnauthorizedException();
+  }
+}
 
 class _FakeCapabilities implements ZxPlatformCapabilityPort {
   _FakeCapabilities({this.matrix = const <String, ZxCapabilityStatus>{}, this.throwUnauthorized = false});
@@ -189,6 +203,35 @@ void main() {
       expect(r2.code, ZxBridgeErrors.unauthorized);
       expect(d.session.expireCalls, 1);
       expect(d.dispatcher.unauthorizedCallbacks, 1);
+    });
+
+    test('真实 Hub 装配：capability 401 折叠为 available=false 仍通知原生清会话（两次去重）', () async {
+      // 用真实 ZxPlatformCapabilityHub + 抛未授权异常的端口，覆盖生产装配路径：
+      // Hub 把异常折叠成 {available:false, code:UNAUTHORIZED}，分派器也必须回原生。
+      final port = _ThrowingPlatformPort();
+      final hub = ZxPlatformCapabilityHub(platform: port);
+      final session = _FakeSession(tenantId: 't-1', storeId: 's-1');
+      final dispatcher = ZxBridgeDispatcher(capabilities: hub, session: session);
+      var notified = 0;
+      dispatcher.bindUnauthorizedHandler(() {
+        notified++;
+        unawaited(session.expireSession());
+      });
+      final hs = await dispatcher.dispatchEnvelope(envelope(ZxBridgeMethodRegistry.handshake));
+      expect(hs.ok, isTrue);
+
+      final call = envelope(ZxBridgeMethodRegistry.phoneDial,
+          args: <String, dynamic>{'phoneNumber': '13800000000'});
+      final r1 = await dispatcher.dispatchEnvelope(call, now: DateTime.utc(2026, 12, 25, 1));
+      final r2 = await dispatcher.dispatchEnvelope(call, now: DateTime.utc(2026, 12, 25, 1, 0, 0, 500));
+      expect(port.calls, 2, reason: '两次调用都经过真实 Hub → 端口');
+      expect(r1.ok, isFalse);
+      expect(r1.code, ZxBridgeErrors.unauthorized);
+      expect(r2.ok, isFalse);
+      expect(r2.code, ZxBridgeErrors.unauthorized);
+      expect(notified, 1, reason: '1.5s 去抖窗口内只通知一次原生');
+      expect(session.expireCalls, 1, reason: '会话只清一次');
+      expect(dispatcher.unauthorizedCallbacks, 1);
     });
 
     test('能力不可用返回降级，不伪造成功', () async {
