@@ -48,6 +48,9 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
   String _errorMessage = '';
   bool _canGoBack = false;
   String? _blockedUrl;
+  /// 当前加载已收到主框架错误：真机 WebView 随后仍可能回调 onPageFinished
+  /// （原生错误页），此时不得把 error 覆盖回 ready，否则重试入口被错误页吞掉。
+  bool _loadFailed = false;
 
   /// H5 页头返回无 WebView 历史时置位；Bridge 响应投递完成后关闭容器。
   bool _closeAfterBridgeResponse = false;
@@ -98,6 +101,7 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
         _state = ZxWebViewLoadState.loading;
         _errorMessage = '';
         _blockedUrl = null;
+        _loadFailed = false;
       });
     }
     try {
@@ -131,8 +135,12 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
         _state = ZxWebViewLoadState.loading;
         _errorMessage = '';
         _blockedUrl = null;
+        _loadFailed = false;
       });
     } else if (event.type == ZxWebViewLoadEventType.finished) {
+      // 真机主框架失败后 WebView 会显示原生错误页并继续回调 finished；
+      // 必须保持 error（含重试按钮），不能被误判为 ready。
+      if (_loadFailed) return;
       setState(() {
         _state = ZxWebViewLoadState.ready;
         _errorMessage = '';
@@ -141,6 +149,7 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
       unawaited(_refreshCanGoBack());
     } else if (event.type == ZxWebViewLoadEventType.error) {
       setState(() {
+        _loadFailed = true;
         _state = ZxWebViewLoadState.error;
         _errorMessage = '页面暂时无法打开';
       });

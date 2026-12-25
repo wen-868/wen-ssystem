@@ -190,6 +190,41 @@ void main() {
     expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
   });
 
+  testWidgets('真机错误时序：主框架 error 后仍回调 onPageFinished（原生错误页），保持 error+重试而非被覆盖为 ready', (tester) async {
+    final adapter = FakeWebViewAdapter();
+    final session = _FakeSession();
+    final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
+    await pumpContainer(tester, adapter: adapter, bridge: bridge, session: session,
+        url: 'https://app.zhixiang.com/page');
+    adapter.simulatePageStarted('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    adapter.simulateWebResourceError(
+      errorCode: -2,
+      description: 'net::ERR_EMPTY_RESPONSE',
+      url: 'https://app.zhixiang.com/page',
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-error')), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+
+    // Android WebView 真机顺序：onReceivedError 后仍会 onPageFinished（加载原生错误页）。
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-error')), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsNothing);
+
+    // 点重试：重新 loading；新一次加载的 finished 才允许进入 ready。
+    await tester.tap(find.text('重试'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsOneWidget);
+    adapter.simulatePageStarted('https://app.zhixiang.com/page');
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('hybrid-error')), findsNothing);
+    expect(find.byKey(const ValueKey('fake-webview-view')), findsOneWidget);
+  });
+
   testWidgets('loadUrl 同步抛错也进入 error，重试后恢复', (tester) async {
     final adapter = FakeWebViewAdapter()..throwOnLoad = true;
     final session = _FakeSession();
