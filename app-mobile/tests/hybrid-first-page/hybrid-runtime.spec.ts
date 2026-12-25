@@ -14,6 +14,10 @@ import {
   isHybridActive,
   isHybridRequested,
   resetHybridRuntimeForTests,
+  chunkStockWarningConfigs,
+  ZX_HYBRID_CONFIG_CHUNK_MAX_CHARS,
+  ZX_HYBRID_CONFIG_CHUNK_MAX_ITEMS,
+  ZX_HYBRID_BRIDGE_ARG_MAX_CHARS,
 } from '../../src/utils/hybrid-runtime'
 
 type Reply = { ok?: boolean; code?: string; message?: string; data?: Record<string, unknown> }
@@ -198,6 +202,127 @@ describe('启动期守卫批准 ensureHybridLaunchApproved（App.vue onLaunch）
     const approved = await ensureHybridLaunchApproved(40)
     expect(approved).toBe(false)
     expect(sent.length).toBeGreaterThan(0)
+  })
+})
+
+describe('门2 R1：审批超时后迟到握手不得激活运行时（终态失败）', () => {
+  it('审批超时后迟到的 getContext 成功：approved=false、active=false、不写混合标记', async () => {
+    installWindow('?zxHybrid=1', reply, false)
+    const pending = ensureHybridLaunchApproved(30)
+    // 先即时回复 handshake，让 getContext 请求处于 pending（模拟延迟的 getContext）
+    await new Promise((r) => setTimeout(r, 5))
+    const hsUrl = sent.find((u) => u.includes('/bridge/handshake'))
+    expect(hsUrl).toBeTruthy()
+    windowRef.ZX_NATIVE_BRIDGE.receiveMessage(
+      'ZX_NATIVE_BRIDGE',
+      JSON.stringify({
+        ok: true,
+        code: 'OK',
+        message: '成功',
+        requestId: requestIdOf(hsUrl!),
+        version: 1,
+        data: { nativeVersion: 1, minH5Version: 1 },
+      })
+    )
+    await new Promise((r) => setTimeout(r, 5))
+    const ctxUrl = sent.find((u) => u.includes('/session/getContext'))
+    expect(ctxUrl).toBeTruthy()
+
+    // 审批超时先到：返回 false、未激活、未写标记
+    const approved = await pending
+    expect(approved).toBe(false)
+    expect(isHybridActive()).toBe(false)
+    expect(storage['zx_hybrid_runtime']).toBeUndefined()
+
+    // 迟到（审批超时之后）的 getContext 成功响应到达：仍不得激活、不得写标记/上下文
+    windowRef.ZX_NATIVE_BRIDGE.receiveMessage(
+      'ZX_NATIVE_BRIDGE',
+      JSON.stringify({
+        ok: true,
+        code: 'OK',
+        message: '成功',
+        requestId: requestIdOf(ctxUrl!),
+        version: 1,
+        data: contextData,
+      })
+    )
+    await new Promise((r) => setTimeout(r, 40))
+    expect(isHybridActive()).toBe(false)
+    expect(storage['zx_hybrid_runtime']).toBeUndefined()
+    expect(getHybridContext()).toEqual({})
+    // 终态失败：之后也不能再启动运行时
+    expect(await ensureHybridRuntime()).toBe(false)
+    expect(isHybridActive()).toBe(false)
+  })
+})
+
+describe('门2 R2：批量阈值保存安全分片（120+ 条）', () => {
+  it('120 条配置分片为 [50,50,20]，每片 payload ≤3500 且 < 4096 Bridge 硬限', () => {
+    const configs = Array.from({ length: 120 }, (_, i) => ({ skuId: 1000 + i, minQty: 5 + i, maxQty: 0 }))
+    const chunks = chunkStockWarningConfigs(configs)
+    expect(chunks.map((c) => c.length)).toEqual([50, 50, 20])
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(ZX_HYBRID_CONFIG_CHUNK_MAX_ITEMS)
+      const len = JSON.stringify(chunk).length
+      expect(len).toBeLessThanOrEqual(ZX_HYBRID_CONFIG_CHUNK_MAX_CHARS)
+      expect(len).toBeLessThan(ZX_HYBRID_BRIDGE_ARG_MAX_CHARS)
+    }
+    // 大数字场景仍受字符上限保护（不是只按条数硬切）
+    const big = Array.from({ length: 120 }, (_, i) => ({ skuId: 900000000 + i, minQty: 123456 + i, maxQty: 654321 }))
+    for (const chunk of chunkStockWarningConfigs(big)) {
+      expect(JSON.stringify(chunk).length).toBeLessThanOrEqual(ZX_HYBRID_CONFIG_CHUNK_MAX_CHARS)
+    }
+  })
+
+  it('端到端：120 条经 batchConfig → request → H5 Bridge 校验 → 3 次 stockWarning/saveConfig 全部发出', async () => {
+    installUniShim()
+    nativeReplies.length = 0
+    nativeReplies.push(
+      { match: '/bridge/handshake', reply: { data: { nativeVersion: 1, minH5Version: 1 } } },
+      { match: '/session/getContext', reply: { data: contextData } },
+      { match: '/stockWarning/saveConfig', reply: { data: { available: true, configured: 50 } } }
+    )
+    installWindow('?zxHybrid=1&zxPage=stock-warning', reply)
+    expect(await ensureHybridRuntime()).toBe(true)
+    const before = sent.length
+    const { stockWarningApi } = await import('../../src/api/modules/stock-warning')
+    const configs = Array.from({ length: 120 }, (_, i) => ({ skuId: 2000 + i, minQty: 10 + i, maxQty: 0 }))
+    const result = await stockWarningApi.batchConfig(configs)
+    const saveUrls = sent.slice(before).filter((u) => u.includes('/stockWarning/saveConfig'))
+    expect(saveUrls).toHaveLength(3)
+    const itemCounts = saveUrls.map((u) => {
+      const m = u.match(/[?&]payload=([^&]+)/)
+      expect(m).toBeTruthy()
+      const raw = decodeURIComponent(m![1])
+      expect(raw.length).toBeLessThanOrEqual(ZX_HYBRID_CONFIG_CHUNK_MAX_CHARS)
+      expect(raw.length).toBeLessThanOrEqual(4096)
+      return JSON.parse(raw).length
+    })
+    expect(itemCounts).toEqual([50, 50, 20])
+    expect(itemCounts.reduce((a, b) => a + b, 0)).toBe(120)
+    expect(result.configured).toBe(150)
+  })
+
+  it('任一分片失败：抛出失败（不返回伪成功、不提示保存成功）', async () => {
+    installUniShim()
+    let saveCalls = 0
+    installWindow('?zxHybrid=1&zxPage=stock-warning', (url) => {
+      if (url.includes('/bridge/handshake')) return { data: { nativeVersion: 1, minH5Version: 1 } }
+      if (url.includes('/session/getContext')) return { data: contextData }
+      if (url.includes('/stockWarning/saveConfig')) {
+        saveCalls += 1
+        if (saveCalls === 2) return { ok: false, code: 'FORBIDDEN', message: '没有该操作权限' }
+        return { data: { available: true, configured: 50 } }
+      }
+      return { ok: false, code: 'UNKNOWN_METHOD', message: 'not scripted' }
+    })
+    expect(await ensureHybridRuntime()).toBe(true)
+    const { stockWarningApi } = await import('../../src/api/modules/stock-warning')
+    await expect(
+      stockWarningApi.batchConfig(Array.from({ length: 120 }, (_, i) => ({ skuId: 3000 + i, minQty: 1, maxQty: 0 })))
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    // 第 2 片失败后不应再继续发第 3 片；调用方得到真实失败，不返回伪成功
+    expect(saveCalls).toBe(2)
   })
 })
 

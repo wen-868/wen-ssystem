@@ -43,6 +43,11 @@ let readyPromise: Promise<boolean> | null = null
 let hybridActive = false
 let hybridContext: ZxHybridContext = {}
 let unauthorizedSeen = false
+// R1（门2复审）：启动审批超时即终态失败——置位后，任何迟到的握手/上下文完成都不得
+// 再激活运行时、写混合标记或覆盖当前 bridge（避免登录守卫已回退后又变成混合态）。
+// 审批超时是权威终态：Bridge 调用即使因自身 10s 超时更晚返回/成功，其结果也被丢弃，
+// 不得激活运行时、写标记或覆盖 bridge；之后 ensureHybridRuntime 直接返回 false。
+let launchAborted = false
 
 function hasWindow(): boolean {
   return typeof window !== 'undefined' && !!window.location
@@ -107,6 +112,8 @@ function sanitizeContext(raw: unknown): ZxHybridContext {
  * 普通浏览器（无 zxHybrid 标记）直接返回 false，不创建任何桥。
  */
 export async function ensureHybridRuntime(): Promise<boolean> {
+  // 审批已超时 → 终态失败：不再启动新握手，也不返回可能迟到的旧成功。
+  if (launchAborted) return false
   if (readyPromise) return readyPromise
   readyPromise = (async (): Promise<boolean> => {
     if (!isHybridRequested()) return false
@@ -114,6 +121,8 @@ export async function ensureHybridRuntime(): Promise<boolean> {
     try {
       await candidate.handshake()
       const ctx = await candidate.call('session', 'getContext', {})
+      // 迟到完成（审批已超时）→ 不激活、不写标记、不设置 bridge/上下文。
+      if (launchAborted) return false
       hybridContext = sanitizeContext(ctx.data)
       candidate.onUnauthorized(() => {
         // 原生已去抖清会话并回原生登录页；H5 只记录状态，不重复跳转。
@@ -140,9 +149,15 @@ export async function ensureHybridRuntime(): Promise<boolean> {
  */
 export async function ensureHybridLaunchApproved(timeoutMs = 3000): Promise<boolean> {
   if (!isHybridRequested()) return false
+  if (launchAborted) return false
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), timeoutMs)
+    timer = setTimeout(() => {
+      // R1：超时成为终态失败（不是只让本次返回 false）。迟到的握手/上下文完成会被
+      // ensureHybridRuntime 的 launchAborted 守卫丢弃，不得激活/写标记/覆盖 bridge。
+      launchAborted = true
+      resolve(false)
+    }, timeoutMs)
   })
   const verify = (async (): Promise<boolean> => {
     const ok = await ensureHybridRuntime()
@@ -163,6 +178,7 @@ export function resetHybridRuntimeForTests(): void {
   hybridActive = false
   hybridContext = {}
   unauthorizedSeen = false
+  launchAborted = false
 }
 
 /** 调用登记的受控 Bridge 方法（非业务 API）。 */
@@ -195,6 +211,46 @@ export const ZX_HYBRID_API_ROUTES: Readonly<Record<string, HybridRoute>> = {
   'GET /admin/stock-warnings': { service: 'stockWarning', method: 'list' },
   'GET /admin/stock-warnings/configs': { service: 'stockWarning', method: 'configs' },
   'POST /admin/stock-warnings/config': { service: 'stockWarning', method: 'saveConfig' },
+}
+
+/** H5 Bridge 对单个参数的硬上限（字符数，ZxNativeBridge.rawCall 的 4096 校验）。 */
+export const ZX_HYBRID_BRIDGE_ARG_MAX_CHARS = 4096
+/** 单次 saveConfig payload 的安全上限（保留余量，严格小于 H5 Bridge 4096 硬限）。 */
+export const ZX_HYBRID_CONFIG_CHUNK_MAX_CHARS = 3500
+/** 单次 saveConfig 分片最多条数（原生网关上限 200 条；分片后每片 ≤50 条）。 */
+export const ZX_HYBRID_CONFIG_CHUNK_MAX_ITEMS = 50
+
+/**
+ * R2（门2复审）：批量阈值配置安全分片。
+ * 保证每片 JSON.stringify 长度 ≤ maxChars（< 4096 Bridge 硬限）且条数 ≤ maxItems；
+ * 禁止把整批 120+ 条一次塞进 zx:// URL 导致 H5 Bridge 客户端直接拒绝。
+ */
+export function chunkStockWarningConfigs<
+  T extends { skuId: number; minQty: number; maxQty: number },
+>(
+  configs: T[],
+  maxChars: number = ZX_HYBRID_CONFIG_CHUNK_MAX_CHARS,
+  maxItems: number = ZX_HYBRID_CONFIG_CHUNK_MAX_ITEMS
+): T[][] {
+  if (maxChars >= ZX_HYBRID_BRIDGE_ARG_MAX_CHARS) {
+    throw new ZxHybridApiError('INVALID_ARGUMENT', '分片上限必须小于 Bridge 参数字符上限')
+  }
+  const chunks: T[][] = []
+  let current: T[] = []
+  for (const config of configs) {
+    const next = [...current, config]
+    if (current.length > 0 && (next.length > maxItems || JSON.stringify(next).length > maxChars)) {
+      chunks.push(current)
+      current = [config]
+    } else {
+      current = next
+    }
+    if (current.length === 1 && JSON.stringify(current).length > maxChars) {
+      throw new ZxHybridApiError('INVALID_ARGUMENT', '单条阈值配置过大，无法保存')
+    }
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
 }
 
 /**

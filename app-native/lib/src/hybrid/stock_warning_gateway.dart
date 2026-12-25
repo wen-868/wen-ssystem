@@ -21,14 +21,16 @@ class ZxStockWarningGateway {
   ZxStockWarningGateway({
     required ZxApiClient api,
     required SessionStorePort sessionStore,
-    this.maxConfigs = 200,
+    this.maxConfigs = maxConfigsDefault,
   })  : _api = api,
         _sessionStore = sessionStore;
 
   final ZxApiClient _api;
   final SessionStorePort _sessionStore;
 
-  /// 单次保存允许的阈值配置条数上限（防止超大 payload）。
+  /// 单次保存允许的阈值配置条数防御上限（实际受 schema 4096 字符限制；
+  /// H5 侧按 ≤50 条且序列化 ≤3500 字符分片提交，单片远低于该上限）。
+  static const int maxConfigsDefault = 200;
   final int maxConfigs;
 
   // ZxApiConfig.resolve 只做 base+path 拼接（不自动加 /api）；原生 base 约定为 http://host:port。

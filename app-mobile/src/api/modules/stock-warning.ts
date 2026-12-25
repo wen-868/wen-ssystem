@@ -1,6 +1,6 @@
 import { get, post } from '../request'
 import { getUser } from '../storage'
-import { isHybridActive } from '../../utils/hybrid-runtime'
+import { chunkStockWarningConfigs, isHybridActive } from '../../utils/hybrid-runtime'
 
 /** 库存预警项（字段对齐后端 /api/admin/stock-warnings 真实返回） */
 export interface StockWarningItem {
@@ -110,7 +110,16 @@ const stockWarningApi = {
       maxQty: Math.max(0, Math.trunc(num(i.maxQty, 0))),
     }))
     if (isHybridActive()) {
-      return post('/admin/stock-warnings/config', { configs })
+      // 混合容器：H5 Bridge 单参数硬上限 4096 字符，批量配置按安全分片逐片提交
+      // （每片 ≤50 条且序列化 ≤3500 字符）。任一片失败立即抛出 → 页面提示失败、不做
+      // 成功回读；分片 upsert 幂等，重试会重新提交全部片。
+      const chunks = chunkStockWarningConfigs(configs)
+      let configured = 0
+      for (const chunk of chunks) {
+        const result: any = await post('/admin/stock-warnings/config', { configs: chunk })
+        configured += Number(result?.configured ?? chunk.length)
+      }
+      return { configured }
     }
     const storeId = currentStoreId()
     if (!storeId) throw new Error('当前登录未绑定门店，无法保存阈值')

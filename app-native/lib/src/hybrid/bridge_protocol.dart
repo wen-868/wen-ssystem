@@ -347,7 +347,8 @@ abstract final class ZxBridgeMethodRegistry {
       uri: stockWarningSaveConfig,
       version: 1,
       args: <ZxArgSpec>[
-        ZxArgSpec('payload', ZxArgType.string, maxLength: 40000),
+        // 与 H5 Bridge 单参数硬上限 4096 字符对齐（H5 侧按 ≤3500 字符/≤50 条分片提交）。
+        ZxArgSpec('payload', ZxArgType.string, maxLength: 4096),
       ],
       timeoutMs: 20000,
     ),

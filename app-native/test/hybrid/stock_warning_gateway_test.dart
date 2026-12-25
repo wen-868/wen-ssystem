@@ -127,6 +127,16 @@ void main() {
       }
     });
 
+    test('契约对齐：saveConfig payload schema maxLength == 4096（与 H5 Bridge 单参数硬上限一致）', () {
+      final spec = ZxBridgeMethodRegistry.specs
+          .firstWhere((s) => s.uri == ZxBridgeMethodRegistry.stockWarningSaveConfig);
+      final payload = spec.args.firstWhere((a) => a.name == 'payload');
+      expect(payload.required, isTrue);
+      expect(payload.maxLength, 4096,
+          reason: '原生 schema maxLength 必须与 H5 Bridge 单参数 4096 硬上限一致，H5 侧按 ≤3500 字符分片');
+      expect(ZxStockWarningGateway.maxConfigsDefault, 200);
+    });
+
     test('list：只调登记端点并用真实会话注入 Bearer/租户/CSRF，返回真实行', () async {
       final sender = _ScriptedSender(<ZxHttpExchangeResponse>[
         _ok(<Map<String, dynamic>>[
@@ -339,6 +349,36 @@ void main() {
       expect(r.ok, isFalse);
       expect(r.code, ZxBridgeErrors.notHandshaked);
       expect(sender.requests, isEmpty);
+    });
+
+    test('50 条分片 payload 可经分派器保存；超过 4096 的整批 120 条被 schema 拒绝（H5 必须先分片）', () async {
+      final configs50 = List<Map<String, dynamic>>.generate(
+          50, (i) => <String, dynamic>{'skuId': 2000 + i, 'minQty': 10 + i, 'maxQty': 0});
+      final payload50 = jsonEncode(configs50);
+      expect(payload50.length, lessThanOrEqualTo(4096));
+      final sender = _ScriptedSender(<ZxHttpExchangeResponse>[
+        _ok(<String, dynamic>{'storeId': 7, 'configured': 50}),
+      ]);
+      final (dispatcher, _, _) = await ready(sender);
+      final r = await dispatcher.dispatchEnvelope(_env(ZxBridgeMethodRegistry.stockWarningSaveConfig,
+          args: <String, dynamic>{'payload': payload50}));
+      expect(r.ok, isTrue);
+      final body = jsonDecode(sender.requests.single.body!) as Map<String, dynamic>;
+      expect((body['configs'] as List).length, 50);
+      expect(body['storeId'], 7);
+
+      final configs120 = List<Map<String, dynamic>>.generate(
+          120, (i) => <String, dynamic>{'skuId': 2000 + i, 'minQty': 10 + i, 'maxQty': 0});
+      final payload120 = jsonEncode(configs120);
+      expect(payload120.length, greaterThan(4096));
+      final sender2 = _ScriptedSender(<ZxHttpExchangeResponse>[]);
+      final (dispatcher2, _, _) = await ready(sender2);
+      final r2 = await dispatcher2.dispatchEnvelope(_env(ZxBridgeMethodRegistry.stockWarningSaveConfig,
+          args: <String, dynamic>{'payload': payload120}));
+      expect(r2.ok, isFalse);
+      expect(r2.code, ZxBridgeErrors.invalidArgument);
+      expect(sender2.requests, isEmpty,
+          reason: '超 4096 整批必须由 H5 先分片；原生 schema 直接拒绝且不发 HTTP');
     });
 
     test('额外入参（尝试注入 storeId/url/header）被 schema 拒绝', () async {
