@@ -1,0 +1,131 @@
+/// 统一平台能力接口实现（Dart 侧集中定义，不绑定 Android；HarmonyOS 实现同一契约）。
+///
+/// 已能落地的 Android 能力走真实平台通道；其余能力统一返回 UNAVAILABLE，
+/// 不伪造完成，也不在页面内散落平台调用。
+library;
+
+import 'hybrid_ports.dart';
+
+/// 平台方法端口（由 Android / HarmonyOS 适配层实现；业务层只依赖本接口）。
+abstract class ZxPlatformMethodPort {
+  Future<Map<String, dynamic>> invoke(
+    String channel,
+    String method,
+    Map<String, dynamic> args,
+  );
+}
+
+/// 统一能力目录（能力名 → 通道与方法；未在表中即不可用）。
+class ZxCapabilityRoute {
+  const ZxCapabilityRoute({
+    required this.capability,
+    required this.channel,
+    required this.method,
+    this.requiresArgs = const <String>{},
+  });
+
+  final String capability;
+  final String channel;
+  final String method;
+  final Set<String> requiresArgs;
+}
+
+class ZxPlatformCapabilityHub implements ZxPlatformCapabilityPort {
+  ZxPlatformCapabilityHub({
+    required ZxPlatformMethodPort platform,
+    List<ZxCapabilityRoute> routes = const <ZxCapabilityRoute>[
+      ZxCapabilityRoute(
+        capability: 'phone.dial',
+        channel: 'com.zhixiang.zxform_engine/phone',
+        method: 'dial',
+        requiresArgs: <String>{'phoneNumber'},
+      ),
+    ],
+    Map<String, ZxCapabilityStatus>? overrides,
+  })  : _platform = platform,
+        _routes = <String, ZxCapabilityRoute>{
+          for (final r in routes) r.capability: r,
+        },
+        _overrides = overrides ?? const <String, ZxCapabilityStatus>{};
+
+  final ZxPlatformMethodPort _platform;
+  final Map<String, ZxCapabilityRoute> _routes;
+  final Map<String, ZxCapabilityStatus> _overrides;
+
+  /// 卡面要求覆盖的全部能力契约（未落地即 UNAVAILABLE / UNVERIFIED）。
+  static const List<String> contractCapabilities = <String>[
+    'phone.dial',
+    'scanner.scan',
+    'printer.print',
+    'share.share',
+    'filePicker.pick',
+    'filePicker.download',
+    'camera.capture',
+    'push.register',
+    'storage.secure',
+    'cache',
+  ];
+
+  @override
+  Future<Map<String, ZxCapabilityStatus>> capabilityMatrix() async {
+    final out = <String, ZxCapabilityStatus>{};
+    for (final name in contractCapabilities) {
+      out[name] = _overrides[name] ??
+          (_routes.containsKey(name)
+              ? ZxCapabilityStatus.available
+              : ZxCapabilityStatus.unavailable);
+    }
+    return out;
+  }
+
+  @override
+  Future<Map<String, dynamic>> invoke(
+    String capability,
+    Map<String, dynamic> args,
+  ) async {
+    final matrix = await capabilityMatrix();
+    final status = matrix[capability] ?? ZxCapabilityStatus.unavailable;
+    if (status != ZxCapabilityStatus.available) {
+      return <String, dynamic>{
+        'available': false,
+        'status': status.name,
+        'code': ZxBridgeErrors.capabilityUnavailable,
+        'message': '当前平台能力不可用',
+      };
+    }
+    final route = _routes[capability];
+    if (route == null) {
+      return <String, dynamic>{
+        'available': false,
+        'code': ZxBridgeErrors.capabilityUnavailable,
+        'message': '当前平台能力不可用',
+      };
+    }
+    for (final key in route.requiresArgs) {
+      final v = args[key];
+      if (v == null || v.toString().trim().isEmpty) {
+        return <String, dynamic>{
+          'available': false,
+          'code': ZxBridgeErrors.invalidArgument,
+          'message': '缺少必要参数：$key',
+        };
+      }
+    }
+    try {
+      final data = await _platform.invoke(route.channel, route.method, args);
+      return <String, dynamic>{'available': true, ...data};
+    } on ZxBridgeUnauthorizedException {
+      return <String, dynamic>{
+        'available': false,
+        'code': ZxBridgeErrors.unauthorized,
+        'message': '登录已失效，请重新登录',
+      };
+    } catch (_) {
+      return <String, dynamic>{
+        'available': false,
+        'code': ZxBridgeErrors.internalError,
+        'message': '能力调用失败',
+      };
+    }
+  }
+}

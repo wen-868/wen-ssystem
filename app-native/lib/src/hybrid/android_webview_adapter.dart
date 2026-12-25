@@ -1,0 +1,172 @@
+/// Android 平台 WebView 适配层（唯一通用容器的 Android 实现）。
+///
+/// 业务 Dart 层、容器层与 Bridge 层不直接引用本文件，只通过
+/// `ZxWebViewAdapter` 抽象依赖；后续 HarmonyOS/ArkWeb 可替换此文件，
+/// 无需改动容器与 Bridge。
+///
+/// 安全边界：
+/// - JavaScript 仅用于固定模板的上下文注入与 Bridge 响应投递，
+///   不开放通用 eval 或任意脚本执行；
+/// - 所有 URL 由容器层按 `ZxWebViewUrlPolicy` 校验，本适配层只负责执行
+///   已通过校验的加载；
+/// - 危险协议（javascript:/data:/file:/intent:...）在容器层被拦截，
+///   本层不再处理。
+library android_webview_adapter;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:webview_flutter/webview_flutter.dart';
+
+import 'hybrid_ports.dart';
+
+/// Android 实现：封装 `webview_flutter` 的 `WebViewController` 与
+/// `WebViewWidget`。容器层通过 `ZxWebViewAdapter` 持有，不知具体类。
+class AndroidWebViewAdapter implements ZxWebViewAdapter {
+  AndroidWebViewAdapter({
+    this.javaScriptMode = JavaScriptMode.unrestricted,
+  }) : _controller = WebViewController() {
+    _controller.setJavaScriptMode(javaScriptMode);
+    _controller.setNavigationDelegate(
+      NavigationDelegate(
+        onNavigationRequest: _onNavigationRequest,
+      ),
+    );
+  }
+
+  final WebViewController _controller;
+  final JavaScriptMode javaScriptMode;
+  FutureOr<ZxNavigationDecision> Function(ZxWebViewNavigationEvent)?
+      _decideNavigation;
+  void Function(String channel, String payload)? _onMessage;
+
+  /// 容器绑定导航决策函数：返回 `navigate` 即放行，`prevent` 则阻止导航；
+  /// Bridge URL 由容器拦截并不再进入 WebView。
+  @override
+  void setNavigationDecide(
+      FutureOr<ZxNavigationDecision> Function(ZxWebViewNavigationEvent)?
+          decide) {
+    _decideNavigation = decide;
+  }
+
+  @override
+  void setOnMessage(void Function(String channel, String payload)? listener) {
+    _onMessage = listener;
+    _controller.addJavaScriptChannel(
+      'ZX_NATIVE_BRIDGE',
+      onMessageReceived: (message) {
+        _onMessage?.call('ZX_NATIVE_BRIDGE', message.message);
+      },
+    );
+  }
+
+  Future<NavigationDecision> _onNavigationRequest(
+      NavigationRequest request) async {
+    final event = ZxWebViewNavigationEvent(
+      url: request.url,
+      isNavigationForMainFrame: request.isMainFrame,
+    );
+    final decision = await _decideNavigation?.call(event);
+    if (decision == ZxNavigationDecision.navigate) {
+      return NavigationDecision.navigate;
+    }
+    return NavigationDecision.prevent;
+  }
+
+  static String _escapeJsString(String s) {
+    // 固定模板注入：仅转义换行与引号，不执行任意脚本。
+    return s.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "\\'");
+  }
+
+  /// 固定模板注入白名单上下文（不含 token/密码/密钥，由容器层预过滤）。
+  Future<void> injectContext(Map<String, dynamic> whitelistedContext) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError(
+          'AndroidWebViewAdapter only supports Android in this stage');
+    }
+    final json = _jsonEncodeSafe(whitelistedContext);
+    await _controller.runJavaScript("window.__ZX_CONTEXT__ = $json;");
+  }
+
+  @override
+  Future<void> loadUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.scheme.isEmpty) {
+      throw ArgumentError('Invalid load url: $url');
+    }
+    await _controller.loadRequest(uri);
+  }
+
+  @override
+  Future<void> loadLocalBundle(String bundleKey) async {
+    final key = bundleKey.trim();
+    final lower = key.toLowerCase();
+    if (lower.startsWith('zx-bundle://assets/')) {
+      final assetKey = key.substring('zx-bundle://'.length);
+      await _controller.loadFlutterAsset(assetKey);
+    } else {
+      await _controller.loadFile(key);
+    }
+  }
+
+  @override
+  Future<void> reload() async => _controller.reload();
+
+  @override
+  Future<bool> canGoBack() async => _controller.canGoBack();
+
+  @override
+  Future<void> goBack() async => _controller.goBack();
+
+  @override
+  Future<void> postMessage(String channel, String payload) async {
+    // 固定模板：投递结构化 Bridge 响应给页面的受控接收器。
+    final safeChannel = _escapeJsString(channel);
+    final safePayload = _escapeJsString(payload);
+    await _controller.runJavaScript(
+        "window.ZX_NATIVE_BRIDGE?.receiveMessage('$safeChannel', $safePayload);");
+  }
+
+  @override
+  Object buildView() {
+    return WebViewWidget(controller: _controller);
+  }
+
+  @override
+  void dispose() {
+    // WebViewController 在 Widget 销毁时由 WebViewWidget 统一处理，
+    // 本层仅释放引用监听。
+    _decideNavigation = null;
+    _onMessage = null;
+  }
+
+  /// 固定模板 JSON 编码：仅输出基本标量与嵌套对象/数组，不序列化函数。
+  static String _jsonEncodeSafe(Map<String, dynamic> map) {
+    final buffer = StringBuffer('{');
+    final entries = <String>[];
+    map.forEach((k, v) {
+      entries.add("'${_escapeJsString(k)}':${_encodeValue(v)}");
+    });
+    buffer.write(entries.join(','));
+    buffer.write('}');
+    return buffer.toString();
+  }
+
+  static String _encodeValue(dynamic v) {
+    if (v == null) return 'null';
+    if (v is bool) return v ? 'true' : 'false';
+    if (v is num) return v.toString();
+    if (v is String) return "'${_escapeJsString(v)}'";
+    if (v is List) {
+      return '[${v.map(_encodeValue).join(',')}]';
+    }
+    if (v is Map) {
+      final entries = <String>[];
+      v.forEach((k, vv) {
+        entries.add("'${_escapeJsString(k.toString())}':${_encodeValue(vv)}");
+      });
+      return '{${entries.join(',')}}';
+    }
+    return 'null';
+  }
+}

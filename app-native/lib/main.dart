@@ -25,6 +25,7 @@ import 'src/foundation/platform_ports.dart';
 import 'src/api/zx_auth_service.dart';
 import 'src/api/zx_master_api.dart';
 import 'src/api/zx_order_api.dart';
+import 'src/hybrid/hybrid_runtime.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -241,6 +242,17 @@ class ZxFormApp extends StatelessWidget {
           settings: settings,
           builder: (_) => ZxDocPage(
             docKey: doc == 'pur_inbound' ? 'pur_inbound' : 'pur_order',
+          ),
+        );
+      case '/hybrid/webview':
+        final hybridQuery = uri?.queryParameters ?? const <String, String>{};
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => buildAndroidHybridContainer(
+            url: hybridQuery['url'] ?? '',
+            sessionStore: ZxSyncBootstrap.runtime.sessionStore,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+            title: hybridQuery['title'],
           ),
         );
       case '/pages/orders/order-detail':

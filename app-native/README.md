@@ -207,4 +207,15 @@ flutter build apk --release
 
 - Flutter 3.50.3 / Dart 3.14.3；Android SDK platform 36 / 37。
 - 使用 `material_ui` 兼容包消除 Flutter 3.50 弃用告警；`flutter analyze` EXIT 0。
-- 业务依赖尽量收敛在 `form/`（纯 Dart）与 `render/`（Flutter UI），不引入 WebView 或 H5 混渲染。
+- 业务依赖尽量收敛在 `form/`（纯 Dart）与 `render/`（Flutter UI）。已验收原生核心页保持纯 Flutter 渲染；长尾 H5 页面统一走 §八 的混合 WebView 容器与 Bridge，不按页面复制 WebView、不在原生业务层直接依赖 WebView 插件。
+
+## 八、通用混合 WebView 容器与平台能力桥（MS-MOB-HYBRID-WEBVIEW-SHELL-01）
+
+- **唯一容器**：`lib/src/hybrid/zx_hybrid_container.dart`（`ZxHybridWebViewContainer`），提供 loading / ready / empty / error / retry、URL 白名单与危险协议拦截、外链拦截、返回键与 WebView 历史、安全区/键盘避让、受控上下文注入。受控入口路由：`/hybrid/webview?url=...`（`lib/main.dart`）。
+- **平台适配层**：业务层只依赖 `lib/src/hybrid/hybrid_ports.dart` 的 `ZxWebViewAdapter` / `ZxHybridSessionProvider` / `ZxPlatformCapabilityPort`；仅 `android_webview_adapter.dart` import 官方 `webview_flutter`（4.14.1，minSdk 21），后续 HarmonyOS 可替换同一接口。真机 WebView 运行时未验证（BLOCKED/UNVERIFIED），自动化用 `FakeWebViewAdapter` 覆盖逻辑。
+- **URL 策略**：`webview_policy.dart` 拒绝 `javascript:`/`data:`/`file:`/`intent:` 等危险协议、未登记 host、含凭据 URL、控制字符；仅 HTTPS 白名单（`--dart-define=ZX_HYBRID_ALLOWED_HOSTS=...`，默认空 fail-closed）或受控资源包 `zx-bundle://assets/`。
+- **版本化 Bridge（v1）**：`bridge_protocol.dart` 协议 `zx://native/<service>/<method>?requestId=...&...`；白名单 15 个方法（handshake/getContext/refreshTicket/phone.dial/scanner.scan/printer.print/share.share/filePicker.pick/filePicker.download/camera.capture/push.register/storage.secureGet/securePut/cache.get/put）；握手后才可调用；入参 schema 严格校验；未知方法/版本错配/越权租户门店/能力不可用/超时均返回结构化错误码（`UNKNOWN_METHOD`/`VERSION_MISMATCH`/`INVALID_ARGUMENT`/`CONTEXT_FORBIDDEN`/`UNAVAILABLE`/`TIMEOUT`/`UNAUTHORIZED`），不返回假成功。禁止 eval/反射/任意脚本，仅固定模板注入与投递。
+- **会话与短票据**：原生壳持有长期会话；H5 仅经 Bridge 取白名单上下文（theme/priceDecimals/qtyDecimals/tenantId/storeId/locale）+ 短时票据（默认 5 分钟，内存态）；长期 accessToken/refreshToken/csrfToken 经白名单严格丢弃、不写 URL/日志；401 经 Bridge 通知原生清会话并回登录页（1.5s 去抖去重）。
+- **统一平台能力**：`zx_platform_capability_hub.dart`：`phone.dial` 走既有 Android MethodChannel（已落地）；`scanner.scan`/`printer.print`/`share.share`/`filePicker.*`/`camera.capture`/`push.register`/`storage.secure`/`cache` 当前标 `unavailable`（不伪造完成）。
+- **H5 客户端**：`app-mobile/src/native-bridge/{contract,index}.ts`；测试 `app-mobile/tests/native-bridge/bridge-contract.spec.ts`（vitest，12 项）。
+- **测试**：`test/hybrid/`（策略 / 会话 / 能力 / Bridge / 容器 Widget / 源码边界）；既有 13 个 golden 与 `zx_main_shell.dart` 零变更；真机 WebView 运行与真机能力标 `BLOCKED/UNVERIFIED`。
