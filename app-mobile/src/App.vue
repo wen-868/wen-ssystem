@@ -31,6 +31,9 @@ function isPublicShareRoute(): boolean {
 onLaunch(async () => {
   const publicShare = isPublicShareRoute()
   const hybridRequested = isHybridRequested()
+  // 混合启动校验：只有真实握手成功 + 原生会话已登录（getContext 含租户）才为 true；
+  // 普通浏览器 hybridRequested=false，不 await，保持原同步启动顺序。
+  const hybridApproved = hybridRequested ? await ensureHybridLaunchApproved() : false
   // 主题中心：统一下发字号、卡片、按钮、输入框、导航等组件变量
   applyUITheme()
   // 启动检查更新（有新版本及时提示；客户分享页不打断查看）
@@ -42,9 +45,9 @@ onLaunch(async () => {
     }, 6500)
     // #endif
     // #ifndef APP-PLUS
-    // 混合容器内：更新检查是非白名单启动副作用（原生壳负责版本更新），不调用；
-    // 普通浏览器 H5 仍保持原有调用不变。
-    if (!hybridRequested) checkAppUpdate()
+    // 仅「已批准（真实握手成功 + 原生已登录）」才跳过更新检查这类非白名单启动副作用；
+    // 普通浏览器与未批准的混合请求都照原逻辑调用。
+    if (!hybridApproved) checkAppUpdate()
     // #endif
   }
   // #ifdef APP-PLUS
@@ -80,10 +83,7 @@ onLaunch(async () => {
   // 只有真实 Bridge 握手成功且原生会话已登录（getContext 返回租户）才跳过 H5 本地登录守卫
   // 与非白名单启动副作用（更新检查/业务设置/用户态恢复）；握手未完成、失败、超时、未登录
   // 一律继续走下方原有普通 H5 登录守卫（fail-closed），不展示业务数据、不写任何伪 token。
-  if (hybridRequested) {
-    const hybridApproved = await ensureHybridLaunchApproved()
-    if (hybridApproved) return
-  }
+  if (hybridApproved) return
   // 检查登录状态
   const token = uni.getStorageSync('merchant_token')
   if (!token) {

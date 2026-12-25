@@ -338,27 +338,31 @@ describe('混合请求 fail-closed 与 App.vue 守卫边界', () => {
     expect(src).toContain("uni.reLaunch({ url: '/pages/login/login' })")
     expect(src).toContain("const token = uni.getStorageSync('merchant_token')")
     expect(src).toContain('if (publicShare) return')
-    // 混合分支必须在「真实握手批准」之后、原登录守卫之前
-    const hybridBranch = src.indexOf('if (hybridRequested) {')
-    const approved = src.indexOf('await ensureHybridLaunchApproved()')
+    // 混合批准必须在启动副作用与登录守卫之前计算；只有 approved 才跳过
+    const approvalCalc = src.indexOf(
+      'const hybridApproved = hybridRequested ? await ensureHybridLaunchApproved() : false'
+    )
+    const theme = src.indexOf('applyUITheme()')
+    const checkAppUpdate = src.indexOf('if (!hybridApproved) checkAppUpdate()')
     const tokenCheck = src.indexOf("const token = uni.getStorageSync('merchant_token')")
-    expect(hybridBranch).toBeGreaterThan(0)
-    expect(approved).toBeGreaterThan(hybridBranch)
-    expect(tokenCheck).toBeGreaterThan(approved)
+    expect(approvalCalc).toBeGreaterThan(0)
+    expect(theme).toBeGreaterThan(approvalCalc)
+    expect(checkAppUpdate).toBeGreaterThan(theme)
+    expect(tokenCheck).toBeGreaterThan(checkAppUpdate)
     // 只有批准（握手成功 + 原生已登录）才 return；否则落到原守卫
-    const seg = src.slice(hybridBranch, tokenCheck)
+    const seg = src.slice(approvalCalc, tokenCheck)
     expect(seg).toContain('if (hybridApproved) return')
-    // 混合启动不调用非白名单副作用（更新检查），普通分支保持原调用
-    expect(src).toContain('if (!hybridRequested) checkAppUpdate()')
+    // 不得再按 hybridRequested（未握手成功的 URL 标记）跳过更新检查等启动副作用
+    expect(src).not.toContain('if (!hybridRequested) checkAppUpdate()')
     // 不得写伪 token / 不得把 shortTicket 当鉴权 / 不得把长期凭据写 storage
     expect(src).not.toMatch(/setStorageSync\(\s*['"]merchant_token['"]/)
     expect(src).not.toMatch(/localStorage\.setItem\(\s*['"]merchant_token['"]/)
     expect(src).not.toContain('shortTicket')
-    // 既有 UI 运行时初始化在混合分支之前照常执行
+    // 既有 UI 运行时初始化在原登录守卫之前照常执行
     expect(src.indexOf('initH5PickerInteraction()')).toBeGreaterThan(0)
-    expect(src.indexOf('initH5PickerInteraction()')).toBeLessThan(hybridBranch)
-    expect(src.indexOf('initGlobalMotion()')).toBeLessThan(hybridBranch)
-    expect(src.indexOf('initGlobalNumberInput()')).toBeLessThan(hybridBranch)
+    expect(src.indexOf('initH5PickerInteraction()')).toBeLessThan(tokenCheck)
+    expect(src.indexOf('initGlobalMotion()')).toBeLessThan(tokenCheck)
+    expect(src.indexOf('initGlobalNumberInput()')).toBeLessThan(tokenCheck)
     // 普通 H5 的业务设置/用户态恢复仍保留在原处
     expect(src).toContain('void loadBusinessSettings()')
     expect(src).toContain('userStore.init().catch(')

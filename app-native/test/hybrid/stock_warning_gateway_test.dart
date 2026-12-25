@@ -5,6 +5,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,6 +105,28 @@ ZxBridgeEnvelope _env(String uri, {Map<String, dynamic>? args}) => ZxBridgeEnvel
 
 void main() {
   group('ZxStockWarningGateway', () {
+    test('路径与后端 routeConfig.prefix 对齐（原生 base 无 /api，网关路径必须自带 /api）', () {
+      final routeFile = File('../backend/src/routes/stock-warning.routes.ts');
+      expect(routeFile.existsSync(), isTrue,
+          reason: '需在 worktree 内核对后端路由前缀，防止再次少 /api 前缀导致真实请求 404');
+      final src = routeFile.readAsStringSync();
+      final m = RegExp(r'prefix:\s*"([^"]+)"').firstMatch(src);
+      expect(m, isNotNull);
+      final prefix = m!.group(1)!;
+      expect(prefix, '/api/admin/stock-warnings');
+      expect(ZxStockWarningGateway.listPath, prefix);
+      expect(ZxStockWarningGateway.configsPath, '$prefix/configs');
+      expect(ZxStockWarningGateway.configPath, '$prefix/config');
+      // 防回归：native 相对路径必须以 /api/ 开头（ZxApiClient 不会自动补 /api）。
+      for (final p in <String>[
+        ZxStockWarningGateway.listPath,
+        ZxStockWarningGateway.configsPath,
+        ZxStockWarningGateway.configPath,
+      ]) {
+        expect(p.startsWith('/api/'), isTrue, reason: '$p 必须以 /api/ 开头');
+      }
+    });
+
     test('list：只调登记端点并用真实会话注入 Bearer/租户/CSRF，返回真实行', () async {
       final sender = _ScriptedSender(<ZxHttpExchangeResponse>[
         _ok(<Map<String, dynamic>>[
@@ -117,7 +140,7 @@ void main() {
       expect(r['total'], 1);
       final req = sender.requests.single;
       expect(req.method, 'GET');
-      expect(req.uri.toString(), 'https://api.example.test/admin/stock-warnings?storeId=7');
+      expect(req.uri.toString(), 'https://api.example.test/api/admin/stock-warnings?storeId=7');
       expect(req.headers['Authorization'], 'Bearer $_access');
       expect(req.headers['X-Tenant-Id'], 'tenant-a');
       expect(req.headers['x-csrf-token'], _csrf);
@@ -135,7 +158,7 @@ void main() {
       expect((r['list'] as List).single['minQty'], 5);
       expect(sender.requests.single.method, 'GET');
       expect(sender.requests.single.uri.toString(),
-          'https://api.example.test/admin/stock-warnings/configs?storeId=7');
+          'https://api.example.test/api/admin/stock-warnings/configs?storeId=7');
     });
 
     test('401 抛出 ZxBridgeUnauthorizedException（由分派器去抖回调原生）', () async {
@@ -218,7 +241,7 @@ void main() {
       expect(r['configured'], 1);
       final req = sender.requests.single;
       expect(req.method, 'POST');
-      expect(req.uri.toString(), 'https://api.example.test/admin/stock-warnings/config');
+      expect(req.uri.toString(), 'https://api.example.test/api/admin/stock-warnings/config');
       expect(req.headers['Authorization'], 'Bearer $_access');
       expect(req.headers['X-Tenant-Id'], 'tenant-a');
       expect(req.headers['x-csrf-token'], _csrf);

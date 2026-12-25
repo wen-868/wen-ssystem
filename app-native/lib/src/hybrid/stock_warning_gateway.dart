@@ -31,9 +31,11 @@ class ZxStockWarningGateway {
   /// 单次保存允许的阈值配置条数上限（防止超大 payload）。
   final int maxConfigs;
 
-  static const String listPath = '/admin/stock-warnings';
-  static const String configsPath = '/admin/stock-warnings/configs';
-  static const String configPath = '/admin/stock-warnings/config';
+  // ZxApiConfig.resolve 只做 base+path 拼接（不自动加 /api）；原生 base 约定为 http://host:port。
+  // 路径必须与后端 routeConfig.prefix（/api/admin/stock-warnings）对齐，测试有对齐守卫。
+  static const String listPath = '/api/admin/stock-warnings';
+  static const String configsPath = '/api/admin/stock-warnings/configs';
+  static const String configPath = '/api/admin/stock-warnings/config';
 
   /// 供 ZxBridgeDispatcher 注册为业务处理器。
   Future<Map<String, dynamic>> invoke(
