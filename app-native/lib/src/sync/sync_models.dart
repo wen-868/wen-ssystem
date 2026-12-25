@@ -24,6 +24,8 @@ class OutboxRecord {
   final String? lastErrorMessage;
   final String? lastHttpStatus;
   final String? serverId;
+  /// 服务端返回 `X-Idempotency-Replayed: true`：本次成功响应是重放首次结果，未新建单据。
+  final bool serverReplayed;
 
   const OutboxRecord({
     required this.recordId,
@@ -41,6 +43,7 @@ class OutboxRecord {
     this.lastErrorMessage,
     this.lastHttpStatus,
     this.serverId,
+    this.serverReplayed = false,
   });
 
   OutboxRecord copyWith({
@@ -57,6 +60,7 @@ class OutboxRecord {
     bool clearLastHttpStatus = false,
     String? serverId,
     bool clearServerId = false,
+    bool? serverReplayed,
   }) {
     return OutboxRecord(
       recordId: recordId,
@@ -79,6 +83,7 @@ class OutboxRecord {
       lastHttpStatus:
           clearLastHttpStatus ? null : (lastHttpStatus ?? this.lastHttpStatus),
       serverId: clearServerId ? null : (serverId ?? this.serverId),
+      serverReplayed: serverReplayed ?? this.serverReplayed,
     );
   }
 
@@ -98,6 +103,7 @@ class OutboxRecord {
         'lastErrorMessage': lastErrorMessage,
         'lastHttpStatus': lastHttpStatus,
         'serverId': serverId,
+        'serverReplayed': serverReplayed,
       };
 
   static OutboxRecord fromJson(Map<String, dynamic> json) {
@@ -142,6 +148,7 @@ class OutboxRecord {
       lastErrorMessage: json['lastErrorMessage']?.toString(),
       lastHttpStatus: json['lastHttpStatus']?.toString(),
       serverId: json['serverId']?.toString(),
+      serverReplayed: json['serverReplayed'] == true,
     );
   }
 
@@ -180,6 +187,8 @@ class SyncDispatchResult {
   final String? businessCode;
   final String? businessMessage;
   final int? httpStatus;
+  /// 服务端 `X-Idempotency-Replayed: true` 重放（同一正式单号、未重复建单）。
+  final bool replayed;
 
   const SyncDispatchResult({
     required this.kind,
@@ -189,12 +198,14 @@ class SyncDispatchResult {
     this.businessCode,
     this.businessMessage,
     this.httpStatus,
+    this.replayed = false,
   });
 
   bool get isSent => kind == SyncDispatchKind.sent;
   bool get isQueued => kind == SyncDispatchKind.queued;
   bool get isDuplicate => kind == SyncDispatchKind.duplicate;
   bool get isRejected => kind == SyncDispatchKind.rejected;
+  bool get isReplayed => replayed;
 }
 
 class SyncPushResponse {
@@ -205,6 +216,8 @@ class SyncPushResponse {
   final String? businessMessage;
   final bool retryable;
   final int? httpStatus;
+  /// 服务端响应头 `X-Idempotency-Replayed: true`。
+  final bool replayed;
 
   const SyncPushResponse({
     required this.accepted,
@@ -214,6 +227,7 @@ class SyncPushResponse {
     this.businessMessage,
     this.retryable = false,
     this.httpStatus,
+    this.replayed = false,
   });
 }
 

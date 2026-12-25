@@ -87,6 +87,60 @@ class ZxTradeBalance {
   final String status;
 }
 
+/// 采购入库单的服务端状态（`stock_status`）。
+///
+/// 后端新建入库单为 `PENDING`（库存未变更），`approve` 后才是 `COMPLETED`；
+/// `PARTIAL` 用于部分入库、`VOIDED` 为已作废。不得由本地计数推断。
+enum ZxInboundState { pending, partial, completed, voided, unknown }
+
+/// 采购入库单状态回读结果（`GET /api/admin/purchase-in-stocks/:stockNo`）。
+class ZxInboundReceipt {
+  const ZxInboundReceipt({
+    required this.stockNo,
+    required this.rawStatus,
+    required this.state,
+    this.orderNo = '',
+  });
+
+  final String stockNo;
+  final String rawStatus;
+  final ZxInboundState state;
+  final String orderNo;
+
+  static ZxInboundState classify(String raw) {
+    final s = raw.trim().toUpperCase();
+    if (s == 'PENDING' || s == 'WAITING' || s == 'WAIT_AUDIT') {
+      return ZxInboundState.pending;
+    }
+    if (s == 'PARTIAL' || s == 'PARTIAL_INBOUND' || s == 'PARTIALLY_COMPLETED') {
+      return ZxInboundState.partial;
+    }
+    if (s == 'COMPLETED' || s == 'COMPLETE' || s == 'DONE') {
+      return ZxInboundState.completed;
+    }
+    if (s == 'VOIDED' || s == 'VOID' || s == 'CANCELLED' || s == 'CANCELED') {
+      return ZxInboundState.voided;
+    }
+    return ZxInboundState.unknown;
+  }
+
+  factory ZxInboundReceipt.fromJson(
+    String requestedStockNo,
+    Map<String, dynamic> json,
+  ) {
+    final raw = _strOf(
+        json['status'] ?? json['stockStatus'] ?? json['stock_status']);
+    final no = _strOf(json['inStockNo'] ?? json['stockNo'] ?? json['stock_no']);
+    return ZxInboundReceipt(
+      stockNo: no.isNotEmpty ? no : requestedStockNo,
+      rawStatus: raw,
+      state: classify(raw),
+      orderNo: _strOf(
+          json['relatedOrderNo'] ?? json['orderNo'] ?? json['order_no']),
+    );
+  }
+}
+
 /// 选品后用商品详情里的真实单位链/价格回填 `ZxProduct`（对齐 H5 `resolveProductUnitChain`）。
 class ZxTradeProducts {
   ZxTradeProducts._();
@@ -396,6 +450,26 @@ class ZxTradeApi {
       },
     );
     return res.dataAsMap;
+  }
+
+  /// 采购入库单详情（`GET /api/admin/purchase-in-stocks/:stockNo`）。
+  ///
+  /// 创建成功（`POST /api/admin/purchase-in-stocks`）只代表入库单已提交；
+  /// 真实状态须按返回的 `stock_no` 回读：`PENDING` 表示待审核、库存未变更。
+  Future<ZxInboundReceipt> fetchPurchaseInStock(String stockNo) async {
+    final res = await _client.request(
+      'GET',
+      '/api/admin/purchase-in-stocks/${Uri.encodeComponent(stockNo)}',
+    );
+    final data = res.dataAsMap;
+    if (data.isEmpty) {
+      return ZxInboundReceipt(
+        stockNo: stockNo,
+        rawStatus: '',
+        state: ZxInboundState.unknown,
+      );
+    }
+    return ZxInboundReceipt.fromJson(stockNo, data);
   }
 }
 

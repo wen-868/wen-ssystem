@@ -4,6 +4,8 @@
 /// 内存后端（`support/zx_trade_fixture.dart`，不是生产数据源）；
 /// 页面不注入任何示例客户/商品。
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
@@ -18,6 +20,7 @@ import 'package:zxform_engine/src/foundation/memory_adapters.dart';
 import 'package:zxform_engine/src/foundation/platform_ports.dart';
 import 'package:zxform_engine/src/render/zx_doc_page.dart';
 import 'package:zxform_engine/src/sync/outbox_store.dart';
+import 'package:zxform_engine/src/sync/sync_engine.dart';
 import 'package:zxform_engine/src/sync/sync_models.dart';
 import 'package:zxform_engine/src/sync/sync_service.dart';
 
@@ -450,9 +453,10 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('采购入库：POST 真实入库单成功后才跳转付款单', (tester) async {
+    testWidgets('G2-R1 PENDING：创建成功后回读为待审核，不显示已完成入库、不跳转付款单',
+        (tester) async {
       _setView(tester);
-      final h = ZxTradeHarness();
+      final h = ZxTradeHarness(); // 真实后端：新建入库单 stock_status=PENDING
       addTearDown(ZxSyncBootstrap.resetForTest);
       await _pumpDoc(tester, 'pur_inbound');
       await _addProduct(tester, '农夫山泉 550ml×24');
@@ -462,10 +466,17 @@ void main() {
           (r) => r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks');
       expect(post.length, 1);
       expect((post.single.body['items'] as List).first['sku_id'], 10003);
-      await tester.pumpAndSettle();
-      expect(find.text('付款单'), findsWidgets);
+      // 必须按服务端返回的 stockNo 回读真实状态
+      expect(
+          h.sender.requests.any((r) =>
+              r.method == 'GET' &&
+              r.path == '/api/admin/purchase-in-stocks/RK202612250001'),
+          isTrue);
+      expect(find.textContaining('待审核'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.text('采购入库'), findsOneWidget);
       expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
-          findsOneWidget);
+          findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 
@@ -1068,6 +1079,919 @@ void main() {
       expect(post.length, 1);
       expect(post.single.body['customerId'], 4901);
       expect(post.single.body['sourceBillNo'], 'XS202612250001');
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  group('G2-R1 采购入库状态回读（服务端 stock_status，不把 PENDING 当已完成）', () {
+    test('G2-R1 状态映射：PENDING→待审核、PARTIAL→部分入库、COMPLETED→全部入库、VOIDED→已作废', () {
+      expect(ZxInboundReceipt.classify('PENDING'), ZxInboundState.pending);
+      expect(ZxInboundReceipt.classify('PARTIAL'), ZxInboundState.partial);
+      expect(ZxInboundReceipt.classify('COMPLETED'), ZxInboundState.completed);
+      expect(ZxInboundReceipt.classify('VOIDED'), ZxInboundState.voided);
+      expect(ZxInboundReceipt.classify('SOMETHING_NEW'), ZxInboundState.unknown);
+      expect(ZxInboundReceipt.classify(''), ZxInboundState.unknown);
+      final r = ZxInboundReceipt.fromJson('RK1', <String, dynamic>{
+        'inStockNo': 'RK1',
+        'status': 'PENDING',
+        'relatedOrderNo': 'CG1',
+      });
+      expect(r.state, ZxInboundState.pending);
+      expect(r.stockNo, 'RK1');
+      expect(r.orderNo, 'CG1');
+    });
+
+    testWidgets('G2-R1 PARTIAL：显示部分入库，不跳转付款单、不称已完成', (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender();
+      sender.inboundStatus = 'PARTIAL';
+      ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(find.textContaining('部分入库'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.text('采购入库'), findsOneWidget);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R1 COMPLETED：回读为已完成入库后才跳转付款单', (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender();
+      sender.inboundStatus = 'COMPLETED';
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(
+          h.sender.requests.any((r) =>
+              r.method == 'GET' &&
+              r.path == '/api/admin/purchase-in-stocks/RK202612250001'),
+          isTrue);
+      expect(find.textContaining('已完成入库'), findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.text('付款单'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R1 回读 5xx：不显示已完成入库、不跳转付款单，提示回读失败',
+        (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
+        'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
+            envelopeResponse(500,
+                code: '500', msg: '服务暂时不可用，请稍后重试'),
+      });
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(
+          h.sender.requests
+              .any((r) => r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks'),
+          isTrue);
+      expect(find.textContaining('状态回读失败'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.text('采购入库'), findsOneWidget);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R1 回读 VOIDED：提示已作废未入库，不跳转付款单', (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender();
+      sender.inboundStatus = 'VOIDED';
+      ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(find.textContaining('已作废'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R1 回读 401：清会话并回调登录页收口，不称已完成、不跳付款单',
+        (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
+        'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
+            envelopeResponse(401, code: '401', msg: '登录已失效，请重新登录'),
+      });
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      var expired = 0;
+      await _pumpDoc(tester, 'pur_inbound', onSessionExpired: () => expired++);
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(
+          h.sender.requests.any((r) =>
+              r.method == 'GET' &&
+              r.path == '/api/admin/purchase-in-stocks/RK202612250001'),
+          isTrue);
+      expect(expired, 1);
+      expect((await h.runtime.sessionStore.read()).isSignedIn, isFalse);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    for (final c in <Map<String, Object>>[
+      <String, Object>{
+        'label': '403',
+        'status': 403,
+        'code': '403',
+        'msg': '无权限查看入库单',
+      },
+      <String, Object>{
+        'label': '404',
+        'status': 404,
+        'code': '404',
+        'msg': '入库单不存在',
+      },
+      <String, Object>{
+        'label': '409',
+        'status': 409,
+        'code': '409',
+        'msg': '单据状态已变更，请刷新后核对',
+      },
+    ]) {
+      testWidgets('G2-R1 回读 ${c['label']}：提示回读失败，不清会话、不称已完成、不跳付款单',
+          (tester) async {
+        _setView(tester);
+        final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
+          'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
+              envelopeResponse(c['status'] as int,
+                  code: c['code'] as String, msg: c['msg'] as String),
+        });
+        final h = ZxTradeHarness(sender: sender);
+        addTearDown(ZxSyncBootstrap.resetForTest);
+        await _pumpDoc(tester, 'pur_inbound');
+        await _addProduct(tester, '农夫山泉 550ml×24');
+        await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+        await _tapAndSettle(tester, '完成入库');
+        expect(find.textContaining('状态回读失败'), findsOneWidget);
+        expect(find.textContaining('已完成入库'), findsNothing);
+        expect(find.text('采购入库'), findsOneWidget);
+        expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+            findsNothing);
+        expect((await h.runtime.sessionStore.read()).isSignedIn, isTrue,
+            reason: '${c['label']} 不得误清会话');
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
+
+    testWidgets('G2-R1 回读超时：提示回读失败并停留；重试成功后按 COMPLETED 跳付款单',
+        (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender();
+      var getCalls = 0;
+      sender.overrides['GET /api/admin/purchase-in-stocks/RK202612250001'] =
+          (req) async {
+        getCalls++;
+        if (getCalls == 1) {
+          throw TimeoutException('readback timeout');
+        }
+        return sender.respond(req, <String, dynamic>{});
+      };
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(find.textContaining('状态回读失败'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsNothing);
+      expect(getCalls, 1);
+      // 状态变为已完成后再点完成入库：不重建入库单，仅再次回读真实状态
+      sender.inboundStatus = 'COMPLETED';
+      await _tapAndSettle(tester, '完成入库');
+      final posts = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' &&
+              r.path == '/api/admin/purchase-in-stocks')
+          .toList();
+      expect(posts.length, 1);
+      expect(getCalls, 2);
+      expect(find.textContaining('已完成入库'), findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.text('付款单'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R1 回读缺失状态字段：状态待确认，不称已完成、不跳付款单',
+        (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
+        'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
+            envelopeResponse(200,
+                data: <String, dynamic>{
+                  'inStockNo': 'RK202612250001',
+                  'items': <dynamic>[],
+                }),
+      });
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(
+          h.sender.requests.any((r) =>
+              r.method == 'GET' &&
+              r.path == '/api/admin/purchase-in-stocks/RK202612250001'),
+          isTrue);
+      expect(find.textContaining('状态待确认'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R1 待审核后状态变更：再次回读为 COMPLETED 才完成并跳付款单，不重建入库单',
+        (tester) async {
+      _setView(tester);
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'pur_inbound');
+      await _addProduct(tester, '农夫山泉 550ml×24');
+      await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
+      await _tapAndSettle(tester, '完成入库');
+      expect(find.textContaining('待审核'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(h.sender.created, <String>['RK202612250001']);
+      // 审核通过：服务端状态变为 COMPLETED
+      h.sender.inboundStatus = 'COMPLETED';
+      await _tapAndSettle(tester, '完成入库');
+      final posts = h.sender.requests
+          .where((r) =>
+              r.method == 'POST' &&
+              r.path == '/api/admin/purchase-in-stocks')
+          .toList();
+      expect(posts.length, 1, reason: '同一入库单不得二次创建');
+      final gets = h.sender.requests
+          .where((r) =>
+              r.method == 'GET' &&
+              r.path == '/api/admin/purchase-in-stocks/RK202612250001')
+          .toList();
+      expect(gets.length, 2);
+      expect(find.textContaining('已完成入库'), findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.text('付款单'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  group('G2-R2 服务端幂等协议（重放头 / 稳定键 / 409 / 跨租户 / 401-403）', () {
+    OutboxRecord sampleRecord({
+      required String key,
+      String recordId = 'r-idem',
+      Map<String, dynamic>? payload,
+      String? tenantId = 't-1',
+    }) =>
+        OutboxRecord(
+          recordId: recordId,
+          idempotencyKey: key,
+          formKey: 'sale.create',
+          operation: 'submit',
+          payload: payload ??
+              const <String, dynamic>{
+                'customerName': '散客',
+                'saleType': 'CASH',
+                'items': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'skuId': 10002,
+                    'inputQty': 1,
+                    'unitPrice': 12.5,
+                  },
+                ],
+              },
+          tenantId: tenantId,
+          status: OutboxRecordStatus.pending,
+          attemptCount: 0,
+          createdAt: DateTime.utc(2026, 12, 25, 4),
+          updatedAt: DateTime.utc(2026, 12, 25, 4),
+        );
+
+    HttpSyncTransport transportFor(ZxTradeFixtureSender sender,
+        {SessionStorePort? sessionStore}) {
+      final client = ZxApiClient(
+        config: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+        sessionStore: sessionStore,
+        sender: sender,
+      );
+      return HttpSyncTransport(
+        client: client,
+        resolver: const ZxTradeEndpointResolver(),
+      );
+    }
+
+    test('G2-R2 同键同载荷重放：解析 X-Idempotency-Replayed 与原单号，只落一单', () async {
+      final sender = ZxTradeFixtureSender();
+      final sessionStore = MemorySessionStorePort(initial: testSession());
+      final transport = transportFor(sender, sessionStore: sessionStore);
+      final session = await sessionStore.read();
+      final record = sampleRecord(key: 'zx-idem-sale-replay');
+      final r1 = await transport.send(record, session);
+      final r2 = await transport.send(record, session);
+      expect(r1.accepted, isTrue);
+      expect(r1.replayed, isFalse);
+      expect(r1.serverId, 'XS202612250001');
+      expect(r2.accepted, isTrue);
+      expect(r2.replayed, isTrue,
+          reason: '必须解析 X-Idempotency-Replayed: true');
+      expect(r2.serverId, r1.serverId, reason: '重放返回同一正式单号');
+      expect(sender.created, <String>['XS202612250001']);
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2, reason: '两次真实 HTTP 请求，非本机 outbox 拦截');
+      expect(posts[0].header('X-Idempotency-Key'), 'zx-idem-sale-replay');
+      expect(posts[1].header('X-Idempotency-Key'), 'zx-idem-sale-replay');
+      expect(posts[0].body, equals(posts[1].body));
+    });
+
+    test('G2-R2 同键异载荷：409 PAYLOAD_MISMATCH，不覆盖首单、不新增单据', () async {
+      final sender = ZxTradeFixtureSender();
+      final sessionStore = MemorySessionStorePort(initial: testSession());
+      final transport = transportFor(sender, sessionStore: sessionStore);
+      final session = await sessionStore.read();
+      final rec1 = sampleRecord(key: 'zx-idem-mismatch');
+      final r1 = await transport.send(rec1, session);
+      expect(r1.accepted, isTrue);
+      expect(r1.serverId, 'XS202612250001');
+      final rec2 = sampleRecord(
+        key: 'zx-idem-mismatch',
+        recordId: 'r-idem-2',
+        payload: const <String, dynamic>{
+          'customerName': '散客',
+          'saleType': 'CASH',
+          'items': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'skuId': 10002,
+              'inputQty': 1,
+              'unitPrice': 99.0,
+            },
+          ],
+        },
+      );
+      final r2 = await transport.send(rec2, session);
+      expect(r2.accepted, isFalse);
+      expect(r2.httpStatus, 409);
+      expect(r2.businessCode, 'PAYLOAD_MISMATCH');
+      expect(r2.serverId, isNull);
+      expect(sender.created, <String>['XS202612250001'],
+          reason: '异载荷不得覆盖首单或新增单据');
+      final r3 = await transport.send(rec1, session);
+      expect(r3.accepted, isTrue);
+      expect(r3.replayed, isTrue);
+      expect(r3.serverId, 'XS202612250001');
+    });
+
+    test('G2-R2 超时重试保持同一幂等键：响应丢失后同键重试重放原单号，不重复落单',
+        () async {
+      final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
+      final sender = ZxTradeFixtureSender()
+        ..dropNextResponsePath = '/api/store/sale-bills';
+      final logger = MemorySyncLogger();
+      final h = ZxTradeHarness(sender: sender, clock: clock, logger: logger);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      const key = 'zx-idem-timeout';
+      const payload = <String, dynamic>{
+        'customerName': '散客',
+        'saleType': 'CASH',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{'skuId': 10002, 'inputQty': 1, 'unitPrice': 12.5},
+        ],
+      };
+      final r1 = await h.runtime.sync.submit(
+        recordId: 'r-timeout-1',
+        idempotencyKey: key,
+        formKey: 'sale.create',
+        operation: 'submit',
+        payload: payload,
+      );
+      expect(r1.kind, SyncDispatchKind.queued);
+      expect(r1.businessCode, 'NETWORK_TIMEOUT');
+      final pending =
+          await OutboxStore(storage: h.runtime.kv).findByRecordId('r-timeout-1');
+      expect(pending?.status, OutboxRecordStatus.pending);
+      expect(pending?.idempotencyKey, key);
+      expect(sender.created, <String>['XS202612250001'],
+          reason: '服务端已落单，仅响应丢失');
+      clock.advance(const Duration(seconds: 3));
+      await h.runtime.sync.flush(reason: 'retry');
+      final done =
+          await OutboxStore(storage: h.runtime.kv).findByRecordId('r-timeout-1');
+      expect(done?.status, OutboxRecordStatus.succeeded);
+      expect(done?.serverId, 'XS202612250001');
+      expect(done?.serverReplayed, isTrue);
+      expect(sender.created, <String>['XS202612250001']);
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2);
+      expect(posts[0].header('X-Idempotency-Key'), key);
+      expect(posts[1].header('X-Idempotency-Key'), key);
+      expect(posts[0].body, equals(posts[1].body));
+      expect(
+          logger.events.any((e) =>
+              e.event == 'sync.send.replayed' &&
+              e.fields['replayed'] == 'true' &&
+              e.fields['serverId'] == 'XS202612250001'),
+          isTrue);
+    });
+
+    test('G2-R2 409 IDEMPOTENCY_IN_PROGRESS：保留同键待重试，退避后同键成功且只落一单',
+        () async {
+      final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
+      final sender = ZxTradeFixtureSender();
+      var calls = 0;
+      sender.overrides['POST /api/store/sale-bills'] = (req) async {
+        calls++;
+        if (calls == 1) {
+          return envelopeResponse(409,
+              code: 'IDEMPOTENCY_IN_PROGRESS', msg: '相同幂等键的请求正在处理中，请稍后重试');
+        }
+        return sender.respond(req, decodeRequestBody(req));
+      };
+      final h = ZxTradeHarness(sender: sender, clock: clock);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      const key = 'zx-idem-in-progress';
+      const payload = <String, dynamic>{
+        'customerName': '散客',
+        'saleType': 'CASH',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{'skuId': 10002, 'inputQty': 1, 'unitPrice': 12.5},
+        ],
+      };
+      final r1 = await h.runtime.sync.submit(
+        recordId: 'r-inprog-1',
+        idempotencyKey: key,
+        formKey: 'sale.create',
+        operation: 'submit',
+        payload: payload,
+      );
+      expect(r1.kind, SyncDispatchKind.queued);
+      expect(r1.businessCode, 'IDEMPOTENCY_IN_PROGRESS');
+      expect(r1.httpStatus, 409);
+      final pending = await OutboxStore(storage: h.runtime.kv)
+          .findByRecordId('r-inprog-1');
+      expect(pending?.status, OutboxRecordStatus.pending);
+      expect(pending?.idempotencyKey, key);
+      expect(sender.created, isEmpty);
+      clock.advance(const Duration(seconds: 3));
+      await h.runtime.sync.flush(reason: 'retry-after-in-progress');
+      final done = await OutboxStore(storage: h.runtime.kv)
+          .findByRecordId('r-inprog-1');
+      expect(done?.status, OutboxRecordStatus.succeeded);
+      expect(done?.serverId, 'XS202612250001');
+      expect(sender.created, <String>['XS202612250001']);
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2);
+      expect(posts[0].header('X-Idempotency-Key'), key);
+      expect(posts[1].header('X-Idempotency-Key'), key);
+      expect(posts[0].body, equals(posts[1].body));
+    });
+
+    for (final status in <int>[401, 403]) {
+      test('G2-R2 $status 不占用幂等键：被拒后同键仍可正常落单', () async {
+        final sender = ZxTradeFixtureSender()..rejectNextPostStatus = status;
+        final sessionStore = MemorySessionStorePort(initial: testSession());
+        final transport = transportFor(sender, sessionStore: sessionStore);
+        final session = await sessionStore.read();
+        final record = sampleRecord(key: 'zx-idem-$status');
+        if (status == 401) {
+          await expectLater(
+            transport.send(record, session),
+            throwsA(isA<SyncPushException>()
+                .having((e) => e.code, 'code', 'UNAUTHORIZED')
+                .having((e) => e.httpStatus, 'httpStatus', 401)),
+          );
+        } else {
+          final denied = await transport.send(record, session);
+          expect(denied.accepted, isFalse);
+          expect(denied.httpStatus, 403);
+          expect(denied.businessCode, '403');
+        }
+        expect(sender.idempotencyLedger, isEmpty, reason: '$status 不应占用幂等键');
+        expect(sender.created, isEmpty);
+        // 同一幂等键同载荷重新发起（模拟重新认证/恢复权限后）→ 正常建单，未被拒绝请求占键
+        final ok = await transport.send(record, session);
+        expect(ok.accepted, isTrue);
+        expect(ok.replayed, isFalse);
+        expect(ok.serverId, 'XS202612250001');
+        expect(sender.idempotencyLedger.length, 1);
+      });
+    }
+
+    test('G2-R2 跨租户同键隔离：租户 A 的待办不被租户 B 会话发送，同键各自独立落单',
+        () async {
+      final sender = ZxTradeFixtureSender();
+      final kv = MemoryKeyValueStorePort();
+      final sessionStore =
+          MemorySessionStorePort(initial: testSession(tenantId: 'tenant-a'));
+      final net =
+          MemoryNetworkStatusPort(initial: NetworkReachability.unreachable);
+      final transport = transportFor(sender, sessionStore: sessionStore);
+      final engine = SyncEngine(
+        outbox: OutboxStore(storage: kv),
+        network: net,
+        sessionStore: sessionStore,
+        transport: transport,
+      );
+      const payload = <String, dynamic>{
+        'customerName': '散客',
+        'saleType': 'CASH',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{'skuId': 10002, 'inputQty': 1, 'unitPrice': 12.5},
+        ],
+      };
+      final q = await engine.enqueueAndFlush(
+        recordId: 'r-ta',
+        idempotencyKey: 'zx-idem-shared',
+        formKey: 'sale.create',
+        operation: 'submit',
+        payload: payload,
+      );
+      expect(q.kind, SyncDispatchKind.queued);
+      final rec0 = await OutboxStore(storage: kv).findByRecordId('r-ta');
+      expect(rec0?.tenantId, 'tenant-a');
+      // 切换租户 B 并恢复网络：租户 A 的待处理记录不得用 B 的会话/租户头发送
+      await sessionStore.save(testSession(tenantId: 'tenant-b'));
+      net.setReachability(NetworkReachability.reachable);
+      await engine.flushPending(reason: 'switch-tenant');
+      expect(sender.requests, isEmpty);
+      expect((await OutboxStore(storage: kv).findByRecordId('r-ta'))?.status,
+          OutboxRecordStatus.pending);
+      // 租户 B 以相同幂等键提交：本地不命中 A 的记录，独立落单
+      final b = await engine.enqueueAndFlush(
+        recordId: 'r-tb',
+        idempotencyKey: 'zx-idem-shared',
+        formKey: 'sale.create',
+        operation: 'submit',
+        payload: payload,
+      );
+      expect(b.kind, SyncDispatchKind.sent);
+      expect(b.serverId, 'XS202612250001');
+      expect(b.replayed, isFalse);
+      // 切回租户 A 补传：同键在租户 A 独立落单，不重放也不串用 B 的单号
+      await sessionStore.save(testSession(tenantId: 'tenant-a'));
+      await engine.flushPending(reason: 'back-to-tenant-a');
+      final aDone = await OutboxStore(storage: kv).findByRecordId('r-ta');
+      expect(aDone?.status, OutboxRecordStatus.succeeded);
+      expect(aDone?.serverId, 'XS202612250002');
+      expect(sender.created, <String>['XS202612250001', 'XS202612250002']);
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2);
+      expect(posts[0].header('X-Tenant-Id'), 'tenant-b');
+      expect(posts[1].header('X-Tenant-Id'), 'tenant-a');
+      expect(posts[0].header('X-Idempotency-Key'), 'zx-idem-shared');
+      expect(posts[1].header('X-Idempotency-Key'), 'zx-idem-shared');
+    });
+
+    test('G2-R2 7 类创建端点：移动端口径请求头、稳定幂等键与重放解析逐项成立',
+        () async {
+      final h = ZxTradeHarness();
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      final saleModel =
+          ZxFormModel(definition: resolveFormDefinition('sale.create'));
+      saleModel.addProduct(zxDemoProducts.first);
+      final purchaseModel =
+          ZxFormModel(definition: resolveFormDefinition('purchase.create'));
+      purchaseModel.setValue('supplierId', 2001);
+      purchaseModel.setValue('supplierName', '杭州华商供应链有限公司');
+      purchaseModel.addProduct(zxDemoProducts.first);
+      final inboundModel =
+          ZxFormModel(definition: resolveFormDefinition('purchase.inbound'));
+      inboundModel.setValue('supplierId', 2001);
+      inboundModel.setValue('supplierName', '杭州华商供应链有限公司');
+      inboundModel.addProduct(zxDemoProducts.first);
+      final saleReturnModel =
+          ZxFormModel(definition: resolveFormDefinition('sale.return'));
+      saleReturnModel.setValue('customerId', 3001);
+      saleReturnModel.setValue('customerName', '兴盛超市');
+      saleReturnModel.addProduct(zxDemoProducts.first);
+      final purchaseReturnModel =
+          ZxFormModel(definition: resolveFormDefinition('purchase.return'));
+      purchaseReturnModel.setValue('supplierId', 2001);
+      purchaseReturnModel.setValue('supplierName', '杭州华商供应链有限公司');
+      purchaseReturnModel.addProduct(zxDemoProducts.first);
+
+      final cases = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'formKey': 'sale.create',
+          'path': '/api/store/sale-bills',
+          'payload': ZxTradePayload.saleCreate(
+              model: saleModel, remark: 'e2e-sale', storeId: 1001),
+        },
+        <String, dynamic>{
+          'formKey': 'purchase.create',
+          'path': '/api/admin/purchase-orders',
+          'payload': ZxTradePayload.purchaseCreate(
+              model: purchaseModel, remark: 'e2e-purchase', storeId: 1001),
+        },
+        <String, dynamic>{
+          'formKey': 'purchase.inbound',
+          'path': '/api/admin/purchase-in-stocks',
+          'payload': ZxTradePayload.purchaseInbound(
+              model: inboundModel,
+              remark: 'e2e-inbound',
+              storeId: 1001,
+              orderNo: 'CG-E2E'),
+        },
+        <String, dynamic>{
+          'formKey': 'finance.receipt',
+          'path': '/api/admin/receipts',
+          'payload': ZxTradePayload.receiptCreate(
+              customerId: 3001,
+              customerName: '兴盛超市',
+              amount: 75,
+              paymentMethod: 'CASH',
+              orderDate: '2026-12-25',
+              remark: 'e2e-receipt'),
+        },
+        <String, dynamic>{
+          'formKey': 'finance.payment',
+          'path': '/api/admin/payments-new',
+          'payload': ZxTradePayload.paymentCreate(
+              supplierId: 2001,
+              supplierName: '杭州华商供应链有限公司',
+              amount: 180,
+              paymentMethod: 'WECHAT',
+              orderDate: '2026-12-25',
+              remark: 'e2e-payment'),
+        },
+        <String, dynamic>{
+          'formKey': 'sale.return',
+          'path': '/api/store/sale-returns',
+          'payload': ZxTradePayload.saleReturn(
+              model: saleReturnModel,
+              storeId: 1001,
+              sourceBillNo: 'XS-E2E',
+              remark: 'e2e-sale-return'),
+        },
+        <String, dynamic>{
+          'formKey': 'purchase.return',
+          'path': '/api/admin/purchase-returns',
+          'payload': ZxTradePayload.purchaseReturn(
+              model: purchaseReturnModel,
+              storeId: 1001,
+              remark: 'e2e-purchase-return'),
+        },
+      ];
+      for (final c in cases) {
+        final formKey = c['formKey'] as String;
+        final path = c['path'] as String;
+        final payload = c['payload'] as Map<String, dynamic>;
+        final key = 'zx-idem-e2e-$formKey';
+        final r1 = await h.runtime.sync.submit(
+          recordId: 'e2e-$formKey-1',
+          idempotencyKey: key,
+          formKey: formKey,
+          operation: 'submit',
+          payload: payload,
+        );
+        expect(r1.kind, SyncDispatchKind.sent, reason: formKey);
+        expect(r1.serverId, isNotNull, reason: formKey);
+        expect(r1.replayed, isFalse, reason: formKey);
+        // 独立新引擎 + 空 outbox：同键同载荷必须真发第二次 HTTP，由服务端重放首次响应
+        final fresh = SyncEngine(
+          outbox: OutboxStore(storage: MemoryKeyValueStorePort()),
+          network: MemoryNetworkStatusPort(),
+          sessionStore: h.runtime.sessionStore,
+          transport: HttpSyncTransport(
+            client: h.runtime.apiClient,
+            resolver: const ZxTradeEndpointResolver(),
+            logger: h.runtime.logger,
+          ),
+          logger: h.runtime.logger,
+        );
+        final r2 = await fresh.enqueueAndFlush(
+          recordId: 'e2e-$formKey-2',
+          idempotencyKey: key,
+          formKey: formKey,
+          operation: 'submit',
+          payload: payload,
+        );
+        expect(r2.kind, SyncDispatchKind.sent, reason: formKey);
+        expect(r2.replayed, isTrue,
+            reason: '$formKey 必须解析 X-Idempotency-Replayed: true');
+        expect(r2.serverId, r1.serverId, reason: '$formKey 重放同一正式单号');
+        final posts = h.sender.requests
+            .where((r) => r.method == 'POST' && r.path == path)
+            .toList();
+        expect(posts.length, 2,
+            reason: '$formKey 两次真实 HTTP（非本机 outbox 拦截）');
+        expect(posts[0].header('X-Idempotency-Key'), key);
+        expect(posts[1].header('X-Idempotency-Key'), key);
+        expect(posts[0].body, equals(posts[1].body));
+        for (final req in posts) {
+          expect(req.headers['Accept'], 'application/json', reason: formKey);
+          expect(req.headers['Content-Type'], 'application/json; charset=utf-8',
+              reason: formKey);
+          expect(req.headers['Authorization'], startsWith('Bearer '),
+              reason: formKey);
+          expect(req.headers['X-Tenant-Id'], 't-1', reason: formKey);
+          expect(req.headers['x-csrf-token'], isNotEmpty, reason: formKey);
+          expect(req.header('X-Idempotency-Key'), key, reason: formKey);
+        }
+      }
+      expect(h.sender.created.length, 7, reason: '7 类端点各自只落一单');
+      expect(h.sender.idempotencyLedger.length, 7);
+    });
+
+    testWidgets('G2-R2 销售开单超时重试：同键重放原响应与原单号，只落一单并进入销售单',
+        (tester) async {
+      _setView(tester);
+      final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
+      final sender = ZxTradeFixtureSender()
+        ..dropNextResponsePath = '/api/store/sale-bills';
+      final logger = MemorySyncLogger();
+      final h = ZxTradeHarness(sender: sender, clock: clock, logger: logger);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_order');
+      await _addProduct(tester, '可口可乐 330ml×24');
+      await _tapAndSettle(tester, '完成开单');
+      final firstPosts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(firstPosts.length, 1);
+      final key = firstPosts.single.header('X-Idempotency-Key');
+      expect(key, isNotEmpty);
+      expect(find.textContaining('稍后继续处理'), findsOneWidget);
+      expect(find.text('销售单'), findsNothing);
+      expect(sender.created, <String>['XS202612250001']);
+      final pending = (await OutboxStore(storage: h.runtime.kv).loadAll())
+          .where((r) => r.formKey == 'sale.create')
+          .single;
+      expect(pending.status, OutboxRecordStatus.pending);
+      expect(pending.idempotencyKey, key);
+      // 退避到期后再次点击：同一键重发同载荷 → 服务端重放首次响应
+      clock.advance(const Duration(seconds: 3));
+      await _tapAndSettle(tester, '完成开单');
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2);
+      expect(posts[1].header('X-Idempotency-Key'), key);
+      expect(posts[1].body, equals(posts[0].body));
+      expect(sender.created, <String>['XS202612250001'], reason: '服务端只落一单');
+      final done = (await OutboxStore(storage: h.runtime.kv).loadAll())
+          .firstWhere((r) => r.formKey == 'sale.create');
+      expect(done.status, OutboxRecordStatus.succeeded);
+      expect(done.serverId, 'XS202612250001');
+      expect(done.serverReplayed, isTrue);
+      expect(zxDocFlowStages.get('sale', 'XS202612250001'), 1);
+      expect(find.text('销售单'), findsOneWidget);
+      expect(
+          logger.events.any((e) =>
+              e.event == 'sync.send.replayed' &&
+              e.fields['replayed'] == 'true' &&
+              e.fields['serverId'] == 'XS202612250001'),
+          isTrue);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R2 409 PAYLOAD_MISMATCH：UI 不显示成功、不换键重下、不落单不推进阶段',
+        (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender();
+      var postCalls = 0;
+      sender.overrides['POST /api/store/sale-bills'] = (req) async {
+        postCalls++;
+        return envelopeResponse(409,
+            code: 'PAYLOAD_MISMATCH', msg: '幂等键已被不同的请求内容使用，请核对请求体后重试');
+      };
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_order');
+      await _addProduct(tester, '可口可乐 330ml×24');
+      await _tapAndSettle(tester, '完成开单');
+      expect(find.textContaining('提交内容与已受理的请求不一致'), findsOneWidget);
+      expect(find.textContaining('已完成开单'), findsNothing);
+      expect(find.text('销售单'), findsNothing);
+      expect(find.text('销售开单'), findsOneWidget);
+      expect((await h.runtime.sessionStore.read()).isSignedIn, isTrue);
+      expect(h.sender.created, isEmpty);
+      expect(postCalls, 1);
+      final firstKey = h.sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .single
+          .header('X-Idempotency-Key');
+      // 再次点击：不得换新键重下（否则可能造成重复单据），仍提示冲突
+      await _tapAndSettle(tester, '完成开单');
+      expect(postCalls, 1, reason: '冲突后不得自动换键重发新请求');
+      final posts = h.sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 1);
+      expect(posts.single.header('X-Idempotency-Key'), firstKey);
+      expect(find.textContaining('提交内容与已受理的请求不一致'), findsOneWidget);
+      expect(find.textContaining('已完成开单'), findsNothing);
+      expect(h.sender.created, isEmpty);
+      expect(zxDocFlowStages.get('sale', 'XS202612250001'), isNull);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R2 409 IDEMPOTENCY_IN_PROGRESS：UI 不显示成功、保留同键，退避后同键完成',
+        (tester) async {
+      _setView(tester);
+      final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
+      final sender = ZxTradeFixtureSender();
+      var calls = 0;
+      sender.overrides['POST /api/store/sale-bills'] = (req) async {
+        calls++;
+        if (calls == 1) {
+          return envelopeResponse(409,
+              code: 'IDEMPOTENCY_IN_PROGRESS', msg: '相同幂等键的请求正在处理中，请稍后重试');
+        }
+        return sender.respond(req, decodeRequestBody(req));
+      };
+      final h = ZxTradeHarness(sender: sender, clock: clock);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_order');
+      await _addProduct(tester, '可口可乐 330ml×24');
+      await _tapAndSettle(tester, '完成开单');
+      expect(find.textContaining('服务端正在处理同一请求'), findsOneWidget);
+      expect(find.textContaining('已完成开单'), findsNothing);
+      expect(find.text('销售单'), findsNothing);
+      expect(find.text('销售开单'), findsOneWidget);
+      expect(h.sender.created, isEmpty);
+      final pending = (await OutboxStore(storage: h.runtime.kv).loadAll())
+          .where((r) => r.formKey == 'sale.create')
+          .single;
+      expect(pending.status, OutboxRecordStatus.pending);
+      final key = pending.idempotencyKey;
+      clock.advance(const Duration(seconds: 3));
+      await _tapAndSettle(tester, '完成开单');
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2);
+      expect(posts[0].header('X-Idempotency-Key'), key);
+      expect(posts[1].header('X-Idempotency-Key'), key);
+      expect(h.sender.created, <String>['XS202612250001']);
+      expect(find.text('销售单'), findsOneWidget);
+      expect(zxDocFlowStages.get('sale', 'XS202612250001'), 1);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('G2-R2 403 权限拒绝：显示无权限、不清会话、不落单不占键；重试可成功',
+        (tester) async {
+      _setView(tester);
+      final sender = ZxTradeFixtureSender()..rejectNextPostStatus = 403;
+      final h = ZxTradeHarness(sender: sender);
+      addTearDown(ZxSyncBootstrap.resetForTest);
+      await _pumpDoc(tester, 'sale_order');
+      await _addProduct(tester, '可口可乐 330ml×24');
+      await _tapAndSettle(tester, '完成开单');
+      expect(find.textContaining('无权限'), findsOneWidget);
+      expect(find.textContaining('已完成开单'), findsNothing);
+      expect(find.text('销售单'), findsNothing);
+      expect((await h.runtime.sessionStore.read()).isSignedIn, isTrue);
+      expect(sender.idempotencyLedger, isEmpty);
+      expect(sender.created, isEmpty);
+      final firstKey = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .single
+          .header('X-Idempotency-Key');
+      // 权限恢复后重试：新的一次尝试键可正常落单；403 请求未占用任何幂等键
+      await _tapAndSettle(tester, '完成开单');
+      final posts = sender.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
+          .toList();
+      expect(posts.length, 2);
+      expect(posts[1].header('X-Idempotency-Key'), isNot(firstKey));
+      expect(sender.created, <String>['XS202612250001']);
+      expect(sender.idempotencyLedger.length, 1);
+      expect(find.text('销售单'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
     });
   });

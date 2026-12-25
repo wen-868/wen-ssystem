@@ -113,15 +113,24 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
   - 提交载荷与 H5 同源：销售 `POST /api/store/sale-bills`（同 SKU 多行不合并、0 元赠送保留、动态单位链 `inputUnit/inputQty/inputFactor/mainUnit/mainFactor`）、采购 `POST /api/admin/purchase-orders` + `/:orderNo/submit`、入库 `POST /api/admin/purchase-in-stocks`（snake_case + `order_no`）、收款 `POST /api/admin/receipts`、付款 `POST /api/admin/payments-new`、销售退货 `POST /api/store/sale-returns`、采购退货 `POST /api/admin/purchase-returns`、暂存 `POST /api/store/hold-orders`、核销 `POST /api/admin/receipts/:receiptNo/writeoff` 与 `POST /api/admin/payments-new/:paymentNo/writeoff`（入参为服务端 receivableId/payableId）；
   - `ZxTradeEndpointResolver` 把 outbox 的 (formKey, operation) 映射到真实端点；`HttpSyncTransport` 扩展服务端单号提取（billNo/orderNo/receiptNo/paymentNo/returnNo/return_no/stock_no/holdNo）；默认运行时已接入该解析器；
 - `zx_doc_page.dart`：非详情态打开即经真实接口加载选择源（客户/供应商/门店/应收应付/原单），选择器不再使用 `kDocCustomers`/`kDocSuppliers`/`zxDemoStores`/`zxDemoOrderManageItems`/`zxDemoProducts`；401 统一 `expireSession()` 并回登录页（未注入回调时自建登录页路由）；403/409/422/5xx/超时不误清会话；
-- 状态机写入：完成开单 → 真实创建销售单（服务端单号写入 `zxDocFlowStages` 并进入销售单/拣货/配送/收款阶段）；采购完成开单 → 创建并提交采购单进入验收，完成验收转采购入库，完成入库 → `POST /api/admin/purchase-in-stocks` 成功后才跳转付款单；收款/付款/退货按单据类型提交真实接口；
-- 静默提交：写入经 `SyncService.submit`（稳定幂等键 `zxLocalDocs.stableIdempotencyKey(formKey, clientId, operation)`；被业务拒绝后下一次主动重试换新尝试键）；离线可靠入队、网络恢复/前台/登录自动补传；服务端单号与核销结果以响应为准，失败不伪造成功；无应收/应付记录时提示「未匹配到可核销的应收记录/应付记录」，不视为已结清；
-- 测试：新增 `test/trade_wiring_test.dart`（34 项：载荷、真实端点契约、页面写入闭环、401/409/422/5xx、离线入队/恢复补传/幂等/应用重开、真实主数据来源、R1–R3 返工回归、R4 返工回归）；新增 `test/support/zx_trade_fixture.dart`（测试侧按后端契约返回 JSON，不进入 lib）；`page_level_test.dart` / `purchase_create_test.dart` / `returns_test.dart` / `settlement_test.dart` 改为经 fixture 运行真实接线；`auth_service_test.dart` 的「未映射端点」改用仍未接线的 `inventory.adjust`；全量 **296** 个测试通过，13 个既有 golden 字节零变更，`zx_main_shell.dart` 哈希不变。
+- 状态机写入：完成开单 → 真实创建销售单（服务端单号写入 `zxDocFlowStages` 并进入销售单/拣货/配送/收款阶段）；采购完成开单 → 创建并提交采购单进入验收，完成验收转采购入库，完成入库 → `POST /api/admin/purchase-in-stocks` 成功后按 `stock_no` 回读真实 `stock_status`，仅 `COMPLETED` 才提示已完成入库并跳转付款单；收款/付款/退货按单据类型提交真实接口；
+- 静默提交：写入经 `SyncService.submit`（稳定幂等键 `zxLocalDocs.stableIdempotencyKey(formKey, clientId, operation)`，重复点击/超时重试/队列补传保持同一业务尝试；被业务拒绝后下一次主动重试换新尝试键，但 `PAYLOAD_MISMATCH` 冲突不换键重下）；`HttpSyncTransport` 解析服务端 `X-Idempotency-Replayed: true` 并重放原响应与同一正式单号，`IDEMPOTENCY_IN_PROGRESS` 409 保留同键退避重试；离线可靠入队、网络恢复/前台/登录自动补传；服务端单号与核销结果以响应为准，失败不伪造成功；无应收/应付记录时提示「未匹配到可核销的应收记录/应付记录」，不视为已结清；
+- 测试：新增 `test/trade_wiring_test.dart`（58 项：载荷、真实端点契约、页面写入闭环、401/409/422/5xx、离线入队/恢复补传/幂等/应用重开、真实主数据来源、R1–R4 返工回归、G2-R1 入库状态回读与异常路径、G2-R2 服务端幂等协议）；新增 `test/support/zx_trade_fixture.dart`（测试侧按后端契约返回 JSON，不进入 lib）；`page_level_test.dart` / `purchase_create_test.dart` / `returns_test.dart` / `settlement_test.dart` 改为经 fixture 运行真实接线；`auth_service_test.dart` 的「未映射端点」改用仍未接线的 `inventory.adjust`；全量 **320** 个测试通过（另有 1 项真实隔离后端联调用例在无环境时跳过），13 个既有 golden 字节零变更，`zx_main_shell.dart` 哈希不变。
 - 门1第1轮返工 R1–R3（2026-12-25）：
   - R1：`HttpSyncTransport` 服务端单号提取补 `purchaseNo`（真实 `POST /api/admin/purchase-orders` 返回 `{purchaseNo}`）；fixture 改回 `{purchaseNo}`，测试断言能取号并提交到 `/api/admin/purchase-orders/:purchaseNo/submit`；
   - R2：`fetchPurchaseOrders` 按真实列表字段 `status`/`createdDate` 解析（无 `supplierId`/`createdAt`）；`ZxOrderDocDetail` 承接详情真实 `supplierId`；`_pickSourceBill`/`_hydrateSourceBill` 优先用详情 id，其次按真实供应商列表名称匹配，`partyId<=0` 不覆盖已选值；
   - R3：`fetchSaleBills` 不依赖列表不存在的 `customerId`；`ZxOrderDocDetail` 承接详情真实 `customerId`；`_pickSourceBill`/`_hydrateSourceBill` 优先用详情 id / 按真实客户列表名称匹配，`customerId<=0` 不覆盖已选值；
   - fixture 改回真实字段形状（销售单列表无 `customerId`、采购订单列表无 `supplierId/createdAt/orderStatus`、采购创建响应 `{purchaseNo}`、两类详情补真实 id）；新增 6 条回归测试（purchaseNo 取号、采购订单/销售单列表映射、采购退货选原单后 supplierId 保留且可提交、付款单源单直达可提交、收款单源单直达可提交）。
   - R4（第2轮门1复核退回，`customerName` setter 把真实 customerId 清 0）：`applyCustomerByName` 找不到客户且未带 `customerType` 时保留已写入的非零 `customerId` 并跳过重定价（无法判定价格档不误判零售）；`_hydrateSourceBill` / `_pickSourceBill` 在命中真实客户列表时补写 `customerType`；`currentCustomer` / 重定价使用非空 customer。新增 4 条回归：模型层「非示例客户名 + 无 customerType 保留 customerId」「带 customerType 保留 id」、`sale_receipt?source=` 非示例真实客户名源单直达可提交（body customerId=4901）、`sale_return` 不先选客户直接选原单（非示例真实客户名）可提交（body customerId=4901）。
+- 门2返工 G2-R1（采购入库状态失真，2026-12-25）：
+  - `ZxTradeApi.fetchPurchaseInStock(stockNo)`：`GET /api/admin/purchase-in-stocks/:stockNo` 回读真实 `status`；`ZxInboundState` 映射 PENDING→待审核（未生效）、PARTIAL→部分入库、COMPLETED→全部入库、VOIDED→已作废、其余 unknown；
+  - `_completePurchaseInbound`：`POST /api/admin/purchase-in-stocks` 成功后必须按服务端 `stock_no` 回读；非 `COMPLETED` 时如实提示并停留（不写 `zxDocFlowStages` 3、不跳付款单、不称「已完成入库」）；回读失败提示「入库单已创建，但状态回读失败，请稍后核对」；只有回读为 `COMPLETED` 才提示「已完成入库」并跳转付款单；
+  - fixture `GET /api/admin/purchase-in-stocks/:stockNo` 返回状态（默认 PENDING，可按测试设置 PARTIAL/COMPLETED/VOIDED）；`GET /api/admin/purchase-in-stocks/:stockNo` 回读；
+  - 测试：PENDING→待审核且不跳付款单（原「POST 成功即跳付款单」错误口径已改）、PARTIAL→部分入库不跳转、COMPLETED→提示已完成入库并跳付款单、回读 5xx→提示回读失败不跳转、VOIDED→提示已作废；状态映射单测；`purchase_create_test` 的采购入库直达用例改为 PENDING 待审核口径；M13 mutation：PENDING 强制当已完成必须点名红。
+- 门2最终收口 G2-R1/G2-R2（`MS-MOB-NATIVE-TRANSACTION-WIRING-FINAL-01`，基于统一候选 `49c08113`）：
+  - G2-R1 补足 401/403/404/409/5xx/超时/缺失状态字段与状态变化后再次回读，失败保留待重试不误跳转，本页无审核动作不调用 approve；
+  - G2-R2：`ZxApiResponse.headers` 透传、`SyncPushResponse` / `SyncDispatchResult` / `OutboxRecord` 记录 `replayed` 与 `serverReplayed`，`SyncEngine` 修复 pending→succeeded 返回 `serverId`；`OutboxStore.findByIdempotencyKeyForTenant` 按 `(tenant, key)` 隔离本地幂等；409 `PAYLOAD_MISMATCH` 不换键、UI 显示冲突不称成功，409 `IDEMPOTENCY_IN_PROGRESS` 同键退避重试；
+  - 联调证据：`test/real_backend_chain_test.dart`（无环境时跳过）+ 证据目录 `scripts/run-real-chain.mjs` 在真实隔离 MariaDB/Redis/backend 上按移动端真实请求头/载荷验证 7 类端点串行重放、并发同键只落一单、异载荷 409、跨租户同键、401/403 不占键与采购入库真实 `PENDING` 状态回读；口令/令牌不入证据，临时目录在 `ZXQL-WORK/tmp` 并已清理。
 
 ## 三、目录结构
 
@@ -166,14 +175,14 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（296 个测试）
+flutter test             # All tests passed（320 个测试；真实隔离后端联调需环境变量，默认跳过）
 flutter build apk --release
 ```
 
 - `test/form_layout_test.dart`：模板字段/分区顺序、11 类模板注册、变体隐藏、规则表达式、单位换算、0 元赠送、客户重定价、显隐切换、校验、页面渲染结构。
 - `test/startup_transition_test.dart`：morph-flight 飞行中表单不可见、640ms 揭示、无整页 scale。
 - `test/form_golden_test.dart` + `test/goldens/`：销售/采购/采购入库/收款/付款/退货页 390×844 视觉基线。
-- `test/purchase_create_test.dart`：采购开单四步流转/验收锁定/采购入库阶段切换/批次能力联动/共享壳层尺寸与按压反馈/校验与完成入库跳转付款单。
+- `test/purchase_create_test.dart`：采购开单四步流转/验收锁定/采购入库阶段切换/批次能力联动/共享壳层尺寸与按压反馈/校验与创建入库后 PENDING 待审核口径。
 - `test/settlement_test.dart` + `goldens/form-receipt.png` / `form-payment.png`：收付款开单分组切换、客户/供应商联动待核销单据与不可核销状态过滤、核销金额联动、预付款抵扣、付款方式内联下拉、source 路由流转与空态纯立方体图标。
 - `test/returns_test.dart` + `goldens/form-return.png` / `form-pur-return.png`：退货单分组切换、去掉顶部关联原单、客户/供应商在上与关联销售单/关联采购订单按类型筛选及不可退状态过滤、选中带出往来单位与商品明细、退货原因/仓库与应收应付汇总。
 - `test/member_detail_test.dart` + `goldens/member-detail-view.png` / `member-detail-new.png`：会员表单查看/编辑/new=1 新增、概览/基本信息/会员等级/标签备注/状态/历史单据、系统拨号、充值/调整积分弹窗与单据明细浮层。

@@ -9,6 +9,14 @@ String? _nonEmpty(dynamic raw) {
   return s.isEmpty ? null : s;
 }
 
+String? _headerValue(Map<String, String> headers, String name) {
+  final target = name.toLowerCase();
+  for (final e in headers.entries) {
+    if (e.key.toLowerCase() == target) return e.value;
+  }
+  return null;
+}
+
 /// 业务单据 → 服务端端点映射。本卡不接业务页面数据，默认映射为空；
 /// 后续接线卡提供真实映射即可启用 HTTP 传输。
 abstract class SyncEndpointResolver {
@@ -90,6 +98,11 @@ class HttpSyncTransport implements SyncTransport {
       );
       final data = res.dataAsMap;
       final duplicate = data['duplicate'] == true;
+      // 服务端请求级幂等：同键同载荷重放首次成功响应时返回该头，单号仍来自原响应正文。
+      final replayed = _headerValue(res.headers, 'X-Idempotency-Replayed')
+              ?.trim()
+              .toLowerCase() ==
+          'true';
       final serverId = _nonEmpty(data['billNo']) ??
           _nonEmpty(data['orderNo']) ??
           _nonEmpty(data['purchaseNo']) ??
@@ -107,10 +120,12 @@ class HttpSyncTransport implements SyncTransport {
         'httpStatus': '${res.httpStatus}',
         'endpoint': endpoint,
         'duplicate': duplicate.toString(),
+        'replayed': replayed.toString(),
       });
       return SyncPushResponse(
         accepted: true,
         duplicate: duplicate,
+        replayed: replayed,
         serverId: serverId,
         httpStatus: res.httpStatus,
       );
@@ -122,6 +137,16 @@ class HttpSyncTransport implements SyncTransport {
         'code': e.code,
         'endpoint': endpoint,
       });
+      if (e.httpStatus == 409 && e.code == 'IDEMPOTENCY_IN_PROGRESS') {
+        // 同键请求仍在服务端处理：保留同一幂等键与待重试记录，退避后重试；不视为成功。
+        throw SyncPushException(
+          code: 'IDEMPOTENCY_IN_PROGRESS',
+          message: e.userMessage,
+          retryable: true,
+          httpStatus: e.httpStatus,
+          isNetwork: false,
+        );
+      }
       if (e.kind == ZxApiErrorKind.business) {
         return SyncPushResponse(
           accepted: false,

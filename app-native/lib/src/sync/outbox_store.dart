@@ -45,6 +45,21 @@ class OutboxStore {
     return null;
   }
 
+  /// 幂等作用域为 `(tenant, endpoint, key)`：本地去重也必须按租户隔离，
+  /// 不同租户相同幂等键各自独立，不得互相命中/屏蔽。
+  Future<OutboxRecord?> findByIdempotencyKeyForTenant({
+    required String idempotencyKey,
+    required String? tenantId,
+  }) async {
+    final records = await loadAll();
+    for (final r in records) {
+      if (r.idempotencyKey == idempotencyKey && r.tenantId == tenantId) {
+        return r;
+      }
+    }
+    return null;
+  }
+
   Future<OutboxRecord?> findByRecordId(String recordId) async {
     final records = await loadAll();
     for (final r in records) {

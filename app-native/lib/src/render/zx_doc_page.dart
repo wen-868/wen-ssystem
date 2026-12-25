@@ -449,8 +449,21 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   String _dispatchErrorText(SyncDispatchResult r, String fallback) {
+    if (r.businessCode == 'PAYLOAD_MISMATCH') {
+      // 同键异载荷：服务端保留首次成功结果并拒绝本次；不得引导用户换键重下，避免重复建单。
+      return '提交内容与已受理的请求不一致，请核对单据是否已生成，勿重复提交';
+    }
     final msg = (r.businessMessage ?? '').trim();
     return msg.isNotEmpty ? msg : fallback;
+  }
+
+  /// 待处理/处理中提示：同键请求仍在服务端处理时不得显示为成功或引导换键重发。
+  void _toastQueued(SyncDispatchResult dispatch) {
+    if (dispatch.businessCode == 'IDEMPOTENCY_IN_PROGRESS') {
+      _toast('服务端正在处理同一请求，请稍后核对（勿重复提交）');
+      return;
+    }
+    _toast('已保存，稍后继续处理', success: true);
   }
 
   String _idemFor(String operation) {
@@ -484,8 +497,12 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           await _onUnauthorized();
           return result;
         }
-        // 业务拒绝：下一次用户主动重试使用新的一次性键（不会命中已终结的旧记录）。
-        _submitAttempt++;
+        // 业务拒绝（服务端已回滚、未保留幂等记录）：下一次用户主动重试换新尝试键。
+        // 同键异载荷 409（PAYLOAD_MISMATCH）说明该键已有成功记录：绝不可换键重下造成重复单据，
+        // 必须保留原键并让用户先核对是否已生成单据。
+        if (result.businessCode != 'PAYLOAD_MISMATCH') {
+          _submitAttempt++;
+        }
       }
       return result;
     } on ZxApiException catch (e) {
@@ -727,7 +744,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         return;
       }
       if (dispatch.isQueued) {
-        _toast('已保存，稍后继续处理', success: true);
+        _toastQueued(dispatch);
         return;
       }
       final billNo = (dispatch.serverId ?? '').trim();
@@ -893,7 +910,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         }
         if (dispatch.isQueued) {
           setState(() => _submitting = false);
-          _toast('已保存，稍后继续处理', success: true);
+          _toastQueued(dispatch);
           return;
         }
         final orderNo = (dispatch.serverId ?? '').trim();
@@ -1014,13 +1031,39 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
       if (dispatch.isQueued) {
         setState(() => _submitting = false);
-        _toast('已保存，稍后继续处理', success: true);
+        _toastQueued(dispatch);
         return;
       }
       final stockNo = (dispatch.serverId ?? '').trim();
       if (stockNo.isEmpty) {
         setState(() => _submitting = false);
         _toast('提交已完成，但未取得入库单号，请稍后核对');
+        return;
+      }
+      // 创建成功只代表入库单已提交：真实后端新建 stock_status=PENDING（库存未变更），
+      // approve 后才 COMPLETED。必须按服务端 stockNo 回读真实状态，不能把 PENDING 当已完成。
+      final ZxInboundReceipt receipt;
+      try {
+        receipt = await _tradeApi.fetchPurchaseInStock(stockNo);
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        _toast('入库单已创建，但状态回读失败，请稍后核对');
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        _toast('入库单已创建，但状态回读失败，请稍后核对');
+        return;
+      }
+      if (receipt.state != ZxInboundState.completed) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        _toast(_inboundPendingMessage(receipt.state));
         return;
       }
       if (_purchaseOrderNo.isNotEmpty) {
@@ -1052,6 +1095,21 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       if (!mounted) return;
       setState(() => _submitting = false);
       _toast('入库失败，请稍后重试');
+    }
+  }
+
+  /// 入库单尚未（全部）生效时给用户的真实状态文案；不出现「已完成入库」。
+  String _inboundPendingMessage(ZxInboundState state) {
+    switch (state) {
+      case ZxInboundState.pending:
+        return '入库单已提交，待审核（库存尚未变更）';
+      case ZxInboundState.partial:
+        return '部分入库，尚未全部入库';
+      case ZxInboundState.voided:
+        return '入库单已作废，未入库';
+      case ZxInboundState.unknown:
+      case ZxInboundState.completed:
+        return '入库单状态待确认，请稍后核对';
     }
   }
 
@@ -1121,7 +1179,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
       if (dispatch.isQueued) {
         setState(() => _submitting = false);
-        _toast('已保存，稍后继续处理', success: true);
+        _toastQueued(dispatch);
         return;
       }
       final receiptNo = (dispatch.serverId ?? '').trim();
@@ -3728,7 +3786,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           return;
         }
         if (dispatch.isQueued) {
-          _toast('已保存，稍后继续处理', success: true);
+          _toastQueued(dispatch);
           return;
         }
         _saveDraft();
@@ -3870,7 +3928,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
       if (dispatch.isQueued) {
         setState(() => _submitting = false);
-        _toast('已保存，稍后继续处理', success: true);
+        _toastQueued(dispatch);
         return;
       }
       final paymentNo = (dispatch.serverId ?? '').trim();
@@ -3958,7 +4016,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
       if (dispatch.isQueued) {
         setState(() => _submitting = false);
-        _toast('已保存，稍后继续处理', success: true);
+        _toastQueued(dispatch);
         return;
       }
       _saveDraft(status: 'synced');
@@ -4014,7 +4072,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       }
       if (dispatch.isQueued) {
         setState(() => _submitting = false);
-        _toast('已保存，稍后继续处理', success: true);
+        _toastQueued(dispatch);
         return;
       }
       _saveDraft(status: 'synced');

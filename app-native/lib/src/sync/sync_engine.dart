@@ -96,7 +96,13 @@ class SyncEngine {
     required Map<String, dynamic> payload,
   }) async {
     final now = _clock.now();
-    final existing = await _outbox.findByIdempotencyKey(idempotencyKey);
+    final session = await _sessionStore.read();
+    final tenantId = (session.tenantId ?? '').isEmpty ? null : session.tenantId;
+    // 本地幂等去重按 (租户, 幂等键) 隔离；跨租户同键不得互相命中/屏蔽。
+    final existing = await _outbox.findByIdempotencyKeyForTenant(
+      idempotencyKey: idempotencyKey,
+      tenantId: tenantId,
+    );
     if (existing != null) {
       _log('info', 'sync.duplicate.enqueue', {
         'recordId': existing.recordId,
@@ -110,6 +116,8 @@ class SyncEngine {
           recordId: existing.recordId,
           idempotencyKey: idempotencyKey,
           serverId: existing.serverId,
+          httpStatus: int.tryParse(existing.lastHttpStatus ?? ''),
+          replayed: existing.serverReplayed,
         );
       }
       if (existing.status == OutboxRecordStatus.dead) {
@@ -124,18 +132,42 @@ class SyncEngine {
       }
       // pending/sending: 触发一次 flush，不重复入队。
       await flushPending();
-      final after = await _outbox.findByIdempotencyKey(idempotencyKey);
+      final after = await _outbox.findByIdempotencyKeyForTenant(
+        idempotencyKey: idempotencyKey,
+        tenantId: tenantId,
+      );
+      final afterStatus = after?.status;
+      final afterHttp = int.tryParse(after?.lastHttpStatus ?? '');
+      if (afterStatus == OutboxRecordStatus.succeeded) {
+        return SyncDispatchResult(
+          kind: SyncDispatchKind.sent,
+          recordId: existing.recordId,
+          idempotencyKey: idempotencyKey,
+          serverId: after?.serverId,
+          httpStatus: afterHttp,
+          replayed: after?.serverReplayed ?? false,
+        );
+      }
+      if (afterStatus == OutboxRecordStatus.dead) {
+        return SyncDispatchResult(
+          kind: SyncDispatchKind.rejected,
+          recordId: existing.recordId,
+          idempotencyKey: idempotencyKey,
+          businessCode: after?.lastErrorCode,
+          businessMessage: after?.lastErrorMessage,
+          httpStatus: afterHttp,
+        );
+      }
       return SyncDispatchResult(
-        kind: (after?.status == OutboxRecordStatus.succeeded)
-            ? SyncDispatchKind.sent
-            : SyncDispatchKind.queued,
+        kind: SyncDispatchKind.queued,
         recordId: existing.recordId,
         idempotencyKey: idempotencyKey,
+        businessCode: after?.lastErrorCode,
+        businessMessage: after?.lastErrorMessage,
+        httpStatus: afterHttp,
       );
     }
 
-    final session = await _sessionStore.read();
-    final tenantId = (session.tenantId ?? '').isEmpty ? null : session.tenantId;
     final record = OutboxRecord(
       recordId: recordId,
       idempotencyKey: idempotencyKey,
@@ -259,19 +291,24 @@ class SyncEngine {
           status: OutboxRecordStatus.succeeded,
           updatedAt: _clock.now(),
           serverId: response.serverId,
+          serverReplayed: response.replayed,
           lastHttpStatus: response.httpStatus?.toString(),
           clearLastErrorCode: true,
           clearLastErrorMessage: true,
           clearNextAttemptAt: true,
         );
         await _outbox.upsert(done);
-        _log('info', response.duplicate ? 'sync.send.duplicate' : 'sync.send.ok', {
+        final event = response.replayed
+            ? 'sync.send.replayed'
+            : (response.duplicate ? 'sync.send.duplicate' : 'sync.send.ok');
+        _log('info', event, {
           'recordId': record.recordId,
           'idempotencyKey': record.idempotencyKey,
           'formKey': record.formKey,
           'attempt': sending.attemptCount.toString(),
           'httpStatus': (response.httpStatus ?? '').toString(),
           'serverId': response.serverId ?? '',
+          'replayed': response.replayed.toString(),
         });
         return SyncDispatchResult(
           kind: response.duplicate ? SyncDispatchKind.duplicate : SyncDispatchKind.sent,
@@ -279,6 +316,7 @@ class SyncEngine {
           idempotencyKey: record.idempotencyKey,
           serverId: response.serverId,
           httpStatus: response.httpStatus,
+          replayed: response.replayed,
         );
       }
 
@@ -361,6 +399,8 @@ class SyncEngine {
         kind: SyncDispatchKind.queued,
         recordId: record.recordId,
         idempotencyKey: record.idempotencyKey,
+        businessCode: ex.code,
+        businessMessage: ex.message,
         httpStatus: ex.httpStatus,
       );
     }

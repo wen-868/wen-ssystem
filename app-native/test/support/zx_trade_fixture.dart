@@ -1,15 +1,57 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:zxform_engine/src/api/http_sync_transport.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
+import 'package:zxform_engine/src/api/zx_auth_service.dart';
 import 'package:zxform_engine/src/api/zx_trade_api.dart';
 import 'package:zxform_engine/src/form/doc_config.dart';
 import 'package:zxform_engine/src/form/form_controller.dart';
 import 'package:zxform_engine/src/form/order_manage_data.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
+import 'package:zxform_engine/src/foundation/platform_ports.dart';
+import 'package:zxform_engine/src/sync/outbox_store.dart';
+import 'package:zxform_engine/src/sync/sync_models.dart';
 import 'package:zxform_engine/src/sync/sync_service.dart';
 
 import 'zx_test_support.dart';
 
 typedef ZxTradeOverride = Future<ZxHttpExchangeResponse> Function(
     ZxHttpExchangeRequest request);
+
+String? _headerOf(Map<String, String> headers, String name) {
+  final target = name.toLowerCase();
+  for (final e in headers.entries) {
+    if (e.key.toLowerCase() == target) return e.value;
+  }
+  return null;
+}
+
+String _canonicalJson(dynamic v) {
+  if (v == null) return 'null';
+  if (v is num) return v.isFinite ? jsonEncode(v) : 'null';
+  if (v is String || v is bool) return jsonEncode(v);
+  if (v is List) return '[${v.map(_canonicalJson).join(',')}]';
+  if (v is Map) {
+    final keys = v.keys.map((k) => k.toString()).toList()..sort();
+    return '{${keys.map((k) => '${jsonEncode(k)}:${_canonicalJson(v[k])}').join(',')}}';
+  }
+  return 'null';
+}
+
+class _FixtureIdempotencyRecord {
+  const _FixtureIdempotencyRecord({
+    required this.payloadHash,
+    required this.statusCode,
+    required this.body,
+    required this.headers,
+  });
+
+  final String payloadHash;
+  final int statusCode;
+  final String body;
+  final Map<String, String> headers;
+}
 
 /// 交易域测试侧内存后端：以既有示例单据仓库为种子，只经真实契约端点返回 JSON。
 ///
@@ -26,6 +68,35 @@ class ZxTradeFixtureSender implements ZxHttpSender {
 
   /// 每个 POST 生成的服务端单号序列；测试据此断言服务端返回单号。
   final List<String> created = <String>[];
+
+  /// 采购入库单详情回读状态（GET /api/admin/purchase-in-stocks/:stockNo）：
+  /// 真实后端新建为 PENDING（库存未变更），approve 后才是 COMPLETED。
+  String inboundStatus = 'PENDING';
+  final Map<String, String> inboundOrderNos = <String, String>{};
+
+  /// 测试侧服务端幂等账本（仅用于验移动端解析/冲突处理；真实服务端证据见证据目录与真实隔离环境报告）：
+  /// 作用域与真实后端一致 `(tenant, endpoint, key)`；同键同载荷重放首次响应并带
+  /// `X-Idempotency-Replayed: true`；同键异载荷返回 409 `PAYLOAD_MISMATCH`；失败响应不落账。
+  final Map<String, _FixtureIdempotencyRecord> idempotencyLedger =
+      <String, _FixtureIdempotencyRecord>{};
+
+  static const Set<String> idempotentCreatePaths = <String>{
+    '/api/store/sale-bills',
+    '/api/admin/purchase-orders',
+    '/api/admin/purchase-in-stocks',
+    '/api/admin/receipts',
+    '/api/admin/payments-new',
+    '/api/store/sale-returns',
+    '/api/admin/purchase-returns',
+  };
+
+  static const int idempotencyKeyMaxLength = 128;
+
+  /// 模拟「服务端已受理并落账，但响应在回程丢失」：命中的下一次 POST 落账后抛超时。
+  String? dropNextResponsePath;
+
+  /// 模拟认证/权限前置拒绝（先于幂等中间件）：401/403 直接返回且不占用幂等键、不落单。
+  int? rejectNextPostStatus;
 
   static const Set<String> nonVerifiable = <String>{
     'PAID',
@@ -199,16 +270,95 @@ class ZxTradeFixtureSender implements ZxHttpSender {
   @override
   Future<ZxHttpExchangeResponse> send(ZxHttpExchangeRequest request) async {
     final body = decodeRequestBody(request);
+    final headers = Map<String, String>.from(request.headers);
     requests.add(ZxTradeRecordedRequest(
       method: request.method,
       path: request.uri.path,
       query: Map<String, String>.from(request.uri.queryParameters),
       body: body,
+      headers: headers,
     ));
     final key = '${request.method} ${request.uri.path}';
     final custom = overrides[key];
     if (custom != null) return custom(request);
-    return respond(request, body);
+    final p = request.uri.path;
+    if (request.method == 'POST' && rejectNextPostStatus != null) {
+      final status = rejectNextPostStatus!;
+      rejectNextPostStatus = null;
+      return envelopeResponse(
+        status,
+        code: '$status',
+        msg: status == 401 ? '登录已失效，请重新登录' : '无权限执行该操作',
+      );
+    }
+    if (request.method == 'POST' && idempotentCreatePaths.contains(p)) {
+      final rawKey = _headerOf(headers, 'X-Idempotency-Key');
+      if (rawKey != null && rawKey.isNotEmpty) {
+        final trimmed = rawKey.trim();
+        final invalid = trimmed.isEmpty ||
+            trimmed.length > idempotencyKeyMaxLength ||
+            RegExp(r'[\x00-\x1F\x7F]').hasMatch(trimmed);
+        if (invalid) {
+          return envelopeResponse(
+            400,
+            code: 'IDEMPOTENCY_KEY_INVALID',
+            msg: 'X-Idempotency-Key 非法：去除首尾空白后须为 1-128 个字符且不含控制字符',
+          );
+        }
+        final tenant = _headerOf(headers, 'X-Tenant-Id') ?? '';
+        final scope = '$tenant|$p|$rawKey';
+        final payloadHash = _canonicalJson(body);
+        final existing = idempotencyLedger[scope];
+        if (existing != null) {
+          if (existing.payloadHash != payloadHash) {
+            return envelopeResponse(
+              409,
+              code: 'PAYLOAD_MISMATCH',
+              msg: '幂等键已被不同的请求内容使用，请核对请求体后重试',
+            );
+          }
+          return ZxHttpExchangeResponse(
+            statusCode: existing.statusCode,
+            body: existing.body,
+            headers: <String, String>{
+              ...existing.headers,
+              'X-Idempotency-Replayed': 'true',
+            },
+          );
+        }
+        final res = await respond(request, body);
+        if (_isOkEnvelope(res)) {
+          idempotencyLedger[scope] = _FixtureIdempotencyRecord(
+            payloadHash: payloadHash,
+            statusCode: res.statusCode,
+            body: res.body,
+            headers: res.headers,
+          );
+        }
+        return _maybeDropResponse(p, res);
+      }
+    }
+    final res = await respond(request, body);
+    return _maybeDropResponse(p, res);
+  }
+
+  bool _isOkEnvelope(ZxHttpExchangeResponse res) {
+    if (res.statusCode < 200 || res.statusCode >= 300) return false;
+    try {
+      final decoded = jsonDecode(res.body);
+      return decoded is Map && decoded['code']?.toString() == '0';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  ZxHttpExchangeResponse _maybeDropResponse(
+      String path, ZxHttpExchangeResponse res) {
+    if (dropNextResponsePath == path) {
+      dropNextResponsePath = null;
+      throw TimeoutException('simulated lost response for $path');
+    }
+    return res;
   }
 
   Future<ZxHttpExchangeResponse> respond(
@@ -369,6 +519,16 @@ class ZxTradeFixtureSender implements ZxHttpSender {
           'items': <dynamic>[_detailItem(hit)],
         });
       }
+      if (p.startsWith('/api/admin/purchase-in-stocks/')) {
+        final no = Uri.decodeComponent(p.substring('/api/admin/purchase-in-stocks/'.length));
+        return _ok(<String, dynamic>{
+          'id': 1,
+          'inStockNo': no,
+          'relatedOrderNo': inboundOrderNos[no] ?? '',
+          'status': inboundStatus,
+          'items': <dynamic>[],
+        });
+      }
       return _notFound('not found: $m $p');
     }
 
@@ -414,6 +574,7 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         _seq++;
         final no = 'RK20261225${_seq.toString().padLeft(4, '0')}';
         created.add(no);
+        inboundOrderNos[no] = (body['order_no'] ?? '').toString();
         return _ok(<String, dynamic>{'stock_no': no});
       }
       if (p == '/api/admin/receipts') {
@@ -493,27 +654,82 @@ class ZxTradeRecordedRequest {
     required this.path,
     this.query = const <String, String>{},
     this.body = const <String, dynamic>{},
+    this.headers = const <String, String>{},
   });
 
   final String method;
   final String path;
   final Map<String, String> query;
   final Map<String, dynamic> body;
+  final Map<String, String> headers;
+
+  String? header(String name) => _headerOf(headers, name);
 }
 
 /// 运行时装配：真实 `ZxAppRuntime.inMemory` + 交易端点解析器 + 脚本化 HTTP。
 class ZxTradeHarness {
-  ZxTradeHarness({ZxTradeFixtureSender? sender})
-      : sender = sender ?? ZxTradeFixtureSender() {
-    runtime = ZxAppRuntime.inMemory(
-      apiConfig: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
-      sender: this.sender,
-      sessionStore: MemorySessionStorePort(initial: testSession()),
-    );
+  ZxTradeHarness({
+    ZxTradeFixtureSender? sender,
+    String? tenantId,
+    ClockPort? clock,
+    SyncLogger? logger,
+  })  : sender = sender ?? ZxTradeFixtureSender(),
+        logger = logger ?? MemorySyncLogger() {
+    if (clock == null) {
+      runtime = ZxAppRuntime.inMemory(
+        apiConfig: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+        sender: this.sender,
+        sessionStore: MemorySessionStorePort(
+            initial: testSession(tenantId: tenantId ?? 't-1')),
+      );
+    } else {
+      final net = MemoryNetworkStatusPort();
+      final life = MemoryAppLifecyclePort();
+      final kv = MemoryKeyValueStorePort();
+      final sess =
+          MemorySessionStorePort(initial: testSession(tenantId: tenantId ?? 't-1'));
+      final tenant = ZxTenantRuntime();
+      final client = ZxApiClient(
+        config: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),
+        sessionStore: sess,
+        sender: this.sender,
+        clock: clock,
+      );
+      final auth = ZxAuthService(
+        api: client,
+        sessionStore: sess,
+        tenantRuntime: tenant,
+      );
+      final service = SyncService(
+        outbox: OutboxStore(storage: kv),
+        network: net,
+        sessionStore: sess,
+        lifecycle: life,
+        transport: HttpSyncTransport(
+          client: client,
+          resolver: const ZxTradeEndpointResolver(),
+          clock: clock,
+        ),
+        clock: clock,
+        logger: this.logger,
+      );
+      runtime = ZxAppRuntime(
+        network: net,
+        sessionStore: sess,
+        lifecycle: life,
+        logger: this.logger,
+        kv: kv,
+        apiClient: client,
+        auth: auth,
+        sync: service,
+        tenantRuntime: tenant,
+      );
+    }
     ZxSyncBootstrap.setRuntimeForTest(runtime);
   }
 
   final ZxTradeFixtureSender sender;
+  final SyncLogger logger;
   late final ZxAppRuntime runtime;
 
   ZxTradeApi get api => ZxTradeApi(client: runtime.apiClient);

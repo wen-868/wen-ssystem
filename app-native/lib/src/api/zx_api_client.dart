@@ -208,6 +208,7 @@ class ZxApiResponse {
     this.msg,
     this.data,
     this.traceId,
+    this.headers = const <String, String>{},
   });
 
   final int httpStatus;
@@ -216,6 +217,8 @@ class ZxApiResponse {
   final String? msg;
   final dynamic data;
   final String? traceId;
+  /// 响应头（小写/原样由底层发送器决定；读取幂等重放头时须大小写不敏感）。
+  final Map<String, String> headers;
 
   Map<String, dynamic> get dataAsMap {
     final raw = data;
@@ -468,6 +471,7 @@ class ZxApiClient {
           data: data,
           traceId: traceId,
           requestId: requestId,
+          headers: raw.headers,
         );
       }
       final message =

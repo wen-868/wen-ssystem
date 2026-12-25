@@ -205,7 +205,8 @@ void main() {
       expect(find.text('扫描追溯码'), findsOneWidget);
     });
 
-    testWidgets('采购入库直达：阶段2初始态、校验与完成入库跳转付款单', (tester) async {
+    testWidgets('采购入库直达：阶段2初始态、校验与提交入库（PENDING 待审核，不跳转付款单）',
+        (tester) async {
       _setView(tester);
       await _pumpPurchase(tester, docKey: 'pur_inbound');
 
@@ -275,18 +276,18 @@ void main() {
       expect(find.text('付款单'), findsNothing);
       await tester.pump(const Duration(milliseconds: 2600));
 
-      // 补齐后完成入库：加载文案 → 跳转收付款页付款单
+      // 补齐后完成入库：创建成功仅为真实后端 PENDING 待审核状态，不得称已完成或跳转付款单
       await _selectSupplier(tester);
       await tester.ensureVisible(find.text('完成入库'));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.tap(find.text('完成入库'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      await tester.pumpAndSettle();
-      expect(find.text('付款单'), findsWidgets);
-      expect(find.byKey(const ValueKey('settlement-tab-pur_payment')),
-          findsOneWidget);
-      expect(find.text('采购入库'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('待审核'), findsOneWidget);
+      expect(find.textContaining('已完成入库'), findsNothing);
+      expect(find.text('付款单'), findsNothing);
+      expect(find.text('采购入库'), findsOneWidget);
       // 排空提交成功提示的定时器
       await tester.pump(const Duration(seconds: 3));
     });

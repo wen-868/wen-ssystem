@@ -27,6 +27,7 @@ ZxHttpExchangeResponse envelopeResponse(
   String msg = '成功',
   dynamic data,
   String traceId = 'trace-1',
+  Map<String, String> headers = const <String, String>{},
 }) {
   return ZxHttpExchangeResponse(
     statusCode: status,
@@ -36,6 +37,7 @@ ZxHttpExchangeResponse envelopeResponse(
       'data': data,
       'traceId': traceId,
     }),
+    headers: headers,
   );
 }
 
