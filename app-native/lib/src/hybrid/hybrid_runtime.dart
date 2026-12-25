@@ -33,14 +33,31 @@ ZxWebViewUrlPolicy hybridPolicyFromEnvironment() {
   );
 }
 
-/// 受控 H5 页面专用白名单：只允许编译期 `ZX_H5_BASE_URL` 的 host（https）。
-ZxWebViewUrlPolicy hybridPolicyFromH5BaseUrl(String baseUrl) {
+/// 受控 H5 页面专用白名单：只允许编译期 `ZX_H5_BASE_URL` 的 host（默认 https；
+/// 仅当 `allowDebugLoopbackHttp` 显式为 true 且是 loopback http 时接受该 host:port）。
+ZxWebViewUrlPolicy hybridPolicyFromH5BaseUrl(
+  String baseUrl, {
+  bool allowDebugLoopbackHttp = false,
+}) {
   final uri = Uri.tryParse(baseUrl.trim());
-  final host =
-      (uri != null && uri.scheme == 'https') ? uri.host.toLowerCase() : '';
+  if (uri == null) {
+    return const ZxWebViewUrlPolicy(
+      allowedHosts: <String>{},
+      allowedBundlePrefixes: <String>{'zx-bundle://assets/'},
+    );
+  }
+  final loopbackHttp = zxIsDebugLoopbackBaseUri(uri,
+      allowDebugLoopbackHttp: allowDebugLoopbackHttp);
+  final schemeOk = uri.scheme == 'https' || loopbackHttp;
+  final host = schemeOk
+      ? (uri.hasPort
+          ? '${uri.host.toLowerCase()}:${uri.port}'
+          : uri.host.toLowerCase())
+      : '';
   return ZxWebViewUrlPolicy(
     allowedHosts: host.isEmpty ? const <String>{} : <String>{host},
     allowedBundlePrefixes: const <String>{'zx-bundle://assets/'},
+    allowHttpsOnly: !loopbackHttp,
   );
 }
 
@@ -140,7 +157,14 @@ Widget buildAndroidHybridPage({
 }) {
   final spec = ZxHybridPageRegistry.byKey(pageKey);
   final baseUrl = hybridH5BaseUrlFromEnvironment();
-  final target = resolveHybridH5Target(pageKey: pageKey, baseUrl: baseUrl);
+  // 仅在 debug 构建 + 显式编译期开关下允许 loopback http（隔离环境真机调试）；
+  // 默认/release/任意其它 host 继续保持 https-only fail-closed。
+  final allowDebugLoopbackHttp = zxHybridDebugLoopbackEnabled;
+  final target = resolveHybridH5Target(
+    pageKey: pageKey,
+    baseUrl: baseUrl,
+    allowDebugLoopbackHttp: allowDebugLoopbackHttp,
+  );
   if (spec == null || !target.ok) {
     return ZxHybridUnavailablePage(
       title: spec?.title ?? '暂时无法打开',
@@ -164,7 +188,10 @@ Widget buildAndroidHybridPage({
   );
   return ZxHybridWebViewContainer(
     url: target.url!,
-    policy: hybridPolicyFromH5BaseUrl(baseUrl),
+    policy: hybridPolicyFromH5BaseUrl(
+      baseUrl,
+      allowDebugLoopbackHttp: allowDebugLoopbackHttp,
+    ),
     adapter: AndroidWebViewAdapter(),
     bridge: bridge,
     session: session,

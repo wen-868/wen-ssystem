@@ -154,4 +154,63 @@ void main() {
     expect(find.textContaining('未配置 H5 服务地址'), findsOneWidget);
     expect(find.byKey(const ValueKey('hybrid-loading')), findsNothing);
   });
+
+  group('隔离真机调试 loopback HTTP 受控入口（debug-only，默认关闭）', () {
+    test('默认关闭：http loopback 仍被拒绝；debugBuild+flag 必须同时为 true 才启用', () {
+      for (final base in <String>['http://127.0.0.1:18080', 'http://localhost:18080']) {
+        final t = resolveHybridH5Target(pageKey: 'reconciliation', baseUrl: base);
+        expect(t.ok, isFalse, reason: base);
+      }
+      expect(zxHybridDebugLoopbackAllowed(debugBuild: true, flag: false), isFalse);
+      expect(zxHybridDebugLoopbackAllowed(debugBuild: false, flag: true), isFalse);
+      expect(zxHybridDebugLoopbackAllowed(debugBuild: true, flag: true), isTrue);
+      expect(zxHybridDebugLoopbackEnabled, isFalse,
+          reason: '测试进程未传 --dart-define=ZX_HYBRID_DEBUG_LOOPBACK=true，必须 fail-closed');
+    });
+
+    test('显式允许时只接受 loopback http（127.0.0.1/localhost/::1），策略只允许该 host:port', () {
+      for (final base in <String>[
+        'http://127.0.0.1:18080',
+        'http://localhost:18080',
+        'http://[::1]:18080',
+      ]) {
+        final t = resolveHybridH5Target(
+            pageKey: 'reconciliation',
+            baseUrl: base,
+            allowDebugLoopbackHttp: true);
+        expect(t.ok, isTrue, reason: base);
+        expect(t.url!, startsWith('$base/?zxHybrid=1&zxPage=reconciliation#/'));
+        final p = hybridPolicyFromH5BaseUrl(base, allowDebugLoopbackHttp: true);
+        expect(p.validate(t.url!).allowed, isTrue, reason: base);
+        expect(p.validate(base.replaceFirst(':18080', ':19999')).allowed, isFalse,
+            reason: '$base 只允许该 host:port');
+        expect(p.validate('http://evil.example.test:18080/?zxHybrid=1').allowed, isFalse);
+      }
+    });
+
+    test('debug loopback 例外不放宽非 loopback/危险协议/带凭据或 query/fragment', () {
+      for (final bad in <String>[
+        'http://192.168.1.50:18080',
+        'http://10.0.0.2:18080',
+        'http://evil.example.test:18080',
+        'http://user:pass@127.0.0.1:18080',
+        'http://127.0.0.1:18080?next=x',
+        'http://127.0.0.1:18080/#/x',
+      ]) {
+        final t = resolveHybridH5Target(
+            pageKey: 'reconciliation',
+            baseUrl: bad,
+            allowDebugLoopbackHttp: true);
+        expect(t.ok, isFalse, reason: bad);
+      }
+      final p = hybridPolicyFromH5BaseUrl('http://127.0.0.1:18080',
+          allowDebugLoopbackHttp: true);
+      expect(p.validate('javascript:alert(1)').allowed, isFalse);
+      expect(p.validate('data:text/html,x').allowed, isFalse);
+      expect(p.validate('http://127.0.0.1:18080.evil.example.test/x').allowed, isFalse);
+      // 未显式允许时策略仍是空白名单 + https-only。
+      final strict = hybridPolicyFromH5BaseUrl('http://127.0.0.1:18080');
+      expect(strict.validate('http://127.0.0.1:18080/?zxHybrid=1').allowed, isFalse);
+    });
+  });
 }

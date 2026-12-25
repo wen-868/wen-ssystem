@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -780,7 +781,10 @@ void main() {
   group('冻结与边界', () {
     test('商品详情接线后 zx_main_shell.dart 哈希固定（仅注入真实 api/authService 与 401 收口回调，无视觉改动）', () async {
       final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
-      final digest = sha256.convert(bytes).toString().toUpperCase();
+      // 冻结指纹按 LF 规范字节计算；Windows 的 core.autocrlf=true 检出可能给工作树加 CRLF，
+      // 这里先把 CRLF 规范化为 LF 再哈希（不改主壳文件、不放宽内容校验）。
+      final canonical = utf8.encode(utf8.decode(bytes).replaceAll('\r\n', '\n'));
+      final digest = sha256.convert(canonical).toString().toUpperCase();
       // MS-MOB-HYBRID-FIRST-H5-PAGE-01 / MS-MOB-HYBRID-REMAINING-PAGES-01：仅「我的 → 库存预警」
       // 与「我的 → 对账」既有快捷入口新增 onTap 导航接线，主壳视觉/布局/文案/顺序/动效未变（13 golden 零 diff）。
       expect(digest, 'ABF3D88BA90716E5A867F382BE926DE7EBCC5A7F6CF892D2C2421E2919DED90D');

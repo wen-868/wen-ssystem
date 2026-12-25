@@ -116,8 +116,14 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
   }
 
   static String _escapeJsString(String s) {
-    // 固定模板注入：仅转义换行与引号，不执行任意脚本。
-    return s.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "\\'");
+    // 固定模板注入：仅转义反斜杠、换行/行分隔符与引号，不执行任意脚本。
+    return s
+        .replaceAll('\\', '\\\\')
+        .replaceAll('\r', '\\r')
+        .replaceAll('\n', '\\n')
+        .replaceAll('\u2028', '\\u2028')
+        .replaceAll('\u2029', '\\u2029')
+        .replaceAll("'", "\\'");
   }
 
   /// 固定模板注入白名单上下文（不含 token/密码/密钥，由容器层预过滤）。
@@ -163,10 +169,16 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
   @override
   Future<void> postMessage(String channel, String payload) async {
     // 固定模板：投递结构化 Bridge 响应给页面的受控接收器。
+    // 真机 WebView 实测：H5 receiveMessage(channel, payload: string) 会对第二个参数
+    // 执行 JSON.parse；因此 payload 必须作为 JSON 字符串字面量传入，不能直接嵌对象字面量。
+    await _controller.runJavaScript(buildReceiveMessageScript(channel, payload));
+  }
+
+  /// 供真机 WebView 与单测共用的固定响应脚本模板：第二个参数是转义后的字符串字面量。
+  static String buildReceiveMessageScript(String channel, String payload) {
     final safeChannel = _escapeJsString(channel);
     final safePayload = _escapeJsString(payload);
-    await _controller.runJavaScript(
-        "window.ZX_NATIVE_BRIDGE?.receiveMessage('$safeChannel', $safePayload);");
+    return "window.ZX_NATIVE_BRIDGE?.receiveMessage('$safeChannel', '$safePayload');";
   }
 
   @override

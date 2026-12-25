@@ -4,4 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 仅 debug 测试构建：通过 network_security_config 只对隔离 loopback 调试主机
+         （127.0.0.1 / localhost）开启明文，其它域名仍禁止明文；release 使用 main 清单
+         usesCleartextTraffic=false，不包含本配置。 -->
+    <application android:networkSecurityConfig="@xml/network_security_config"/>
 </manifest>
