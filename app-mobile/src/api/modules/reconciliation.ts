@@ -93,6 +93,26 @@ export function assertPositiveId(id: unknown): number {
   return n
 }
 
+/**
+ * R2（门2复审）：后端对账列表聚合 SQL 当前不返回 status，不能把「缺失」当成「待确认」。
+ * 缺失/空串/未知枚举一律诚实降级为「状态暂不可用」；只有服务端明确下发的三种状态才映射。
+ */
+export const RECONCILIATION_STATUS_UNAVAILABLE = '状态暂不可用'
+
+export function reconciliationStatusText(status?: unknown): string {
+  if (typeof status !== 'string' || !status) return RECONCILIATION_STATUS_UNAVAILABLE
+  const map: Record<string, string> = { PENDING: '待确认', CONFIRMED: '已确认', DISPUTED: '有争议' }
+  return map[status] ?? RECONCILIATION_STATUS_UNAVAILABLE
+}
+
+export function reconciliationStatusClass(status?: unknown): string {
+  if (typeof status !== 'string' || !status) return 'status-tag--unknown'
+  if (status === 'PENDING') return 'status-tag--pending'
+  if (status === 'CONFIRMED') return 'status-tag--confirmed'
+  if (status === 'DISPUTED') return 'status-tag--disputed'
+  return 'status-tag--unknown'
+}
+
 function unwrapListRows(res: any): any[] {
   const raw = res?.result ?? res
   const rows = raw?.list ?? raw?.records ?? (Array.isArray(raw) ? raw : [])

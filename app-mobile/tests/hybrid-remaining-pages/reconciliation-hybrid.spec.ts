@@ -14,6 +14,7 @@ import {
   ensureHybridLaunchApproved,
   ensureHybridRuntime,
   getHybridContext,
+  hybridCall,
   hybridRequest,
   isHybridActive,
   isHybridRequested,
@@ -27,6 +28,9 @@ import {
   assertPositiveId,
   normalizeReconciliationDetail,
   normalizeReconciliationRows,
+  RECONCILIATION_STATUS_UNAVAILABLE,
+  reconciliationStatusClass,
+  reconciliationStatusText,
   reconciliationApi,
 } from '../../src/api/modules/reconciliation'
 
@@ -591,6 +595,133 @@ describe('混合启动失败安全错误态（UX 缺口收口）', () => {
   })
 })
 
+describe('门2返工 R1：H5 页头返回接入混合容器导航（执行真实页面 goBack 行为）', () => {
+  it('页头返回（混合 active）：真实执行页面 goBack 经 navigation/back Bridge，不调用 uni.navigateBack', async () => {
+    baseReplies([{ match: '/navigation/back', reply: { data: { available: true, handled: true } } }])
+    await initHybrid()
+    const uniStub = { navigateBack: vi.fn(), reLaunch: vi.fn() }
+    const getPages = vi.fn(() => {
+      throw new Error('混合 active 不应读取 H5 页面栈')
+    })
+    const goBack = makePageGoBackFromSource()(isHybridActive, hybridCall, uniStub, getPages)
+    const before = sent.length
+    await goBack()
+    const bridgeUrls = sent.slice(before).filter((u) => u.includes('zx://native/navigation/back'))
+    expect(bridgeUrls).toHaveLength(1)
+    expect(bridgeUrls[0]).toContain('requestId=')
+    expect(uniStub.navigateBack).not.toHaveBeenCalled()
+    expect(uniStub.reLaunch).not.toHaveBeenCalled()
+    expect(getPages).not.toHaveBeenCalled()
+  })
+
+  it('页头返回（混合 active）：Bridge 失败不误跳任何 H5 页面（不 navigateBack/reLaunch/回首页）', async () => {
+    baseReplies([{ match: '/navigation/back', reply: { ok: false, code: 'UNAVAILABLE', message: '当前平台能力不可用' } }])
+    await initHybrid()
+    const uniStub = { navigateBack: vi.fn(), reLaunch: vi.fn() }
+    const getPages = vi.fn(() => [1, 2])
+    const goBack = makePageGoBackFromSource()(isHybridActive, hybridCall, uniStub, getPages)
+    const before = sent.length
+    await expect(goBack()).resolves.toBeUndefined()
+    expect(sent.slice(before).some((u) => u.includes('zx://native/navigation/back'))).toBe(true)
+    expect(uniStub.navigateBack).not.toHaveBeenCalled()
+    expect(uniStub.reLaunch).not.toHaveBeenCalled()
+    expect(getPages).not.toHaveBeenCalled()
+  })
+
+  it('页头返回（普通浏览器，有历史）：执行 uni.navigateBack，不调用 Bridge', async () => {
+    const uniStub = { navigateBack: vi.fn(), reLaunch: vi.fn() }
+    const getPages = vi.fn(() => [1, 2])
+    const goBack = makePageGoBackFromSource()(isHybridActive, hybridCall, uniStub, getPages)
+    const before = sent.length
+    await goBack()
+    expect(uniStub.navigateBack).toHaveBeenCalledTimes(1)
+    expect(uniStub.reLaunch).not.toHaveBeenCalled()
+    expect(getPages).toHaveBeenCalledTimes(1)
+    expect(sent.length).toBe(before)
+  })
+
+  it('页头返回（普通浏览器，无历史）：回 H5 首页，不调用 Bridge', async () => {
+    const uniStub = { navigateBack: vi.fn(), reLaunch: vi.fn() }
+    const getPages = vi.fn(() => [1])
+    const goBack = makePageGoBackFromSource()(isHybridActive, hybridCall, uniStub, getPages)
+    const before = sent.length
+    await goBack()
+    expect(uniStub.reLaunch).toHaveBeenCalledTimes(1)
+    expect(uniStub.reLaunch).toHaveBeenCalledWith({ url: '/pages/home/home' })
+    expect(uniStub.navigateBack).not.toHaveBeenCalled()
+    expect(sent.length).toBe(before)
+  })
+})
+
+describe('门2返工 R2：列表缺 status 的诚实降级（不再显示「待确认」）', () => {
+  it('列表无 status 不显示「待确认」：降级为「状态暂不可用」；已知状态映射保持', () => {
+    expect(RECONCILIATION_STATUS_UNAVAILABLE).toBe('状态暂不可用')
+    expect(RECONCILIATION_STATUS_UNAVAILABLE).not.toContain('待确认')
+    for (const missing of [undefined, null, '', 'UNKNOWN']) {
+      expect(reconciliationStatusText(missing), String(missing)).toBe(RECONCILIATION_STATUS_UNAVAILABLE)
+      expect(reconciliationStatusClass(missing), String(missing)).toBe('status-tag--unknown')
+    }
+    expect(reconciliationStatusText('PENDING')).toBe('待确认')
+    expect(reconciliationStatusText('CONFIRMED')).toBe('已确认')
+    expect(reconciliationStatusText('DISPUTED')).toBe('有争议')
+    expect(reconciliationStatusClass('PENDING')).toBe('status-tag--pending')
+    expect(reconciliationStatusClass('CONFIRMED')).toBe('status-tag--confirmed')
+    expect(reconciliationStatusClass('DISPUTED')).toBe('status-tag--disputed')
+  })
+
+  it('确认后刷新结果不再与真实状态矛盾：列表无 status → 「状态暂不可用」；服务端给 CONFIRMED → 「已确认」', async () => {
+    baseReplies([
+      { match: '/reconciliation/confirmCustomer', reply: { data: { available: true, customerId: 12, status: 'CONFIRMED' } } },
+      {
+        match: '/reconciliation/customerList',
+        reply: {
+          data: {
+            available: true,
+            total: 1,
+            list: [{ customerId: 12, customerName: '甲客户', totalReceivable: 100, totalReceived: 100, balance: 0 }],
+          },
+        },
+      },
+    ])
+    await initHybrid()
+    const confirmed = await reconciliationApi.confirmCustomer(12)
+    expect(confirmed.status).toBe('CONFIRMED')
+    const afterReload = await reconciliationApi.listCustomerReconciliation()
+    expect(afterReload.list).toHaveLength(1)
+    const row: any = afterReload.list[0]
+    expect(row.status).toBeUndefined()
+    expect(reconciliationStatusText(row.status)).toBe('状态暂不可用')
+    expect(reconciliationStatusText(row.status)).not.toBe('待确认')
+    expect(reconciliationStatusClass(row.status)).toBe('status-tag--unknown')
+
+    // 若未来服务端列表给出真实 status（本卡不改后端，仅验证前端映射），按真实枚举显示。
+    nativeReplies.unshift({
+      match: '/reconciliation/customerList',
+      reply: {
+        data: {
+          available: true,
+          total: 1,
+          list: [
+            { customerId: 12, customerName: '甲客户', totalReceivable: 100, totalReceived: 100, balance: 0, status: 'CONFIRMED' },
+          ],
+        },
+      },
+    })
+    const withStatus = await reconciliationApi.listCustomerReconciliation()
+    expect(withStatus.list[0].status).toBe('CONFIRMED')
+    expect(reconciliationStatusText(withStatus.list[0].status)).toBe('已确认')
+  })
+
+  it('页面不再把缺失 status 当「待确认」：使用模块降级函数与未知状态样式', () => {
+    const src = readReconciliationPageSource()
+    expect(src).toContain('reconciliationStatusText(item.status)')
+    expect(src).toContain('reconciliationStatusClass(item.status)')
+    expect(src).not.toContain("if (!status) return '待确认'")
+    expect(src).not.toContain('getStatusText')
+    expect(src).not.toContain('getStatusClass')
+  })
+})
+
 describe('对账页面源码约束（权限门 / 成功后服务端回读 / 本地搜索分页 / 错误重试）', () => {
   const src = readFileSync(
     new URL('../../src/pages-sub/finance/reconciliation/reconciliation.vue', import.meta.url),
@@ -653,7 +784,10 @@ describe('对账页面源码约束（权限门 / 成功后服务端回读 / 本�
   })
 
   it('混合模式先握手再取数，失败 fail-closed；列表/详情错误态可重试，空态不落样例数据', () => {
-    expect(src).toContain("import { ensureHybridRuntime, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'")
+    expect(src).toContain(
+      "import { ensureHybridRuntime, hybridCall, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'"
+    )
+    expect(src).toContain("hybridCall('navigation', 'back', {})")
     expect(src).toContain('const ok = await ensureHybridRuntime()')
     expect(src).toContain('if (!ok || !isHybridActive()) {')
     expect(src).toContain("listError.value = '当前环境暂时无法打开页面，请稍后重试'")
@@ -751,4 +885,52 @@ function collectTexts(root: FakeElement): string[] {
   if (root.textContent) out.push(root.textContent)
   for (const c of root.children) out.push(...collectTexts(c))
   return out
+}
+
+function readReconciliationPageSource(): string {
+  return readFileSync(
+    new URL('../../src/pages-sub/finance/reconciliation/reconciliation.vue', import.meta.url),
+    'utf8'
+  )
+}
+
+/**
+ * 从真实 SFC 的 <script setup> 提取 goBack 函数体并在 node 中执行（行为测试）：
+ * 注入 isHybridActive / hybridCall / uni / getCurrentPages 依赖，验证真实控制流而不是源码字符串存在性。
+ */
+function makePageGoBackFromSource(): (
+  isHybridActive: () => boolean,
+  hybridCall: (...args: any[]) => Promise<any>,
+  uni: any,
+  getCurrentPages: () => any[]
+) => Promise<void> {
+  const src = readReconciliationPageSource()
+  const start = src.indexOf('async function goBack()')
+  if (start < 0) throw new Error('goBack function not found in reconciliation.vue')
+  const open = src.indexOf('{', start)
+  let depth = 0
+  let end = -1
+  let began = false
+  for (let i = open; i < src.length; i += 1) {
+    const ch = src[i]
+    if (ch === '{') {
+      depth += 1
+      began = true
+    } else if (ch === '}') {
+      depth -= 1
+      if (began && depth === 0) {
+        end = i + 1
+        break
+      }
+    }
+  }
+  if (end < 0) throw new Error('goBack function end not found in reconciliation.vue')
+  const fnText = src.slice(start, end)
+  return new Function(
+    'isHybridActive',
+    'hybridCall',
+    'uni',
+    'getCurrentPages',
+    `return (${fnText});`
+  ) as any
 }

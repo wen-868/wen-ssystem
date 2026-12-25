@@ -24,8 +24,8 @@
         <view class="recon-card" v-for="item in currentList" :key="getKey(item)" @tap="goDetail(item)">
           <view class="card-top">
             <text class="party-name">{{ getPartyName(item) }}</text>
-            <view class="status-tag" :class="getStatusClass(item.status)">
-              <text class="status-tag-text">{{ getStatusText(item.status) }}</text>
+          <view class="status-tag" :class="reconciliationStatusClass(item.status)">
+            <text class="status-tag-text">{{ reconciliationStatusText(item.status) }}</text>
             </view>
           </view>
           <view class="card-body">
@@ -127,7 +127,21 @@
 
 <script setup lang="ts">
 import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
-function goBack(){ uni.navigateBack() }
+// H5 页头返回：混合容器内与原生返回同语义（经 navigation/back Bridge，由原生按 WebView 历史
+// 优先返回、无历史关闭容器回「我的」）；普通浏览器按既有页面栈处理；Bridge 失败不误跳 H5 页面。
+async function goBack() {
+  if (isHybridActive()) {
+    try {
+      await hybridCall('navigation', 'back', {})
+    } catch {
+      /* 原生未响应时不误跳 H5 页面，等待用户再次操作 */
+    }
+    return
+  }
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.reLaunch({ url: '/pages/home/home' })
+}
 
 import { ref, computed, watch } from 'vue'
 // S3-230 入口权限门 + MOBILE-32F3 按钮级预判：「确认对账」先按入口码显隐，再按自己的写码判定
@@ -136,9 +150,11 @@ import { usePermissionGate } from '@/composables/usePermissionGate'
 
 const { canEntry, buttonGate } = usePermissionGate()
 const gateReconConfirm = buttonGate(['report:finance'])
-import { ensureHybridRuntime, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
+import { ensureHybridRuntime, hybridCall, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
 import {
   reconciliationApi,
+  reconciliationStatusClass,
+  reconciliationStatusText,
   type CustomerReconciliationItem,
   type SupplierReconciliationItem,
   type ReconciliationDetail,
@@ -203,17 +219,6 @@ function getConfirmed(item: any): number {
 function getUnconfirmed(item: any): number {
   return item.unconfirmedAmount ?? 0
 }
-function getStatusText(status?: string): string {
-  if (!status) return '待确认'
-  const map: Record<string, string> = { PENDING: '待确认', CONFIRMED: '已确认', DISPUTED: '有争议' }
-  return map[status] ?? status
-}
-function getStatusClass(status?: string): string {
-  if (!status || status === 'PENDING') return 'status-tag--pending'
-  if (status === 'CONFIRMED') return 'status-tag--confirmed'
-  return 'status-tag--disputed'
-}
-
 function switchTab(tab: string) {
   activeTab.value = tab
   page.value = 1
@@ -377,10 +382,12 @@ void bootstrap()
 .status-tag--pending { background: $zx-orange2-100; }
 .status-tag--confirmed { background: $zx-antgreen-100; }
 .status-tag--disputed { background: $zx-antred-100; }
+.status-tag--unknown { background: $uni-bg-color-page; }
 .status-tag-text { font-size: $zx-font-caption; }
 .status-tag--pending .status-tag-text { color: $uni-color-warning; }
 .status-tag--confirmed .status-tag-text { color: $uni-color-success; }
 .status-tag--disputed .status-tag-text { color: $uni-color-error; }
+.status-tag--unknown .status-tag-text { color: $uni-gray-500; }
 .card-body { }
 .amount-row { display: flex; gap: $uni-spacing-sm; }
 .amount-block { flex: 1; display: flex; flex-direction: column; align-items: center; }
