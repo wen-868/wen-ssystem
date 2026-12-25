@@ -399,4 +399,79 @@ void main() {
     expect(resp['ok'], isFalse);
     expect(resp['code'], ZxBridgeErrors.capabilityUnavailable);
   });
+
+  testWidgets('H5 页头返回：有历史先走 WebView 返回，无历史关闭容器回上一页', (tester) async {
+    final adapter = FakeWebViewAdapter()..canGoBackValue = true;
+    final session = _FakeSession();
+    final bridge = ZxBridgeDispatcher(capabilities: _FakeCaps(), session: session);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('open-hybrid'),
+              onPressed: () => Navigator.of(ctx).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ZxHybridWebViewContainer(
+                    url: 'https://app.zhixiang.com/page',
+                    policy: _policy(),
+                    adapter: adapter,
+                    bridge: bridge,
+                    session: session,
+                    onSessionExpired: () {},
+                  ),
+                ),
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const ValueKey('open-hybrid')));
+    // loading 态有动画（CircularProgressIndicator），不能用 pumpAndSettle。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(ZxHybridWebViewContainer), findsOneWidget);
+
+    adapter.simulateMessage('ZX_NATIVE_BRIDGE', jsonEncode(<String, dynamic>{
+      'method': ZxBridgeMethodRegistry.handshake,
+      'version': 1,
+      'requestId': 'hs-1',
+      'args': <String, dynamic>{'h5Version': 1},
+    }));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    var seq = 0;
+    Future<void> h5Back() async {
+      adapter.simulateMessage('ZX_NATIVE_BRIDGE', jsonEncode(<String, dynamic>{
+        'method': ZxBridgeMethodRegistry.navigationBack,
+        'version': 1,
+        'requestId': 'back-${seq++}',
+        'args': <String, dynamic>{},
+      }));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // 有 WebView 历史：走 goBack，不关闭容器、不把用户送回 H5 首页。
+    await h5Back();
+    expect(adapter.goBackCount, 1);
+    expect(find.byType(ZxHybridWebViewContainer), findsOneWidget);
+
+    // 回到上一页后 finished 刷新 canGoBack；无历史时关闭容器回原生上一页。
+    adapter.canGoBackValue = false;
+    adapter.simulatePageFinished('https://app.zhixiang.com/page');
+    await tester.pump(const Duration(milliseconds: 50));
+    await h5Back();
+    expect(adapter.goBackCount, 1, reason: '无历史时不应再调 WebView goBack');
+    // 关闭容器在 post-frame 回调触发，随后还有路由 pop 过渡；多推几帧直至过渡结束。
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(ZxHybridWebViewContainer), findsNothing);
+    expect(find.byKey(const ValueKey('open-hybrid')), findsOneWidget);
+  });
 }

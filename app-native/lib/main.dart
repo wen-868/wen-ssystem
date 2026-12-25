@@ -244,6 +244,19 @@ class ZxFormApp extends StatelessWidget {
             docKey: doc == 'pur_inbound' ? 'pur_inbound' : 'pur_order',
           ),
         );
+      case '/hybrid/page':
+        // 受控 H5 页面入口（路由表 + 编译期 H5 基址 fail-closed + 原生受控业务网关）。
+        final hybridPageQuery =
+            uri?.queryParameters ?? const <String, String>{};
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => buildAndroidHybridPage(
+            pageKey: hybridPageQuery['key'] ?? '',
+            sessionStore: ZxSyncBootstrap.runtime.sessionStore,
+            apiClient: ZxSyncBootstrap.runtime.apiClient,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
+        );
       case '/hybrid/webview':
         final hybridQuery = uri?.queryParameters ?? const <String, String>{};
         return MaterialPageRoute<void>(

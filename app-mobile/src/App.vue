@@ -6,6 +6,7 @@ import { initGlobalNumberInput } from '@/utils/number-input'
 import { loadBusinessSettings } from '@/utils/business-settings'
 import { useUserStore } from '@/stores/user'
 import { applyUITheme } from '@/theme'
+import { ensureHybridLaunchApproved, isHybridRequested } from '@/utils/hybrid-runtime'
 // #ifdef H5
 import { initH5PickerInteraction } from '@/utils/h5-picker'
 // #endif
@@ -27,8 +28,9 @@ function isPublicShareRoute(): boolean {
   return publicShare
 }
 
-onLaunch(() => {
+onLaunch(async () => {
   const publicShare = isPublicShareRoute()
+  const hybridRequested = isHybridRequested()
   // 主题中心：统一下发字号、卡片、按钮、输入框、导航等组件变量
   applyUITheme()
   // 启动检查更新（有新版本及时提示；客户分享页不打断查看）
@@ -40,7 +42,9 @@ onLaunch(() => {
     }, 6500)
     // #endif
     // #ifndef APP-PLUS
-    checkAppUpdate()
+    // 混合容器内：更新检查是非白名单启动副作用（原生壳负责版本更新），不调用；
+    // 普通浏览器 H5 仍保持原有调用不变。
+    if (!hybridRequested) checkAppUpdate()
     // #endif
   }
   // #ifdef APP-PLUS
@@ -72,6 +76,14 @@ onLaunch(() => {
     if (hideResult && typeof (hideResult as any).catch === 'function') (hideResult as any).catch(() => {})
   } catch { /* tabBar 未就绪时忽略 */ }
   // #endif
+  // 混合容器启动分支（2026-12-26 凌舟范围裁定·方案 A 的最小改动）：
+  // 只有真实 Bridge 握手成功且原生会话已登录（getContext 返回租户）才跳过 H5 本地登录守卫
+  // 与非白名单启动副作用（更新检查/业务设置/用户态恢复）；握手未完成、失败、超时、未登录
+  // 一律继续走下方原有普通 H5 登录守卫（fail-closed），不展示业务数据、不写任何伪 token。
+  if (hybridRequested) {
+    const hybridApproved = await ensureHybridLaunchApproved()
+    if (hybridApproved) return
+  }
   // 检查登录状态
   const token = uni.getStorageSync('merchant_token')
   if (!token) {

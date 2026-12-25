@@ -39,11 +39,15 @@ async function doHandshake(bridge: ZxNativeBridge, sent: string[]) {
 }
 
 describe('native bridge contract', () => {
-  it('白名单包含 15 个方法，phone/dial 必填 phoneNumber', () => {
-    expect(ZX_NATIVE_METHODS.length).toBe(15)
+  it('白名单包含 19 个方法，phone/dial 必填 phoneNumber，库存预警与返回方法已登记', () => {
+    expect(ZX_NATIVE_METHODS.length).toBe(19)
     const dial = findNativeMethod('phone', 'dial')
     expect(dial).toBeTruthy()
     expect(dial!.requiredArgs).toContain('phoneNumber')
+    expect(findNativeMethod('stockWarning', 'list')).toBeTruthy()
+    expect(findNativeMethod('stockWarning', 'configs')).toBeTruthy()
+    expect(findNativeMethod('stockWarning', 'saveConfig')!.requiredArgs).toContain('payload')
+    expect(findNativeMethod('navigation', 'back')).toBeTruthy()
     expect(findNativeMethod('bridge', 'nonexistent')).toBeUndefined()
   })
 

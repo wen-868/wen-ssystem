@@ -2206,20 +2206,28 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
         children: [
           for (final item in items)
             Expanded(
-              child: Column(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(10),
+              // 仅接线既有「库存预警」快捷入口：不改变视觉/布局/文案/动效。
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: item.$1 == '库存预警'
+                    ? () => Navigator.of(context)
+                        .pushNamed('/hybrid/page?key=stock-warning')
+                    : null,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(item.$2, size: 20, color: ZxColors.primary),
                     ),
-                    child: Icon(item.$2, size: 20, color: ZxColors.primary),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(item.$1, style: const TextStyle(fontSize: 12, color: ZxColors.gray600)),
-                ],
+                    const SizedBox(height: 4),
+                    Text(item.$1, style: const TextStyle(fontSize: 12, color: ZxColors.gray600)),
+                  ],
+                ),
               ),
             ),
         ],

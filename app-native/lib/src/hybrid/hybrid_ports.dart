@@ -166,6 +166,13 @@ abstract final class ZxBridgeErrors {
   static const unauthorized = 'UNAUTHORIZED';
   static const blockedUrl = 'BLOCKED_URL';
   static const internalError = 'INTERNAL_ERROR';
+
+  /// 受控业务网关的错误语义（403/404/409/5xx/网络类，不伪造成功、不清合法会话）。
+  static const forbidden = 'FORBIDDEN';
+  static const notFound = 'NOT_FOUND';
+  static const conflict = 'CONFLICT';
+  static const serverError = 'SERVER_ERROR';
+  static const network = 'NETWORK_ERROR';
 }
 
 /// 能力调用被服务端/会话判定为未授权时抛出（由分派器统一去重回调原生）。

@@ -203,6 +203,14 @@ abstract final class ZxBridgeMethodRegistry {
   static const cacheGet = 'zx://native/cache/get';
   static const cachePut = 'zx://native/cache/put';
 
+  /// 首个 H5 长尾页面（库存预警）的受控业务方法（语义化操作，不是通用 HTTP 转发）。
+  static const stockWarningList = 'zx://native/stockWarning/list';
+  static const stockWarningConfigs = 'zx://native/stockWarning/configs';
+  static const stockWarningSaveConfig = 'zx://native/stockWarning/saveConfig';
+
+  /// H5 页头返回：与原生返回同语义（优先 WebView 历史，无历史则关闭容器回原生「我的」）。
+  static const navigationBack = 'zx://native/navigation/back';
+
   static const List<ZxBridgeMethodSpec> specs = <ZxBridgeMethodSpec>[
     ZxBridgeMethodSpec(
       uri: handshake,
@@ -323,6 +331,32 @@ abstract final class ZxBridgeMethodRegistry {
       timeoutMs: 5000,
       requiresCapability: 'cache',
     ),
+    ZxBridgeMethodSpec(
+      uri: stockWarningList,
+      version: 1,
+      args: <ZxArgSpec>[],
+      timeoutMs: 15000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: stockWarningConfigs,
+      version: 1,
+      args: <ZxArgSpec>[],
+      timeoutMs: 15000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: stockWarningSaveConfig,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('payload', ZxArgType.string, maxLength: 40000),
+      ],
+      timeoutMs: 20000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: navigationBack,
+      version: 1,
+      args: <ZxArgSpec>[],
+      timeoutMs: 3000,
+    ),
   ];
 
   static ZxBridgeMethodSpec? byUri(String uri) {
@@ -333,6 +367,11 @@ abstract final class ZxBridgeMethodRegistry {
   }
 }
 
+/// 语义化业务 Bridge 方法处理器（入参已通过静态 schema 校验；401 抛
+/// ZxBridgeUnauthorizedException 由分派器统一去抖回调原生）。
+typedef ZxBridgeBusinessHandler = Future<Map<String, dynamic>> Function(
+    Map<String, dynamic> args);
+
 /// Bridge 分派器：fail-closed 白名单、版本握手、schema、租户/门店越权、超时、401 去重。
 class ZxBridgeDispatcher {
   ZxBridgeDispatcher({
@@ -341,15 +380,22 @@ class ZxBridgeDispatcher {
     this.nativeVersion = zxBridgeNativeVersion,
     this.unauthorizedDebounce = const Duration(milliseconds: 1500),
     void Function()? onUnauthorized,
+    Map<String, ZxBridgeBusinessHandler> businessHandlers =
+        const <String, ZxBridgeBusinessHandler>{},
+    Future<bool> Function()? onNavigateBack,
   })  : _capabilities = capabilities,
         _session = session,
-        _onUnauthorized = onUnauthorized;
+        _onUnauthorized = onUnauthorized,
+        _businessHandlers = businessHandlers,
+        _onNavigateBack = onNavigateBack;
 
   final ZxPlatformCapabilityPort _capabilities;
   final ZxHybridSessionProvider _session;
   final int nativeVersion;
   final Duration unauthorizedDebounce;
   void Function()? _onUnauthorized;
+  final Map<String, ZxBridgeBusinessHandler> _businessHandlers;
+  Future<bool> Function()? _onNavigateBack;
 
   bool _handshaked = false;
   DateTime? _lastUnauthorizedAt;
@@ -364,6 +410,11 @@ class ZxBridgeDispatcher {
   /// 容器装配时绑定 401 回原生收口；去重仍由分派器的去抖窗口统一保证。
   void bindUnauthorizedHandler(void Function() handler) {
     _onUnauthorized = handler;
+  }
+
+  /// 容器装配时绑定 H5 页头返回：返回 true 表示已处理（WebView 回退或关闭容器）。
+  void bindNavigateBackHandler(Future<bool> Function()? handler) {
+    _onNavigateBack = handler;
   }
 
   /// 仅记录方法/错误码/耗时（不含 token/密码/密钥/请求体）。
@@ -545,6 +596,16 @@ class ZxBridgeDispatcher {
       final filtered = <String, dynamic>{}..addAll(ctx);
       filtered['shortTicket'] = ticket.value;
       return filtered;
+    }
+    // 语义化业务方法（如库存预警）：只走登记的原生处理器，不做任意 URL/方法转发。
+    final business = _businessHandlers[spec.uri];
+    if (business != null) {
+      return business(envelope.args);
+    }
+    if (spec.uri == ZxBridgeMethodRegistry.navigationBack) {
+      final handled =
+          await (_onNavigateBack?.call() ?? Future<bool>.value(false));
+      return <String, dynamic>{'available': true, 'handled': handled};
     }
     final capability = spec.uri.split('/')[3];
     final method = spec.uri.split('/')[4];

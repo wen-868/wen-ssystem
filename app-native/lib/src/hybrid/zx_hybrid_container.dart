@@ -49,10 +49,14 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
   bool _canGoBack = false;
   String? _blockedUrl;
 
+  /// H5 页头返回无 WebView 历史时置位；Bridge 响应投递完成后关闭容器。
+  bool _closeAfterBridgeResponse = false;
+
   @override
   void initState() {
     super.initState();
     widget.bridge.bindUnauthorizedHandler(_handleUnauthorized);
+    widget.bridge.bindNavigateBackHandler(_handleH5Back);
     widget.adapter.setNavigationDecide(_onNavigationDecide);
     widget.adapter.setOnMessage(_onMessage);
     widget.adapter.setOnLoadEvent(_onLoadEvent);
@@ -170,6 +174,7 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
       final response = await widget.bridge.dispatchEnvelope(envelope);
       await widget.adapter.postMessage('ZX_NATIVE_BRIDGE', response.toJson());
       widget.onBridgeMessage?.call(response);
+      _closeIfRequested();
       return ZxNavigationDecision.intercepted;
     }
 
@@ -204,11 +209,32 @@ class _ZxHybridWebViewContainerState extends State<ZxHybridWebViewContainer> {
     final response = await widget.bridge.dispatch(payload);
     await widget.adapter.postMessage(channel, response.toJson());
     widget.onBridgeMessage?.call(response);
+    _closeIfRequested();
   }
 
   void _handleUnauthorized() {
     unawaited(widget.session.expireSession());
     widget.onSessionExpired();
+  }
+
+  /// H5 页头返回与系统返回/原生返回同语义：优先 WebView 历史；
+  /// 无历史时关闭容器回原生「我的」（不把用户送回 H5 首页）。
+  Future<bool> _handleH5Back() async {
+    if (_canGoBack || await widget.adapter.canGoBack()) {
+      await widget.adapter.goBack();
+      return true;
+    }
+    // 标记为「本帧 Bridge 响应投递完成后关闭容器」，由响应投递点统一 pop，
+    // 避免响应写入已销毁的 WebView。
+    _closeAfterBridgeResponse = true;
+    return true;
+  }
+
+  /// Bridge 响应已投递（postMessage + 回调）后再关闭容器。
+  void _closeIfRequested() {
+    if (!_closeAfterBridgeResponse) return;
+    _closeAfterBridgeResponse = false;
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<bool> _onPop() async {

@@ -40,7 +40,7 @@
         </view>
       </view>
 
-      <view class="sw-swipe" v-for="item in filteredWarnings" :key="cardKey(item)">
+      <view class="sw-swipe" v-for="item in visibleWarnings" :key="cardKey(item)">
         <view class="sw-swipe-ignore" @tap.stop="ignoreWarning(item)">忽略</view>
         <view
           class="sw-card"
@@ -89,19 +89,20 @@
         </view>
       </view>
 
-      <view class="sw-empty" v-if="!loading && filteredWarnings.length === 0">
+      <view class="sw-empty sw-empty--error" v-if="!loading && warningError">
+        <text class="sw-empty-text">{{ warningError }}</text>
+        <view class="sw-retry-btn" @tap="retryWarningList">重试</view>
+      </view>
+      <view class="sw-empty" v-if="!loading && !warningError && filteredWarnings.length === 0">
         <text class="sw-empty-text">{{ keyword || activeFilter !== 'all' ? '没有匹配的预警商品' : '暂无预警商品' }}</text>
       </view>
-      <view class="sw-load-more" v-if="warningList.length > 0 && loadingMore">
-        <text>加载中...</text>
-      </view>
-      <view class="sw-load-more" v-if="warningList.length > 0 && noMore && !loadingMore">
+      <view class="sw-load-more" v-if="warningList.length > 0 && !hasMoreWarnings">
         <text>没有更多了</text>
       </view>
       <view class="sw-bottom-space"></view>
     </scroll-view>
 
-    <scroll-view class="sw-scroll" scroll-y v-if="activeTab === 'config'" @scrolltolower="onLoadMoreConfig">
+    <scroll-view class="sw-scroll" scroll-y v-if="activeTab === 'config'">
       <view class="sw-config-summary">
         <view class="sw-config-sum-item">
           <text class="sw-config-sum-label">已配置商品</text>
@@ -133,30 +134,43 @@
         </view>
       </view>
 
-      <view class="sw-empty sw-empty--config" v-if="!loadingConfig && configList.length === 0">
+      <view class="sw-empty sw-empty--config" v-if="!loadingConfig && configError">
+        <text class="sw-empty-title">加载失败</text>
+        <text class="sw-empty-sub">{{ configError }}</text>
+        <view class="sw-retry-btn" @tap="retryConfigList">重试</view>
+      </view>
+      <view class="sw-empty sw-empty--config" v-if="!loadingConfig && !configError && configList.length === 0">
         <view class="sw-empty-ico">!</view>
         <text class="sw-empty-title">暂无阈值配置</text>
         <text class="sw-empty-sub">可先在预警列表查看商品，再回来设置安全库存</text>
       </view>
-      <view class="sw-load-more" v-if="configList.length > 0 && loadingMoreConfig">
-        <text>加载中...</text>
-      </view>
       <view class="sw-bottom-space"></view>
     </scroll-view>
 
-    <view class="sw-bottom-bar" v-if="activeTab === 'config' && configList.length > 0">
+    <view class="sw-bottom-bar" v-if="activeTab === 'config' && configList.length > 0 && !configError">
       <view class="sw-save-btn" @tap="onSaveConfig">保存 {{ configList.length }} 项配置</view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { stockWarningApi, type StockWarningItem, type WarningConfig } from '@/api/modules/stock-warning'
 import { businessSettingsState, formatQuantityNumber } from '@/utils/business-settings'
+import { ensureHybridRuntime, hybridCall, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
 function fmtQty(v: any): string { return formatQuantityNumber(v, businessSettingsState) }
 
-function goBack() {
+// H5 页头返回：混合容器内与原生返回同语义（WebView 历史优先，无历史由原生关闭容器回「我的」）；
+// 普通浏览器 H5 保持既有行为不变。绝不把用户送回 H5 首页。
+async function goBack() {
+  if (isHybridActive()) {
+    try {
+      await hybridCall('navigation', 'back', {})
+    } catch {
+      /* 原生未响应时不误跳 H5 页面，等待用户再次操作 */
+    }
+    return
+  }
   const pages = getCurrentPages()
   if (pages.length > 1) uni.navigateBack()
   else uni.reLaunch({ url: '/pages/home/home' })
@@ -165,12 +179,19 @@ function goBack() {
 const activeTab = ref('warning')
 const warningList = ref<StockWarningItem[]>([])
 const loading = ref(false)
-const loadingMore = ref(false)
+const warningError = ref('')
 const page = ref(1)
 const pageSize = 20
-const noMore = ref(false)
 const keyword = ref('')
 const activeFilter = ref<'all' | 'out' | 'low'>('all')
+
+/** 只展示业务/通用错误文案，不泄漏 token、内部堆栈或本机路径。 */
+function safeErrorMessage(err: any, fallback: string): string {
+  const raw = String(err?.message ?? '').trim()
+  if (!raw || raw.length > 48) return fallback
+  if (/token|csrf|bearer|exception|stack|\bat\s|\/api\/|https?:\/\/|[\\/]/i.test(raw)) return fallback
+  return raw
+}
 
 const IGNORED_STORAGE_KEY = 'stock_warning_ignored'
 function loadIgnored(): string[] {
@@ -251,9 +272,8 @@ const warningFilters = [
 
 const configList = ref<WarningConfig[]>([])
 const loadingConfig = ref(false)
-const loadingMoreConfig = ref(false)
-const configPage = ref(1)
-const noMoreConfig = ref(false)
+const configError = ref('')
+const saving = ref(false)
 
 const enabledConfigCount = computed(() => configList.value.filter((c) => c.enabled === 1).length)
 const outOfStockCount = computed(() => activeWarnings(warningList.value).filter((item) => item.stock <= 0).length)
@@ -271,6 +291,15 @@ const filteredWarnings = computed(() => {
   })
 })
 
+// 后端 /admin/stock-warnings 返回当前租户（门店）全部预警行；搜索/筛选/分页在本地完成，
+// 避免把同一批全量数据按 page 重复追加，也保证搜索覆盖全部已加载的真实数据。
+const visibleWarnings = computed(() => filteredWarnings.value.slice(0, page.value * pageSize))
+const hasMoreWarnings = computed(() => visibleWarnings.value.length < filteredWarnings.value.length)
+
+watch([keyword, activeFilter], () => {
+  page.value = 1
+})
+
 function stockRatio(item: StockWarningItem): number {
   const base = Number(item.safetyStock || 0)
   if (base <= 0) return item.stock > 0 ? 100 : 0
@@ -279,88 +308,69 @@ function stockRatio(item: StockWarningItem): number {
 
 function switchTab(tab: string) {
   activeTab.value = tab
-  if (tab === 'warning' && warningList.value.length === 0) loadWarningList()
-  if (tab === 'config' && configList.value.length === 0) loadConfigList()
+  if (tab === 'warning' && warningList.value.length === 0 && !warningError.value) loadWarningList()
+  if (tab === 'config' && configList.value.length === 0 && !configError.value) loadConfigList()
 }
 
 async function loadWarningList() {
   if (loading.value) return
   loading.value = true
+  warningError.value = ''
   try {
-    const result = await stockWarningApi.list({ page: page.value, pageSize })
+    const result = await stockWarningApi.list({ page: 1, pageSize })
     warningList.value = result.list
-    noMore.value = result.list.length < pageSize
+    page.value = 1
   } catch (err) {
-    console.error('加载预警列表失败:', err)
+    // 失败不渲染假数据/样例数据，显示真实错误并可重试。
+    warningList.value = []
+    warningError.value = safeErrorMessage(err, '加载失败，请稍后重试')
   } finally {
     loading.value = false
   }
 }
 
+async function retryWarningList() {
+  if (loading.value) return
+  await loadWarningList()
+}
+
+// 全量预警已在本地，滚动到底只是放大可见窗口（无重复请求、无重复追加）。
 async function onLoadMore() {
-  if (loadingMore.value || noMore.value) return
-  loadingMore.value = true
-  try {
-    page.value++
-    const result = await stockWarningApi.list({ page: page.value, pageSize })
-    if (result.list.length === 0) {
-      noMore.value = true
-      page.value--
-    } else {
-      warningList.value = [...warningList.value, ...result.list]
-    }
-  } catch (err) {
-    page.value--
-    console.error('加载更多失败:', err)
-  } finally {
-    loadingMore.value = false
-  }
+  if (!hasMoreWarnings.value) return
+  page.value += 1
 }
 
 async function loadConfigList() {
   if (loadingConfig.value) return
   loadingConfig.value = true
+  configError.value = ''
   try {
-    const result = await stockWarningApi.configs({ page: configPage.value, pageSize })
+    const result = await stockWarningApi.configs({ page: 1, pageSize })
     if (result.list.length > 0) {
       configList.value = result.list
-      noMoreConfig.value = result.list.length < pageSize
     } else {
-      // 后端尚未建配置时，用预警商品生成默认配置，避免阈值页空着
+      // 后端尚未建配置时，用预警商品生成默认配置，避免阈值页空着（数据来自真实预警列表）
       if (warningList.value.length === 0) await loadWarningList()
       configList.value = warningList.value.map((item) => ({
         productId: item.productId,
+        skuId: Number(item.skuId ?? item.productId),
         productName: item.productName,
         safetyStock: Number(item.safetyStock) || 10,
+        maxQty: 0,
         enabled: 1,
       }))
-      noMoreConfig.value = true
     }
   } catch (err) {
-    console.error('加载配置列表失败:', err)
+    configList.value = []
+    configError.value = safeErrorMessage(err, '加载失败，请稍后重试')
   } finally {
     loadingConfig.value = false
   }
 }
 
-async function onLoadMoreConfig() {
-  if (loadingMoreConfig.value || noMoreConfig.value) return
-  loadingMoreConfig.value = true
-  try {
-    configPage.value++
-    const result = await stockWarningApi.configs({ page: configPage.value, pageSize })
-    if (result.list.length === 0) {
-      noMoreConfig.value = true
-      configPage.value--
-    } else {
-      configList.value = [...configList.value, ...result.list]
-    }
-  } catch (err) {
-    configPage.value--
-    console.error('加载更多失败:', err)
-  } finally {
-    loadingMoreConfig.value = false
-  }
+async function retryConfigList() {
+  if (loadingConfig.value) return
+  await loadConfigList()
 }
 
 function stepConfig(cfg: WarningConfig, delta: number) {
@@ -369,17 +379,41 @@ function stepConfig(cfg: WarningConfig, delta: number) {
 }
 
 async function onSaveConfig() {
-  const items = configList.value.map((c) => ({ productId: c.productId, safetyStock: Number(c.safetyStock) }))
+  if (saving.value) return
+  const items = configList.value.map((c) => ({
+    skuId: Number(c.skuId ?? c.productId),
+    minQty: Math.max(0, Number(c.safetyStock || 0)),
+    maxQty: Math.max(0, Number(c.maxQty ?? 0)),
+  }))
+  saving.value = true
   try {
-    await stockWarningApi.batchConfig({ items })
+    await stockWarningApi.batchConfig(items)
+    // 保存成功后强制回读服务端配置，以回读结果为准再提示成功（不伪造成功）。
+    const readback = await stockWarningApi.configs({ page: 1, pageSize })
+    configList.value = readback.list
     uni.showToast({ title: '保存成功', icon: 'success' })
-  } catch (err) {
-    console.error('保存配置失败:', err)
-    uni.showToast({ title: '保存失败', icon: 'none' })
+  } catch (err: any) {
+    // 403/404/409/5xx/超时：保留业务错误语义（服务端网关给出的安全文案），不覆盖本地合法状态。
+    uni.showToast({ title: safeErrorMessage(err, '保存失败'), icon: 'none' })
+  } finally {
+    saving.value = false
   }
 }
 
-loadWarningList()
+async function bootstrap() {
+  if (isHybridRequested()) {
+    // App 混合容器内：先完成版本握手 + 白名单上下文（含原生会话校验），再拉取真实数据；
+    // 握手未完成/失败/超时/原生未登录 → fail-closed，不回落普通请求、不展示业务数据。
+    const ok = await ensureHybridRuntime()
+    if (!ok || !isHybridActive()) {
+      warningError.value = '当前环境暂时无法打开页面，请稍后重试'
+      return
+    }
+  }
+  await loadWarningList()
+}
+
+void bootstrap()
 </script>
 
 <style lang="scss" scoped>
@@ -776,6 +810,15 @@ loadWarningList()
 .sw-empty-title { font-size: $zx-font-body; font-weight: 600; color: $uni-text-color; }
 .sw-empty-sub { font-size: $zx-font-caption; color: $uni-gray-400; text-align: center; }
 .sw-load-more { padding: 20rpx 0; text-align: center; font-size: $zx-font-caption; color: $uni-gray-300; }
+.sw-empty--error { display: flex; flex-direction: column; align-items: center; }
+.sw-retry-btn {
+  margin-top: 24rpx;
+  padding: 12rpx 44rpx;
+  border-radius: $uni-border-radius-pill;
+  border: 1rpx solid $uni-color-primary;
+  color: $uni-color-primary;
+  font-size: $zx-font-caption;
+}
 .sw-bottom-space { height: 190rpx; }
 
 .sw-bottom-bar {

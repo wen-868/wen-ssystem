@@ -120,4 +120,41 @@ void main() {
     expect(shared.contains('ZxPlatformCapabilityHub('), isTrue);
     expect(shared.contains('PlatformMethodChannelPort()'), isTrue);
   });
+
+  test('唯一 WebView 容器：lib/src/hybrid 只有一个 StatefulWidget 容器定义', () {
+    final files = Directory('lib/src/hybrid')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'));
+    final hits = <String>[];
+    final pattern = RegExp(r'class\s+(\w+)\s+extends\s+StatefulWidget');
+    for (final f in files) {
+      for (final m in pattern.allMatches(f.readAsStringSync())) {
+        hits.add('${f.path.replaceAll('\\', '/')}#${m.group(1)}');
+      }
+    }
+    expect(hits.length, 1, reason: '不得新增第二个 WebView 容器：$hits');
+    expect(hits.single.endsWith('#ZxHybridWebViewContainer'), isTrue);
+  });
+
+  test('库存预警入口复用唯一容器、不传原生标题（无双标题栏）且经受控路由进入', () {
+    final runtime = File('lib/src/hybrid/hybrid_runtime.dart').readAsStringSync();
+    final start = runtime.indexOf('Widget buildAndroidHybridPage(');
+    expect(start, greaterThan(0));
+    final end = runtime.indexOf('/// 基址未配置', start);
+    final pageFn = end > start ? runtime.substring(start, end) : runtime.substring(start);
+    expect(pageFn.contains('ZxHybridWebViewContainer('), isTrue,
+        reason: '受控 H5 页面必须复用唯一容器');
+    expect(pageFn.contains('title: null'), isTrue,
+        reason: 'H5 自带页头，原生容器不得再传标题（避免双标题栏）');
+    expect(pageFn.contains('AndroidWebViewAdapter()'), isTrue);
+    expect(pageFn.contains('stockWarningList'), isTrue);
+
+    final mainSrc = File('lib/main.dart').readAsStringSync();
+    expect(mainSrc.contains("case '/hybrid/page':"), isTrue);
+    expect(mainSrc.contains('buildAndroidHybridPage('), isTrue);
+    final shell = File('lib/src/pages/zx_main_shell.dart').readAsStringSync();
+    expect(shell.contains("pushNamed('/hybrid/page?key=stock-warning')"), isTrue,
+        reason: '「我的 → 库存预警」快捷入口必须接到受控 H5 页面路由');
+  });
 }

@@ -4,6 +4,7 @@
  */
 
 import { API_BASE_H5, API_BASE_NATIVE } from '../config/env'
+import { hybridRequest, isHybridActive, isHybridRequested } from '../utils/hybrid-runtime'
 
 // uni-app 条件编译：H5 使用 Vite 环境变量（默认 /api 代理），其他平台（App）使用生产 API 域名
 // 使用 IIFE 包裹避免 vue-tsc 误报重复声明（uni-app 编译器会按平台去除无用分支）
@@ -163,6 +164,15 @@ export function classifyApiError(input: {
 }
 
 export async function request<T = any>(options: RequestOptions): Promise<T> {
+  // App 混合容器内（握手成功后）只允许登记的受控业务端点经原生网关注入真实会话，
+  // 不读取/发送 WebView 里的任何长期凭据；普通浏览器不走此分支，行为保持不变。
+  if (isHybridActive()) {
+    return hybridRequest<T>({ url: options.url, method: options.method, data: options.data })
+  }
+  if (isHybridRequested()) {
+    // 混合容器内握手未完成/失败/超时：fail-closed，绝不回落到普通浏览器请求（无 token 裸奔）。
+    throw Object.assign(new Error('当前环境暂时无法连接，请稍后重试'), { code: 'UNAVAILABLE' })
+  }
   const { url, method = 'GET', data, header = {}, timeout = 30000, responseType, silent = false } = options
 
   // 统一 JSON 请求头：Content-Type + Authorization / X-Tenant-Id / x-csrf-token 全部走同一构建器（★ QODER-29 MO-29 / ★ MOBILE-29F1）

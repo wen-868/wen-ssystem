@@ -33,6 +33,12 @@ export const ZX_NATIVE_METHODS: ReadonlyArray<ZxNativeMethodMeta> = [
   { service: 'storage', method: 'securePut', version: 1, requiredArgs: ['key', 'value'], optionalArgs: [] },
   { service: 'cache', method: 'get', version: 1, requiredArgs: ['key'], optionalArgs: [] },
   { service: 'cache', method: 'put', version: 1, requiredArgs: ['key', 'value'], optionalArgs: [] },
+  // 库存预警受控业务方法：语义化操作，由原生网关注入真实会话后调用固定后端端点；不接受任意 URL/header。
+  { service: 'stockWarning', method: 'list', version: 1, requiredArgs: [], optionalArgs: [] },
+  { service: 'stockWarning', method: 'configs', version: 1, requiredArgs: [], optionalArgs: [] },
+  { service: 'stockWarning', method: 'saveConfig', version: 1, requiredArgs: ['payload'], optionalArgs: [] },
+  // H5 页头返回：与原生返回同语义（WebView 历史优先；无历史关闭容器回原生「我的」）。
+  { service: 'navigation', method: 'back', version: 1, requiredArgs: [], optionalArgs: [] },
 ]
 
 export function findNativeMethod(service: string, method: string): ZxNativeMethodMeta | undefined {
