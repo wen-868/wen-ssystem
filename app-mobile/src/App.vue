@@ -6,7 +6,13 @@ import { initGlobalNumberInput } from '@/utils/number-input'
 import { loadBusinessSettings } from '@/utils/business-settings'
 import { useUserStore } from '@/stores/user'
 import { applyUITheme } from '@/theme'
-import { ensureHybridLaunchApproved, isHybridRequested } from '@/utils/hybrid-runtime'
+import {
+  decideHybridLaunch,
+  ensureHybridLaunchApproved,
+  getHybridContext,
+  isHybridRequested,
+  presentHybridLaunchError,
+} from '@/utils/hybrid-runtime'
 // #ifdef H5
 import { initH5PickerInteraction } from '@/utils/h5-picker'
 // #endif
@@ -34,6 +40,13 @@ onLaunch(async () => {
   // 混合启动校验：只有真实握手成功 + 原生会话已登录（getContext 含租户）才为 true；
   // 普通浏览器 hybridRequested=false，不 await，保持原同步启动顺序。
   const hybridApproved = hybridRequested ? await ensureHybridLaunchApproved() : false
+  const hybridDecision = decideHybridLaunch(hybridRequested, hybridApproved)
+  if (hybridDecision === 'safeError') {
+    // 混合容器内握手失败/审批超时/原生未登录：不得 reLaunch 到无法调用接口的 H5 登录页
+    // （request.ts 对未激活的混合请求 fail-closed，登录页请求会被拦），改为容器内安全错误态（可重试）。
+    presentHybridLaunchError()
+    return
+  }
   // 主题中心：统一下发字号、卡片、按钮、输入框、导航等组件变量
   applyUITheme()
   // 启动检查更新（有新版本及时提示；客户分享页不打断查看）
@@ -46,7 +59,7 @@ onLaunch(async () => {
     // #endif
     // #ifndef APP-PLUS
     // 仅「已批准（真实握手成功 + 原生已登录）」才跳过更新检查这类非白名单启动副作用；
-    // 普通浏览器与未批准的混合请求都照原逻辑调用。
+    // 普通浏览器照原逻辑调用（未批准混合请求已在 safeError 分支提前返回）。
     if (!hybridApproved) checkAppUpdate()
     // #endif
   }
@@ -79,11 +92,21 @@ onLaunch(async () => {
     if (hideResult && typeof (hideResult as any).catch === 'function') (hideResult as any).catch(() => {})
   } catch { /* tabBar 未就绪时忽略 */ }
   // #endif
-  // 混合容器启动分支（2026-12-26 凌舟范围裁定·方案 A 的最小改动）：
+  // 混合容器启动分支：
   // 只有真实 Bridge 握手成功且原生会话已登录（getContext 返回租户）才跳过 H5 本地登录守卫
-  // 与非白名单启动副作用（更新检查/业务设置/用户态恢复）；握手未完成、失败、超时、未登录
-  // 一律继续走下方原有普通 H5 登录守卫（fail-closed），不展示业务数据、不写任何伪 token。
-  if (hybridApproved) return
+  // 与非白名单启动副作用（更新检查/业务设置/用户态恢复）；不写任何伪 token、不写 storage。
+  if (hybridDecision === 'approved') {
+    // 仅内存：把原生会话上下文里的真实权限码（来自服务端登录响应或 /admin/auth/me）交给
+    // 既有 H5 权限门（fin-recon-confirm / buttonGate(['report:finance'])）做按钮显隐。
+    // 权限码不是凭据；写操作仍由后端 requirePermission 真校验；不落任何 storage。
+    const hybridContext = getHybridContext()
+    userStore.user = {
+      permissions: Array.isArray(hybridContext.permissions) ? [...hybridContext.permissions] : [],
+      tenantId: hybridContext.tenantId,
+      storeId: hybridContext.storeId,
+    } as any
+    return
+  }
   // 检查登录状态
   const token = uni.getStorageSync('merchant_token')
   if (!token) {

@@ -2206,13 +2206,16 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
         children: [
           for (final item in items)
             Expanded(
-              // 仅接线既有「库存预警」快捷入口：不改变视觉/布局/文案/动效。
+              // 仅接线既有「库存预警」「对账」快捷入口：不改变视觉/布局/文案/动效。
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: item.$1 == '库存预警'
                     ? () => Navigator.of(context)
                         .pushNamed('/hybrid/page?key=stock-warning')
-                    : null,
+                    : item.$1 == '对账'
+                        ? () => Navigator.of(context)
+                            .pushNamed('/hybrid/page?key=reconciliation')
+                        : null,
                 child: Column(
                   children: [
                     Container(

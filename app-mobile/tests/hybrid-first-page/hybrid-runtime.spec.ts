@@ -454,29 +454,58 @@ describe('混合请求 fail-closed 与 App.vue 守卫边界', () => {
     expect(uniRequest).not.toHaveBeenCalled()
   })
 
-  it('App.vue：混合分支在真实握手批准之后才跳过守卫，普通 H5 登录守卫原样保留，不写伪 token', () => {
+  it('App.vue：混合失败 → 容器内安全错误态且不跳 H5 登录页；仅批准分支跳过守卫并注入真实权限；普通 H5 登录守卫原样保留；不写伪 token', () => {
     const src = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
-    // 引入统一运行时批准函数与方法
-    expect(src).toContain("import { ensureHybridLaunchApproved, isHybridRequested } from '@/utils/hybrid-runtime'")
+    // 引入统一运行时批准/安全错误态/启动裁决函数（与 hybrid-runtime 同源）
+    expect(src).toContain("from '@/utils/hybrid-runtime'")
+    for (const name of [
+      'decideHybridLaunch',
+      'ensureHybridLaunchApproved',
+      'getHybridContext',
+      'isHybridRequested',
+      'presentHybridLaunchError',
+    ]) {
+      expect(src).toContain(name)
+    }
     // 普通 H5 登录守卫仍在，且公共分享页例外未改
     expect(src).toContain("if (!token) {")
     expect(src).toContain("uni.reLaunch({ url: '/pages/login/login' })")
     expect(src).toContain("const token = uni.getStorageSync('merchant_token')")
     expect(src).toContain('if (publicShare) return')
-    // 混合批准必须在启动副作用与登录守卫之前计算；只有 approved 才跳过
+    // 混合批准与启动裁决必须在启动副作用与登录守卫之前计算
     const approvalCalc = src.indexOf(
       'const hybridApproved = hybridRequested ? await ensureHybridLaunchApproved() : false'
     )
+    const decisionCalc = src.indexOf('const hybridDecision = decideHybridLaunch(hybridRequested, hybridApproved)')
+    const safeError = src.indexOf("if (hybridDecision === 'safeError') {")
+    const errorPresent = src.indexOf('presentHybridLaunchError()')
     const theme = src.indexOf('applyUITheme()')
     const checkAppUpdate = src.indexOf('if (!hybridApproved) checkAppUpdate()')
+    const approvedBranch = src.indexOf("if (hybridDecision === 'approved') {")
     const tokenCheck = src.indexOf("const token = uni.getStorageSync('merchant_token')")
     expect(approvalCalc).toBeGreaterThan(0)
-    expect(theme).toBeGreaterThan(approvalCalc)
+    expect(decisionCalc).toBeGreaterThan(approvalCalc)
+    expect(safeError).toBeGreaterThan(decisionCalc)
+    expect(errorPresent).toBeGreaterThan(safeError)
+    expect(theme).toBeGreaterThan(errorPresent)
     expect(checkAppUpdate).toBeGreaterThan(theme)
+    expect(approvedBranch).toBeGreaterThan(checkAppUpdate)
+    expect(approvedBranch).toBeLessThan(tokenCheck)
     expect(tokenCheck).toBeGreaterThan(checkAppUpdate)
-    // 只有批准（握手成功 + 原生已登录）才 return；否则落到原守卫
-    const seg = src.slice(approvalCalc, tokenCheck)
-    expect(seg).toContain('if (hybridApproved) return')
+    // safeError 分支必须在进入 H5 登录守卫前 return：展示容器内安全错误态，绝不 reLaunch 到 H5 登录死页
+    const safeSeg = src.slice(safeError, theme)
+    expect(safeSeg).toContain('presentHybridLaunchError()')
+    expect(safeSeg).toContain('return')
+    expect(safeSeg).not.toContain('reLaunch({')
+    // 只有批准（握手成功 + 原生已登录）才 return；权限码只从原生会话上下文进入内存中的 H5 既有权限门
+    const approvedSeg = src.slice(approvedBranch, tokenCheck)
+    expect(approvedSeg).toContain('getHybridContext()')
+    expect(approvedSeg).toContain('userStore.user = {')
+    expect(approvedSeg).toContain(
+      'permissions: Array.isArray(hybridContext.permissions) ? [...hybridContext.permissions] : []'
+    )
+    expect(approvedSeg).toContain('return')
+    expect(approvedSeg).not.toContain('setStorageSync')
     // 不得再按 hybridRequested（未握手成功的 URL 标记）跳过更新检查等启动副作用
     expect(src).not.toContain('if (!hybridRequested) checkAppUpdate()')
     // 不得写伪 token / 不得把 shortTicket 当鉴权 / 不得把长期凭据写 storage

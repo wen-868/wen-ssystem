@@ -39,8 +39,8 @@ async function doHandshake(bridge: ZxNativeBridge, sent: string[]) {
 }
 
 describe('native bridge contract', () => {
-  it('白名单包含 19 个方法，phone/dial 必填 phoneNumber，库存预警与返回方法已登记', () => {
-    expect(ZX_NATIVE_METHODS.length).toBe(19)
+  it('白名单包含 25 个方法，phone/dial 必填 phoneNumber，库存预警、财务对账 6 方法与返回方法已登记', () => {
+    expect(ZX_NATIVE_METHODS.length).toBe(25)
     const dial = findNativeMethod('phone', 'dial')
     expect(dial).toBeTruthy()
     expect(dial!.requiredArgs).toContain('phoneNumber')
@@ -48,6 +48,12 @@ describe('native bridge contract', () => {
     expect(findNativeMethod('stockWarning', 'configs')).toBeTruthy()
     expect(findNativeMethod('stockWarning', 'saveConfig')!.requiredArgs).toContain('payload')
     expect(findNativeMethod('navigation', 'back')).toBeTruthy()
+    expect(findNativeMethod('reconciliation', 'customerList')!.optionalArgs).toEqual(['startDate', 'endDate'])
+    expect(findNativeMethod('reconciliation', 'customerDetail')!.requiredArgs).toEqual(['customerId'])
+    expect(findNativeMethod('reconciliation', 'confirmCustomer')!.requiredArgs).toEqual(['customerId'])
+    expect(findNativeMethod('reconciliation', 'supplierList')!.optionalArgs).toEqual(['startDate', 'endDate'])
+    expect(findNativeMethod('reconciliation', 'supplierDetail')!.requiredArgs).toEqual(['supplierId'])
+    expect(findNativeMethod('reconciliation', 'confirmSupplier')!.requiredArgs).toEqual(['supplierId'])
     expect(findNativeMethod('bridge', 'nonexistent')).toBeUndefined()
   })
 

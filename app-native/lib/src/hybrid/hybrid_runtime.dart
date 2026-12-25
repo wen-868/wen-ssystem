@@ -12,6 +12,7 @@ import 'bridge_protocol.dart';
 import 'hybrid_pages.dart';
 import 'hybrid_session.dart';
 import 'platform_capabilities.dart';
+import 'reconciliation_gateway.dart';
 import 'stock_warning_gateway.dart';
 import 'webview_policy.dart';
 import 'zx_hybrid_container.dart';
@@ -19,7 +20,8 @@ import 'zx_hybrid_container.dart';
 /// 从编译期环境读取受控域名白名单（默认空 → fail-closed）。
 /// 用法：--dart-define=ZX_HYBRID_ALLOWED_HOSTS=app.example.com,shop.example.com
 ZxWebViewUrlPolicy hybridPolicyFromEnvironment() {
-  const raw = String.fromEnvironment('ZX_HYBRID_ALLOWED_HOSTS', defaultValue: '');
+  const raw =
+      String.fromEnvironment('ZX_HYBRID_ALLOWED_HOSTS', defaultValue: '');
   final hosts = raw
       .split(',')
       .map((e) => e.trim().toLowerCase())
@@ -73,17 +75,68 @@ ZxHybridWebViewContainer buildAndroidHybridContainer({
   );
 }
 
-/// 受控 H5 页面入口（如「我的 → 库存预警」）：只登记路由表内的页面，
+/// 按页面登记受控业务处理器：每个页面只暴露自己页面登记的语义化方法，
+/// 不做任意 URL / HTTP 方法转发；共享的 Bridge 方法白名单仍是唯一入口。
+Map<String, ZxBridgeBusinessHandler> buildHybridBusinessHandlers({
+  required String pageKey,
+  required ZxApiClient apiClient,
+  required SessionStorePort sessionStore,
+}) {
+  final handlers = <String, ZxBridgeBusinessHandler>{};
+  if (pageKey == ZxHybridPageRegistry.stockWarningKey) {
+    final stockWarning = ZxStockWarningGateway(
+      api: apiClient,
+      sessionStore: sessionStore,
+    );
+    handlers[ZxBridgeMethodRegistry.stockWarningList] = (args) =>
+        stockWarning.invoke(ZxBridgeMethodRegistry.stockWarningList, args);
+    handlers[ZxBridgeMethodRegistry.stockWarningConfigs] = (args) =>
+        stockWarning.invoke(ZxBridgeMethodRegistry.stockWarningConfigs, args);
+    handlers[ZxBridgeMethodRegistry.stockWarningSaveConfig] = (args) =>
+        stockWarning.invoke(
+            ZxBridgeMethodRegistry.stockWarningSaveConfig, args);
+  }
+  if (pageKey == ZxHybridPageRegistry.reconciliationKey) {
+    final reconciliation = ZxReconciliationGateway(
+      api: apiClient,
+      sessionStore: sessionStore,
+    );
+    handlers[ZxBridgeMethodRegistry.reconciliationCustomerList] = (args) =>
+        reconciliation.invoke(
+            ZxBridgeMethodRegistry.reconciliationCustomerList, args);
+    handlers[ZxBridgeMethodRegistry.reconciliationCustomerDetail] = (args) =>
+        reconciliation.invoke(
+            ZxBridgeMethodRegistry.reconciliationCustomerDetail, args);
+    handlers[ZxBridgeMethodRegistry.reconciliationConfirmCustomer] = (args) =>
+        reconciliation.invoke(
+            ZxBridgeMethodRegistry.reconciliationConfirmCustomer, args);
+    handlers[ZxBridgeMethodRegistry.reconciliationSupplierList] = (args) =>
+        reconciliation.invoke(
+            ZxBridgeMethodRegistry.reconciliationSupplierList, args);
+    handlers[ZxBridgeMethodRegistry.reconciliationSupplierDetail] = (args) =>
+        reconciliation.invoke(
+            ZxBridgeMethodRegistry.reconciliationSupplierDetail, args);
+    handlers[ZxBridgeMethodRegistry.reconciliationConfirmSupplier] = (args) =>
+        reconciliation.invoke(
+            ZxBridgeMethodRegistry.reconciliationConfirmSupplier, args);
+  }
+  return handlers;
+}
+
+/// 受控 H5 页面入口（如「我的 → 库存预警」「我的 → 对账」）：只登记路由表内的页面，
 /// 复用唯一 ZxHybridWebViewContainer；不新增第二个 WebView 容器。
 ///
 /// - H5 基址仅来自编译期 `ZX_H5_BASE_URL`；未配置/非法 → fail-closed 可理解错误页；
 /// - 原生侧真实会话注入由受控业务网关完成，H5 不接触长期凭据；
+/// - `permissions` 为原生认证态持有的真实权限码（服务端下发），仅随白名单上下文交给 H5
+///   既有权限门做按钮显隐，不是凭据、不参与鉴权；写操作始终由后端 requirePermission 校验；
 /// - title 传 null：H5 自带页头，避免双标题栏。
 Widget buildAndroidHybridPage({
   required String pageKey,
   required SessionStorePort sessionStore,
   required ZxApiClient apiClient,
   required VoidCallback onSessionExpired,
+  List<String> permissions = const <String>[],
 }) {
   final spec = ZxHybridPageRegistry.byKey(pageKey);
   final baseUrl = hybridH5BaseUrlFromEnvironment();
@@ -97,23 +150,17 @@ Widget buildAndroidHybridPage({
   final session = ZxNativeSessionProvider(
     store: sessionStore,
     clock: const SystemClockPort(),
-  );
-  final gateway = ZxStockWarningGateway(
-    api: apiClient,
-    sessionStore: sessionStore,
+    permissions: List<String>.unmodifiable(permissions),
   );
   final bridge = ZxBridgeDispatcher(
     capabilities: zxPlatformCapabilities,
     session: session,
     onUnauthorized: onSessionExpired,
-    businessHandlers: <String, ZxBridgeBusinessHandler>{
-      ZxBridgeMethodRegistry.stockWarningList: (args) =>
-          gateway.invoke(ZxBridgeMethodRegistry.stockWarningList, args),
-      ZxBridgeMethodRegistry.stockWarningConfigs: (args) =>
-          gateway.invoke(ZxBridgeMethodRegistry.stockWarningConfigs, args),
-      ZxBridgeMethodRegistry.stockWarningSaveConfig: (args) =>
-          gateway.invoke(ZxBridgeMethodRegistry.stockWarningSaveConfig, args),
-    },
+    businessHandlers: buildHybridBusinessHandlers(
+      pageKey: pageKey,
+      apiClient: apiClient,
+      sessionStore: sessionStore,
+    ),
   );
   return ZxHybridWebViewContainer(
     url: target.url!,

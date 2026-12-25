@@ -23,6 +23,7 @@ class ZxHybridPageSpec {
 
 abstract final class ZxHybridPageRegistry {
   static const String stockWarningKey = 'stock-warning';
+  static const String reconciliationKey = 'reconciliation';
 
   static const ZxHybridPageSpec stockWarning = ZxHybridPageSpec(
     key: stockWarningKey,
@@ -30,9 +31,16 @@ abstract final class ZxHybridPageRegistry {
     title: '库存预警',
   );
 
-  /// 唯一受控页面表：本卡只登记「库存预警」，不批量接其他页面。
+  static const ZxHybridPageSpec reconciliation = ZxHybridPageSpec(
+    key: reconciliationKey,
+    h5Route: 'pages-sub/finance/reconciliation/reconciliation',
+    title: '财务对账',
+  );
+
+  /// 唯一受控页面表：本卡只登记「库存预警」与本批「财务对账」，不批量接其他页面。
   static const Map<String, ZxHybridPageSpec> entries = <String, ZxHybridPageSpec>{
     stockWarningKey: stockWarning,
+    reconciliationKey: reconciliation,
   };
 
   static ZxHybridPageSpec? byKey(String key) => entries[key];

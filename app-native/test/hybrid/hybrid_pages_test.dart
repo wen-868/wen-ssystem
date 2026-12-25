@@ -10,17 +10,28 @@ import '../../lib/src/hybrid/hybrid_pages.dart';
 import '../../lib/src/hybrid/hybrid_runtime.dart';
 
 void main() {
-  test('路由表只登记 stock-warning → 真实 H5 路由', () {
-    expect(ZxHybridPageRegistry.entries.length, 1);
+  test('路由表只登记 stock-warning 与本批 reconciliation → 后端真实 H5 路由', () {
+    expect(ZxHybridPageRegistry.entries.length, 2);
     final spec = ZxHybridPageRegistry.byKey('stock-warning');
     expect(spec, isNotNull);
     expect(spec!.h5Route, 'pages-sub/product/stock-warning/stock-warning');
+    final recon = ZxHybridPageRegistry.byKey('reconciliation');
+    expect(recon, isNotNull);
+    expect(recon!.h5Route, 'pages-sub/finance/reconciliation/reconciliation');
+    expect(recon.title, '财务对账');
     expect(ZxHybridPageRegistry.byKey('unknown-page'), isNull);
     expect(
-      ZxHybridPageRegistry.byH5Route('/pages-sub/product/stock-warning/stock-warning'),
+      ZxHybridPageRegistry.byH5Route(
+          '/pages-sub/product/stock-warning/stock-warning'),
       isNotNull,
     );
-    expect(ZxHybridPageRegistry.byH5Route('pages/products/product-detail'), isNull);
+    expect(
+      ZxHybridPageRegistry.byH5Route(
+          '/pages-sub/finance/reconciliation/reconciliation'),
+      isNotNull,
+    );
+    expect(ZxHybridPageRegistry.byH5Route('pages/products/product-detail'),
+        isNull);
   });
 
   test('H5 基址缺失 fail-closed，不回退任何硬编码地址', () {
@@ -78,6 +89,21 @@ void main() {
     expect(noHost.validate('http://app.example.test/x').allowed, isFalse);
   });
 
+  test('reconciliation 解析为唯一受控 URL：zxHybrid=1 + 财务对账 H5 路由', () {
+    final t = resolveHybridH5Target(
+      pageKey: 'reconciliation',
+      baseUrl: 'https://app.example.test',
+    );
+    expect(t.ok, isTrue);
+    expect(
+      t.url,
+      'https://app.example.test/?zxHybrid=1&zxPage=reconciliation#/pages-sub/finance/reconciliation/reconciliation',
+    );
+    final policy = hybridPolicyFromH5BaseUrl('https://app.example.test');
+    expect(policy.validate(t.url!).allowed, isTrue);
+    expect(policy.validate('https://evil.example.test/x').allowed, isFalse);
+  });
+
   testWidgets('基址未配置时入口展示可理解错误页（不是 WebView，也不假装加载成功）', (tester) async {
     final store = MemorySessionStorePort();
     final api = ZxApiClient(config: const ZxApiConfig(), sessionStore: store);
@@ -109,5 +135,23 @@ void main() {
     ));
     await tester.pump();
     expect(find.textContaining('未在受控路由表中登记'), findsOneWidget);
+  });
+
+  testWidgets('财务对账基址未配置时同样 fail-closed，展示可理解错误页', (tester) async {
+    final store = MemorySessionStorePort();
+    final api = ZxApiClient(config: const ZxApiConfig(), sessionStore: store);
+    await tester.pumpWidget(MaterialApp(
+      home: buildAndroidHybridPage(
+        pageKey: 'reconciliation',
+        sessionStore: store,
+        apiClient: api,
+        onSessionExpired: () {},
+      ),
+    ));
+    await tester.pump();
+    expect(find.byType(ZxHybridUnavailablePage), findsOneWidget);
+    expect(find.text('财务对账'), findsOneWidget);
+    expect(find.textContaining('未配置 H5 服务地址'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hybrid-loading')), findsNothing);
   });
 }

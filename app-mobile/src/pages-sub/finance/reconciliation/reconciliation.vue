@@ -12,98 +12,113 @@
     </view>
 
     <view class="search-bar">
-      <input class="search-input" type="text" v-model="keyword" placeholder="搜索名称" @confirm="onSearch" />
+      <input class="search-input" type="text" v-model="keyword" placeholder="搜索名称" @input="onSearch" @confirm="onSearch" />
     </view>
 
     <scroll-view class="content-scroll" scroll-y @scrolltolower="onLoadMore">
-      <view class="recon-card" v-for="item in currentList" :key="getKey(item)" @tap="goDetail(item)">
-        <view class="card-top">
-          <text class="party-name">{{ getPartyName(item) }}</text>
-          <view class="status-tag" :class="getStatusClass(item.status)">
-            <text class="status-tag-text">{{ getStatusText(item.status) }}</text>
-          </view>
-        </view>
-        <view class="card-body">
-          <view class="amount-row">
-            <view class="amount-block">
-              <text class="amount-label">对账总额</text>
-              <text class="amount-value">{{ formatMoney(getTotalAmount(item)) }}</text>
-            </view>
-            <view class="amount-block">
-              <text class="amount-label">已确认</text>
-              <text class="amount-value text-success">{{ formatMoney(getConfirmed(item)) }}</text>
-            </view>
-            <view class="amount-block">
-              <text class="amount-label">未确认</text>
-              <text class="amount-value text-danger">{{ formatMoney(getUnconfirmed(item)) }}</text>
-            </view>
-          </view>
-        </view>
-        <view class="card-arrow">
-          <text class="arrow-icon">></text>
-        </view>
+      <view class="error-state" v-if="!loading && listError">
+        <text class="error-text">{{ listError }}</text>
+        <view class="retry-btn" @tap="retryCurrent">重试</view>
       </view>
+      <template v-else>
+        <view class="recon-card" v-for="item in currentList" :key="getKey(item)" @tap="goDetail(item)">
+          <view class="card-top">
+            <text class="party-name">{{ getPartyName(item) }}</text>
+            <view class="status-tag" :class="getStatusClass(item.status)">
+              <text class="status-tag-text">{{ getStatusText(item.status) }}</text>
+            </view>
+          </view>
+          <view class="card-body">
+            <view class="amount-row">
+              <view class="amount-block">
+                <text class="amount-label">对账总额</text>
+                <text class="amount-value">{{ formatMoney(getTotalAmount(item)) }}</text>
+              </view>
+              <view class="amount-block">
+                <text class="amount-label">已确认</text>
+                <text class="amount-value text-success">{{ formatMoney(getConfirmed(item)) }}</text>
+              </view>
+              <view class="amount-block">
+                <text class="amount-label">未确认</text>
+                <text class="amount-value text-danger">{{ formatMoney(getUnconfirmed(item)) }}</text>
+              </view>
+            </view>
+          </view>
+          <view class="card-arrow">
+            <text class="arrow-icon">></text>
+          </view>
+        </view>
 
-      <view class="load-more" v-if="currentList.length > 0">
-        <text class="load-more-text" v-if="loadingMore">加载中...</text>
-        <text class="load-more-text" v-else-if="noMore">没有更多了</text>
-      </view>
-      <view class="empty-state" v-else-if="!loading">
-        <text class="empty-text">暂无对账数据</text>
-      </view>
+        <view class="load-more" v-if="currentList.length > 0">
+          <text class="load-more-text" v-if="loadingMore">加载中...</text>
+          <text class="load-more-text" v-else-if="noMore">没有更多了</text>
+        </view>
+        <view class="empty-state" v-else-if="!loading">
+          <text class="empty-text">暂无对账数据</text>
+        </view>
+      </template>
       <view class="safe-bottom"></view>
     </scroll-view>
 
     <view class="detail-modal" v-if="detailVisible" @tap="closeDetail">
       <view class="detail-content" @tap.stop>
         <view class="detail-header">
-          <text class="detail-title">{{ detailData?.partyName }} 对账详情</text>
+          <text class="detail-title">{{ detailData?.partyName || detailPartyName }} 对账详情</text>
           <text class="close-btn" @tap="closeDetail">X</text>
         </view>
         <scroll-view class="detail-scroll" scroll-y>
-          <view class="detail-info">
-            <view class="detail-row">
-              <text class="detail-label">对账总额</text>
-              <text class="detail-value">{{ formatMoney(detailData?.totalAmount ?? 0) }}</text>
-            </view>
-            <view class="detail-row">
-              <text class="detail-label">已收/付</text>
-              <text class="detail-value">{{ formatMoney(detailData?.receivedAmount ?? 0) }}</text>
-            </view>
-            <view class="detail-row">
-              <text class="detail-label">余额</text>
-              <text class="detail-value text-danger">{{ formatMoney(detailData?.balance ?? 0) }}</text>
-            </view>
-            <view class="detail-row" v-if="detailData?.startDate">
-              <text class="detail-label">起始日期</text>
-              <text class="detail-value">{{ detailData.startDate }}</text>
-            </view>
-            <view class="detail-row" v-if="detailData?.endDate">
-              <text class="detail-label">截止日期</text>
-              <text class="detail-value">{{ detailData.endDate }}</text>
-            </view>
+          <view class="error-state" v-if="!detailLoading && detailError">
+            <text class="error-text">{{ detailError }}</text>
+            <view class="retry-btn" @tap="fetchDetail">重试</view>
           </view>
-          <view class="records-section">
-            <text class="records-title">对账记录</text>
-            <view class="record-item" v-for="record in detailData?.records" :key="record.id">
-              <view class="record-top">
-                <text class="record-no">{{ record.billNo }}</text>
-                <text class="record-type">{{ record.billType }}</text>
-              </view>
-              <view class="record-info">
-                <text class="record-amount" :class="{ 'text-success': record.amount > 0 }">{{ formatMoney(record.amount) }}</text>
-                <text class="record-date">{{ record.date }}</text>
-              </view>
-              <text class="record-remark" v-if="record.remark">{{ record.remark }}</text>
-            </view>
-            <view class="empty-state" v-if="!detailData?.records || detailData.records.length === 0">
-              <text class="empty-text">暂无记录</text>
-            </view>
+          <view class="empty-state" v-else-if="detailLoading">
+            <text class="empty-text">加载中...</text>
           </view>
+          <template v-else>
+            <view class="detail-info">
+              <view class="detail-row">
+                <text class="detail-label">对账总额</text>
+                <text class="detail-value">{{ formatMoney(detailData?.totalAmount ?? 0) }}</text>
+              </view>
+              <view class="detail-row">
+                <text class="detail-label">已收/付</text>
+                <text class="detail-value">{{ formatMoney(detailData?.receivedAmount ?? 0) }}</text>
+              </view>
+              <view class="detail-row">
+                <text class="detail-label">余额</text>
+                <text class="detail-value text-danger">{{ formatMoney(detailData?.balance ?? 0) }}</text>
+              </view>
+              <view class="detail-row" v-if="detailData?.startDate">
+                <text class="detail-label">起始日期</text>
+                <text class="detail-value">{{ detailData.startDate }}</text>
+              </view>
+              <view class="detail-row" v-if="detailData?.endDate">
+                <text class="detail-label">截止日期</text>
+                <text class="detail-value">{{ detailData.endDate }}</text>
+              </view>
+            </view>
+            <view class="records-section">
+              <text class="records-title">对账记录</text>
+              <view class="record-item" v-for="record in detailData?.records" :key="record.id">
+                <view class="record-top">
+                  <text class="record-no">{{ record.billNo }}</text>
+                  <text class="record-type">{{ record.billType }}</text>
+                </view>
+                <view class="record-info">
+                  <text class="record-amount" :class="{ 'text-success': record.amount > 0 }">{{ formatMoney(record.amount) }}</text>
+                  <text class="record-date">{{ record.date }}</text>
+                </view>
+                <text class="record-remark" v-if="record.remark">{{ record.remark }}</text>
+              </view>
+              <view class="empty-state" v-if="!detailData?.records || detailData.records.length === 0">
+                <text class="empty-text">暂无记录</text>
+              </view>
+            </view>
+          </template>
         </scroll-view>
         <view class="detail-bottom">
           <!-- S3-230 入口权限门：确认对账 → POST /api/admin/reconciliation/{customer,supplier}/:id/confirm（report:finance）；本入口 id 为 fin-recon-confirm（注册表同源）；MOBILE-32F3 起点击前再过 buttonGate(['report:finance']) -->
-          <button class="btn btn--primary btn--block" v-if="canEntry('fin-recon-confirm')" :disabled="!gateReconConfirm.enabled" @tap="gateReconConfirm.enabled && onConfirm()">确认对账</button>
+          <button class="btn btn--primary btn--block" v-if="canEntry('fin-recon-confirm')" :disabled="!gateReconConfirm.enabled || confirming" @tap="gateReconConfirm.enabled && onConfirm()">确认对账</button>
         </view>
       </view>
     </view>
@@ -114,13 +129,14 @@
 import { businessSettingsState, formatMoneyNumber } from '@/utils/business-settings'
 function goBack(){ uni.navigateBack() }
 
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 // S3-230 入口权限门 + MOBILE-32F3 按钮级预判：「确认对账」先按入口码显隐，再按自己的写码判定
 // 码来源（后端实证）：reconciliation.routes.ts:14/:17 的 confirm 挂 report:finance
 import { usePermissionGate } from '@/composables/usePermissionGate'
 
 const { canEntry, buttonGate } = usePermissionGate()
 const gateReconConfirm = buttonGate(['report:finance'])
+import { ensureHybridRuntime, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
 import {
   reconciliationApi,
   type CustomerReconciliationItem,
@@ -132,18 +148,41 @@ const activeTab = ref('customer')
 const keyword = ref('')
 const loading = ref(false)
 const loadingMore = ref(false)
-const noMore = ref(false)
 const page = ref(1)
 const pageSize = 20
+const listError = ref('')
 
 const customerList = ref<CustomerReconciliationItem[]>([])
 const supplierList = ref<SupplierReconciliationItem[]>([])
+const loaded = ref<{ customer: boolean; supplier: boolean }>({ customer: false, supplier: false })
 
-const currentList = computed(() => activeTab.value === 'customer' ? customerList.value : supplierList.value)
+const activeRows = computed<any[]>(() => activeTab.value === 'customer' ? customerList.value : supplierList.value)
+// 后端对账列表不支持服务端搜索/分页：搜索、分页都在已获取的真实全量行上本地完成。
+const filteredList = computed<any[]>(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return activeRows.value
+  return activeRows.value.filter((item) => getPartyName(item).toLowerCase().includes(kw))
+})
+// 分页只扩大当前窗口（slice），不重复追加同一批数据。
+const currentList = computed<any[]>(() => filteredList.value.slice(0, page.value * pageSize))
+const noMore = computed(() => currentList.value.length >= filteredList.value.length)
+
+watch(keyword, () => { page.value = 1 })
 
 const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailError = ref('')
 const detailData = ref<ReconciliationDetail | null>(null)
 const currentPartyId = ref(0)
+const detailPartyName = ref('')
+const confirming = ref(false)
+
+function safeErrorMessage(err: any, fallback: string): string {
+  const raw = String(err?.message ?? '').trim()
+  if (!raw || raw.length > 48) return fallback
+  if (/token|csrf|bearer|exception|stack|\bat\s|\/api\/|https?:\/\/|[\\/]/i.test(raw)) return fallback
+  return raw
+}
 
 function formatMoney(val: number | string): string {
   return '¥' + formatMoneyNumber(val, businessSettingsState)
@@ -178,110 +217,100 @@ function getStatusClass(status?: string): string {
 function switchTab(tab: string) {
   activeTab.value = tab
   page.value = 1
-  noMore.value = false
-  if (tab === 'customer' && customerList.value.length === 0) loadCustomer()
-  if (tab === 'supplier' && supplierList.value.length === 0) loadSupplier()
+  listError.value = ''
+  if (tab === 'customer' && !loaded.value.customer && !loading.value) void loadCustomer()
+  if (tab === 'supplier' && !loaded.value.supplier && !loading.value) void loadSupplier()
 }
 
 function onSearch() {
+  // 搜索在已获取的真实全量行上本地过滤，不发请求、不重复追加。
   page.value = 1
-  noMore.value = false
-  if (activeTab.value === 'customer') { customerList.value = []; loadCustomer() }
-  else { supplierList.value = []; loadSupplier() }
 }
 
-/**
- * MOBILE-32F3：后端对账列表实回**裸数组**（每项 { customerId|supplierId, customerName|supplierName,
- * totalReceivable, totalReceived, balance }，无 list/total 包装），而 api/modules 层按 { list, total }
- * 约定映射（该文件不在本卡允许路径）。故在此按接口实况归一并派生页面所需字段，
- * 否则列表恒为空、确认对账按钮永不出现（本卡运行态取证实测踩中）。
- */
-function normalizeReconRows(res: any, key: 'customer' | 'supplier'): any[] {
-  const raw = res?.result ?? res
-  const rows: any[] = raw?.list ?? raw?.records ?? (Array.isArray(raw) ? raw : [])
-  return rows.map((r: any) => {
-    const id = r.customerId ?? r.customer_id ?? r.supplierId ?? r.supplier_id ?? 0
-    const name = r.customerName ?? r.customer_name ?? r.supplierName ?? r.supplier_name ?? '暂无'
-    const total = Number(r.totalReceivable ?? r.total_amount ?? r.totalAmount ?? 0)
-    const received = Number(r.totalReceived ?? r.confirmed_amount ?? r.confirmedAmount ?? 0)
-    const balance = Number(r.balance ?? r.unconfirmed_amount ?? r.unconfirmedAmount ?? 0)
-    return {
-      [`${key}Id`]: id, [`${key}Name`]: name,
-      totalAmount: total, confirmedAmount: received, unconfirmedAmount: balance,
-      status: r.status,
-    }
-  })
-}
-
-async function loadCustomer() {
+async function loadCustomer(): Promise<boolean> {
   loading.value = true
+  listError.value = ''
   try {
-    const result: any = await reconciliationApi.listCustomerReconciliation({ page: page.value, pageSize, keyword: keyword.value || undefined })
-    const rows = normalizeReconRows(result, 'customer')
-    customerList.value = rows
-    noMore.value = rows.length < pageSize
+    const result = await reconciliationApi.listCustomerReconciliation()
+    customerList.value = result.list
+    loaded.value.customer = true
+    return true
   } catch (err) {
-    console.error('加载客户对账失败:', err)
+    // 失败不渲染样例数据：清空列表并按真实错误展示错误态 + 重试。
+    customerList.value = []
+    loaded.value.customer = false
+    listError.value = safeErrorMessage(err, '加载失败，请稍后重试')
+    return false
   } finally {
     loading.value = false
   }
 }
 
-async function loadSupplier() {
+async function loadSupplier(): Promise<boolean> {
   loading.value = true
+  listError.value = ''
   try {
-    const result: any = await reconciliationApi.listSupplierReconciliation({ page: page.value, pageSize, keyword: keyword.value || undefined })
-    const rows = normalizeReconRows(result, 'supplier')
-    supplierList.value = rows
-    noMore.value = rows.length < pageSize
+    const result = await reconciliationApi.listSupplierReconciliation()
+    supplierList.value = result.list
+    loaded.value.supplier = true
+    return true
   } catch (err) {
-    console.error('加载供应商对账失败:', err)
+    supplierList.value = []
+    loaded.value.supplier = false
+    listError.value = safeErrorMessage(err, '加载失败，请稍后重试')
+    return false
   } finally {
     loading.value = false
   }
 }
 
-async function onLoadMore() {
+function retryCurrent() {
+  if (loading.value) return
+  void bootstrap()
+}
+
+function onLoadMore() {
   if (loadingMore.value || noMore.value) return
-  loadingMore.value = true
-  try {
-    page.value++
-    if (activeTab.value === 'customer') {
-      const result: any = await reconciliationApi.listCustomerReconciliation({ page: page.value, pageSize, keyword: keyword.value || undefined })
-      const rows = normalizeReconRows(result, 'customer')
-      if (rows.length === 0) { noMore.value = true; page.value-- }
-      else customerList.value = [...customerList.value, ...rows]
-    } else {
-      const result: any = await reconciliationApi.listSupplierReconciliation({ page: page.value, pageSize, keyword: keyword.value || undefined })
-      const rows = normalizeReconRows(result, 'supplier')
-      if (rows.length === 0) { noMore.value = true; page.value-- }
-      else supplierList.value = [...supplierList.value, ...rows]
-    }
-  } catch (err) {
-    page.value--
-    console.error('加载更多失败:', err)
-  } finally {
-    loadingMore.value = false
-  }
+  // 本地扩大当前窗口（已获取真实行的 slice），不再请求服务端、不追加重复数据。
+  page.value += 1
 }
 
 async function goDetail(item: any) {
   const partyId = getKey(item)
+  if (!Number.isSafeInteger(partyId) || partyId <= 0) {
+    uni.showToast({ title: '对账对象信息无效', icon: 'none' })
+    return
+  }
   currentPartyId.value = partyId
+  detailPartyName.value = getPartyName(item)
+  detailData.value = null
+  detailError.value = ''
+  detailVisible.value = true
+  await fetchDetail()
+}
+
+async function fetchDetail() {
+  if (detailLoading.value) return
+  detailLoading.value = true
+  detailError.value = ''
   try {
     const detail = activeTab.value === 'customer'
-      ? await reconciliationApi.customerDetail(partyId)
-      : await reconciliationApi.supplierDetail(partyId)
+      ? await reconciliationApi.customerDetail(currentPartyId.value)
+      : await reconciliationApi.supplierDetail(currentPartyId.value)
     detailData.value = detail
-    detailVisible.value = true
   } catch (err) {
-    console.error('加载对账详情失败:', err)
-    uni.showToast({ title: '加载失败', icon: 'none' })
+    // 详情失败保持弹层并展示真实错误 + 重试；不回退样例数据。
+    detailData.value = null
+    detailError.value = safeErrorMessage(err, '加载失败，请稍后重试')
+  } finally {
+    detailLoading.value = false
   }
 }
 
 function closeDetail() {
   detailVisible.value = false
+  detailLoading.value = false
+  detailError.value = ''
   detailData.value = null
 }
 
@@ -291,25 +320,43 @@ async function onConfirm() {
     uni.showToast({ title: gateReconConfirm.value.hint, icon: 'none' })
     return
   }
+  if (confirming.value) return
+  confirming.value = true
   try {
     if (activeTab.value === 'customer') {
       await reconciliationApi.confirmCustomer(currentPartyId.value)
     } else {
       await reconciliationApi.confirmSupplier(currentPartyId.value)
     }
-    uni.showToast({ title: '确认成功', icon: 'success' })
-    closeDetail()
-    page.value = 1
-    noMore.value = false
-    if (activeTab.value === 'customer') { customerList.value = []; loadCustomer() }
-    else { supplierList.value = []; loadSupplier() }
   } catch (err) {
-    console.error('确认对账失败:', err)
-    uni.showToast({ title: '确认失败', icon: 'none' })
+    // 失败保持详情与真实错误提示；服务端 403 不清合法会话、不伪造成功。
+    uni.showToast({ title: safeErrorMessage(err, '确认失败，请稍后重试'), icon: 'none' })
+    confirming.value = false
+    return
   }
+  // 成功后关闭详情，并从服务端重新读取当前 tab 的真实列表（不直接本地改状态伪造成功）。
+  closeDetail()
+  const refreshed = activeTab.value === 'customer' ? await loadCustomer() : await loadSupplier()
+  confirming.value = false
+  if (refreshed) uni.showToast({ title: '确认成功', icon: 'success' })
+  else uni.showToast({ title: '对账已提交，列表刷新失败，请重试', icon: 'none' })
 }
 
-loadCustomer()
+async function bootstrap() {
+  if (isHybridRequested()) {
+    // App 混合容器：先完成真实握手 + 白名单上下文（含原生会话校验），再拉取真实数据；
+    // 握手未完成/失败/超时/原生未登录 → fail-closed，不显示业务数据（容器级安全错误态负责兜底）。
+    const ok = await ensureHybridRuntime()
+    if (!ok || !isHybridActive()) {
+      listError.value = '当前环境暂时无法打开页面，请稍后重试'
+      return
+    }
+  }
+  if (activeTab.value === 'customer') await loadCustomer()
+  else await loadSupplier()
+}
+
+void bootstrap()
 </script>
 
 <style lang="scss" scoped>
@@ -347,6 +394,9 @@ loadCustomer()
 .load-more-text { font-size: $zx-font-caption; color: $uni-gray-300; }
 .empty-state { display: flex; justify-content: center; padding: 100rpx 0; }
 .empty-text { font-size: $zx-font-body; color: $uni-gray-300; }
+.error-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 80rpx 32rpx; }
+.error-text { font-size: $zx-font-body; color: $uni-gray-500; text-align: center; margin-bottom: 24rpx; }
+.retry-btn { padding: 12rpx 48rpx; border-radius: 32rpx; border: 1rpx solid $uni-color-primary; color: $uni-color-primary; font-size: $zx-font-body; }
 .safe-bottom { height: 40rpx; }
 .detail-modal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: $zx-black-500; z-index: 999; display: flex; align-items: flex-end; }
 .detail-content { width: 100%; max-height: 80vh; background: $uni-bg-color; border-radius: $uni-border-radius-sm $uni-border-radius-sm 0 0; display: flex; flex-direction: column; }

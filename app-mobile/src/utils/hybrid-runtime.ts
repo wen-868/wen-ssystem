@@ -5,8 +5,9 @@
  * - 通过受控 Native Bridge 完成一次版本握手 + 白名单上下文获取；
  * - 不读取、不写回、不转发任何长期凭据（access/refresh/csrf token、密码、密钥）；
  * - 仅当 URL 携带受控 `zxHybrid=1`（原生侧注入）且握手成功时启用；普通浏览器 no-op；
- * - 仅登记 3 个库存预警业务端点可经原生网关访问，其他请求 fail-closed 拒绝；
+ * - 仅登记 3 个库存预警业务端点 + 6 个财务对账业务端点可经原生网关访问，其他请求 fail-closed 拒绝；
  * - 401 由原生去抖清会话并回原生登录页，H5 不再自行 reLaunch，避免重复跳转。
+ * - 混合启动失败（握手失败/审批超时/原生未登录）时展示容器内安全错误态，绝不落回不可用的 H5 登录页。
  */
 import { ZxNativeBridge, ZxBridgeError } from '../native-bridge'
 
@@ -17,6 +18,8 @@ export interface ZxHybridContext {
   tenantId?: string
   storeId?: string
   locale?: string
+  /** 原生认证态持有的真实权限码（服务端下发），仅用于 H5 既有权限门显隐；非凭据。 */
+  permissions?: string[]
 }
 
 export interface ZxHybridRequestOptions {
@@ -36,7 +39,7 @@ export class ZxHybridApiError extends Error {
 }
 
 const HYBRID_MARKER_KEY = 'zx_hybrid_runtime'
-const CONTEXT_KEYS = ['theme', 'priceDecimals', 'qtyDecimals', 'tenantId', 'storeId', 'locale'] as const
+const CONTEXT_KEYS = ['theme', 'priceDecimals', 'qtyDecimals', 'tenantId', 'storeId', 'locale', 'permissions'] as const
 
 let bridge: ZxNativeBridge | null = null
 let readyPromise: Promise<boolean> | null = null
@@ -99,6 +102,10 @@ function sanitizeContext(raw: unknown): ZxHybridContext {
     const v = src[key]
     if (key === 'priceDecimals' || key === 'qtyDecimals') {
       if (typeof v === 'number' && Number.isFinite(v)) out[key] = v
+    } else if (key === 'permissions') {
+      if (Array.isArray(v)) {
+        out.permissions = v.filter((x): x is string => typeof x === 'string').slice(0, 512)
+      }
     } else if (typeof v === 'string') {
       out[key] = v
     }
@@ -123,7 +130,16 @@ export async function ensureHybridRuntime(): Promise<boolean> {
       const ctx = await candidate.call('session', 'getContext', {})
       // 迟到完成（审批已超时）→ 不激活、不写标记、不设置 bridge/上下文。
       if (launchAborted) return false
-      hybridContext = sanitizeContext(ctx.data)
+      const sanitized = sanitizeContext(ctx.data)
+      // 原生未登录/会话无有效租户 → 不进入混合 active 态、不写标记（fail-closed）。
+      // 只有真实握手成功且 getContext 带回租户，才可作为已登录运行态。
+      if (!sanitized.tenantId) {
+        bridge = null
+        hybridActive = false
+        hybridContext = {}
+        return false
+      }
+      hybridContext = sanitized
       candidate.onUnauthorized(() => {
         // 原生已去抖清会话并回原生登录页；H5 只记录状态，不重复跳转。
         unauthorizedSeen = true
@@ -171,6 +187,62 @@ export async function ensureHybridLaunchApproved(timeoutMs = 3000): Promise<bool
   }
 }
 
+/** 启动分支裁决：普通浏览器 → 原登录守卫；混合已批准 → 跳过本地守卫；混合未批准 → 安全错误态（绝不跳 H5 登录页）。 */
+export type ZxHybridLaunchDecision = 'approved' | 'fallback' | 'safeError'
+export function decideHybridLaunch(hybridRequested: boolean, hybridApproved: boolean): ZxHybridLaunchDecision {
+  if (!hybridRequested) return 'fallback'
+  return hybridApproved ? 'approved' : 'safeError'
+}
+
+export const HYBRID_LAUNCH_ERROR_ID = 'zx-hybrid-launch-error'
+export const HYBRID_LAUNCH_ERROR_TITLE = '暂时无法打开该页面'
+export const HYBRID_LAUNCH_ERROR_MESSAGE = '应用内连接尚未就绪，暂时无法加载数据。请点击“重试”，或返回上一页。'
+
+/**
+ * 混合启动失败（握手失败/超时/原生未登录）时的容器内 fail-closed 安全错误态。
+ * 不跳转 H5 登录页（其请求会被 fail-closed 拦截而不可用）；只提供「重试」重新加载当前页。
+ * 纯 DOM、文案固定，不包含任何会话/错误详情/凭据。
+ */
+export function presentHybridLaunchError(): boolean {
+  if (typeof document === 'undefined' || !document.body) return false
+  try {
+    const existing = document.getElementById(HYBRID_LAUNCH_ERROR_ID)
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing)
+    const overlay = document.createElement('div')
+    overlay.id = HYBRID_LAUNCH_ERROR_ID
+    overlay.setAttribute('role', 'alert')
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+      'padding:32px;box-sizing:border-box;background:var(--zx-surface-page);color:var(--zx-surface-text);text-align:center;'
+    const title = document.createElement('div')
+    title.textContent = HYBRID_LAUNCH_ERROR_TITLE
+    title.style.cssText = 'font-size:18px;font-weight:600;margin-bottom:12px;color:var(--zx-surface-text);'
+    const message = document.createElement('div')
+    message.textContent = HYBRID_LAUNCH_ERROR_MESSAGE
+    message.style.cssText =
+      'font-size:14px;line-height:1.6;max-width:280px;margin-bottom:24px;color:var(--zx-surface-text-secondary);'
+    const retry = document.createElement('button')
+    retry.setAttribute('type', 'button')
+    retry.textContent = '重试'
+    retry.style.cssText =
+      'min-width:120px;height:40px;border:none;border-radius:8px;background:var(--zx-business-primary);color:var(--zx-surface-inverse);font-size:14px;'
+    retry.addEventListener('click', () => {
+      try {
+        window.location.reload()
+      } catch {
+        /* 重新加载不可用时保持错误态，不伪造恢复 */
+      }
+    })
+    overlay.appendChild(title)
+    overlay.appendChild(message)
+    overlay.appendChild(retry)
+    document.body.appendChild(overlay)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** 仅测试用：重置模块级运行时状态。 */
 export function resetHybridRuntimeForTests(): void {
   bridge = null
@@ -201,16 +273,71 @@ export async function hybridCall(
   }
 }
 
-interface HybridRoute {
+export interface HybridRoute {
   service: string
   method: string
 }
 
-/** 显式登记的受控业务端点（只有这三个；其余一律拒绝）。 */
+/**
+ * 显式登记的受控业务端点（3 个库存预警 + 6 个财务对账；其余一律拒绝）。
+ * H5 请求路径不含 /api 前缀（API_BASE_H5 自带）；`:customerId` / `:supplierId` 只匹配且必须为正整数。
+ */
 export const ZX_HYBRID_API_ROUTES: Readonly<Record<string, HybridRoute>> = {
   'GET /admin/stock-warnings': { service: 'stockWarning', method: 'list' },
   'GET /admin/stock-warnings/configs': { service: 'stockWarning', method: 'configs' },
   'POST /admin/stock-warnings/config': { service: 'stockWarning', method: 'saveConfig' },
+  'GET /admin/reconciliation/customer': { service: 'reconciliation', method: 'customerList' },
+  'GET /admin/reconciliation/customer/:customerId': { service: 'reconciliation', method: 'customerDetail' },
+  'POST /admin/reconciliation/customer/:customerId/confirm': { service: 'reconciliation', method: 'confirmCustomer' },
+  'GET /admin/reconciliation/supplier': { service: 'reconciliation', method: 'supplierList' },
+  'GET /admin/reconciliation/supplier/:supplierId': { service: 'reconciliation', method: 'supplierDetail' },
+  'POST /admin/reconciliation/supplier/:supplierId/confirm': { service: 'reconciliation', method: 'confirmSupplier' },
+}
+
+/** 对账详情/确认的受控 ID 参数名（只从受控路由路径取，不接受 body 里的 ID/租户/门店）。 */
+const RECON_ID_ARG: Readonly<Record<string, string>> = {
+  customerDetail: 'customerId',
+  confirmCustomer: 'customerId',
+  supplierDetail: 'supplierId',
+  confirmSupplier: 'supplierId',
+}
+const RECON_DATE_METHODS = new Set(['customerList', 'supplierList', 'customerDetail', 'supplierDetail'])
+
+function isPositiveIntegerId(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  if (!/^[1-9]\d{0,15}$/.test(raw)) return false
+  return Number.isSafeInteger(Number(raw)) && Number(raw) > 0
+}
+
+/** 方法 + 路径 → 登记路由；未登记一律 null（fail-closed）。 */
+function matchHybridRoute(
+  method: string,
+  path: string
+): { route: HybridRoute; params: Record<string, string> } | null {
+  const direct = ZX_HYBRID_API_ROUTES[`${method} ${path}`]
+  if (direct) return { route: direct, params: {} }
+  const pathSegments = path.split('/')
+  for (const key of Object.keys(ZX_HYBRID_API_ROUTES)) {
+    const sep = key.indexOf(' ')
+    if (sep <= 0) continue
+    const pattern = key.slice(sep + 1)
+    if (key.slice(0, sep) !== method) continue
+    const patternSegments = pattern.split('/')
+    if (patternSegments.length !== pathSegments.length) continue
+    const params: Record<string, string> = {}
+    let matched = true
+    for (let i = 0; i < patternSegments.length; i += 1) {
+      const seg = patternSegments[i]
+      if (seg.startsWith(':')) {
+        params[seg.slice(1)] = pathSegments[i]
+      } else if (seg !== pathSegments[i]) {
+        matched = false
+        break
+      }
+    }
+    if (matched) return { route: ZX_HYBRID_API_ROUTES[key], params }
+  }
+  return null
 }
 
 /** H5 Bridge 对单个参数的硬上限（字符数，ZxNativeBridge.rawCall 的 4096 校验）。 */
@@ -263,16 +390,38 @@ export async function hybridRequest<T = unknown>(options: ZxHybridRequestOptions
   }
   const method = String(options.method || 'GET').toUpperCase()
   const path = String(options.url || '').split('?')[0]
-  const route = ZX_HYBRID_API_ROUTES[`${method} ${path}`]
-  if (!route) {
+  const matched = matchHybridRoute(method, path)
+  if (!matched) {
     throw new ZxHybridApiError('UNSUPPORTED_ENDPOINT', '当前操作暂不支持')
   }
+  const route = matched.route
   const args: Record<string, unknown> = {}
   if (route.method === 'saveConfig') {
     const data = (options.data && typeof options.data === 'object' ? options.data : {}) as Record<string, unknown>
     const configs = Array.isArray(data.configs) ? data.configs : []
     // 原生网关只接受 [{skuId,minQty,maxQty}] 严格形状；storeId 由原生会话注入。
     args.payload = JSON.stringify(configs)
+  }
+  if (route.service === 'reconciliation') {
+    const idArg = RECON_ID_ARG[route.method]
+    if (idArg) {
+      const rawId = matched.params[idArg]
+      if (!isPositiveIntegerId(rawId)) {
+        // 非法/零/负/小数/注入串/路径穿越：在发 Bridge 之前拒绝，不发 HTTP。
+        throw new ZxHybridApiError('INVALID_ARGUMENT', '请求参数无效')
+      }
+      args[idArg] = Number(rawId)
+    }
+    if (RECON_DATE_METHODS.has(route.method)) {
+      const data = (options.data && typeof options.data === 'object' && !Array.isArray(options.data)
+        ? options.data
+        : {}) as Record<string, unknown>
+      // 只转发白名单日期参数；tenantId/storeId/header/url/method 等一律丢弃。
+      for (const key of ['startDate', 'endDate']) {
+        const v = data[key]
+        if (v !== undefined && v !== null && v !== '') args[key] = v
+      }
+    }
   }
   try {
     const resp = await bridge.call(route.service, route.method, args)

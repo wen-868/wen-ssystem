@@ -101,9 +101,8 @@ class ZxFormApp extends StatelessWidget {
       _gotoWorkbench();
       return;
     }
-    final notice = outcome == ZxAuthRestoreOutcome.unavailable
-        ? '暂时无法校验登录状态，请稍后重试'
-        : null;
+    final notice =
+        outcome == ZxAuthRestoreOutcome.unavailable ? '暂时无法校验登录状态，请稍后重试' : null;
     _gotoLogin(notice: notice);
   }
 
@@ -255,6 +254,9 @@ class ZxFormApp extends StatelessWidget {
             sessionStore: ZxSyncBootstrap.runtime.sessionStore,
             apiClient: ZxSyncBootstrap.runtime.apiClient,
             onSessionExpired: _handleSessionExpiredFromRoute,
+            // 真实权限码来自原生认证态（登录响应 / /admin/auth/me）；H5 仅用于既有权限门显隐。
+            permissions: ZxSyncBootstrap.auth.state.user?.permissions ??
+                const <String>[],
           ),
         );
       case '/hybrid/webview':

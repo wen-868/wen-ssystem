@@ -37,6 +37,13 @@ export const ZX_NATIVE_METHODS: ReadonlyArray<ZxNativeMethodMeta> = [
   { service: 'stockWarning', method: 'list', version: 1, requiredArgs: [], optionalArgs: [] },
   { service: 'stockWarning', method: 'configs', version: 1, requiredArgs: [], optionalArgs: [] },
   { service: 'stockWarning', method: 'saveConfig', version: 1, requiredArgs: ['payload'], optionalArgs: [] },
+  // 财务对账受控业务方法（6 个语义化操作）：不接受任意 URL/方法/header/tenant/store。
+  { service: 'reconciliation', method: 'customerList', version: 1, requiredArgs: [], optionalArgs: ['startDate', 'endDate'] },
+  { service: 'reconciliation', method: 'customerDetail', version: 1, requiredArgs: ['customerId'], optionalArgs: ['startDate', 'endDate'] },
+  { service: 'reconciliation', method: 'confirmCustomer', version: 1, requiredArgs: ['customerId'], optionalArgs: [] },
+  { service: 'reconciliation', method: 'supplierList', version: 1, requiredArgs: [], optionalArgs: ['startDate', 'endDate'] },
+  { service: 'reconciliation', method: 'supplierDetail', version: 1, requiredArgs: ['supplierId'], optionalArgs: ['startDate', 'endDate'] },
+  { service: 'reconciliation', method: 'confirmSupplier', version: 1, requiredArgs: ['supplierId'], optionalArgs: [] },
   // H5 页头返回：与原生返回同语义（WebView 历史优先；无历史关闭容器回原生「我的」）。
   { service: 'navigation', method: 'back', version: 1, requiredArgs: [], optionalArgs: [] },
 ]

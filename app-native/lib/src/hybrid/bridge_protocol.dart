@@ -208,6 +208,20 @@ abstract final class ZxBridgeMethodRegistry {
   static const stockWarningConfigs = 'zx://native/stockWarning/configs';
   static const stockWarningSaveConfig = 'zx://native/stockWarning/saveConfig';
 
+  /// 第 1 批剩余 H5 页面（财务对账）的 6 个受控业务方法（语义化操作，不是通用 HTTP 转发）。
+  static const reconciliationCustomerList =
+      'zx://native/reconciliation/customerList';
+  static const reconciliationCustomerDetail =
+      'zx://native/reconciliation/customerDetail';
+  static const reconciliationConfirmCustomer =
+      'zx://native/reconciliation/confirmCustomer';
+  static const reconciliationSupplierList =
+      'zx://native/reconciliation/supplierList';
+  static const reconciliationSupplierDetail =
+      'zx://native/reconciliation/supplierDetail';
+  static const reconciliationConfirmSupplier =
+      'zx://native/reconciliation/confirmSupplier';
+
   /// H5 页头返回：与原生返回同语义（优先 WebView 历史，无历史则关闭容器回原生「我的」）。
   static const navigationBack = 'zx://native/navigation/back';
 
@@ -350,6 +364,56 @@ abstract final class ZxBridgeMethodRegistry {
         // 与 H5 Bridge 单参数硬上限 4096 字符对齐（H5 侧按 ≤3500 字符/≤50 条分片提交）。
         ZxArgSpec('payload', ZxArgType.string, maxLength: 4096),
       ],
+      timeoutMs: 20000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: reconciliationCustomerList,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
+      ],
+      timeoutMs: 15000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: reconciliationCustomerDetail,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('customerId', ZxArgType.number),
+        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
+      ],
+      timeoutMs: 15000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: reconciliationConfirmCustomer,
+      version: 1,
+      args: <ZxArgSpec>[ZxArgSpec('customerId', ZxArgType.number)],
+      timeoutMs: 20000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: reconciliationSupplierList,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
+      ],
+      timeoutMs: 15000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: reconciliationSupplierDetail,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('supplierId', ZxArgType.number),
+        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
+      ],
+      timeoutMs: 15000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: reconciliationConfirmSupplier,
+      version: 1,
+      args: <ZxArgSpec>[ZxArgSpec('supplierId', ZxArgType.number)],
       timeoutMs: 20000,
     ),
     ZxBridgeMethodSpec(

@@ -140,6 +140,9 @@ abstract final class ZxHybridContextWhitelist {
     'storeId',
     'locale',
     'shortTicket',
+    // 真实登录用户的权限码（服务端下发）——只用于 H5 既有入口/按钮权限门显隐，
+    // 不是凭据；写操作仍由后端 requirePermission 真校验。
+    'permissions',
   };
 
   static const Set<String> forbiddenKeyFragments = <String>{
@@ -166,7 +169,12 @@ abstract final class ZxHybridContextWhitelist {
         continue;
       }
       final v = entry.value;
-      if (v is String || v is num || v is bool) out[key] = v;
+      if (key == 'permissions' && v is List) {
+        // 只保留字符串权限码（上限 512 条，防异常放大），其余类型一律丢弃。
+        out[key] = v.whereType<String>().take(512).toList(growable: false);
+      } else if (v is String || v is num || v is bool) {
+        out[key] = v;
+      }
     }
     return out;
   }

@@ -37,6 +37,7 @@ class ZxNativeSessionProvider implements ZxHybridSessionProvider {
     this.priceDecimals = 2,
     this.qtyDecimals = 2,
     this.locale = 'zh_CN',
+    this.permissions = const <String>[],
   }) : _generator = generator ?? const ZxRandomShortTicketGenerator();
 
   final SessionStorePort store;
@@ -47,6 +48,10 @@ class ZxNativeSessionProvider implements ZxHybridSessionProvider {
   final int priceDecimals;
   final int qtyDecimals;
   final String locale;
+
+  /// 真实登录用户的权限码（由原生认证态经 /admin/auth/me 或登录响应获得，服务端真源）。
+  /// 仅供 H5 既有权限门做按钮显隐；写操作仍由后端 requirePermission 校验，不是安全边界。
+  final List<String> permissions;
 
   ZxShortTicket? _ticket;
 
@@ -101,6 +106,7 @@ class ZxNativeSessionProvider implements ZxHybridSessionProvider {
       'tenantId': session.tenantId ?? '',
       'storeId': session.storeId ?? '',
       'locale': locale,
+      'permissions': permissions,
       if (ticket != null) 'shortTicket': ticket.value,
       // 故意加入长期凭据字段，验证白名单严格丢弃，不进入 H5 上下文。
       'accessToken': session.accessToken,

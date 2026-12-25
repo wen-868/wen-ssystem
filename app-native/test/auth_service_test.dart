@@ -781,9 +781,9 @@ void main() {
     test('商品详情接线后 zx_main_shell.dart 哈希固定（仅注入真实 api/authService 与 401 收口回调，无视觉改动）', () async {
       final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
       final digest = sha256.convert(bytes).toString().toUpperCase();
-      // MS-MOB-HYBRID-FIRST-H5-PAGE-01：仅「我的 → 库存预警」既有快捷入口新增 onTap 导航接线，
-    // 主壳视觉/布局/文案/顺序/动效未变（13 golden 零 diff）。
-    expect(digest, 'DBB8158CCFD522E9AB6F3CF136764748A8A383C45D97B48DFC4720489CE5B141');
+      // MS-MOB-HYBRID-FIRST-H5-PAGE-01 / MS-MOB-HYBRID-REMAINING-PAGES-01：仅「我的 → 库存预警」
+      // 与「我的 → 对账」既有快捷入口新增 onTap 导航接线，主壳视觉/布局/文案/顺序/动效未变（13 golden 零 diff）。
+      expect(digest, 'ABF3D88BA90716E5A867F382BE926DE7EBCC5A7F6CF892D2C2421E2919DED90D');
     });
   });
 }
