@@ -396,16 +396,22 @@ void main() {
     expect(find.byType(LoginPage), findsOneWidget);
   });
 
-  testWidgets('R1 真实入口 401：功能页商品详情入口收到 401 后清会话并进入登录页', (tester) async {
+  testWidgets('真实入口 401：功能页客户/会员入口点击后才发目标请求，401 清会话并进入登录页', (tester) async {
     _setView(tester);
+    var armed = false;
+    final seen = <String>[];
     final sender = ScriptedHttpSender((req) async {
-      if (req.method == 'GET' &&
-          (req.uri.path == '/api/admin/products' ||
-              req.uri.path == '/api/store/products' ||
-              req.uri.path == '/api/admin/products/20001')) {
+      seen.add('${req.method} ${req.uri.path}');
+      // 隔离初始（含 IndexedStack 离屏页面）请求：点击前一律 200；仅点击目标入口后的请求返回 401。
+      if (armed &&
+          req.method == 'GET' &&
+          req.uri.path == '/api/store/members/manage') {
         return envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录');
       }
-      return envelopeResponse(200, data: <String, dynamic>{});
+      return envelopeResponse(200, data: <String, dynamic>{
+        'records': <dynamic>[],
+        'list': <dynamic>[],
+      });
     });
     final runtime = ZxAppRuntime.inMemory(
       sender: sender,
@@ -425,14 +431,21 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
-    expect(find.text('商品详情'), findsWidgets);
-    await tester.ensureVisible(find.text('商品详情').first);
-    await tester.tap(find.text('商品详情').first);
+    // 点击前：仍已登录，且客户/会员入口尚未发起任何请求（初始离屏请求均 200，未触发 401）。
+    expect((await runtime.sessionStore.read()).isSignedIn, isTrue);
+    expect(seen.where((e) => e == 'GET /api/store/members/manage'), isEmpty);
+    final tile = find.byKey(const ValueKey('function-entry-客户/会员'));
+    expect(tile, findsOneWidget);
+    await tester.ensureVisible(tile);
+    await tester.pump(const Duration(milliseconds: 100));
+    armed = true;
+    await tester.tap(tile);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
+    expect(seen.where((e) => e == 'GET /api/store/members/manage').length, 1);
     expect((await runtime.sessionStore.read()).isSignedIn, isFalse);
     expect(find.byType(LoginPage), findsOneWidget);
   });

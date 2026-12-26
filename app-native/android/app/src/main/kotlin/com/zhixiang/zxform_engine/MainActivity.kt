@@ -1,8 +1,6 @@
 package com.zhixiang.zxform_engine
 
 import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
@@ -20,12 +18,6 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -55,14 +47,14 @@ class MainActivity : FlutterActivity() {
     private var pendingCaptureUri: Uri? = null
     private var pendingPushResult: MethodChannel.Result? = null
     private var printWebView: WebView? = null
+    private var bluetoothPrinter: ZxBluetoothPrinter? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private val requestPick = 41001
     private val requestCapture = 41002
     private val requestScan = 41003
     private val requestPushPermission = 42001
-    private val pushChannelId = "zx_push"
-    private val pushNotificationId = 7301
+    private val requestCameraPermission = 42002
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -100,10 +92,13 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, platformChannel)
             .setMethodCallHandler { call, result -> handlePlatformCall(call, result) }
+        bluetoothPrinter = ZxBluetoothPrinter(this)
     }
 
     override fun onDestroy() {
         ioExecutor.shutdownNow()
+        bluetoothPrinter?.dispose()
+        bluetoothPrinter = null
         printWebView?.destroy()
         printWebView = null
         super.onDestroy()
@@ -111,7 +106,8 @@ class MainActivity : FlutterActivity() {
 
     private fun handlePlatformCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "scan" -> beginCameraCapture("scan", result)
+            // 扫码：真实相机预览逐帧 ZXing 解码（连续录码），不是拍照后识别。
+            "scan" -> beginScanner(result, call.argument<Boolean>("continuous") ?: true)
             "capture" -> beginCameraCapture("capture", result)
             "pickFile" -> pickFile(call.argument<String>("accept") ?: "*/*", result)
             "downloadFile" -> downloadFile(call.argument<String>("url") ?: "", result)
@@ -141,6 +137,27 @@ class MainActivity : FlutterActivity() {
 
     private fun beginCameraCapture(action: String, result: MethodChannel.Result) {
         if (busy(result)) return
+        // 声明了 CAMERA 权限后，拍照 Intent 也需要运行时权限；先申请再启动系统相机。
+        // 扫码走 ZxScannerActivity，由它在自己的界面内申请同一 CAMERA 权限。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingActivityResult = result
+            pendingAction = action
+            pendingCaptureUri = null
+            try {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), requestCameraPermission)
+            } catch (e: Exception) {
+                pendingActivityResult = null
+                pendingAction = null
+                result.error("PERMISSION_DENIED", "无法申请相机权限：${e.message ?: "未知错误"}", null)
+            }
+            return
+        }
+        launchCameraCapture(action, result)
+    }
+
+    private fun launchCameraCapture(action: String, result: MethodChannel.Result) {
         try {
             val name = "zx_${action}_${System.currentTimeMillis()}.jpg"
             val values = ContentValues().apply {
@@ -157,13 +174,62 @@ class MainActivity : FlutterActivity() {
                 putExtra(MediaStore.EXTRA_OUTPUT, uri)
                 clipData = android.content.ClipData.newRawUri("capture", uri)
             }
-            startActivityForResult(intent, if (action == "scan") requestScan else requestCapture)
+            startActivityForResult(intent, requestCapture)
         } catch (e: Exception) {
             clearPendingCapture()
             pendingActivityResult = null
             pendingAction = null
             result.error("NO_ACTIVITY", "未找到可用的相机应用", null)
         }
+    }
+
+    /**
+     * 扫码统一入口：启动自带相机预览的 ZxScannerActivity。
+     * 预览帧由 ZXing 实时解码，识别多个条码后点「完成（N）」一次性回传 codes 列表；
+     * 取消/无权限/相机失败按真实错误码回传，由 Dart Hub 映射为 available=false。
+     */
+    private fun beginScanner(result: MethodChannel.Result, continuous: Boolean) {
+        if (busy(result)) return
+        pendingActivityResult = result
+        pendingAction = "scan"
+        pendingCaptureUri = null
+        try {
+            val intent = Intent(this, ZxScannerActivity::class.java)
+                .putExtra(ZxScannerActivity.EXTRA_CONTINUOUS, continuous)
+            startActivityForResult(intent, requestScan)
+        } catch (e: Exception) {
+            pendingActivityResult = null
+            pendingAction = null
+            result.error("NO_ACTIVITY", "无法启动扫码相机：${e.message ?: "未知错误"}", null)
+        }
+    }
+
+    private fun finishScanResult(result: MethodChannel.Result, resultCode: Int, data: Intent?) {
+        if (resultCode == RESULT_OK) {
+            val codes = data?.getStringArrayListExtra(ZxScannerActivity.EXTRA_CODES)
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+            if (codes.isNotEmpty()) {
+                val formats = data?.getStringArrayListExtra("formats") ?: ArrayList()
+                result.success(
+                    mapOf(
+                        "codes" to codes,
+                        "code" to codes[0],
+                        "format" to (data?.getStringExtra(ZxScannerActivity.EXTRA_FORMAT) ?: ""),
+                        "formats" to formats,
+                        "source" to "preview",
+                    )
+                )
+                return
+            }
+            result.error("NOT_FOUND", "未识别到条码，请重试", null)
+            return
+        }
+        val code = data?.getStringExtra(ZxScannerActivity.EXTRA_ERROR_CODE) ?: "CANCELLED"
+        val message = data?.getStringExtra(ZxScannerActivity.EXTRA_ERROR_MESSAGE)
+            ?: if (code == "CANCELLED") "已取消扫码" else "扫码失败，请重试"
+        result.error(code, message, null)
     }
 
     private fun clearPendingCapture(deleteUri: Boolean = false) {
@@ -200,74 +266,24 @@ class MainActivity : FlutterActivity() {
         pendingAction = null
         pendingCaptureUri = null
         if (resultCode != RESULT_OK) {
-            if (action == "scan" && uri != null) {
-                try {
-                    contentResolver.delete(uri, null, null)
-                } catch (_: Exception) {
-                }
-            }
-            result.error("CANCELLED", if (action == "scan") "已取消扫码" else "已取消拍照", null)
+            result.error("CANCELLED", "已取消拍照", null)
             return
         }
         try {
             val bytes = readCaptureBytes(uri, data)
             val file = File(cacheDir, "zx_${action}_${System.currentTimeMillis()}.jpg")
             FileOutputStream(file).use { it.write(bytes) }
-            if (action == "scan") {
-                if (uri != null) {
-                    try {
-                        contentResolver.delete(uri, null, null)
-                    } catch (_: Exception) {
-                    }
-                }
-                decodeBarcode(file, result)
-            } else {
-                result.success(
-                    mapOf(
-                        "path" to file.absolutePath,
-                        "uri" to (uri?.toString() ?: ""),
-                        "size" to bytes.size.toLong(),
-                        "mime" to "image/jpeg",
-                        "source" to "camera",
-                    )
+            result.success(
+                mapOf(
+                    "path" to file.absolutePath,
+                    "uri" to (uri?.toString() ?: ""),
+                    "size" to bytes.size.toLong(),
+                    "mime" to "image/jpeg",
+                    "source" to "camera",
                 )
-            }
+            )
         } catch (e: Exception) {
             result.error("CAPTURE_FAILED", e.message ?: "拍照结果读取失败", null)
-        }
-    }
-
-    private fun decodeBarcode(file: File, result: MethodChannel.Result) {
-        try {
-            val opts = BitmapFactory.Options().apply { inMutable = false }
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath, opts)
-                ?: throw IllegalStateException("条码图片解析失败")
-            val w = bitmap.width
-            val h = bitmap.height
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val source = RGBLuminanceSource(w, h, pixels)
-            val binary = BinaryBitmap(HybridBinarizer(source))
-            val reader = MultiFormatReader()
-            val hints = HashMap<DecodeHintType, Any>()
-            hints[DecodeHintType.TRY_HARDER] = true
-            hints[DecodeHintType.POSSIBLE_FORMATS] = listOf(
-                BarcodeFormat.QR_CODE,
-                BarcodeFormat.CODE_128,
-                BarcodeFormat.CODE_39,
-                BarcodeFormat.EAN_13,
-                BarcodeFormat.EAN_8,
-                BarcodeFormat.UPC_A,
-                BarcodeFormat.UPC_E,
-                BarcodeFormat.DATA_MATRIX,
-                BarcodeFormat.PDF_417,
-                BarcodeFormat.AZTEC,
-            )
-            reader.setHints(hints)
-            val decoded = reader.decodeWithState(binary)
-            result.success(mapOf("code" to decoded.text, "format" to decoded.barcodeFormat.name, "source" to "camera"))
-        } catch (e: Exception) {
-            result.error("NOT_FOUND", "未识别到条码，请重试", null)
         }
     }
 
@@ -421,6 +437,12 @@ class MainActivity : FlutterActivity() {
         .replace("'", "&#39;")
 
     private fun printDocument(args: Map<*, *>, result: MethodChannel.Result) {
+        val btAction = args["action"]?.toString()?.trim().orEmpty()
+        if (btAction in setOf("status", "search", "connect", "disconnect", "preview", "print")) {
+            val printer = bluetoothPrinter ?: ZxBluetoothPrinter(this).also { bluetoothPrinter = it }
+            printer.handle(args, result)
+            return
+        }
         val settingsOnly = args["settingsOnly"] == true
         val docNo = args["docNo"]?.toString()?.trim().orEmpty()
         val title = args["title"]?.toString()?.trim().orEmpty().ifEmpty { "智享全链打印" }
@@ -486,39 +508,16 @@ class MainActivity : FlutterActivity() {
     private fun finishPushRegister(result: MethodChannel.Result) {
         try {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= 26) {
-                val channel = NotificationChannel(
-                    pushChannelId,
-                    "消息通知",
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ).apply { description = "订单、对账与系统消息提醒" }
-                manager.createNotificationChannel(channel)
-            }
             if (!manager.areNotificationsEnabled()) {
                 result.error("PERMISSION_DENIED", "通知权限未开启，请在系统设置中开启", null)
                 return
             }
-            val builder = if (Build.VERSION.SDK_INT >= 26) {
-                Notification.Builder(this, pushChannelId)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(this)
-            }
-            val notification = builder
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentTitle("消息推送已开启")
-                .setContentText("本地通知通道已就绪")
-                .setAutoCancel(true)
-                .build()
-            manager.notify(pushNotificationId, notification)
-            result.success(
-                mapOf(
-                    "registered" to true,
-                    "permission" to "granted",
-                    "channel" to pushChannelId,
-                    "notificationShown" to true,
-                    "provider" to "local",
-                )
+            // 真实推送服务商（JPush/HMS/FCM）未接入/未配置：不得伪造 registered=true，
+            // 也不得以本地演示通知冒充推送注册成功。仅通知权限本身可提示。
+            result.error(
+                "PUSH_NOT_CONFIGURED",
+                "消息推送服务未配置（未接入推送服务商），暂不可用",
+                null,
             )
         } catch (e: Exception) {
             result.error("PUSH_FAILED", e.message ?: "推送注册失败", null)
@@ -534,7 +533,14 @@ class MainActivity : FlutterActivity() {
                 if (result != null) finishPickResult(result, resultCode, data)
                 return
             }
-            requestCapture, requestScan -> {
+            requestScan -> {
+                val result = pendingActivityResult
+                pendingActivityResult = null
+                pendingAction = null
+                if (result != null) finishScanResult(result, resultCode, data)
+                return
+            }
+            requestCapture -> {
                 val result = pendingActivityResult
                 if (result != null) finishCameraResult(result, resultCode, data)
                 return
@@ -559,6 +565,20 @@ class MainActivity : FlutterActivity() {
                     result.error("PERMISSION_DENIED", "通知权限未开启，请在系统设置中开启", null)
                 }
             }
+            return
+        }
+        if (requestCode == requestCameraPermission) {
+            val result = pendingActivityResult
+            val action = pendingAction ?: "capture"
+            pendingActivityResult = null
+            pendingAction = null
+            if (result == null) return
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                result.error("PERMISSION_DENIED", "未授予相机权限，无法拍照", null)
+                return
+            }
+            beginCameraCapture(action, result)
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

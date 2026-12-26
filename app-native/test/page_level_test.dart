@@ -823,6 +823,18 @@ void main() {
 
     testWidgets('销售开单：拣货扫码录追溯码并联动校验流转', (tester) async {
       _setView(tester);
+      // 追溯码扫码入口先走统一 Hub 的真实相机能力；测试环境模拟相机不可用，
+      // 验证其随后回退到手动录入兜底（底部弹层，提示与确认按钮）。
+      const scanChannel = MethodChannel('com.zhixiang.zxform_engine/platform');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(scanChannel, (call) async {
+        if (call.method == 'scan') {
+          throw PlatformException(code: 'CAMERA_FAILED', message: '相机不可用');
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(scanChannel, null));
       await tester
           .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
       await tester.pump(const Duration(milliseconds: 600));
@@ -870,12 +882,18 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         await tester.tap(find.text('扫码'));
         await tester.pump(const Duration(milliseconds: 350));
+        // 扫码先走统一 Hub 相机能力（测试环境返回不可用）再弹出底部手动兜底；
+        // 多 pump 一次让异步能力结果与底部弹层路由都完成构建。
+        await tester.pump(const Duration(milliseconds: 350));
         final field = find.byWidgetPredicate(
             (w) => w is TextField && w.decoration?.hintText == '录入 / 扫描条码');
         expect(field, findsOneWidget);
         await tester.enterText(field, code);
         await tester.tap(find.text('确认'));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
+        // 底部弹层退场需要动画结束后再一帧从树中移除，避免残留 TextField 影响断言。
+        await tester.pump(const Duration(milliseconds: 50));
       }
 
       // 扫码录入第一条追溯码，直接显示在框内

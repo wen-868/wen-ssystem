@@ -21,6 +21,7 @@ import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField, ZxScanIcon;
 import 'zx_form_primitives.dart';
+import 'zx_camera_scan.dart';
 import 'zx_theme.dart';
 
 double _num(dynamic value) {
@@ -1928,7 +1929,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                     pressedScale: 0.92,
                     pressedColor: ZxColors.primarySoft,
                     borderRadius: BorderRadius.circular(8),
-                    onTap: _focusBaseBarcode,
+                    onTap: _scanBaseBarcode,
                     child: const Padding(
                       padding: EdgeInsets.all(4),
                       child: ZxScanIcon(size: 16),
@@ -1942,9 +1943,16 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     );
   }
 
-  void _focusBaseBarcode() {
+  /// 商品主条码：直接打开相机预览单次识别，自动回填条码字段；失败如实提示，不伪造。
+  Future<void> _scanBaseBarcode() async {
     if (!_editable) return;
-    _barcodeFocus.requestFocus();
+    final scan = await zxCameraScan(hint: '商品基础条码扫码', continuous: false);
+    if (!mounted) return;
+    if (!scan.hasCodes) {
+      if (!scan.cancelled && scan.message.isNotEmpty) _toast(scan.message);
+      return;
+    }
+    _setValue('barcode', scan.codes.first);
   }
 
   Widget _buildAlcoholRow() {
@@ -2282,7 +2290,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                       pressedScale: 0.92,
                       pressedColor: ZxColors.primarySoft,
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () => _focusUnitBarcode(cur),
+                      onTap: () => _scanUnitBarcode(cur, units),
                       child: const Padding(
                         padding: EdgeInsets.only(left: 7, right: 2),
                         child: ZxScanIcon(size: 14, color: ZxColors.gray400),
@@ -2455,9 +2463,18 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     });
   }
 
-  void _focusUnitBarcode(ZxUnit unit) {
+  /// 单位条码：直接打开相机预览单次识别，自动回填该单位条码；仍可在输入框内手工修改。
+  Future<void> _scanUnitBarcode(ZxUnit unit, List<ZxUnit> units) async {
     if (!_editable) return;
-    _unitBarcodeFocus.putIfAbsent(unit, FocusNode.new).requestFocus();
+    final scan = await zxCameraScan(hint: '「${unit.name}」条码扫码', continuous: false);
+    if (!mounted) return;
+    if (!scan.hasCodes) {
+      if (!scan.cancelled && scan.message.isNotEmpty) _toast(scan.message);
+      return;
+    }
+    unit.barcode = scan.codes.first;
+    _updateUnits(units);
+    setState(() {});
   }
 
   Widget _factorInput({

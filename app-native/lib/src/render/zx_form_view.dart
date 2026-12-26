@@ -14,7 +14,10 @@ import 'package:material_ui/material_ui.dart';
 import '../form/form_controller.dart';
 import '../form/form_definition.dart';
 import '../form/form_templates.dart';
+import '../api/zx_api_client.dart';
+import '../api/zx_shell_api.dart';
 import '../sync/sync_service.dart';
+import 'zx_camera_scan.dart';
 import 'zx_form_actions.dart';
 import 'zx_form_field.dart';
 import 'zx_form_line_items.dart';
@@ -440,20 +443,63 @@ class _ZxFormViewState extends State<ZxFormView> {
   }
 
   Future<void> _openScanAdd() async {
-    final code = await showZxScanSheet(context);
-    if (code == null || code.trim().isEmpty) return;
-    final product = _model.findProductByBarcode(code);
-    if (product == null) {
-      _toast('未找到条码 $code 对应商品');
-      return;
+    // 库存调整/盘点等通用表单：相机预览连续录码；优先用真实 by-barcode 数据，查不到再退回本地商品表。
+    final scan = await zxCameraScan(hint: '连续扫码添加商品', continuous: true);
+    if (!mounted) return;
+    var codes = List<String>.from(scan.codes);
+    if (codes.isEmpty) {
+      if (scan.cancelled) return;
+      final manual = await showZxScanSheet(context);
+      if (!mounted || manual == null || manual.trim().isEmpty) return;
+      codes = <String>[manual.trim()];
     }
-    final row = _model.addProduct(product);
-    _toast('扫码添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
+    final api = ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient);
+    final added = <String>[];
+    final errors = <String>[];
+    for (final code in codes) {
+      ZxProduct? remote;
+      try {
+        remote = await api.fetchProductByBarcode(code);
+      } on ZxApiException catch (e) {
+        errors.add(e.userMessage.isNotEmpty ? e.userMessage : '条码查询失败：$code');
+      } catch (_) {
+        errors.add('条码查询失败：$code');
+      }
+      if (!mounted) return;
+      final product = remote ?? _model.findProductByBarcode(code);
+      if (product == null) {
+        errors.add('未找到条码 $code 对应商品');
+        continue;
+      }
+      final row = _model.addProduct(product);
+      setState(() {
+        _syncState = 'draft';
+        _billNo = '';
+      });
+      added.add(row.skuName.isEmpty ? row.skuId.toString() : row.skuName);
+    }
+    if (!mounted) return;
+    if (added.isNotEmpty && errors.isEmpty) {
+      _toast(
+        added.length == 1 ? '扫码添加 ${added.first}' : '连续扫码添加 ${added.length} 项：${added.join('、')}',
+        success: true,
+      );
+    } else if (added.isNotEmpty) {
+      _toast('已扫码添加 ${added.length} 项；${errors.join('；')}');
+    } else if (errors.isNotEmpty) {
+      _toast(errors.join('；'));
+    }
   }
 
   Future<void> _openScanField(String key) async {
-    final code = await showZxScanSheet(context);
-    if (code == null || code.trim().isEmpty) return;
+    final scan = await zxCameraScan(hint: '扫码录入', continuous: false);
+    if (!mounted) return;
+    var code = scan.codes.isNotEmpty ? scan.codes.first : null;
+    if (code == null) {
+      if (scan.cancelled) return;
+      code = await showZxScanSheet(context);
+      if (!mounted || code == null || code.trim().isEmpty) return;
+    }
     _model.setValue(key, code.trim());
   }
 

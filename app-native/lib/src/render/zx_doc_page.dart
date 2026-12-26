@@ -28,6 +28,8 @@ import '../sync/sync_models.dart';
 import 'zx_form_field.dart';
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
+import 'zx_camera_scan.dart';
+import 'zx_bluetooth_print_sheet.dart';
 import 'zx_theme.dart';
 
 class ZxDocPage extends StatefulWidget {
@@ -3532,9 +3534,17 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _scanLogistics() async {
-    final code = await showZxScanSheet(context);
-    if (code == null || code.trim().isEmpty) return;
-    setState(() => _logisticsNo = code.trim());
+    final scan = await zxCameraScan(hint: '物流单号扫码', continuous: false);
+    if (!mounted) return;
+    var code = scan.codes.isNotEmpty ? scan.codes.first : null;
+    if (code == null) {
+      if (scan.cancelled) return;
+      if (scan.message.isNotEmpty) _toast(scan.message);
+      code = await showZxScanSheet(context);
+      if (!mounted || code == null || code.trim().isEmpty) return;
+    }
+    final value = code.trim();
+    setState(() => _logisticsNo = value);
   }
 
   InputDecoration _smallInputDeco(String hint, {bool locked = false}) {
@@ -4185,51 +4195,62 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _openScanAdd() async {
-    String? code;
-    final scan = await zxPlatformCapabilities.invoke(
-      'scanner.scan',
-      const <String, dynamic>{'hint': '销售开单扫码'},
-    );
+    final scan = await zxCameraScan(hint: '开单连续录码', continuous: true);
     if (!mounted) return;
-    if (scan['available'] == true) {
-      code = (scan['code']?.toString() ?? '').trim();
-      if (code.isEmpty) code = null;
-    } else {
-      final errorCode = scan['code']?.toString() ?? '';
-      final message = (scan['message']?.toString() ?? '').trim();
-      if (errorCode != 'CANCELLED' && message.isNotEmpty) _toast(message);
+    List<String> codes = List<String>.from(scan.codes);
+    if (codes.isEmpty) {
+      // 用户主动取消不强制弹手动录入；真实失败/相机不可用则提示并回退手动录入兜底。
+      if (scan.cancelled) return;
+      if (scan.message.isNotEmpty) _toast(scan.message);
+      final manual = await showZxScanSheet(context);
+      if (!mounted || manual == null || manual.trim().isEmpty) return;
+      codes = <String>[manual.trim()];
     }
-    // 真实扫码取消/失败（无可用相机、未识别等）保留既有手动录入兜底；不伪造扫码成功。
-    if (code == null || code.isEmpty) code = await showZxScanSheet(context);
-    if (code == null || code.trim().isEmpty) return;
-    try {
-      final matched = await _shellApi.fetchProductByBarcode(code.trim());
-      if (!mounted) return;
-      if (matched == null) {
-        _toast('未找到条码 $code 对应商品');
-        return;
-      }
-      var product = matched;
+    final added = <String>[];
+    final errors = <String>[];
+    for (final code in codes) {
       try {
-        final detail = await _masterApi.fetchProductDetail(matched.spuId);
-        product = ZxTradeProducts.enrich(matched, detail);
+        final matched = await _shellApi.fetchProductByBarcode(code);
+        if (!mounted) return;
+        if (matched == null) {
+          errors.add('未找到条码 $code 对应商品');
+          continue;
+        }
+        var product = matched;
+        try {
+          final detail = await _masterApi.fetchProductDetail(matched.spuId);
+          product = ZxTradeProducts.enrich(matched, detail);
+        } on ZxApiException catch (e) {
+          if (e.isUnauthorized) {
+            await _onUnauthorized();
+            return;
+          }
+        } catch (_) {}
+        if (!mounted) return;
+        final row = _model.addProduct(product);
+        added.add(row.skuName.isEmpty ? row.skuId : row.skuName);
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) {
           await _onUnauthorized();
           return;
         }
-      } catch (_) {}
-      if (!mounted) return;
-      final row = _model.addProduct(product);
-      _toast('扫码添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
-    } on ZxApiException catch (e) {
-      if (e.isUnauthorized) {
-        await _onUnauthorized();
-        return;
+        errors.add(e.userMessage.isNotEmpty ? e.userMessage : '未找到条码 $code 对应商品');
+      } catch (_) {
+        errors.add('未找到条码 $code 对应商品');
       }
-      _toast(e.userMessage.isNotEmpty ? e.userMessage : '未找到条码 $code 对应商品');
-    } catch (_) {
-      _toast('未找到条码 $code 对应商品');
+    }
+    if (!mounted) return;
+    if (added.isNotEmpty && errors.isEmpty) {
+      _toast(
+        added.length == 1
+            ? '扫码添加 ${added.first}'
+            : '连续扫码添加 ${added.length} 项：${added.join('、')}',
+        success: true,
+      );
+    } else if (added.isNotEmpty) {
+      _toast('已扫码添加 ${added.length} 项；${errors.join('；')}');
+    } else if (errors.isNotEmpty) {
+      _toast(errors.join('；'));
     }
   }
 
@@ -5108,6 +5129,58 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         ? _sourceBill
         : (_flowBillNo.isNotEmpty ? _flowBillNo : '打印预览');
     final customer = (_model.value('customerName') ?? '').toString().trim();
+    if (picked == 'bluetooth') {
+      // 第一版蓝牙打印：ESC/POS（58mm 热敏）真实指令，经统一 Hub 调 Android 蓝牙 SPP 通道。
+      final lines = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'type': 'text',
+          'content': _cfg.title,
+          'align': 'center',
+          'bold': true,
+          'size': 'double',
+        },
+        <String, dynamic>{
+          'type': 'text',
+          'content': '单号：$billNo',
+          'align': 'center',
+        },
+        <String, dynamic>{
+          'type': 'text',
+          'content': '客户：${customer.isEmpty ? '散客' : customer}',
+        },
+        <String, dynamic>{'type': 'divider'},
+        if (printRows.isEmpty)
+          <String, dynamic>{'type': 'text', 'content': '（暂无商品明细）'}
+        else
+          for (final row in printRows)
+            <String, dynamic>{
+              'type': 'text',
+              'content':
+                  '${row.skuName.isEmpty ? row.productName : row.skuName}  '
+                  '${row.inputQty}${row.inputUnit.isNotEmpty ? row.inputUnit : row.mainUnit}  '
+                  '¥${zxFormatMoney(row.amount)}',
+            },
+        <String, dynamic>{'type': 'divider'},
+        <String, dynamic>{
+          'type': 'text',
+          'content': '合计：¥${zxFormatMoney(_model.goodsAmount())}',
+          'align': 'right',
+          'bold': true,
+        },
+        <String, dynamic>{
+          'type': 'text',
+          'content': '商品 ${printRows.length} 项',
+        },
+        <String, dynamic>{'type': 'feed', 'lines': 2},
+      ];
+      await showZxBluetoothPrintSheet(
+        context,
+        docNo: billNo,
+        title: '${_cfg.title} · 蓝牙打印',
+        lines: lines,
+      );
+      return;
+    }
     final content = StringBuffer()
       ..writeln('打印方式：$label')
       ..writeln('单号：$billNo')
@@ -5562,9 +5635,22 @@ class _TraceBoxState extends State<_TraceBox> {
   }
 
   Future<void> _scan() async {
-    final code = await showZxScanSheet(context);
-    if (!mounted || code == null) return;
-    _append(code);
+    // 追溯码逐件扫描：直接打开相机连续录码，点「完成（N）」回传全部追溯码；
+    // 相机不可用/失败时保留手动录入兜底（用于无相机或测试环境）。
+    final scan = await zxCameraScan(hint: '追溯码连续扫码', continuous: true);
+    if (!mounted) return;
+    var codes = List<String>.from(scan.codes);
+    if (codes.isEmpty) {
+      if (scan.cancelled) return;
+      final manual = await showZxScanSheet(context);
+      if (!mounted || manual == null) return;
+      final code = manual.trim();
+      if (code.isEmpty) return;
+      codes = <String>[code];
+    }
+    for (final code in codes) {
+      _append(code);
+    }
   }
 
   void _remove(int idx) {

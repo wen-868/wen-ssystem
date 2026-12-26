@@ -1,8 +1,22 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- 通用 WebView 容器加载受控 HTTPS 资源所需（仅网络，不新增敏感权限）。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- 第一版消息推送：Android 13+ 通知运行时权限；旧版本由系统通知开关控制。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 第一版蓝牙打印：Android 12+ 使用 BLUETOOTH_SCAN/CONNECT（运行时）；旧版本使用经典蓝牙+定位权限。 -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+    <!-- 第一版扫码：自带相机预览实时解码需要 CAMERA 运行时权限（商品拍照仍走系统相机 Intent）。 -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <application
         android:label="zxform_engine"
         android:name="${applicationName}"
@@ -30,6 +44,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 连续录码：Camera 预览帧实时 ZXing 解码，自动累计多个条码后一次性回传。 -->
+        <activity
+            android:name=".ZxScannerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

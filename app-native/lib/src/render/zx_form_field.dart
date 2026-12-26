@@ -11,6 +11,7 @@ import '../form/form_definition.dart';
 import 'zx_form_actions.dart';
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
+import 'zx_camera_scan.dart';
 import 'zx_theme.dart';
 
 class ZxFormFieldView extends StatelessWidget {
@@ -2029,8 +2030,14 @@ class _UnitChainField extends StatelessWidget {
   }
 
   Future<void> _scanUnit(BuildContext context, ZxUnit unit) async {
-    final code = await showZxScanSheet(context);
-    if (code == null || code.trim().isEmpty) return;
+    final scan = await zxCameraScan(hint: '录入「${unit.name}」条码', continuous: false);
+    if (!context.mounted) return;
+    var code = scan.codes.isNotEmpty ? scan.codes.first : null;
+    if (code == null) {
+      if (scan.cancelled) return;
+      code = await showZxScanSheet(context);
+      if (!context.mounted || code == null || code.trim().isEmpty) return;
+    }
     _update(unit, barcode: code.trim());
     if (context.mounted) {
       _toast(context, '已录入「${unit.name}」条码 ${code.trim()}');

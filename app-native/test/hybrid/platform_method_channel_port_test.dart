@@ -50,7 +50,7 @@ void main() {
     expect(zxDialFailureMessage(r), '没有拨号权限');
   });
 
-  test('第一版平台能力经统一 Hub → platform 通道真实方法（scan/print/share/pick/download/capture/pushRegister）', () async {
+  test('第一版平台能力经统一 Hub → platform 通道真实方法（scan/print/share/pick/download/capture）', () async {
     final calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(platformChannel, (call) async {
@@ -64,9 +64,8 @@ void main() {
     await hub.invoke('filePicker.pick', <String, dynamic>{'accept': 'image/*'});
     await hub.invoke('filePicker.download', <String, dynamic>{'url': 'https://example.test/f'});
     await hub.invoke('camera.capture', <String, dynamic>{'format': 'jpeg'});
-    await hub.invoke('push.register', <String, dynamic>{});
     expect(calls.map((c) => c.method).toList(), <String>[
-      'scan', 'print', 'share', 'pickFile', 'downloadFile', 'capture', 'pushRegister',
+      'scan', 'print', 'share', 'pickFile', 'downloadFile', 'capture',
     ]);
     expect(calls[0].arguments, <String, dynamic>{'hint': 's'});
     expect(calls[3].arguments, <String, dynamic>{'accept': 'image/*'});

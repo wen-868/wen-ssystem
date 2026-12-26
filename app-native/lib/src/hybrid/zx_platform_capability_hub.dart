@@ -90,22 +90,20 @@ class ZxPlatformCapabilityHub implements ZxPlatformCapabilityPort {
         channel: 'com.zhixiang.zxform_engine/platform',
         method: 'capture',
       ),
-      ZxCapabilityRoute(
-        capability: 'push.register',
-        channel: 'com.zhixiang.zxform_engine/platform',
-        method: 'pushRegister',
-      ),
     ],
     Map<String, ZxCapabilityStatus>? overrides,
+    Map<String, String> unavailableMessages = const <String, String>{},
   })  : _platform = platform,
         _routes = <String, ZxCapabilityRoute>{
           for (final r in routes) r.capability: r,
         },
-        _overrides = overrides ?? const <String, ZxCapabilityStatus>{};
+        _overrides = overrides ?? const <String, ZxCapabilityStatus>{},
+        _unavailableMessages = unavailableMessages;
 
   final ZxPlatformMethodPort _platform;
   final Map<String, ZxCapabilityRoute> _routes;
   final Map<String, ZxCapabilityStatus> _overrides;
+  final Map<String, String> _unavailableMessages;
 
   /// 卡面要求覆盖的全部能力契约（未落地即 UNAVAILABLE / UNVERIFIED）。
   static const List<String> contractCapabilities = <String>[
@@ -145,7 +143,7 @@ class ZxPlatformCapabilityHub implements ZxPlatformCapabilityPort {
         'available': false,
         'status': status.name,
         'code': ZxBridgeErrors.capabilityUnavailable,
-        'message': '当前平台能力不可用',
+        'message': _unavailableMessages[capability] ?? '当前平台能力不可用',
       };
     }
     final route = _routes[capability];

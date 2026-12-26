@@ -311,13 +311,19 @@ class _ZxPickerSheetBodyState<T> extends State<_ZxPickerSheetBody<T>> {
   }
 }
 
-/// 扫码录入弹层（H5 原生扫码不可用时的条码录入入口）。
+/// 手动录入条码底部弹层：扫码未识别/相机不可用/用户取消时的兜底入口。
+/// 使用独立 bottom sheet（不再是锚在点击位置的窄下拉），键盘弹起时自动上移且内容可滚动。
 Future<String?> showZxScanSheet(BuildContext context) {
-  return showZxAnchoredPanel<String>(
+  return showModalBottomSheet<String>(
     context: context,
-    maxHeight: 320,
-    barrierOpacity: 0.45,
-    builder: (_) => _ZxScanSheetBody(),
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: ZxColors.black45,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      child: SingleChildScrollView(child: _ZxScanSheetBody()),
+    ),
   );
 }
 
@@ -343,66 +349,96 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: ZxColors.black06),
-        boxShadow: const [
-          BoxShadow(color: Color(0x1F000000), blurRadius: 16, offset: Offset(0, 6)),
-        ],
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 顶部拖动条：明确这是从底部弹出的手动兜底录入面板。
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: ZxColors.gray200,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: ZxColors.primarySoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.qr_code_2,
+                      size: 24,
+                      color: ZxColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
                   const Expanded(
-                    child: Text(
-                      '扫码',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: ZxColors.textPrimary,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '手动录入条码',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: ZxColors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          '扫码未识别或相机不可用时，可在此手动输入条码',
+                          style: TextStyle(fontSize: 13, color: ZxColors.gray500),
+                        ),
+                      ],
                     ),
                   ),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => Navigator.of(context).pop(),
                     child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Icon(Icons.close, size: 18, color: ZxColors.gray500),
+                      padding: EdgeInsets.all(6),
+                      child: Icon(Icons.close, size: 20, color: ZxColors.gray400),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              const Text(
-                '扫描商品条码，或手动录入条码后确认',
-                style: TextStyle(fontSize: 13, color: ZxColors.gray400),
-              ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               TextField(
                 controller: _ctrl,
                 autofocus: true,
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
-                style: const TextStyle(fontSize: 15, color: ZxColors.textPrimary),
+                style: const TextStyle(fontSize: 16, color: ZxColors.textPrimary),
                 decoration: InputDecoration(
-                  isDense: true,
                   filled: true,
-                  fillColor: ZxColors.surface,
+                  fillColor: ZxColors.gray50,
                   hintText: '录入 / 扫描条码',
-                  hintStyle:
-                      const TextStyle(fontSize: 15, color: ZxColors.gray300),
+                  hintStyle: const TextStyle(fontSize: 15, color: ZxColors.gray400),
+                  prefixIcon: const Icon(
+                    Icons.qr_code_2,
+                    size: 21,
+                    color: ZxColors.gray400,
+                  ),
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(ZxRadius.md),
                     borderSide: const BorderSide(color: ZxColors.border),
@@ -416,7 +452,7 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Row(
                 children: [
                   Expanded(
@@ -424,7 +460,7 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
                       behavior: HitTestBehavior.opaque,
                       onTap: () => Navigator.of(context).pop(),
                       child: Container(
-                        height: 40,
+                        height: 46,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: ZxColors.gray50,
@@ -442,13 +478,13 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: _submit,
                       child: Container(
-                        height: 40,
+                        height: 46,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: ZxColors.primary,

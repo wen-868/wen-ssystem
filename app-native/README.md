@@ -200,7 +200,7 @@ flutter build apk --release
 - `zx_main_shell.dart` 在本卡仅做详情页 `api/authService`/401 收口回调注入与移除示例 `20001` 回退，无视觉/布局改动；当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`。
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
-- 相机扫码、图片上传、蓝牙打印等硬件插件未接；扫码提供条码录入弹层作为演示入口。
+- 相机扫码为 Android 原生 Camera 预览 + ZXing 实时连续解码（`ZxScannerActivity`，无需拍照确认）；图片上传、蓝牙打印等硬件能力已接真实平台通道（见 §八）；其他平台尚未实测。
 - 生产出包前仍需对齐正式签名、生产包名与版本号；当前 release 仍为 debug signing、`com.zhixiang.zxform_engine`、`1.0.0+1`。
 
 ## 七、技术约束
@@ -212,10 +212,14 @@ flutter build apk --release
 ## 八、通用混合 WebView 容器与平台能力桥（MS-MOB-HYBRID-WEBVIEW-SHELL-01）
 
 - **唯一容器**：`lib/src/hybrid/zx_hybrid_container.dart`（`ZxHybridWebViewContainer`），提供 loading / ready / empty / error / retry、URL 白名单与危险协议拦截、外链拦截、返回键与 WebView 历史、安全区/键盘避让、受控上下文注入。受控入口路由：`/hybrid/webview?url=...`（`lib/main.dart`）。
-- **平台适配层**：业务层只依赖 `lib/src/hybrid/hybrid_ports.dart` 的 `ZxWebViewAdapter` / `ZxHybridSessionProvider` / `ZxPlatformCapabilityPort`；仅 `android_webview_adapter.dart` import 官方 `webview_flutter`（4.14.1，minSdk 21），后续 HarmonyOS 可替换同一接口。真机 WebView 运行时未验证（BLOCKED/UNVERIFIED），自动化用 `FakeWebViewAdapter` 覆盖逻辑。
+- **平台适配层**：业务层只依赖 `lib/src/hybrid/hybrid_ports.dart` 的 `ZxWebViewAdapter` / `ZxHybridSessionProvider` / `ZxPlatformCapabilityPort`；仅 `android_webview_adapter.dart` import 官方 `webview_flutter`（4.14.1，minSdk 21），后续 HarmonyOS 可替换同一接口。真机 WebView 运行时已在真实 Android 设备（含最终 APK）验证：列表/加载失败→重试、Bridge 断开与混合启动失败安全态（见中央工作区任务证据）；自动化用 `FakeWebViewAdapter` 覆盖逻辑。
 - **URL 策略**：`webview_policy.dart` 拒绝 `javascript:`/`data:`/`file:`/`intent:` 等危险协议、未登记 host、含凭据 URL、控制字符；仅 HTTPS 白名单（`--dart-define=ZX_HYBRID_ALLOWED_HOSTS=...`，默认空 fail-closed）或受控资源包 `zx-bundle://assets/`。
 - **版本化 Bridge（v1）**：`bridge_protocol.dart` 协议 `zx://native/<service>/<method>?requestId=...&...`；白名单 15 个方法（handshake/getContext/refreshTicket/phone.dial/scanner.scan/printer.print/share.share/filePicker.pick/filePicker.download/camera.capture/push.register/storage.secureGet/securePut/cache.get/put）；握手后才可调用；入参 schema 严格校验；未知方法/版本错配/越权租户门店/能力不可用/超时均返回结构化错误码（`UNKNOWN_METHOD`/`VERSION_MISMATCH`/`INVALID_ARGUMENT`/`CONTEXT_FORBIDDEN`/`UNAVAILABLE`/`TIMEOUT`/`UNAUTHORIZED`），不返回假成功。禁止 eval/反射/任意脚本，仅固定模板注入与投递。
 - **会话与短票据**：原生壳持有长期会话；H5 仅经 Bridge 取白名单上下文（theme/priceDecimals/qtyDecimals/tenantId/storeId/locale）+ 短时票据（默认 5 分钟，内存态）；长期 accessToken/refreshToken/csrfToken 经白名单严格丢弃、不写 URL/日志；401 经 Bridge 通知原生清会话并回登录页（1.5s 去抖去重）。
-- **统一平台能力**：`zx_platform_capability_hub.dart`：`phone.dial` 走既有 Android MethodChannel（已落地）；`scanner.scan`/`printer.print`/`share.share`/`filePicker.*`/`camera.capture`/`push.register`/`storage.secure`/`cache` 当前标 `unavailable`（不伪造完成）。
+- **统一平台能力**：`zx_platform_capability_hub.dart` + `platform_capabilities.dart` 是唯一共享入口，Android 侧集中实现于 `MainActivity.kt` / `ZxBluetoothPrinter.kt` 的 `com.zhixiang.zxform_engine/platform` 通道（页面不直接持有 MethodChannel）：
+  - **真实可用**：`phone.dial`（ACTION_DIAL）、`scanner.scan`（`ZxScannerActivity` 连续录码：申请 CAMERA 后打开后置 Camera 预览（优先 1920x1080、双回调缓冲），逐帧旋转 Y 平面交 ZXing `MultiFormatReader` 自动识别，无需快门/确认；同一条码在 1.5s 内命中至少 2 次才收录，过滤单帧误读；识别后不关闭页面，继续累计最多 200 个条码，点「完成（N）」由销售开单逐个查 `by-barcode` 自动加入商品；同一码在本次连续扫码会话内只计一次（防止镜头失焦/抖动重复累加；数量在明细行内 +/- 调整，或退出后重新发起扫码），不同条码可直接连续录入；取消/权限拒绝/相机失败如实返回并回退手动录入；`scanner.scan` 结果 `{available,code,codes,formats,source:"preview"}`；手动兜底为独立底部弹层，带拖动条/图标/键盘避让/可滚动，不再溢出）、`printer.print`（`action=status/search/connect/disconnect/preview/print` 走真实蓝牙 SPP/RFCOMM + ESC/POS 58mm 热敏 / ESC-P 80mm 针式指令；无 action 时保留 Android 系统打印设置/A4 对话框作为附加能力）、`share.share`（ACTION_SEND chooser）、`filePicker.pick`（ACTION_OPEN_DOCUMENT）、`filePicker.download`（http/https 保存到应用私有目录）、`camera.capture`（MediaStore.ACTION_IMAGE_CAPTURE + 商品主图 multipart 上传；声明 CAMERA 后先申请相机权限再启动系统相机）。`camera.capture`/`filePicker.pick` 的 `available` 以真实回调结果为准：取消返回 CANCELLED，不伪报成功。
+  - **业务扫码分流（`lib/src/render/zx_camera_scan.dart` 统一调用相机预览，按场景处理）**：商品 Tab 顶部扫码查询 → 单次识别，直接 `by-barcode` 查询展示，不提供手动输入框；销售/采购等开单商品明细「扫码」→ 连续录码，点「完成（N）」后逐个 `by-barcode` 自动加入明细；追溯码 → 连续录码后批量追加（手动兜底仅相机不可用/失败时出现）；物流单号、商品详情主条码与单位条码、通用表单单位条码 → 单次识别自动回填；库存调整/盘点等通用表单扫码 → 连续录码并优先真实 `by-barcode` 商品。商品 Tab 不弹手动输入；其他入口用户主动取消不强行弹手动框，相机不可用/失败才回退底部手动录入（可滚动、键盘避让）。单次/连续由 `scanner.scan` 的 `continuous` 参数传给原生。
+  - **明确不可用**：`push.register` 未接入真实推送服务商（JPush/HMS/FCM）与后端 token 注册，能力矩阵为 `unavailable`，调用返回 `消息推送服务未配置（未接入推送服务商），暂不可用`，不再发送本地演示通知、不显示「消息通知已开启」；`storage.secure`、`cache` 仍 `unavailable`。
+  - **外部边界**：实体打印机纸张出票、外部推送到达等外部结果以真机证据为准；无实体设备时标 `BLOCKED/UNVERIFIED`，不以系统 A4 对话框、本地通知或拍照取图冒充。
 - **H5 客户端**：`app-mobile/src/native-bridge/{contract,index}.ts`；测试 `app-mobile/tests/native-bridge/bridge-contract.spec.ts`（vitest，12 项）。
-- **测试**：`test/hybrid/`（策略 / 会话 / 能力 / Bridge / 容器 Widget / 源码边界）；既有 13 个 golden 与 `zx_main_shell.dart` 零变更；真机 WebView 运行与真机能力标 `BLOCKED/UNVERIFIED`。
+- **测试**：`test/hybrid/`（策略 / 会话 / 能力 / Bridge / 容器 Widget / 源码边界 / 返工接线与请求体归一）；既有 13 个 golden 零 diff；`zx_main_shell.dart` 仅保留业主授权的最小既有入口 onTap/导航/能力回调接线（无视觉/布局/文案/顺序/动效改动）。真实设备验收证据、最终 HEAD/APK 绑定与未验证边界以中央任务卡和证据目录为准。

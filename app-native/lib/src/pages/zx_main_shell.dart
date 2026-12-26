@@ -14,6 +14,7 @@ import '../foundation/platform_ports.dart';
 import '../form/form_controller.dart';
 import '../hybrid/platform_capabilities.dart';
 import '../render/zx_doc_page.dart';
+import '../render/zx_camera_scan.dart';
 import '../render/zx_form_entry.dart';
 import '../render/zx_form_field.dart';
 import '../render/zx_product_detail_page.dart';
@@ -650,7 +651,6 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
       widget.api ?? ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient);
   late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
   final TextEditingController _searchCtrl = TextEditingController();
-  final TextEditingController _barcodeCtrl = TextEditingController();
 
   bool _loading = true;
   bool _loadingMore = false;
@@ -674,7 +674,6 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   @override
   void dispose() {
     _searchCtrl.dispose();
-    _barcodeCtrl.dispose();
     super.dispose();
   }
 
@@ -789,32 +788,15 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }
 
   Future<void> _showBarcodeQuery() async {
-    _barcodeCtrl.clear();
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('条码查询'),
-        content: TextField(
-          controller: _barcodeCtrl,
-          autofocus: true,
-          keyboardType: TextInputType.text,
-          decoration: const InputDecoration(hintText: '请输入商品条码'),
-          onSubmitted: (_) => Navigator.of(ctx).pop(true),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('查询'),
-          ),
-        ],
-      ),
-    );
-    final code = _barcodeCtrl.text.trim();
-    if (submitted != true || code.isEmpty || !mounted) return;
+    // 商品 Tab 的扫码查询：直接经统一 Hub 打开真实相机预览（单次），
+    // 不弹手动输入框；取消/失败仅提示，不伪造查询结果。
+    final scan = await zxCameraScan(hint: '商品条码查询', continuous: false);
+    if (!mounted) return;
+    if (!scan.hasCodes) {
+      if (!scan.cancelled && scan.message.isNotEmpty) _toast(scan.message);
+      return;
+    }
+    final code = scan.codes.first;
     setState(() {
       _loading = true;
       _error = null;
@@ -2194,10 +2176,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       String capability, Map<String, dynamic> args) async {
     final result = await zxPlatformCapabilities.invoke(capability, args);
     if (!mounted) return;
-    if (result['available'] == true) {
-      if (capability == 'push.register') _showMessage('消息通知已开启');
-      return;
-    }
+    if (result['available'] == true) return;
     final message = (result['message']?.toString() ?? '').trim();
     _showMessage(message.isNotEmpty ? message : '能力调用失败');
   }

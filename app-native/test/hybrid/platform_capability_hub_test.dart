@@ -33,7 +33,7 @@ void main() {
           platform: platform);
     }
 
-    test('能力矩阵：第一版 8 项 available，storage.secure/cache unavailable', () async {
+    test('能力矩阵：第一版 7 项 available；push.register 未配置与 storage.secure/cache 均 unavailable', () async {
       final d = mk();
       final matrix = await d.hub.capabilityMatrix();
       for (final name in <String>[
@@ -44,13 +44,13 @@ void main() {
         'filePicker.pick',
         'filePicker.download',
         'camera.capture',
-        'push.register',
       ]) {
         expect(matrix[name], ZxCapabilityStatus.available, reason: '$name 应已真实接入');
       }
       for (final name in <String>[
         'storage.secure',
-        'cache'
+        'cache',
+        'push.register',
       ]) {
         expect(matrix[name], ZxCapabilityStatus.unavailable, reason: '$name 应为 unavailable');
       }
@@ -86,7 +86,7 @@ void main() {
       expect(d.platform.calls, isEmpty);
     });
 
-    test('第一版 7 个非拨号能力全部经统一 Hub 路由到 platform 通道正确方法', () async {
+    test('第一版 6 个非拨号能力全部经统一 Hub 路由到 platform 通道正确方法', () async {
       final d = mk();
       final cases = <String, Map<String, dynamic>>{
         'scanner.scan': <String, dynamic>{'hint': 'scan'},
@@ -95,7 +95,6 @@ void main() {
         'filePicker.pick': <String, dynamic>{'accept': 'image/*'},
         'filePicker.download': <String, dynamic>{'url': 'https://example.test/f'},
         'camera.capture': <String, dynamic>{'format': 'jpeg'},
-        'push.register': <String, dynamic>{},
       };
       for (final e in cases.entries) {
         final r = await d.hub.invoke(e.key, e.value);
@@ -107,7 +106,24 @@ void main() {
       expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.pickFile:accept'));
       expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.downloadFile:url'));
       expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.capture:format'));
-      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.pushRegister:'));
+    });
+
+    test('push.register 未配置：matrix unavailable、invoke 返回不可用与未配置说明且不调用平台', () async {
+      final platform = _FakePlatform();
+      final hub = ZxPlatformCapabilityHub(
+        platform: platform,
+        unavailableMessages: const <String, String>{
+          'push.register': '消息推送服务未配置（未接入推送服务商），暂不可用',
+        },
+      );
+      final matrix = await hub.capabilityMatrix();
+      expect(matrix['push.register'], ZxCapabilityStatus.unavailable);
+      final r = await hub.invoke('push.register', <String, dynamic>{});
+      expect(r['available'], isFalse);
+      expect(r['code'], ZxBridgeErrors.capabilityUnavailable);
+      expect(r['message'], '消息推送服务未配置（未接入推送服务商），暂不可用');
+      expect(r.containsKey('registered'), isFalse);
+      expect(platform.calls, isEmpty);
     });
 
     test('share.share 缺 title / filePicker.download 缺 url 返回 invalidArgument 且不调用平台', () async {

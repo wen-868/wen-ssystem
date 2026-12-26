@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
@@ -646,8 +647,29 @@ void main() {
       expect(find.text('可口可乐 330ml×24'), findsNothing);
     });
 
-    testWidgets('扫码入口打开条码查询：真实 by-barcode 接口命中后展示结果', (tester) async {
+    testWidgets('扫码入口直接打开相机扫描（单次）查询条码：真实 by-barcode 接口命中后展示结果，无手动输入框', (tester) async {
       _setView(tester);
+      const channel = MethodChannel('com.zhixiang.zxform_engine/platform');
+      Map<dynamic, dynamic>? scanArgs;
+      var scanCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'scan') {
+          scanCalls++;
+          scanArgs = call.arguments as Map<dynamic, dynamic>;
+          return <String, dynamic>{
+            'codes': <String>['690123'],
+            'code': '690123',
+            'format': 'CODE_128',
+            'formats': <String>['CODE_128'],
+            'source': 'preview',
+          };
+        }
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+          .defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
       final sender = _productsSender();
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -658,17 +680,17 @@ void main() {
       await tester.pump();
 
       await tester.tap(find.byType(ZxScanIcon));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
-      expect(find.text('条码查询'), findsOneWidget);
-      final dialogField = find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(TextField),
-      );
-      await tester.enterText(dialogField, '690123');
-      await tester.tap(find.text('查询'));
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      expect(scanCalls, 1,
+          reason: '商品 Tab 的扫码入口必须直接调用统一 Hub 的 scanner.scan（相机预览）');
+      expect(scanArgs?['continuous'], isFalse,
+          reason: '商品条码查询为单次扫描：识别成功后原生自动回传并关闭相机');
+      expect(scanArgs?['hint'], '商品条码查询');
+      expect(find.byType(AlertDialog), findsNothing,
+          reason: '商品页扫码查询不弹出手动输入对话框');
+      expect(find.text('请输入商品条码'), findsNothing);
       expect(find.text('条码命中商品'), findsOneWidget);
       expect(find.text('酒水商品01'), findsNothing);
       final req = sender.requests

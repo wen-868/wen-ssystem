@@ -163,6 +163,7 @@ class ZxFormEntryPage extends StatelessWidget {
             children: [
               for (final entry in entries)
                 ZxPressable(
+                  key: ValueKey('function-entry-${entry.label}'),
                   pressedScale: 0.97,
                   onTap: () => onTap(entry),
                   child: Column(
@@ -220,6 +221,9 @@ class ZxFormEntryPage extends StatelessWidget {
         id = await api.fetchFirstMemberId();
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) {
+          // 真实入口收到 401：必须清原生会话（与其它页面一致），再回登录页；
+          // 只跳登录页而不清会话会让重启后仍被会话恢复带回已失效状态。
+          await ZxSyncBootstrap.auth.expireSession();
           onSessionExpired?.call();
           return;
         }
@@ -244,6 +248,9 @@ class ZxFormEntryPage extends StatelessWidget {
         id = await api.fetchFirstSupplierId();
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) {
+          // 真实入口收到 401：必须清原生会话（与其它页面一致），再回登录页；
+          // 只跳登录页而不清会话会让重启后仍被会话恢复带回已失效状态。
+          await ZxSyncBootstrap.auth.expireSession();
           onSessionExpired?.call();
           return;
         }
@@ -271,6 +278,9 @@ class ZxFormEntryPage extends StatelessWidget {
         if (page.items.isNotEmpty) productId = page.items.first.spuId;
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) {
+          // 真实入口收到 401：必须清原生会话（与其它页面一致），再回登录页；
+          // 只跳登录页而不清会话会让重启后仍被会话恢复带回已失效状态。
+          await ZxSyncBootstrap.auth.expireSession();
           onSessionExpired?.call();
           return;
         }
