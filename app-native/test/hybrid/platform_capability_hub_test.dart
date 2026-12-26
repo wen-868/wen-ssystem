@@ -1,4 +1,5 @@
-/// 统一平台能力接口（ZxPlatformCapabilityHub）单元测试：矩阵与调用，已落实能力 dial，其余标 unavailable。
+/// 统一平台能力接口（ZxPlatformCapabilityHub）单元测试：第一版 8 项能力全部路由到真实平台通道，
+/// storage.secure / cache 仍为 unavailable（不在第一版范围）。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,11 +33,11 @@ void main() {
           platform: platform);
     }
 
-    test('能力矩阵：已落实能力 available，其余 unavailable', () async {
+    test('能力矩阵：第一版 8 项 available，storage.secure/cache unavailable', () async {
       final d = mk();
       final matrix = await d.hub.capabilityMatrix();
-      expect(matrix['phone.dial'], ZxCapabilityStatus.available);
       for (final name in <String>[
+        'phone.dial',
         'scanner.scan',
         'printer.print',
         'share.share',
@@ -44,6 +45,10 @@ void main() {
         'filePicker.download',
         'camera.capture',
         'push.register',
+      ]) {
+        expect(matrix[name], ZxCapabilityStatus.available, reason: '$name 应已真实接入');
+      }
+      for (final name in <String>[
         'storage.secure',
         'cache'
       ]) {
@@ -73,11 +78,46 @@ void main() {
       expect(d.platform.calls, isEmpty);
     });
 
-    test('invoke 不可用能力返回 unavailable，不伪造成功', () async {
+    test('invoke 不在第一版的能力返回 unavailable，不伪造成功', () async {
       final d = mk();
-      final r = await d.hub.invoke('scanner.scan', <String, dynamic>{'hint': 'scan'});
+      final r = await d.hub.invoke('storage.secure', <String, dynamic>{'key': 'k'});
       expect(r['available'], isFalse);
       expect(r['code'], ZxBridgeErrors.capabilityUnavailable);
+      expect(d.platform.calls, isEmpty);
+    });
+
+    test('第一版 7 个非拨号能力全部经统一 Hub 路由到 platform 通道正确方法', () async {
+      final d = mk();
+      final cases = <String, Map<String, dynamic>>{
+        'scanner.scan': <String, dynamic>{'hint': 'scan'},
+        'printer.print': <String, dynamic>{'docNo': 'D1'},
+        'share.share': <String, dynamic>{'title': 't', 'text': 'https://example.test/x'},
+        'filePicker.pick': <String, dynamic>{'accept': 'image/*'},
+        'filePicker.download': <String, dynamic>{'url': 'https://example.test/f'},
+        'camera.capture': <String, dynamic>{'format': 'jpeg'},
+        'push.register': <String, dynamic>{},
+      };
+      for (final e in cases.entries) {
+        final r = await d.hub.invoke(e.key, e.value);
+        expect(r['available'], isTrue, reason: e.key);
+      }
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.scan:hint'));
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.print:docNo'));
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.share:title,text'));
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.pickFile:accept'));
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.downloadFile:url'));
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.capture:format'));
+      expect(d.platform.calls, contains('com.zhixiang.zxform_engine/platform.pushRegister:'));
+    });
+
+    test('share.share 缺 title / filePicker.download 缺 url 返回 invalidArgument 且不调用平台', () async {
+      final d = mk();
+      final a = await d.hub.invoke('share.share', <String, dynamic>{'text': 'x'});
+      expect(a['available'], isFalse);
+      expect(a['code'], ZxBridgeErrors.invalidArgument);
+      final b = await d.hub.invoke('filePicker.download', <String, dynamic>{});
+      expect(b['available'], isFalse);
+      expect(b['code'], ZxBridgeErrors.invalidArgument);
       expect(d.platform.calls, isEmpty);
     });
 

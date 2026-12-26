@@ -1,6 +1,7 @@
 /// 四大开单页 + 商品详情页面级回归断言（对齐 H5 create-sale.vue / product-detail.vue）。
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/api/zx_shell_api.dart';
@@ -1067,6 +1068,15 @@ void main() {
     });
 
     testWidgets('右上角三点 → 打印下拉菜单', (tester) async {
+      const platformChannel =
+          MethodChannel('com.zhixiang.zxform_engine/platform');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(platformChannel, (call) async {
+        throw PlatformException(code: 'PRINT_FAILED', message: '打印服务不可用');
+      });
+      addTearDown(
+          () => messenger.setMockMethodCallHandler(platformChannel, null));
       _setView(tester);
       await tester
           .pumpWidget(const MaterialApp(home: ZxDocPage(docKey: 'sale_order')));
@@ -1081,9 +1091,14 @@ void main() {
       expect(find.text('打印预览'), findsOneWidget);
       await tester.tap(find.text('打印预览'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 500));
+      // printer.print 经统一 Hub 异步调用平台通道；等待对话框收起 + 平台调用完成。
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(find.text('打印预览'), findsNothing);
-      expect(find.textContaining('打印预览能力待接入'), findsOneWidget);
+      // 第一版打印已接真实 printer.print 平台能力；测试环境无平台通道时展示真实失败原因。
+      expect(find.textContaining('打印服务不可用'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
     });
   });

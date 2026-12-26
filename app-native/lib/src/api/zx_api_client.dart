@@ -256,6 +256,10 @@ class ZxApiClient {
   final ClockPort _clock;
   final ZxApiDiagnosticSink? _onDiagnostic;
 
+  /// 供同仓受控上传等非 JSON 请求复用同一配置与会话（不在页面散落令牌）。
+  ZxApiConfig get config => _config;
+  SessionStorePort? get sessionStore => _sessionStore;
+
   Future<ZxApiResponse> request(
     String method,
     String path, {

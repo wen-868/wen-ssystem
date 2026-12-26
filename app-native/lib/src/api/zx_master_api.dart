@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import '../form/form_controller.dart';
 import 'zx_api_client.dart';
 
@@ -631,11 +635,119 @@ ZxMasterSupplierDoc _supplierDocFromOrder(Map<String, dynamic> m) {
   );
 }
 
+/// 会员新增/编辑请求体归一：后端把 `gender` 直接写 tinyint、`birthday` 写 date，
+/// 页面空值/「未填写」不能原样发送（会被严格模式拒绝成 500）；只发送非空可选字段，
+/// 性别仅「男/女」映射为 1/2，生日仅合法 YYYY-MM-DD 才发送。
+Map<String, dynamic> zxBuildMemberMutationBody({
+  required String name,
+  required String mobile,
+  required String customerType,
+  String cardNo = '',
+  String contact = '',
+  String gender = '',
+  String birthday = '',
+  String province = '',
+  String city = '',
+  String district = '',
+  String address = '',
+  String tags = '',
+  String remark = '',
+}) {
+  final body = <String, dynamic>{
+    'name': name.trim(),
+    'mobile': mobile.trim(),
+    'customerType': customerType.trim().toUpperCase(),
+  };
+  void putText(String key, String value) {
+    final trimmed = value.trim();
+    if (trimmed.isNotEmpty) body[key] = trimmed;
+  }
+
+  putText('cardNo', cardNo);
+  putText('contact', contact);
+  final g = gender.trim();
+  if (g == '男' || g == '1') {
+    body['gender'] = '1';
+  } else if (g == '女' || g == '2') {
+    body['gender'] = '2';
+  }
+  final b = birthday.trim();
+  if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(b)) body['birthday'] = b;
+  putText('province', province);
+  putText('city', city);
+  putText('district', district);
+  putText('address', address);
+  putText('tags', tags);
+  putText('remark', remark);
+  return body;
+}
+
+/// 供应商新增/编辑请求体归一：`settlementDay` 后端仅接受 1..31 数字（可选），
+/// 空字符串/未填写必须省略而不是传 null（Zod number().optional() 不接受 null）。
+Map<String, dynamic> zxBuildSupplierMutationBody({
+  required String name,
+  String shortName = '',
+  String supplyType = '',
+  String contactPerson = '',
+  String contactMobile = '',
+  String settlementType = '',
+  String settlementDay = '',
+  String province = '',
+  String city = '',
+  String district = '',
+  String address = '',
+  String remark = '',
+}) {
+  final body = <String, dynamic>{'name': name.trim()};
+  void putText(String key, String value) {
+    final trimmed = value.trim();
+    if (trimmed.isNotEmpty) body[key] = trimmed;
+  }
+
+  putText('shortName', shortName);
+  putText('supplyType', supplyType);
+  putText('contactPerson', contactPerson);
+  putText('contactMobile', contactMobile);
+  putText('settlementType', settlementType);
+  final day = int.tryParse(settlementDay.trim());
+  if (day != null && day >= 1 && day <= 31) body['settlementDay'] = day;
+  putText('province', province);
+  putText('city', city);
+  putText('district', district);
+  putText('address', address);
+  putText('remark', remark);
+  return body;
+}
+
 /// 商品/会员/供应商详情真实接口适配层（全部经 [ZxApiClient] 与真实会话）。
 class ZxMasterApi {
   ZxMasterApi({required ZxApiClient client}) : _client = client;
 
   final ZxApiClient _client;
+
+  int _firstRecordId(dynamic data) {
+    final map = _asMap(data);
+    final raw = map['records'] ?? map['list'] ?? map['rows'];
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      final row = Map<String, dynamic>.from(raw.first as Map);
+      return _positiveInt(row['id'] ?? row['memberId'] ?? row['supplierId']) ?? 0;
+    }
+    return 0;
+  }
+
+  /// 功能入口「客户/会员」真实列表首条（用于进入既有会员详情；无记录返回 0）。
+  Future<int> fetchFirstMemberId() async {
+    final res = await _client.request('GET', '/api/store/members/manage',
+        query: <String, String>{'page': '1', 'pageSize': '1'});
+    return _firstRecordId(res.data);
+  }
+
+  /// 功能入口「供应商」真实列表首条（用于进入既有供应商详情；无记录返回 0）。
+  Future<int> fetchFirstSupplierId() async {
+    final res = await _client.request('GET', '/api/admin/suppliers',
+        query: <String, String>{'page': '1', 'pageSize': '1'});
+    return _firstRecordId(res.data);
+  }
 
   // ===== 商品详情 =====
   Future<ZxProductDetailData> fetchProductDetail(int spuId) async {
@@ -653,6 +765,120 @@ class ZxMasterApi {
 
   Future<void> updateProduct(int spuId, Map<String, dynamic> body) async {
     await _client.request('PUT', '/api/admin/products/$spuId', body: body);
+  }
+
+  /// 第一版文件/图片上传：把相机/文件选择器返回的本地图片以 multipart `image`
+  /// 上传到既有 `POST /api/admin/products/upload-image`（goods:create），返回服务端 URL。
+  /// 仅复用原生会话（Bearer/X-Tenant-Id/x-csrf-token），不把令牌写日志或页面。
+  Future<String> uploadProductImage(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.business,
+        code: 'FILE_NOT_FOUND',
+        message: '图片文件不存在，请重新选择',
+      );
+    }
+    final cfg = _client.config;
+    if (!cfg.isConfigured) {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.config,
+        code: 'API_BASE_NOT_CONFIGURED',
+        message: '服务暂不可用，请稍后重试',
+      );
+    }
+    final store = _client.sessionStore;
+    final session = store == null ? null : await store.read();
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.business,
+        code: 'FILE_EMPTY',
+        message: '图片文件为空，请重新选择',
+      );
+    }
+    final boundary = '----zxform${DateTime.now().microsecondsSinceEpoch}';
+    final rawName = filePath.split(Platform.pathSeparator).last;
+    final filename = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final head = utf8.encode(
+        '--$boundary\r\nContent-Disposition: form-data; name="image"; filename="$filename"\r\nContent-Type: image/jpeg\r\n\r\n');
+    final tail = utf8.encode('\r\n--$boundary--\r\n');
+    final client = HttpClient()..connectionTimeout = cfg.connectTimeout;
+    try {
+      final req = await client.openUrl(
+          'POST', cfg.resolve('/api/admin/products/upload-image'));
+      req.headers.set('Accept', 'application/json');
+      req.headers.set('Content-Type', 'multipart/form-data; boundary=$boundary');
+      req.headers.set(
+          'X-Request-Id', 'req-upload-${DateTime.now().millisecondsSinceEpoch}');
+      final token = session?.accessToken ?? '';
+      if (token.isNotEmpty) req.headers.set('Authorization', 'Bearer $token');
+      final tenant = session?.tenantId ?? '';
+      if (tenant.isNotEmpty) req.headers.set('X-Tenant-Id', tenant);
+      final csrf = session?.csrfToken ?? '';
+      if (csrf.isNotEmpty) req.headers.set('x-csrf-token', csrf);
+      req.contentLength = head.length + bytes.length + tail.length;
+      req.add(head);
+      req.add(bytes);
+      req.add(tail);
+      final resp = await req.close().timeout(cfg.requestTimeout);
+      final body = await utf8.decodeStream(resp);
+      Map<String, dynamic>? env;
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map) env = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        env = null;
+      }
+      final msg =
+          (env?['msg'] ?? env?['message'] ?? '').toString().trim();
+      if (resp.statusCode == 401) {
+        throw ZxApiException(
+          kind: ZxApiErrorKind.unauthorized,
+          code: '401',
+          message: msg.isNotEmpty ? msg : '登录已失效，请重新登录',
+          httpStatus: resp.statusCode,
+        );
+      }
+      if (resp.statusCode < 200 ||
+          resp.statusCode >= 300 ||
+          env == null ||
+          env['code']?.toString() != '0') {
+        throw ZxApiException(
+          kind: ZxApiErrorKind.business,
+          code: env?['code']?.toString() ?? '${resp.statusCode}',
+          message: msg.isNotEmpty ? msg : '图片上传失败，请稍后重试',
+          httpStatus: resp.statusCode,
+        );
+      }
+      final data = env['data'];
+      final map = data is Map ? Map<String, dynamic>.from(data) : const <String, dynamic>{};
+      final url = (map['url'] ?? '').toString().trim();
+      if (url.isEmpty) {
+        throw const ZxApiException(
+          kind: ZxApiErrorKind.malformed,
+          code: 'UPLOAD_EMPTY_URL',
+          message: '图片上传成功但未返回地址',
+        );
+      }
+      return url;
+    } on ZxApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.timeout,
+        code: 'TIMEOUT',
+        message: '图片上传超时，请稍后重试',
+      );
+    } catch (_) {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.network,
+        code: 'NETWORK_ERROR',
+        message: '网络异常，图片上传失败',
+      );
+    } finally {
+      client.close(force: true);
+    }
   }
 
   /// 营销标签独立端点（后端 zod：`{ tags: string[] }`）。

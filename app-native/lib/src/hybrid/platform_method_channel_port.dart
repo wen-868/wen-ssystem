@@ -21,8 +21,12 @@ class PlatformMethodChannelPort implements ZxPlatformMethodPort {
       // 通道未注册（例如非 Android 设备）：保留「设备不支持」语义交由页面提示。
       throw const ZxPlatformInvocationException('', code: ZxPlatformErrors.channelMissing);
     } on PlatformException catch (e) {
-      // 原始平台错误文案（可能为空）交页面兜底，不改写既有拨号失败提示。
-      throw ZxPlatformInvocationException(e.message ?? '');
+      // 保留平台错误码（CANCELLED / PERMISSION_DENIED / NO_ACTIVITY / NOT_FOUND 等）
+      // 与文案，供页面区分取消、拒绝与真实失败；文案为空时由页面兜底。
+      throw ZxPlatformInvocationException(
+        e.message ?? '',
+        code: e.code.isEmpty ? null : e.code,
+      );
     }
   }
 }

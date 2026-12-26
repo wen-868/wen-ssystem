@@ -1388,9 +1388,12 @@ class _ImageFieldState extends State<_ImageField> {
                 runSpacing: 6,
                 children: [
                   _action(
-                      '拍照', () => widget.actions.onToast?.call('拍照能力待接入设备相机')),
+                      '拍照',
+                      () => widget.actions.onToast
+                          ?.call('请在「商品详情」编辑态使用主图拍摄上传')),
                   _action('从相册选择',
-                      () => widget.actions.onToast?.call('相册能力待接入设备相册')),
+                      () => widget.actions.onToast
+                          ?.call('请在「商品详情」编辑态从相册选择上传')),
                   _action('输入图片链接', () {
                     _linkCtrl.text = url;
                     setState(() => _linkOpen = true);

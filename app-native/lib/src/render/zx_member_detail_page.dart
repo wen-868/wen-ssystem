@@ -453,7 +453,11 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   }
 
   String _normalizeGender(String v) {
-    if (v == '男' || v == '女') return v;
+    final s = v.trim();
+    final upper = s.toUpperCase();
+    // 后端 t_member.gender 为 tinyint(4)：请求/回读值是 1/2；H5 展示是 男/女。
+    if (s == '男' || s == '1' || upper == 'M' || upper == 'MALE') return '男';
+    if (s == '女' || s == '2' || upper == 'F' || upper == 'FEMALE') return '女';
     return '未填写';
   }
 
@@ -676,21 +680,21 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       return;
     }
     final tags = _splitTags(_efTags).join(',');
-    final body = <String, dynamic>{
-      'name': _efName.trim(),
-      'mobile': _efMobile.trim(),
-      'customerType': _efCustomerType,
-      'cardNo': _efCardNo.trim(),
-      'contact': _efContact.trim(),
-      'gender': _efGender,
-      'birthday': _efBirthday.trim(),
-      'province': _efProvince.trim(),
-      'city': _efCity.trim(),
-      'district': _efDistrict.trim(),
-      'address': _efAddress.trim(),
-      'tags': tags,
-      'remark': _efRemark.trim(),
-    };
+    final body = zxBuildMemberMutationBody(
+      name: _efName,
+      mobile: _efMobile,
+      customerType: _efCustomerType,
+      cardNo: _efCardNo,
+      contact: _efContact,
+      gender: _efGender,
+      birthday: _efBirthday,
+      province: _efProvince,
+      city: _efCity,
+      district: _efDistrict,
+      address: _efAddress,
+      tags: tags,
+      remark: _efRemark,
+    );
     try {
       final ZxMasterMemberData saved;
       if (_isNew) {

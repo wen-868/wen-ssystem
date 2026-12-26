@@ -12,6 +12,7 @@ import '../api/zx_master_api.dart';
 import '../api/zx_shell_api.dart';
 import '../foundation/platform_ports.dart';
 import '../form/form_controller.dart';
+import '../hybrid/platform_capabilities.dart';
 import '../render/zx_doc_page.dart';
 import '../render/zx_form_entry.dart';
 import '../render/zx_form_field.dart';
@@ -335,6 +336,8 @@ class _ZxHomePageState extends State<ZxHomePage> {
       _sectionCard(
         title: '订单进度',
         right: '查看全部 ›',
+        onRightTap: () =>
+            Navigator.of(context).pushNamed('/pages/orders/orders'),
         child: _progressTiles(d),
       ),
       _sectionCard(
@@ -2187,6 +2190,24 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
     );
   }
 
+  Future<void> _invokeCapability(
+      String capability, Map<String, dynamic> args) async {
+    final result = await zxPlatformCapabilities.invoke(capability, args);
+    if (!mounted) return;
+    if (result['available'] == true) {
+      if (capability == 'push.register') _showMessage('消息通知已开启');
+      return;
+    }
+    final message = (result['message']?.toString() ?? '').trim();
+    _showMessage(message.isNotEmpty ? message : '能力调用失败');
+  }
+
+  void _showMessage(String text) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+    );
+  }
+
   Widget _shortcuts() {
     final items = [
       ('工作记录', Icons.description_outlined),
@@ -2206,16 +2227,26 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
         children: [
           for (final item in items)
             Expanded(
-              // 仅接线既有「库存预警」「对账」快捷入口：不改变视觉/布局/文案/动效。
+              // 仅接线既有静态入口的 onTap：不改变视觉/布局/文案/顺序/动效。
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: item.$1 == '库存预警'
-                    ? () => Navigator.of(context)
-                        .pushNamed('/hybrid/page?key=stock-warning')
-                    : item.$1 == '对账'
-                        ? () => Navigator.of(context)
-                            .pushNamed('/hybrid/page?key=reconciliation')
-                        : null,
+                onTap: switch (item.$1) {
+                  '工作记录' => () =>
+                      Navigator.of(context).pushNamed('/pages/orders/orders'),
+                  '库存预警' => () => Navigator.of(context)
+                      .pushNamed('/hybrid/page?key=stock-warning'),
+                  '对账' => () => Navigator.of(context)
+                      .pushNamed('/hybrid/page?key=reconciliation'),
+                  '打印设置' => () => unawaited(_invokeCapability(
+                        'printer.print',
+                        const <String, dynamic>{
+                          'docNo': '打印设置',
+                          'title': '打印设置',
+                          'settingsOnly': true,
+                        },
+                      )),
+                  _ => null,
+                },
                 child: Column(
                   children: [
                     Container(
@@ -2264,7 +2295,15 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
             child: Column(
               children: [
                 for (var i = 0; i < items.length; i++)
-                  Container(
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: items[i] == '消息推送'
+                        ? () => unawaited(_invokeCapability(
+                              'push.register',
+                              const <String, dynamic>{},
+                            ))
+                        : null,
+                    child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     decoration: BoxDecoration(
                       border: i == items.length - 1
@@ -2281,6 +2320,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
                         ),
                         const Icon(Icons.chevron_right, size: 16, color: ZxColors.gray300),
                       ],
+                    ),
                     ),
                   ),
               ],
@@ -2347,6 +2387,7 @@ Widget _sectionCard({
   required String title,
   required String right,
   required Widget child,
+  VoidCallback? onRightTap,
 }) {
   return Container(
     margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
@@ -2382,7 +2423,12 @@ Widget _sectionCard({
               ),
             ),
             const Spacer(),
-            Text(right, style: ZxText.caption.copyWith(color: ZxColors.gray400)),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onRightTap,
+              child: Text(right,
+                  style: ZxText.caption.copyWith(color: ZxColors.gray400)),
+            ),
           ],
         ),
         const SizedBox(height: 8),

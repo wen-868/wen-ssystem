@@ -57,6 +57,44 @@ class ZxPlatformCapabilityHub implements ZxPlatformCapabilityPort {
         method: 'dial',
         requiresArgs: <String>{'phoneNumber'},
       ),
+      // 第一版范围：全部经统一 Hub → 单一 Android 平台通道（不散落到页面）。
+      ZxCapabilityRoute(
+        capability: 'scanner.scan',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'scan',
+      ),
+      ZxCapabilityRoute(
+        capability: 'printer.print',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'print',
+      ),
+      ZxCapabilityRoute(
+        capability: 'share.share',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'share',
+        requiresArgs: <String>{'title'},
+      ),
+      ZxCapabilityRoute(
+        capability: 'filePicker.pick',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'pickFile',
+      ),
+      ZxCapabilityRoute(
+        capability: 'filePicker.download',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'downloadFile',
+        requiresArgs: <String>{'url'},
+      ),
+      ZxCapabilityRoute(
+        capability: 'camera.capture',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'capture',
+      ),
+      ZxCapabilityRoute(
+        capability: 'push.register',
+        channel: 'com.zhixiang.zxform_engine/platform',
+        method: 'pushRegister',
+      ),
     ],
     Map<String, ZxCapabilityStatus>? overrides,
   })  : _platform = platform,

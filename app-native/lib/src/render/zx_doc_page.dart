@@ -20,6 +20,7 @@ import '../form/doc_config.dart';
 import '../form/doc_flow_stage_store.dart';
 import '../form/form_controller.dart';
 import '../form/form_templates.dart';
+import '../hybrid/platform_capabilities.dart';
 import '../pages/zx_main_shell.dart' show ZxMainShell;
 import '../splash/login_page.dart';
 import '../sync/sync_service.dart';
@@ -4184,7 +4185,22 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _openScanAdd() async {
-    final code = await showZxScanSheet(context);
+    String? code;
+    final scan = await zxPlatformCapabilities.invoke(
+      'scanner.scan',
+      const <String, dynamic>{'hint': '销售开单扫码'},
+    );
+    if (!mounted) return;
+    if (scan['available'] == true) {
+      code = (scan['code']?.toString() ?? '').trim();
+      if (code.isEmpty) code = null;
+    } else {
+      final errorCode = scan['code']?.toString() ?? '';
+      final message = (scan['message']?.toString() ?? '').trim();
+      if (errorCode != 'CANCELLED' && message.isNotEmpty) _toast(message);
+    }
+    // 真实扫码取消/失败（无可用相机、未识别等）保留既有手动录入兜底；不伪造扫码成功。
+    if (code == null || code.isEmpty) code = await showZxScanSheet(context);
     if (code == null || code.trim().isEmpty) return;
     try {
       final matched = await _shellApi.fetchProductByBarcode(code.trim());
@@ -4771,8 +4787,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                       ),
                                     ),
                                     title: '微信分享卡片',
-                                    desc: '设置客户在微信里看到的卡片标题、描述与图标',
-                                    onTap: () => _toast('微信分享卡片设置待接入'),
+                                    desc: '发版后提供（不接入 OpenSDK）',
+                                    onTap: null,
                                   ),
                                   const SizedBox(height: 8),
                                   _shareEntryRow(
@@ -4792,7 +4808,28 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                     ),
                                     title: '分享到微信 / 系统',
                                     desc: '调起微信或系统分享面板，发送客户可直接打开的单据链接',
-                                    onTap: () => _toast('系统分享能力待接入'),
+                                    onTap: () async {
+                                      if (link.isEmpty) {
+                                        _toast('添加商品后生成分享链接');
+                                        return;
+                                      }
+                                      Navigator.of(ctx).pop();
+                                      final result =
+                                          await zxPlatformCapabilities.invoke(
+                                        'share.share',
+                                        <String, dynamic>{
+                                          'title': '${_cfg.title} 单据分享',
+                                          'text': link,
+                                        },
+                                      );
+                                      if (!mounted) return;
+                                      if (result['available'] == true) return;
+                                      final msg = (result['message']?.toString() ??
+                                              '')
+                                          .trim();
+                                      _toast(
+                                          msg.isNotEmpty ? msg : '系统分享失败');
+                                    },
                                   ),
                                 ],
                               ),
@@ -4925,7 +4962,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     required Widget leading,
     required String title,
     required String desc,
-    required VoidCallback onTap,
+    VoidCallback? onTap,
   }) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -5066,7 +5103,29 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     );
     if (picked == null || !mounted) return;
     final label = items.firstWhere((e) => e.$1 == picked).$2;
-    _toast('$label能力待接入设备打印服务');
+    final printRows = _model.rows('items');
+    final billNo = _sourceBill.isNotEmpty
+        ? _sourceBill
+        : (_flowBillNo.isNotEmpty ? _flowBillNo : '打印预览');
+    final customer = (_model.value('customerName') ?? '').toString().trim();
+    final content = StringBuffer()
+      ..writeln('打印方式：$label')
+      ..writeln('单号：$billNo')
+      ..writeln('客户：${customer.isEmpty ? '散客' : customer}')
+      ..writeln('商品：${printRows.length} 项')
+      ..writeln('商品金额：¥${_model.goodsAmount().toStringAsFixed(2)}');
+    final result = await zxPlatformCapabilities.invoke(
+      'printer.print',
+      <String, dynamic>{
+        'docNo': billNo,
+        'title': '${_cfg.title} · $label',
+        'content': content.toString(),
+      },
+    );
+    if (!mounted) return;
+    if (result['available'] == true) return;
+    final msg = (result['message']?.toString() ?? '').trim();
+    _toast(msg.isNotEmpty ? msg : '打印服务不可用');
   }
 }
 

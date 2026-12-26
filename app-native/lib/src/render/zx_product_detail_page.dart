@@ -17,6 +17,7 @@ import '../form/product_archive_template.dart';
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
 import '../api/zx_master_api.dart';
+import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField, ZxScanIcon;
 import 'zx_form_primitives.dart';
@@ -1717,8 +1718,9 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
         spacing: 6,
         runSpacing: 6,
         children: [
-          _imageAction('拍照', () => _toast('拍照能力待接入设备相机')),
-          _imageAction('从相册选择', () => _toast('相册能力待接入设备相册')),
+          _imageAction('拍照', () => unawaited(_pickMainImage('camera.capture'))),
+          _imageAction('从相册选择',
+              () => unawaited(_pickMainImage('filePicker.pick'))),
           _imageAction('输入图片链接', () {
             _imageLinkCtrl.text = _str('mainImage');
             setState(() => _imageLinkOpen = true);
@@ -1735,6 +1737,46 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
         ],
       ),
     );
+  }
+
+  /// 第一版平台能力：真实相机/文件选择 → 真实上传（goods:create）→ 写入主图 URL。
+  /// 取消不报错；无权限/失败展示平台或服务端真实原因；401 走统一原生登录收口。
+  Future<void> _pickMainImage(String capability) async {
+    final args = capability == 'filePicker.pick'
+        ? <String, dynamic>{'accept': 'image/*'}
+        : <String, dynamic>{'format': 'jpeg'};
+    final result = await zxPlatformCapabilities.invoke(capability, args);
+    if (!mounted) return;
+    if (result['available'] != true) {
+      if ((result['code']?.toString() ?? '') == 'CANCELLED') return;
+      final message = (result['message']?.toString() ?? '').trim();
+      _toast(message.isNotEmpty ? message : '无法获取图片');
+      return;
+    }
+    final path = (result['path']?.toString() ?? '').trim();
+    if (path.isEmpty) {
+      _toast('未获取到图片文件');
+      return;
+    }
+    _toast('正在上传图片…');
+    try {
+      final url = await _api.uploadProductImage(path);
+      if (!mounted) return;
+      _setValue('mainImage', url);
+      setState(() => _imagePanelOpen = false);
+      _toast('主图已上传', success: true);
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _auth.expireSession();
+        if (!mounted) return;
+        widget.onSessionExpired?.call();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '图片上传失败，请稍后重试');
+    } catch (_) {
+      if (mounted) _toast('图片上传失败，请稍后重试');
+    }
   }
 
   Widget _imageAction(String label, VoidCallback onTap, {bool danger = false}) {

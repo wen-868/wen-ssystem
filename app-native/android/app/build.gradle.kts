@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // 第一版扫码：相机拍得条码图片后本地 ZXing 解码（不接外部扫码服务/不联网）。
+    implementation("com.google.zxing:core:3.5.3")
+}

@@ -6,11 +6,15 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/zx_api_client.dart';
 import '../api/zx_master_api.dart';
+import '../api/zx_shell_api.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_primitives.dart';
 import 'zx_doc_page.dart';
+import 'zx_member_detail_page.dart';
 import 'zx_product_detail_page.dart';
+import 'zx_supplier_detail_page.dart';
 import 'zx_form_view.dart';
 import 'zx_theme.dart';
 
@@ -200,25 +204,97 @@ class ZxFormEntryPage extends StatelessWidget {
     );
   }
 
-  void _openForm(BuildContext context, _Entry entry) {
+  Future<void> _openForm(BuildContext context, _Entry entry) async {
     final docKey = entry.docKey;
     final isProduct = entry.formKey == 'product.archive';
-    Navigator.of(context).push(
+    final api = ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
+    if (docKey != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => ZxDocPage(docKey: docKey)),
+      );
+      return;
+    }
+    if (entry.formKey == 'party.master' && entry.variant == 'customer') {
+      var id = 0;
+      try {
+        id = await api.fetchFirstMemberId();
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          onSessionExpired?.call();
+          return;
+        }
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ZxMemberDetailPage(
+            memberId: id,
+            isNew: id <= 0,
+            api: api,
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: onSessionExpired,
+          ),
+        ),
+      );
+      return;
+    }
+    if (entry.formKey == 'party.master' && entry.variant == 'supplier') {
+      var id = 0;
+      try {
+        id = await api.fetchFirstSupplierId();
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          onSessionExpired?.call();
+          return;
+        }
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ZxSupplierDetailPage(
+            supplierId: id,
+            isNew: id <= 0,
+            api: api,
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: onSessionExpired,
+          ),
+        ),
+      );
+      return;
+    }
+    if (isProduct) {
+      var productId = 0;
+      try {
+        final page = await ZxShellApi(
+                client: ZxSyncBootstrap.runtime.apiClient)
+            .fetchProducts(pageSize: 1);
+        if (page.items.isNotEmpty) productId = page.items.first.spuId;
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          onSessionExpired?.call();
+          return;
+        }
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ZxProductDetailPage(
+            productId: '$productId',
+            api: api,
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: onSessionExpired,
+          ),
+        ),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => docKey != null
-            ? ZxDocPage(docKey: docKey)
-            : isProduct
-                ? ZxProductDetailPage(
-                    productId: '20001',
-                    api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
-                    authService: ZxSyncBootstrap.auth,
-                    onSessionExpired: onSessionExpired,
-                  )
-                : ZxFormView(
-                    formKey: entry.formKey,
-                    variant: entry.variant,
-                    titleOverride: entry.label,
-                  ),
+        builder: (_) => ZxFormView(
+          formKey: entry.formKey,
+          variant: entry.variant,
+          titleOverride: entry.label,
+        ),
       ),
     );
   }

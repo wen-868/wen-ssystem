@@ -787,7 +787,10 @@ void main() {
       final digest = sha256.convert(canonical).toString().toUpperCase();
       // MS-MOB-HYBRID-FIRST-H5-PAGE-01 / MS-MOB-HYBRID-REMAINING-PAGES-01：仅「我的 → 库存预警」
       // 与「我的 → 对账」既有快捷入口新增 onTap 导航接线，主壳视觉/布局/文案/顺序/动效未变（13 golden 零 diff）。
-      expect(digest, 'ABF3D88BA90716E5A867F382BE926DE7EBCC5A7F6CF892D2C2421E2919DED90D');
+      // MS-MOB-HYBRID-TRUE-DEVICE-01 返工：业主授权主壳仅做既有入口最小 onTap/导航/能力接线，
+      // 视觉/布局/文案/顺序/动效不变（13 golden 零 diff）。旧冻结指纹 ABF3D88B…D90D 是接线前基线；
+      // 新指纹仅由 onTap 接线变化产生，需在 diff 中逐项核对。
+      expect(digest, '7B7607512F92DF1A2C6231C13CB5C0DA3816F5A23B2A56756367EAD016A5C69E');
     });
   });
 }

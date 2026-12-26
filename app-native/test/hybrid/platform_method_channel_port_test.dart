@@ -14,10 +14,13 @@ import '../../lib/src/hybrid/platform_method_channel_port.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.zhixiang.zxform_engine/phone');
+  const platformChannel = MethodChannel('com.zhixiang.zxform_engine/platform');
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(platformChannel, null);
   });
 
   test('phone.dial 经统一 Hub → 端口透传到既有 phone 通道', () async {
@@ -43,8 +46,42 @@ void main() {
     final hub = ZxPlatformCapabilityHub(platform: const PlatformMethodChannelPort());
     final r = await hub.invoke('phone.dial', <String, dynamic>{'phoneNumber': '13900000000'});
     expect(r['available'], isFalse);
-    expect(r['code'], ZxBridgeErrors.internalError);
+    expect(r['code'], 'DIAL_DENIED');
     expect(zxDialFailureMessage(r), '没有拨号权限');
+  });
+
+  test('第一版平台能力经统一 Hub → platform 通道真实方法（scan/print/share/pick/download/capture/pushRegister）', () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(platformChannel, (call) async {
+      calls.add(call);
+      return <String, dynamic>{'ok': true};
+    });
+    final hub = ZxPlatformCapabilityHub(platform: const PlatformMethodChannelPort());
+    await hub.invoke('scanner.scan', <String, dynamic>{'hint': 's'});
+    await hub.invoke('printer.print', <String, dynamic>{'docNo': 'D1'});
+    await hub.invoke('share.share', <String, dynamic>{'title': 't', 'text': 'x'});
+    await hub.invoke('filePicker.pick', <String, dynamic>{'accept': 'image/*'});
+    await hub.invoke('filePicker.download', <String, dynamic>{'url': 'https://example.test/f'});
+    await hub.invoke('camera.capture', <String, dynamic>{'format': 'jpeg'});
+    await hub.invoke('push.register', <String, dynamic>{});
+    expect(calls.map((c) => c.method).toList(), <String>[
+      'scan', 'print', 'share', 'pickFile', 'downloadFile', 'capture', 'pushRegister',
+    ]);
+    expect(calls[0].arguments, <String, dynamic>{'hint': 's'});
+    expect(calls[3].arguments, <String, dynamic>{'accept': 'image/*'});
+  });
+
+  test('平台错误码保留：CANCELLED / PERMISSION_DENIED / NOT_FOUND 不被吞成 internalError', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(platformChannel, (call) async {
+      throw PlatformException(code: 'CANCELLED', message: '已取消');
+    });
+    final hub = ZxPlatformCapabilityHub(platform: const PlatformMethodChannelPort());
+    final r = await hub.invoke('camera.capture', <String, dynamic>{});
+    expect(r['available'], isFalse);
+    expect(r['code'], 'CANCELLED');
+    expect(r['message'], '已取消');
   });
 
   test('缺少平台通道 → CHANNEL_MISSING，页面提示「当前设备不支持拨号」', () async {

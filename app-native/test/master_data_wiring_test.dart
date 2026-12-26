@@ -399,7 +399,10 @@ void main() {
   testWidgets('R1 真实入口 401：功能页商品详情入口收到 401 后清会话并进入登录页', (tester) async {
     _setView(tester);
     final sender = ScriptedHttpSender((req) async {
-      if (req.method == 'GET' && req.uri.path == '/api/admin/products/20001') {
+      if (req.method == 'GET' &&
+          (req.uri.path == '/api/admin/products' ||
+              req.uri.path == '/api/store/products' ||
+              req.uri.path == '/api/admin/products/20001')) {
         return envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录');
       }
       return envelopeResponse(200, data: <String, dynamic>{});

@@ -596,20 +596,20 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       setState(() => _invalidName = true);
       return;
     }
-    final body = <String, dynamic>{
-      'name': _efName.trim(),
-      'shortName': _efShortName.trim(),
-      'supplyType': _efSupplyType.trim(),
-      'contactPerson': _efContactPerson.trim(),
-      'contactMobile': _efContactMobile.trim(),
-      'settlementType': _efSettlementType,
-      'settlementDay': int.tryParse(_efSettlementDay.trim()),
-      'province': _efProvince.trim(),
-      'city': _efCity.trim(),
-      'district': _efDistrict.trim(),
-      'address': _efAddress.trim(),
-      'remark': _efRemark.trim(),
-    };
+    final body = zxBuildSupplierMutationBody(
+      name: _efName,
+      shortName: _efShortName,
+      supplyType: _efSupplyType,
+      contactPerson: _efContactPerson,
+      contactMobile: _efContactMobile,
+      settlementType: _efSettlementType,
+      settlementDay: _efSettlementDay,
+      province: _efProvince,
+      city: _efCity,
+      district: _efDistrict,
+      address: _efAddress,
+      remark: _efRemark,
+    );
     try {
       final ZxMasterSupplierData saved;
       if (_isNew) {
