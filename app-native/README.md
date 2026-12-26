@@ -26,6 +26,7 @@
 flutter pub get
 flutter analyze     # No issues found
 flutter test        # All tests passed
+# 正式 release 必须先按 §九 注入业主授权的签名环境变量；缺失会报 BLOCKED_RELEASE_SIGNING
 flutter build apk --release
 ```
 
@@ -197,11 +198,11 @@ flutter build apk --release
 - 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复、经营/商品/我的三页与商品/会员/供应商三张详情页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
 - 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
 - 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
-- `zx_main_shell.dart` 在本卡仅做详情页 `api/authService`/401 收口回调注入与移除示例 `20001` 回退，无视觉/布局改动；当前哈希 `D94D6286DFDBC84ADA0358CFD50F426649AD9FEFCB4FF8E76AA9D481135308C6`。
+- `zx_main_shell.dart` 仅保留既有入口 onTap/导航/平台能力回调接线，无视觉/布局/文案/顺序/动效改动；LF 规范 SHA-256 为 `092904C89454623BAF30A708F9D309C39B909A103F80E3AB75634981E1BE2435`，13 个 golden 零 diff。
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码为 Android 原生 Camera 预览 + ZXing 实时连续解码（`ZxScannerActivity`，无需拍照确认）；图片上传、蓝牙打印等硬件能力已接真实平台通道（见 §八）；其他平台尚未实测。
-- 生产出包前仍需对齐正式签名、生产包名与版本号；当前 release 仍为 debug signing、`com.zhixiang.zxform_engine`、`1.0.0+1`。
+- 发布候选版本已统一为 `1.0.7 / 107`、包名 `com.zhixiang.zxform_engine`；正式签名只接受业主授权 keystore（环境变量注入，缺失则 release 任务 fail-closed 报 `BLOCKED_RELEASE_SIGNING`），绝不回退 debug 签名。
 
 ## 七、技术约束
 
@@ -223,3 +224,19 @@ flutter build apk --release
   - **外部边界**：实体打印机纸张出票、外部推送到达等外部结果以真机证据为准；无实体设备时标 `BLOCKED/UNVERIFIED`，不以系统 A4 对话框、本地通知或拍照取图冒充。
 - **H5 客户端**：`app-mobile/src/native-bridge/{contract,index}.ts`；测试 `app-mobile/tests/native-bridge/bridge-contract.spec.ts`（vitest，12 项）。
 - **测试**：`test/hybrid/`（策略 / 会话 / 能力 / Bridge / 容器 Widget / 源码边界 / 返工接线与请求体归一）；既有 13 个 golden 零 diff；`zx_main_shell.dart` 仅保留业主授权的最小既有入口 onTap/导航/能力回调接线（无视觉/布局/文案/顺序/动效改动）。真实设备验收证据、最终 HEAD/APK 绑定与未验证边界以中央任务卡和证据目录为准。
+
+## 九、发布候选与正式签名（MS-MOB-HYBRID-RELEASE-01）
+
+- 目标版本：Flutter/H5 统一 `1.0.7 / 107`；`pubspec.yaml` 的 `version: 1.0.7+107` 是 Android versionName/versionCode 的来源，H5 四处版本见 `app-mobile/package.json`、`manifest.json`、`src/manifest.json`、`src/config/version.ts`。
+- 正式签名仅从本机环境变量读取，keystore/别名/口令均不进入代码仓、日志或证据：
+  - `ZX_ANDROID_RELEASE_STORE_FILE`：业主授权 keystore 的受控本机路径（必须存在）
+  - `ZX_ANDROID_RELEASE_STORE_PASSWORD`
+  - `ZX_ANDROID_RELEASE_KEY_ALIAS`
+  - `ZX_ANDROID_RELEASE_KEY_PASSWORD`
+- 缺少上述任一正式签名输入时，任何含 `Release` 的 Gradle 任务在配置期抛 `BLOCKED_RELEASE_SIGNING`，不会回退 debug 签名，也不会产出可冒充正式包的 APK。
+- release APK 必须使用受控生产编译参数（不含 debug loopback）：`ZX_API_BASE_URL=https://api.onepan.cn/api`、`ZX_H5_BASE_URL=https://m.onepan.cn`；H5 生产构建使用同源 `VITE_API_BASE=/api`，不得包含 localhost/loopback/开发端口/source map。
+- 发布候选工具（`app-mobile/scripts/release-candidate.mjs`）：
+  - `node scripts/release-candidate.mjs check`：版本单一来源、正式签名 fail-closed、明文/debug 配置、生产地址与原生权限静态检查；
+  - `node scripts/release-candidate.mjs generate --release-dir <dir> --h5-build-exit <n> --apk-attempt-exit <n>`：仅从真实最终提交/真实产物生成 `release-manifest.json`；无正式签名时如实写 `BLOCKED_RELEASE_SIGNING`；
+  - `node scripts/release-candidate.mjs verify --release-dir <dir>`：独立核对 H5 逐文件哈希/tree SHA、版本、包名、回滚清单、生产授权门与（存在时）APK/签名证书。
+- 未获业主九项书面生产授权前不 push/merge/deploy/对外分发；不把 debug APK 或旧候选当 release 证据。消费者结论只能是「可发布候选（待业主生产授权）」或更严格的 `BLOCKED_RELEASE_SIGNING`。

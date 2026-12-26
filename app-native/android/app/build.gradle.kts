@@ -4,6 +4,30 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// 正式发布签名只能来自业主提供/授权的本机 keystore，经环境变量注入；
+// 不把 keystore、别名或口令写进仓库或构建日志。
+val releaseStoreFile = System.getenv("ZX_ANDROID_RELEASE_STORE_FILE")?.trim().orEmpty()
+val releaseStorePassword = System.getenv("ZX_ANDROID_RELEASE_STORE_PASSWORD").orEmpty()
+val releaseKeyAlias = System.getenv("ZX_ANDROID_RELEASE_KEY_ALIAS")?.trim().orEmpty()
+val releaseKeyPassword = System.getenv("ZX_ANDROID_RELEASE_KEY_PASSWORD").orEmpty()
+val releaseSigningInputsPresent =
+    releaseStoreFile.isNotBlank() &&
+        releaseStorePassword.isNotBlank() &&
+        releaseKeyAlias.isNotBlank() &&
+        releaseKeyPassword.isNotBlank() &&
+        file(releaseStoreFile).isFile
+val releaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+
+// 无正式签名时 release 任务 fail-closed；绝不回退 debug signingConfig。
+if (releaseTaskRequested && !releaseSigningInputsPresent) {
+    throw GradleException(
+        "BLOCKED_RELEASE_SIGNING: release build requires official keystore via " +
+            "ZX_ANDROID_RELEASE_STORE_FILE (existing file), ZX_ANDROID_RELEASE_STORE_PASSWORD, " +
+            "ZX_ANDROID_RELEASE_KEY_ALIAS, ZX_ANDROID_RELEASE_KEY_PASSWORD. " +
+            "Debug signing fallback is disabled for release."
+    )
+}
+
 android {
     namespace = "com.zhixiang.zxform_engine"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +53,23 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseSigningInputsPresent) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // 正式 release 只用业主授权 keystore；缺失时上面的 releaseTaskRequested 检查已抛 BLOCKED_RELEASE_SIGNING。
+            if (releaseSigningInputsPresent) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }

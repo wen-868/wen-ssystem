@@ -1,6 +1,6 @@
 {
   "name": "zhixiang-app-mobile",
-  "version": "1.0.4",
+  "version": "1.0.7",
   "description": "智享全链管理系统 - 移动端APP（uni-app混合方案）",
   "scripts": {
     "dev:app": "uni -p app",
@@ -20,6 +20,8 @@
     "guard:mp-style": "node scripts/guard-mp-style-selectors.mjs",
     "guard-button-gates": "node scripts/guard-button-gates.mjs",
     "guard:offline-driver": "node scripts/guard-offline-driver.mjs",
+    "release:check": "node scripts/release-candidate.mjs check",
+    "release:manifest:verify": "node scripts/release-candidate.mjs verify --release-dir ../../../../projects/ms/releases/mobile/1.0.7",
     "check:gates": "npm run type-check && npm run lint && npm run test && npm run check:contract && npm run guard:request && npm run guard:mp-style && npm run guard-button-gates && npm run guard:offline-driver"
   },
   "dependencies": {
