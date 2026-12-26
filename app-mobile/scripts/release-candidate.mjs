@@ -20,7 +20,10 @@ export const PROFILE = Object.freeze({
   candidate: '第一版移动端混合架构发布候选（1.0.7）',
   versionName: '1.0.7',
   versionCode: 107,
-  packageName: 'com.zhixiang.zxform_engine',
+  // APP 备案正式包名；内部 namespace / 源码包名 / MethodChannel 前缀仍为 com.zhixiang.zxform_engine。
+  packageName: 'com.zhixiang.app',
+  namespace: 'com.zhixiang.zxform_engine',
+  releaseCertSha256: '9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c',
   baseline: '3618143d31cb3ef2f9b6b8fd4c0e3ebd92ce2cfc',
   branch: 'mobile/MS-MOB-HYBRID-RELEASE-01',
   parentTask: 'MS-MOB-HYBRID-TRUE-DEVICE-01',
@@ -65,7 +68,7 @@ export const ROLLBACK_STEPS = Object.freeze([
 ])
 
 export const INSTALL_UPGRADE_STEPS = Object.freeze([
-  '正式签名可用后，重新构建带正式签名的 release APK 并核对 release-manifest.json：包名 com.zhixiang.zxform_engine、versionName 1.0.7、versionCode 107、签名证书 SHA-256 与业主授权证书一致。',
+  '正式签名可用后，重新构建带正式签名的 release APK 并核对 release-manifest.json：正式包名 com.zhixiang.app（内部 namespace/MethodChannel 前缀仍为 com.zhixiang.zxform_engine）、versionName 1.0.7、versionCode 107、签名证书 SHA-256 与 1.0.6/APP 备案证书一致。',
   'Android 升级：确认目标设备已安装包的签名证书与 1.0.7 一致且 versionCode 不高于 107；通过受控分发渠道升级安装，禁止用 debug 包、旧候选或未核对签名的包冒充正式包。',
   '若签名不一致或需降级：停止安装，按业主九项授权由发布负责人/回滚负责人评估；卸载会清本机数据，必须经授权并告知操作者后才能执行。',
   'H5：按发布清单把 projects/ms/releases/mobile/1.0.7/h5 原子部署到受控生产目录并登记 tree SHA；未获业主九项书面授权不执行任何生产部署。',
@@ -134,7 +137,9 @@ export function validateProductionProfile(profile = PROFILE) {
   if (profile.taskId !== 'MS-MOB-HYBRID-RELEASE-01') problems.push('taskId 必须为 MS-MOB-HYBRID-RELEASE-01')
   if (!/^\d+\.\d+\.\d+$/.test(String(profile.versionName))) problems.push('versionName 必须是 x.y.z')
   if (Number(profile.versionCode) !== Number(`${profile.versionCode}`) || !Number.isInteger(Number(profile.versionCode)) || Number(profile.versionCode) <= 0) problems.push('versionCode 必须为正整数')
-  if (profile.packageName !== 'com.zhixiang.zxform_engine') problems.push('packageName 必须为 com.zhixiang.zxform_engine')
+  if (profile.packageName !== 'com.zhixiang.app') problems.push('packageName 必须为 APP 备案正式包名 com.zhixiang.app')
+  if (profile.namespace !== 'com.zhixiang.zxform_engine') problems.push('内部 namespace 必须保留 com.zhixiang.zxform_engine（不得因改包名破坏能力通道）')
+  if (String(profile.releaseCertSha256).toLowerCase() !== '9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c') problems.push('正式 release 证书 SHA-256 目标必须为 1.0.6 既有 com.zhixiang.app 证书 9cc5…2d2c')
   if (profile.baseline !== '3618143d31cb3ef2f9b6b8fd4c0e3ebd92ce2cfc') problems.push('baseline 必须固定为门2通过候选 3618143d')
   if (profile.branch !== 'mobile/MS-MOB-HYBRID-RELEASE-01') problems.push('branch 必须为 mobile/MS-MOB-HYBRID-RELEASE-01')
   const checkUrl = (name, raw, wantHost, wantPath) => {
@@ -231,7 +236,8 @@ export function checkReleaseSourceConfig(repoRoot = defaultRepoRoot, profile = P
   if (!gradle.includes('BLOCKED_RELEASE_SIGNING')) problems.push('build.gradle.kts 缺少 BLOCKED_RELEASE_SIGNING fail-closed')
   if (!/signingConfig\s*=\s*signingConfigs\.getByName\(\s*["']release["']\s*\)/.test(gradle)) problems.push('build.gradle.kts 未把 release 指到正式签名配置')
   if (!new RegExp(`applicationId\\s*=\\s*["']${profile.packageName.replace(/\./g, '\\.')}["']`).test(gradle)) problems.push(`applicationId 必须为 ${profile.packageName}`)
-  if (!new RegExp(`namespace\\s*=\\s*["']${profile.packageName.replace(/\./g, '\\.')}["']`).test(gradle)) problems.push(`namespace 必须为 ${profile.packageName}`)
+  if (!new RegExp(`namespace\\s*=\\s*["']${profile.namespace.replace(/\./g, '\\.')}["']`).test(gradle)) problems.push(`namespace 必须保留 ${profile.namespace}`)
+  if (/applicationId\s*=\s*["']com\.zhixiang\.zxform_engine["']/.test(gradle)) problems.push('applicationId 不得残留旧正式包名 com.zhixiang.zxform_engine')
 
   const mainManifestPath = path.join(repoRoot, 'app-native/android/app/src/main/AndroidManifest.xml')
   const mainManifest = readTextForCheck(mainManifestPath, problems, 'main AndroidManifest.xml')
@@ -449,6 +455,7 @@ export function verifyReleaseManifest(manifest, opts = {}) {
         }
         if (!/^(?!0{64}$)[0-9a-f]{64}$/.test(info.certSha256)) problems.push('APK 证书 SHA-256 非法')
         if (manifest.signing?.nonDebug !== true) problems.push('manifest.signing.nonDebug 必须为 true')
+        if (info.certSha256 !== String(PROFILE.releaseCertSha256).toLowerCase()) problems.push('release APK 证书 SHA-256 与 1.0.6/APP 备案目标证书不一致（同包名不同签名不可覆盖升级）')
         for (const perm of ['android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS', 'android.permission.BLUETOOTH_SCAN', 'android.permission.BLUETOOTH_CONNECT', 'android.permission.CAMERA']) {
           if (!info.permissions.includes(perm)) problems.push(`release APK 缺少权限 ${perm}`)
         }
@@ -471,7 +478,7 @@ export function verifyReleaseManifest(manifest, opts = {}) {
 export function defaultRollbackPlan() {
   return {
     summary: '本卡只准备回滚材料，未执行任何生产切换；发布前必须由发布负责人/业主按九项授权登记当前正式版本与备份点，健康检查失败立即停止并回滚。',
-    previousRelease: '待生产授权时登记（当前无同包名 com.zhixiang.zxform_engine 的正式签名生产在版；不得把 1.0.4–1.0.6 的 com.zhixiang.app 候选当作可覆盖回滚包）',
+    previousRelease: '发布前登记生产实际在版版本与备份点；同包名历史候选 projects/ms/releases/mobile/1.0.6/zhixiang-app-1.0.6.apk（com.zhixiang.app，SHA-256 B75B3D1D0A7A7BEE27EA0A468E85A9AF228C5B0A0EB49B4320ECA0242E4B4450）仅在 1.0.7 与其签名证书一致（9cc5…2d2c）且生产在用/备份成功时可作回滚包；1.0.4/1.0.5 同理，未确认前不得自称可回滚',
     steps: [...ROLLBACK_STEPS],
     productionActionsExecuted: false,
     owner: '待生产授权时指定（发布负责人=凌舟；回滚负责人按九项授权登记）',
@@ -561,6 +568,7 @@ export function generateReleaseManifest({ repoRoot = defaultRepoRoot, releaseDir
   if (apkPath && fs.existsSync(apkPath)) {
     const info = inspectSignedApk(apkPath)
     if (info.packageName !== PROFILE.packageName || info.versionName !== PROFILE.versionName || String(info.versionCode) !== String(PROFILE.versionCode)) throw new Error('release APK 包名/版本与 PROFILE 不符')
+    if (info.certSha256 !== String(PROFILE.releaseCertSha256).toLowerCase()) throw new Error('release APK 证书 SHA-256 与 1.0.6/APP 备案目标证书不一致；停止签名/发布并回报，不得同包名不同签名覆盖')
     const base = 'zhixiang-zxform-engine-1.0.7.apk'
     const dest = path.join(releaseDir, base)
     fs.copyFileSync(apkPath, dest)

@@ -56,6 +56,18 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(r.found.pubspec).toBe('1.0.7+107')
   })
 
+  it('正式包名锁定 APP 备案 com.zhixiang.app，内部 namespace 保留', () => {
+    expect(PROFILE.packageName).toBe('com.zhixiang.app')
+    expect(PROFILE.namespace).toBe('com.zhixiang.zxform_engine')
+    expect(PROFILE.releaseCertSha256).toBe('9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c')
+    const gradle = readFileSync(join(repoRoot, 'app-native/android/app/build.gradle.kts'), 'utf8')
+    expect(gradle).toMatch(/applicationId\s*=\s*"com\.zhixiang\.app"/)
+    expect(gradle).not.toMatch(/applicationId\s*=\s*"com\.zhixiang\.zxform_engine"/)
+    expect(gradle).toMatch(/namespace\s*=\s*"com\.zhixiang\.zxform_engine"/)
+    expect(validateProductionProfile(PROFILE)).toEqual([])
+    expect(checkReleaseSourceConfig(repoRoot, PROFILE).problems).toEqual([])
+  })
+
   it('H5/API 生产地址必须受控 HTTPS，禁止 loopback/开发端口', () => {
     expect(validateProductionProfile(PROFILE)).toEqual([])
     expect(PROFILE.h5Url).toBe('https://m.onepan.cn')
@@ -177,7 +189,7 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     const bad = structuredClone(manifest)
     bad.versionName = '1.0.6'
     bad.versionCode = 106
-    bad.packageName = 'com.zhixiang.app'
+    bad.packageName = 'com.zhixiang.zxform_engine'
     bad.codeCommit = PROFILE.baseline
     const r = verifyReleaseManifest(bad, { releaseDir, repoRoot, expectedHead: head })
     expect(r.ok).toBe(false)
