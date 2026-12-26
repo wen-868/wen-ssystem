@@ -64,6 +64,22 @@ export const ROLLBACK_STEPS = Object.freeze([
   '审计与报告：记录时间（含时区）、操作者、旧/新版本指纹、健康检查与结果，按授权维护窗口向业主/凌舟报告；未获授权不得执行任何生产动作。',
 ])
 
+export const INSTALL_UPGRADE_STEPS = Object.freeze([
+  '正式签名可用后，重新构建带正式签名的 release APK 并核对 release-manifest.json：包名 com.zhixiang.zxform_engine、versionName 1.0.7、versionCode 107、签名证书 SHA-256 与业主授权证书一致。',
+  'Android 升级：确认目标设备已安装包的签名证书与 1.0.7 一致且 versionCode 不高于 107；通过受控分发渠道升级安装，禁止用 debug 包、旧候选或未核对签名的包冒充正式包。',
+  '若签名不一致或需降级：停止安装，按业主九项授权由发布负责人/回滚负责人评估；卸载会清本机数据，必须经授权并告知操作者后才能执行。',
+  'H5：按发布清单把 projects/ms/releases/mobile/1.0.7/h5 原子部署到受控生产目录并登记 tree SHA；未获业主九项书面授权不执行任何生产部署。',
+  '安装后核对系统应用信息/版本显示 1.0.7(107)，启动、登录/会话恢复与核心链路可用；未获授权不进行生产安装。',
+])
+
+export const HEALTH_CHECK_STEPS = Object.freeze([
+  'H5：生产受控首页及对账/库存预警受控路由返回 200，静态资源无 404；产物 tree SHA 与发布清单一致。',
+  'App：启动、登录/会话恢复、五大主页面、核心原生页与 WebView/H5 对账页可达；release 签名包不是 debug 构建。',
+  '核心业务：至少一条真实写入/回读链路（销售开单）与非敏感日志；静默同步、返回、错误/无权限/超时恢复保持门2通过候选 3618143d 的验收口径。',
+  '平台能力：除既有 push 未配置/storage unavailable 外，其余已验收能力路由不因 release 构建退化为 unavailable/demo；实体打印、外部推送到达等外部边界继续如实披露。',
+  '任一健康检查失败：立即停止切换并按 rollback 步骤回滚到发布前备份，记录旧/新版本指纹与结果。',
+])
+
 export const H5_BUILD_CMD = 'node node_modules/@dcloudio/vite-plugin-uni/bin/uni.js build -p h5'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -300,6 +316,14 @@ export function validateRollbackPlan(rollback) {
   return problems
 }
 
+export function validateStepList(label, steps) {
+  const problems = []
+  if (!Array.isArray(steps) || steps.length < 3 || steps.some((s) => typeof s !== 'string' || s.trim().length < 8)) {
+    problems.push(`${label} 至少 3 步非空操作`)
+  }
+  return problems
+}
+
 export function validateProductionAuthorization(auth) {
   const problems = []
   if (!auth || typeof auth !== 'object') return ['缺少 productionAuthorization']
@@ -434,6 +458,8 @@ export function verifyReleaseManifest(manifest, opts = {}) {
   } else problems.push('manifest.artifacts.apk.status 非法（应为 SIGNED_RELEASE 或 BLOCKED_RELEASE_SIGNING）')
 
   problems.push(...validateRollbackPlan(manifest.rollback).map((x) => `rollback: ${x}`))
+  problems.push(...validateStepList('installUpgrade.steps', manifest.installUpgrade?.steps))
+  problems.push(...validateStepList('healthCheck.steps', manifest.healthCheck?.steps))
   problems.push(...validateProductionAuthorization(manifest.productionAuthorization).map((x) => `authorization: ${x}`))
   if (manifest.productionAuthorization?.authorized !== false) problems.push('本卡未获生产授权，manifest.productionAuthorization.authorized 必须为 false')
   if (manifest.notPublished !== true || manifest.productionAuthorization?.published !== false) problems.push('本卡未发布：notPublished 必须 true 且 published 必须 false')
@@ -491,6 +517,16 @@ export function buildReleaseManifest({ head, branch, generatedAt = new Date().to
     },
     knownBoundaries: [...KNOWN_BOUNDARIES],
     rollback: defaultRollbackPlan(),
+    installUpgrade: {
+      status: blocked ? 'BLOCKED_RELEASE_SIGNING' : 'READY_FOR_AUTHORIZED_INSTALL',
+      steps: [...INSTALL_UPGRADE_STEPS],
+      note: blocked ? '无正式签名 APK：Android 安装/升级与 release 真机冒烟 BLOCKED_RELEASE_SIGNING；H5 产物与发布步骤仅作候选准备，未发布。' : '正式签名 APK 就绪；安装/升级与真机冒烟须在业主授权范围内执行。',
+    },
+    healthCheck: {
+      status: 'NOT_EXECUTED',
+      steps: [...HEALTH_CHECK_STEPS],
+      note: '本卡未连接生产、未执行生产健康检查；仅准备检查步骤，须在业主九项授权维护窗口内由发布负责人执行。',
+    },
     productionAuthorization: {
       status: 'NOT_GRANTED', authorized: false, published: false, requiredFields: [...AUTHORIZATION_FIELDS],
       note: '未获业主九项书面生产授权：未 push/merge/deploy/对外分发；生产动作由凌舟按授权执行。',

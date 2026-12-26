@@ -143,6 +143,19 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(manifest.releaseStatus).toBe('BLOCKED_RELEASE_SIGNING')
     expect(manifest.productionAuthorization.authorized).toBe(false)
     expect(manifest.notPublished).toBe(true)
+    expect(manifest.installUpgrade.steps.length).toBeGreaterThanOrEqual(3)
+    expect(manifest.healthCheck.steps.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('release manifest 安装/升级与健康检查步骤缺失必须被拒绝', () => {
+    const { releaseDir, manifest, head } = fixture()
+    const bad = structuredClone(manifest)
+    bad.installUpgrade.steps = []
+    bad.healthCheck.steps = []
+    const r = verifyReleaseManifest(bad, { releaseDir, repoRoot, expectedHead: head })
+    expect(r.ok).toBe(false)
+    expect(r.problems.join('\n')).toContain('installUpgrade.steps')
+    expect(r.problems.join('\n')).toContain('healthCheck.steps')
   })
 
   it('release manifest 哈希失配必须被拒绝', () => {
