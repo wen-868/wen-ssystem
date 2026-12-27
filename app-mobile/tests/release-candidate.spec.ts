@@ -45,7 +45,8 @@ function fixture() {
   expect(h5Res.ok).toBe(true)
   const head = 'b'.repeat(40)
   const manifest = buildReleaseManifest({ head, branch: PROFILE.branch, generatedAt: '2026-12-27T00:00:00.000Z', h5Artifact: h5Res.artifact, host: 'test-host' })
-  return { releaseDir, manifest, head }
+  const mainManifest = buildReleaseManifest({ head, branch: 'main', generatedAt: '2026-12-27T00:00:00.000Z', h5Artifact: h5Res.artifact, host: 'test-host' })
+  return { releaseDir, manifest, mainManifest, head }
 }
 
 describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
@@ -54,6 +55,11 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(r.problems).toEqual([])
     expect(r.ok).toBe(true)
     expect(r.found.pubspec).toBe('1.0.7+107')
+  })
+
+  it('发布清单必须记录实际来源分支（合并后 main，不得写死候选分支）', () => {
+    const { mainManifest } = fixture()
+    expect(mainManifest.branch).toBe('main')
   })
 
   it('正式包名锁定 com.zhixiang.app（历史发布口径），内部 namespace 保留', () => {

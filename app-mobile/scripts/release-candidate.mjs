@@ -533,7 +533,7 @@ export function buildReleaseManifest({ head, branch, generatedAt = new Date().to
     packageName: PROFILE.packageName,
     codeCommit: head,
     baseline: PROFILE.baseline,
-    branch: PROFILE.branch,
+    branch: branch || PROFILE.branch,
     generatedAt,
     buildHost: { hostname: host, platform: os.platform(), release: os.release(), node: process.version },
     releaseStatus: blocked ? 'BLOCKED_RELEASE_SIGNING' : 'candidate-not-published',
