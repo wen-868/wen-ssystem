@@ -279,7 +279,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  test('13 个既有 golden 视觉基线字节哈希零变更', () {
+  test('13 个既有 golden 字节零变更 + 功能页新基线', () {
     const expected = <String, String>{
       'form-payment.png': '9b789df4d3df1cb9b2fd4357a67a4419c349f7a481cf1f3df3b7dbd60fda6173',
       'form-pur-return.png': '2557a45d61773845fa52dd7577a08f0bd1bea95d5ed819851466b8d4b5e00a8d',
@@ -288,6 +288,7 @@ void main() {
       'form-receipt.png': '682e36b17f0f645288b0abb1ebffbbefaeca38d0306f20398a09e9971fa3d2fe',
       'form-return.png': 'aee7088405cff6b06b49966b2522b5abe55b86b80d694caf8b76d3fc3338a26d',
       'form-sale.png': '4bca23bc73b42b29bc327f2696a8edaeeb12f7e2fd14ee594f77fa88d5a27e99',
+      'functions-page.png': 'a20df18823680e718fc16967749311fe820640a8690b424b2a1fc89429406c0f',
       'member-detail-new.png': '1ef323b9588100dd6312b6939b3dc62cdcaab27201f2cdc4f187e37cc4d4f717',
       'member-detail-view.png': '4758a991ab66ad61a45c07a74e89897d2ea0cbee8435804587936e0cd2ee0e0d',
       'order-detail.png': '850be5f28d39f0d978af1a8584f395454ebb82d67e29b767971489e02b5a4241',
