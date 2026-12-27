@@ -786,6 +786,7 @@ void main() {
   group('冻结与边界', () {
     test('主壳五主页与原生/H5 融合接线完整，视觉结构基线保持不变', () {
       final src = File('lib/src/pages/zx_main_shell.dart').readAsStringSync();
+      final aiPage = File('lib/src/render/zx_ai_page.dart').readAsStringSync();
       // 五个主页面必须是同一 IndexedStack 的固定顺序；不得拆成独立工程或丢失页面。
       final orderedTabs = <String>[
         'ZxHomePage(',
@@ -814,8 +815,9 @@ void main() {
       expect(src.contains('/pages-sub/finance/reconciliation/reconciliation'),
           isTrue);
       expect(src.contains("'/hybrid/route?route="), isTrue);
-      expect(src.contains('ZxAiClient'), isTrue);
-      expect(src.contains('_ai.chat('), isTrue);
+      expect(src.contains('ZxAiPage('), isTrue);
+      expect(aiPage.contains('ZxAiClient'), isTrue);
+      expect(aiPage.contains('_ai.chat('), isTrue);
     });
   });
 }

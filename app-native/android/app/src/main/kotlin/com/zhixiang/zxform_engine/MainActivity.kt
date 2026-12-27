@@ -16,6 +16,8 @@ import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.flutter.embedding.android.FlutterActivity
@@ -27,6 +29,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -46,6 +49,10 @@ class MainActivity : FlutterActivity() {
     private var pendingAction: String? = null
     private var pendingCaptureUri: Uri? = null
     private var pendingPushResult: MethodChannel.Result? = null
+    private var pendingSpeakResult: MethodChannel.Result? = null
+    private var pendingSpeakText: String? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
     private var printWebView: WebView? = null
     private var bluetoothPrinter: ZxBluetoothPrinter? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -55,6 +62,7 @@ class MainActivity : FlutterActivity() {
     private val requestScan = 41003
     private val requestPushPermission = 42001
     private val requestCameraPermission = 42002
+    private val requestSpeechRecognition = 41004
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -93,12 +101,33 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, platformChannel)
             .setMethodCallHandler { call, result -> handlePlatformCall(call, result) }
         bluetoothPrinter = ZxBluetoothPrinter(this)
+        tts = TextToSpeech(applicationContext) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            val pendingResult = pendingSpeakResult
+            val pendingText = pendingSpeakText
+            pendingSpeakResult = null
+            pendingSpeakText = null
+            if (!ttsReady) {
+                pendingResult?.error("TTS_UNAVAILABLE", "当前设备暂不支持语音播报", null)
+            } else {
+                tts?.language = Locale.SIMPLIFIED_CHINESE
+                if (pendingResult != null && pendingText != null) {
+                    speakNow(pendingText, pendingResult)
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
         ioExecutor.shutdownNow()
         bluetoothPrinter?.dispose()
         bluetoothPrinter = null
+        pendingSpeakResult = null
+        pendingSpeakText = null
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        ttsReady = false
         printWebView?.destroy()
         printWebView = null
         super.onDestroy()
@@ -121,7 +150,71 @@ class MainActivity : FlutterActivity() {
                 printDocument(args, result)
             }
             "pushRegister" -> pushRegister(result)
+            "speak" -> speakText(call.argument<String>("text") ?: "", result)
+            "recognizeSpeech" -> beginSpeechRecognition(result)
             else -> result.notImplemented()
+        }
+    }
+
+    // ==================== 语音播报 / 语音识别 ====================
+
+    private fun speakText(rawText: String, result: MethodChannel.Result) {
+        val text = rawText.trim()
+        if (text.isEmpty()) {
+            result.error("INVALID_ARGUMENT", "播报内容为空", null)
+            return
+        }
+        if (ttsReady) {
+            speakNow(text, result)
+            return
+        }
+        if (pendingSpeakResult != null) {
+            result.error("BUSY", "语音服务正在初始化，请稍后再试", null)
+            return
+        }
+        // TextToSpeech 初始化是异步的：先登记本次请求，就绪回调中继续执行。
+        pendingSpeakResult = result
+        pendingSpeakText = text
+    }
+
+    private fun speakNow(text: String, result: MethodChannel.Result) {
+        try {
+            tts?.language = Locale.SIMPLIFIED_CHINESE
+            val code = tts?.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "zx-ai-${System.currentTimeMillis()}",
+            )
+            if (code == TextToSpeech.SUCCESS) {
+                result.success(mapOf("started" to true))
+            } else {
+                result.error("TTS_FAILED", "语音播报启动失败", null)
+            }
+        } catch (e: Exception) {
+            result.error("TTS_FAILED", e.message ?: "语音播报失败", null)
+        }
+    }
+
+    private fun beginSpeechRecognition(result: MethodChannel.Result) {
+        if (busy(result)) return
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出你的问题")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            pendingAction = "speech"
+            pendingActivityResult = result
+            startActivityForResult(intent, requestSpeechRecognition)
+        } catch (e: Exception) {
+            pendingAction = null
+            pendingActivityResult = null
+            result.error("NO_ACTIVITY", "当前设备没有可用的语音识别服务", null)
         }
     }
 
@@ -538,6 +631,24 @@ class MainActivity : FlutterActivity() {
                 pendingActivityResult = null
                 pendingAction = null
                 if (result != null) finishScanResult(result, resultCode, data)
+                return
+            }
+            requestSpeechRecognition -> {
+                val result = pendingActivityResult
+                pendingActivityResult = null
+                pendingAction = null
+                if (result == null) return
+                if (resultCode != RESULT_OK || data == null) {
+                    result.error("CANCELLED", "已取消语音输入", null)
+                    return
+                }
+                val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                val text = matches?.firstOrNull()?.trim().orEmpty()
+                if (text.isEmpty()) {
+                    result.error("NO_SPEECH", "未识别到语音，请重试", null)
+                } else {
+                    result.success(mapOf("text" to text))
+                }
                 return
             }
             requestCapture -> {

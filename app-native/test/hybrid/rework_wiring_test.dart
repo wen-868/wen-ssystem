@@ -98,6 +98,8 @@ void main() {
         '"share"',
         '"print"',
         '"pushRegister"',
+        '"speak"',
+        '"recognizeSpeech"',
         '"scan" -> beginScanner(result, call.argument<Boolean>("continuous") ?: true)',
         'ZxScannerActivity::class.java',
         'EXTRA_CONTINUOUS',
@@ -106,6 +108,8 @@ void main() {
         'Intent.ACTION_OPEN_DOCUMENT',
         'Intent.ACTION_SEND',
         'PrintManager',
+        'TextToSpeech',
+        'RecognizerIntent',
         'ACTION_PRINT_SETTINGS',
         'PUSH_NOT_CONFIGURED',
         'PERMISSION_DENIED',
@@ -119,6 +123,8 @@ void main() {
       expect(manifest.contains('android.permission.BLUETOOTH_SCAN'), isTrue);
       expect(manifest.contains('android.permission.BLUETOOTH_CONNECT'), isTrue);
       expect(manifest.contains('android.permission.CAMERA'), isTrue);
+      expect(manifest.contains('android.intent.action.TTS_SERVICE'), isTrue);
+      expect(manifest.contains('android.speech.RecognitionService'), isTrue);
       expect(manifest.contains('.ZxScannerActivity'), isTrue);
       expect(manifest.contains('android:usesCleartextTraffic="false"'), isTrue);
       final gradle = _src('android/app/build.gradle.kts');
