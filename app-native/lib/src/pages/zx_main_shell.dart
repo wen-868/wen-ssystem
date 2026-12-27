@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_auth_service.dart';
@@ -17,6 +18,7 @@ import '../render/zx_doc_page.dart';
 import '../render/zx_camera_scan.dart';
 import '../render/zx_form_entry.dart';
 import '../render/zx_form_field.dart';
+import '../render/zx_form_primitives.dart';
 import '../render/zx_product_detail_page.dart';
 import '../render/zx_theme.dart';
 import '../splash/login_page.dart';
@@ -339,10 +341,10 @@ class _ZxHomePageState extends State<ZxHomePage> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool showLoading = true}) async {
     if (!mounted) return;
     setState(() {
-      _loading = true;
+      if (showLoading) _loading = true;
       _error = null;
     });
     try {
@@ -383,32 +385,114 @@ class _ZxHomePageState extends State<ZxHomePage> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 90),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _pageHeader('首页'),
-            _searchBar(
-              '搜索商品/订单/客户',
-              onTap: () => widget.onNavigate('/pages/products/products'),
-              onScan: _scanProduct,
-              onNotifications: () =>
-                  widget.onNavigate('/pages/notifications/notifications'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _homePageHeader(),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _load(showLoading: false),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 91.52),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_loading)
+                      _homeStateBar(text: '加载中…')
+                    else if (_error != null)
+                      _homeStateBar(
+                        text: _homeErrorText,
+                        onRetry: () => _load(),
+                      ),
+                    _searchBar(
+                      '搜索商品/订单/客户',
+                      onTap: () =>
+                          widget.onNavigate('/pages/products/products'),
+                      onScan: _scanProduct,
+                      onNotifications: () => widget.onNavigate(
+                          '/pages/notifications/notifications'),
+                    ),
+                    if (!_loading && _error == null) ..._content(),
+                  ],
+                ),
+              ),
             ),
-            if (_loading)
-              const _ZxLoadingBlock(label: '正在加载首页数据')
-            else if (_error != null)
-              _ZxStatePanel(
-                icon: Icons.error_outline,
-                title: '首页数据加载失败',
-                message: _error,
-                onRetry: _load,
-              )
-            else
-              ..._content(),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String get _homeErrorText {
+    final message = _error ?? '';
+    if (RegExp(r'403|无权限|无权|权限不足').hasMatch(message)) {
+      return '无权限查看经营数据，请联系管理员授权';
+    }
+    if (RegExp(r'超时|timeout', caseSensitive: false).hasMatch(message)) {
+      return '加载超时，请检查网络后重试';
+    }
+    return message.isNotEmpty ? message : '加载失败，请重试';
+  }
+
+  Widget _homePageHeader() {
+    return Container(
+      key: const ValueKey('home-page-header'),
+      height: 45.76,
+      padding: const EdgeInsets.symmetric(horizontal: 16.64),
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: ZxColors.surface,
+        border: Border(bottom: BorderSide(color: Color(0x0F000000), width: 0.52)),
+      ),
+      child: const Text(
+        '首页',
+        style: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+          height: 1.25,
+          color: Color(0xFF1A1A1A),
         ),
+      ),
+    );
+  }
+
+  Widget _homeStateBar({required String text, VoidCallback? onRetry}) {
+    return Container(
+      key: const ValueKey('home-state-bar'),
+      margin: const EdgeInsets.fromLTRB(12.48, 0, 12.48, 8.32),
+      padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 8.32),
+      decoration: BoxDecoration(
+        color: ZxColors.surface,
+        borderRadius: BorderRadius.circular(16.64),
+        border: Border.all(color: const Color(0x08000000), width: 0.52),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: ZxColors.gray500,
+              ),
+            ),
+          ),
+          if (onRetry != null)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onRetry,
+              child: const Text(
+                '重试',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: ZxColors.primary,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -416,43 +500,64 @@ class _ZxHomePageState extends State<ZxHomePage> {
   List<Widget> _content() {
     final d = _dashboard!;
     final todoCount = _todos.length;
+    final visibleTodos = _todos.take(10).toList(growable: false);
     final avg = _trend.isEmpty
         ? 0.0
         : _trend.fold<double>(0, (sum, p) => sum + p.amount) / _trend.length;
     return <Widget>[
-      _dataCard(d),
+      _HomeCardIn(index: 0, child: _dataCard(d)),
       _sectionCard(
+        key: const ValueKey('home-progress-card'),
+        animationIndex: 1,
         title: '订单进度',
         right: '查看全部 ›',
+        rightColor: ZxColors.primary,
         onRightTap: () => widget.onNavigate('/pages/orders/orders'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _progressTiles(d),
-            const SizedBox(height: 10),
             _recentOrderCards(),
           ],
         ),
       ),
       _sectionCard(
+        key: const ValueKey('home-todos-card'),
+        animationIndex: 2,
         title: '今日待办',
         right: '$todoCount项需处理',
+        rightColor: ZxColors.gray500,
         child: _todos.isEmpty
             ? Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                padding: const EdgeInsets.fromLTRB(0, 22.88, 0, 14.56),
                 child: Text(
-                  '暂无待办',
+                  '今日暂无待办事项',
+                  textAlign: TextAlign.center,
                   style: ZxText.caption.copyWith(color: ZxColors.gray400),
                 ),
               )
-            : Column(children: [for (final t in _todos) _todoRow(t)]),
+            : Column(
+                children: [
+                  for (var i = 0; i < visibleTodos.length; i++)
+                    _todoRow(
+                      visibleTodos[i],
+                      index: i,
+                      divider: i < visibleTodos.length - 1,
+                    ),
+                  if (_todos.length > visibleTodos.length)
+                    _todoMore(_todos.length - visibleTodos.length),
+                ],
+              ),
       ),
       _sectionCard(
+        key: const ValueKey('home-chart-card'),
+        animationIndex: 3,
         title: '7日趋势',
-        right: '日均 ${_formatMoney(avg, decimals: 0)}',
+        right: _trend.isEmpty ? '' : '日均 ${_formatMoney(avg)}',
+        rightColor: ZxColors.gray400,
         child: _trend.isEmpty
             ? SizedBox(
-                height: 150,
+                height: 114.4,
                 child: Center(
                   child: Text(
                     '暂无趋势数据',
@@ -466,70 +571,112 @@ class _ZxHomePageState extends State<ZxHomePage> {
   }
 
   Widget _dataCard(ZxShellDashboard d) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0F5FF),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: ZxColors.primary250),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _metric(
-                  '今日营业额',
-                  _formatMoney(d.todaySales),
-                  '▲ 实时',
-                  ZxColors.success,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12.48, 16.64, 12.48, 0),
+      child: Container(
+        key: const ValueKey('home-data-card'),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0F5FF),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: const Color(0x142563EB), width: 0.52),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x0F2563EB),
+                blurRadius: 16.64,
+                offset: Offset(0, 4.16)),
+            BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 3.12,
+                offset: Offset(0, 1.04)),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _metric(
+                    '今日营业额',
+                    _formatMoney(d.todaySales),
+                    d.todaySales > 0 ? '实时' : '—',
+                    ZxColors.success,
+                  ),
                 ),
-              ),
-              Expanded(
-                child: _metric(
-                  '今日订单',
-                  '${d.todayOrders}',
-                  '▲ ${d.todayOrders}单',
-                  ZxColors.success,
+                Expanded(
+                  child: _metric(
+                    '今日订单',
+                    '${d.todayOrders}',
+                    '${d.todayOrders}单',
+                    ZxColors.success,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const Divider(height: 24, color: ZxColors.primarySoft),
-          Row(
-            children: [
-              Expanded(
-                child: _smallMetric(
-                  '本月营业额',
-                  _formatMoney(d.monthSales, decimals: 0),
+              ],
+            ),
+            Container(
+              height: 0.52,
+              margin: const EdgeInsets.only(top: 12.48, bottom: 8.32),
+              color: ZxColors.primarySoft,
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _smallMetric(
+                    '本月营业额',
+                    _formatMoney(d.monthSales, decimals: 0),
+                  ),
                 ),
-              ),
-              Expanded(child: _smallMetric('本月订单', '${d.monthOrders}')),
-              Expanded(
-                child: _smallMetric(
-                  '本月毛利',
-                  _formatMoney(d.monthProfit, decimals: 0),
+                _smallMetricDivider(),
+                Expanded(child: _smallMetric('本月订单', '${d.monthOrders}')),
+                _smallMetricDivider(),
+                Expanded(
+                  child: _smallMetric(
+                    '本月毛利',
+                    _formatMoney(d.monthProfit, decimals: 0),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _metric(String label, String value, String trend, Color color) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(label, style: ZxText.caption.copyWith(color: ZxColors.gray500)),
-        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 14.56,
+              height: 1.04,
+              decoration: BoxDecoration(
+                color: const Color(0x332563EB),
+                borderRadius: BorderRadius.circular(1.04),
+              ),
+            ),
+            const SizedBox(width: 8.32),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13.52,
+                fontWeight: FontWeight.w500,
+                color: ZxColors.gray500,
+                letterSpacing: 0.52,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3.12),
         SizedBox(
-          height: 34,
+          height: 28.6,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.center,
             child: Text(
               value,
               style: const TextStyle(
@@ -537,11 +684,21 @@ class _ZxHomePageState extends State<ZxHomePage> {
                 fontWeight: FontWeight.w800,
                 fontFamily: 'monospace',
                 color: ZxColors.primary,
+                height: 1.1,
+                letterSpacing: -0.52,
               ),
             ),
           ),
         ),
-        Text(trend, style: TextStyle(fontSize: 13, color: color)),
+        const SizedBox(height: 2.08),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text('▲', style: TextStyle(fontSize: 11, color: color)),
+            const SizedBox(width: 4.16),
+            Text(trend, style: TextStyle(fontSize: 13.52, color: color)),
+          ],
+        ),
       ],
     );
   }
@@ -549,208 +706,462 @@ class _ZxHomePageState extends State<ZxHomePage> {
   Widget _smallMetric(String label, String value) {
     return Column(
       children: [
-        Text(label, style: ZxText.caption.copyWith(color: ZxColors.gray500)),
-        const SizedBox(height: 2),
         Text(
-          value,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ZxColors.primary,
+          label,
+          style: const TextStyle(fontSize: 13.52, color: ZxColors.gray500),
+        ),
+        const SizedBox(height: 3.12),
+        SizedBox(
+          height: 24,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: ZxColors.primary,
+                fontFamily: 'monospace',
+                letterSpacing: -0.31,
+              ),
+            ),
           ),
         ),
       ],
     );
   }
 
+  Widget _smallMetricDivider() {
+    return Container(
+      width: 0.52,
+      height: 32,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Colors.transparent,
+            Color(0x142563EB),
+            Colors.transparent,
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _progressTiles(ZxShellDashboard d) {
-    final tiles = <(String, String, Color)>[
-      ('待配送', '${d.pendingDelivery}', ZxColors.warning),
-      ('待取货', '${d.pendingPickup}', ZxColors.primary),
-      ('待收款', '${d.pendingPayment}', ZxColors.gray600),
-      ('已完成', '${d.completedToday}', ZxColors.success),
+    final tiles = <(String, String, Color, Color, Color)>[
+      (
+        '待配送',
+        '${d.pendingDelivery}',
+        ZxColors.warning,
+        const Color(0x0AC8803A),
+        const Color(0x14C8803A),
+      ),
+      (
+        '待取货',
+        '${d.pendingPickup}',
+        ZxColors.primary,
+        const Color(0x082563EB),
+        const Color(0x0F2563EB),
+      ),
+      (
+        '待收款',
+        '${d.pendingPayment}',
+        const Color(0xFF7C3AED),
+        const Color(0x087C3AED),
+        const Color(0x0F7C3AED),
+      ),
+      (
+        '已完成',
+        '${d.completedToday}',
+        ZxColors.success,
+        const Color(0x083A9D5C),
+        const Color(0x0F3A9D5C),
+      ),
     ];
     return Row(
       children: [
-        for (final t in tiles)
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 5.2),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: ZxPressable(
+              key: ValueKey('home-progress-tile-${tiles[i].$1}'),
+              pressedScale: 0.95,
               onTap: () => widget.onNavigate('/pages/orders/orders'),
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                margin: const EdgeInsets.only(right: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 4.16, vertical: 8.32),
                 decoration: BoxDecoration(
-                  color: ZxColors.gray50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: ZxColors.gray100),
+                  color: tiles[i].$4,
+                  borderRadius: BorderRadius.circular(16.64),
+                  border: Border.all(color: tiles[i].$5, width: 0.52),
                 ),
                 child: Column(
                   children: [
                     Text(
-                      t.$2,
+                      tiles[i].$2,
                       style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 19.76,
+                        fontWeight: FontWeight.w400,
+                        height: 1,
+                        letterSpacing: -0.31,
                         fontFamily: 'monospace',
-                        color: t.$3,
+                        color: tiles[i].$3,
                       ),
                     ),
-                    Text(t.$1,
-                        style:
-                            ZxText.caption.copyWith(color: ZxColors.gray500)),
+                    const SizedBox(height: 3.12),
+                    Text(
+                      tiles[i].$1,
+                      style: const TextStyle(
+                        fontSize: 13.52,
+                        fontWeight: FontWeight.w400,
+                        height: 1.2,
+                        color: ZxColors.gray500,
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
           ),
+        ],
       ],
     );
   }
 
   Widget _recentOrderCards() {
-    if (_recentOrders.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+    final empty = _recentOrders.isEmpty;
+    final content = empty
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8.32),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '暂无未完成订单',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: ZxColors.gray400,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => widget.onNavigate('/pages/orders/orders'),
+                  child: const Text(
+                    '去单据管理 ›',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: ZxColors.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : Column(
+            children: [
+              for (var i = 0; i < _recentOrders.length; i++) ...[
+                if (i > 0) const SizedBox(height: 6.24),
+                _buildHomeOrderCard(_recentOrders[i]),
+              ],
+            ],
+          );
+    return Container(
+      key: const ValueKey('home-recent-orders'),
+      margin: const EdgeInsets.only(top: 9.36),
+      padding: const EdgeInsets.only(top: 8.32),
+      decoration: const BoxDecoration(
+        border: Border(
+          top: BorderSide(color: ZxColors.gray50, width: 0.52),
+        ),
+      ),
+      child: empty
+          ? content
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                return _HomeExpandedWidth(
+                  extra: 18.72,
+                  child: content,
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _buildHomeOrderCard(ZxHomeOrder order) {
+    final steps = order.isSaleBill
+        ? const <String>['开单', '拣货录入', '配送', '收款']
+        : const <String>['付款', '接单', '配送', '完成'];
+    final stage = _homeOrderStage(order);
+    return _HomeOrderPress(
+      key: ValueKey('home-order-card-${order.orderNo}'),
+      onTap: () => widget.onNavigate(order.actionPath),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9.36, vertical: 8.32),
+        decoration: BoxDecoration(
+          color: ZxColors.background,
+          borderRadius: BorderRadius.circular(16.64),
+          border: Border.all(color: const Color(0x08000000), width: 0.52),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0A000000),
+              blurRadius: 12,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('暂无未完成订单',
-                style: ZxText.caption.copyWith(color: ZxColors.gray400)),
-            const SizedBox(height: 6),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onNavigate('/pages/orders/orders'),
-              child: Text(
-                '去单据管理 ›',
-                style: ZxText.caption.copyWith(
-                    color: ZxColors.primary, fontWeight: FontWeight.w600),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 2.08,
+                          runSpacing: 2.08,
+                          children: [
+                            Text(
+                              order.customerName,
+                              style: const TextStyle(
+                                fontSize: 15.6,
+                                fontWeight: FontWeight.w400,
+                                height: 1.35,
+                                color: ZxColors.textPrimary,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 3.12, vertical: 0.52),
+                              decoration: BoxDecoration(
+                                color: ZxColors.background,
+                                borderRadius: BorderRadius.circular(3.12),
+                              ),
+                              child: Text(
+                                order.channel,
+                                style: const TextStyle(
+                                  fontSize: 11.44,
+                                  fontWeight: FontWeight.w400,
+                                  color: ZxColors.gray600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3.12),
+                        Text(
+                          '${order.orderNo} · ${_shortOrderTime(order.createdAt)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.44,
+                            color: ZxColors.gray400,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8.32),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _formatMoney(order.amount),
+                      style: const TextStyle(
+                        fontSize: 13.52,
+                        fontWeight: FontWeight.w400,
+                        fontFamily: 'monospace',
+                        letterSpacing: -0.208,
+                        color: ZxColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 5.2),
+                    Text(
+                      '货 ${order.goodsText}',
+                      style: const TextStyle(
+                        fontSize: 13.52,
+                        color: ZxColors.gray500,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 5.2),
+            Container(
+              padding: const EdgeInsets.only(top: 5.2),
+              decoration: const BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: ZxColors.gray50, width: 0.52),
+                ),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return Row(
+                    children: [
+                      SizedBox(
+                        width: constraints.maxWidth * 0.58,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < steps.length; i++)
+                              Expanded(
+                                child: _homeOrderStep(
+                                  label: steps[i],
+                                  done: i < stage,
+                                  current: i == stage,
+                                  last: i == steps.length - 1,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      GestureDetector(
+                        key: ValueKey(
+                            'home-order-process-${order.orderNo}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => widget.onNavigate(order.actionPath),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8.32, vertical: 2.6),
+                          decoration: BoxDecoration(
+                            color: ZxColors.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            '去处理 ›',
+                            style: TextStyle(
+                              fontSize: 13.52,
+                              fontWeight: FontWeight.w400,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
         ),
-      );
-    }
-    return Column(
-      children: [
-        for (final order in _recentOrders)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => widget.onNavigate(order.actionPath),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
-              decoration: BoxDecoration(
-                color: ZxColors.gray50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: ZxColors.gray100),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    order.customerName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: ZxColors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 5, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: ZxColors.primarySoft,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    order.channel,
-                                    style: const TextStyle(
-                                        fontSize: 10, color: ZxColors.primary),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${order.orderNo} · ${_shortOrderTime(order.createdAt)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 11, color: ZxColors.gray500),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            _formatMoney(order.amount),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: ZxColors.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            '货 ${order.goodsText}',
-                            style: const TextStyle(
-                                fontSize: 11, color: ZxColors.gray500),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Text(
-                        _homeOrderStatus(order),
-                        style: const TextStyle(
-                            fontSize: 12, color: ZxColors.gray600),
-                      ),
-                      const Spacer(),
-                      const Text(
-                        '去处理 ›',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: ZxColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 
-  String _homeOrderStatus(ZxHomeOrder order) {
-    if (order.isSaleBill) return '待收款';
-    final s = order.status.toUpperCase();
-    if (s == 'PENDING_PAYMENT') return '待付款';
-    if (s == 'PENDING') return '待处理';
-    if (s == 'ACCEPTED') return '待配送';
-    if (s == 'DELIVERING') return '配送中';
-    return order.status.isEmpty ? '进行中' : order.status;
+  Widget _homeOrderStep({
+    required String label,
+    required bool done,
+    required bool current,
+    required bool last,
+  }) {
+    final dot = Container(
+      width: 14.56,
+      height: 14.56,
+      decoration: BoxDecoration(
+        color: done
+            ? ZxColors.success
+            : current
+                ? ZxColors.primary
+                : Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: done
+              ? ZxColors.success
+              : current
+                  ? ZxColors.primary
+                  : ZxColors.gray200,
+          width: 1.56,
+        ),
+      ),
+      child: done
+          ? const Icon(Icons.check, size: 10.4, color: Colors.white)
+          : null,
+    );
+    final decoratedDot = current ? _HomeBreatheDot(child: dot) : dot;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final lineTop = 6.76;
+        final lineWidth =
+            (constraints.maxWidth - 16.64)
+                .clamp(0.0, double.infinity)
+                .toDouble();
+        return Column(
+          key: ValueKey('home-order-step-$label'),
+          children: [
+            SizedBox(
+              height: 14.56,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (!last)
+                    Positioned(
+                      left: constraints.maxWidth / 2 + 8.32,
+                      top: lineTop,
+                      width: lineWidth,
+                      child: Container(
+                        height: 1.56,
+                        color: done ? ZxColors.success : ZxColors.gray200,
+                      ),
+                    ),
+                  Center(child: decoratedDot),
+                ],
+              ),
+            ),
+            const SizedBox(height: 3.12),
+            current
+                ? _HomeBreatheLabel(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.visible,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11.44,
+                        fontWeight: FontWeight.w400,
+                        height: 1.2,
+                        color: ZxColors.primary,
+                      ),
+                    ),
+                  )
+                : Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.visible,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.44,
+                      fontWeight: FontWeight.w400,
+                      height: 1.2,
+                      color: done ? ZxColors.success : ZxColors.gray500,
+                    ),
+                  ),
+          ],
+        );
+      },
+    );
+  }
+
+  int _homeOrderStage(ZxHomeOrder order) {
+    if (order.isSaleBill) return 3;
+    final status = order.status.toUpperCase();
+    if (status == 'PENDING_PAYMENT' || status == 'UNPAID') return 0;
+    if (status == 'PENDING' || status == 'ACCEPTED') return 1;
+    if (status == 'DELIVERING') return 2;
+    return 3;
   }
 
   String _shortOrderTime(String raw) {
@@ -805,54 +1216,167 @@ class _ZxHomePageState extends State<ZxHomePage> {
     }
   }
 
-  Widget _todoRow(ZxShellTodo todo) {
-    final color = switch (todo.priority) {
-      'urgent' => ZxColors.danger,
-      'warning' => ZxColors.warning,
-      'finance' => ZxColors.primary,
-      _ => ZxColors.primary,
-    };
+  Widget _todoRow(
+    ZxShellTodo todo, {
+    required int index,
+    required bool divider,
+  }) {
+    final meta = _todoBadgeMeta(todo);
     final desc = todo.subtitle.isNotEmpty ? todo.subtitle : '${todo.count} 项';
-    final path = switch (todo.type) {
+    final path = switch (todo.type.toLowerCase()) {
       'stock_warning' ||
       'inventory' =>
         '/pages-sub/product/stock-warning/stock-warning',
       'finance' ||
       'receivable' =>
         '/pages-sub/finance/reconciliation/reconciliation',
-      'order' || 'order_pending' => '/pages/orders/orders',
+      'pending_payment' ||
+      'pending_delivery' ||
+      'delivering' ||
+      'order' ||
+      'order_pending' =>
+        '/pages/orders/orders',
       _ => '/pages/todos/todos',
     };
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => widget.onNavigate(path),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        child: Row(
-          children: [
-            Container(
-                width: 6,
-                height: 6,
-                decoration:
-                    BoxDecoration(color: color, shape: BoxShape.circle)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(todo.title,
-                      style: const TextStyle(
-                          fontSize: 13, color: ZxColors.textPrimary)),
-                  Text(desc,
-                      style: ZxText.caption.copyWith(color: ZxColors.gray400)),
-                ],
-              ),
+    return Column(
+      key: ValueKey('home-todo-row-$index'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.onNavigate(path),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 11.44),
+            child: Row(
+              children: [
+                Container(
+                  width: 6.24,
+                  height: 6.24,
+                  decoration: BoxDecoration(
+                    color: meta.color,
+                    shape: BoxShape.circle,
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x080F172A),
+                        blurRadius: 0,
+                        spreadRadius: 3.12,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6.24),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        todo.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.52,
+                          fontWeight: FontWeight.w400,
+                          height: 1.35,
+                          color: ZxColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2.08),
+                      Text(
+                        desc,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.44,
+                          fontWeight: FontWeight.w400,
+                          height: 1.35,
+                          color: ZxColors.gray400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6.24),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 6.24, vertical: 2.08),
+                  decoration: BoxDecoration(
+                    color: meta.soft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    meta.label,
+                    style: TextStyle(
+                      fontSize: 11.44,
+                      fontWeight: FontWeight.w400,
+                      color: meta.color,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const Icon(Icons.chevron_right, size: 16, color: ZxColors.gray300),
-          ],
+          ),
+        ),
+        if (divider)
+          const SizedBox(
+            height: 0.52,
+            width: double.infinity,
+            child: CustomPaint(painter: _HomeDashedBorderPainter()),
+          ),
+      ],
+    );
+  }
+
+  Widget _todoMore(int remaining) {
+    return GestureDetector(
+      key: const ValueKey('home-todo-more'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => widget.onNavigate('/pages/todos/todos'),
+      child: Container(
+        margin: const EdgeInsets.only(top: 8.32),
+        padding: const EdgeInsets.all(9.36),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: ZxColors.surface,
+          borderRadius: BorderRadius.circular(16.64),
+          border: Border.all(color: const Color(0x08000000), width: 0.52),
+        ),
+        child: Text(
+          '查看剩余 $remaining 项待办 ›',
+          style: const TextStyle(
+            fontSize: 13,
+            color: ZxColors.primary,
+          ),
         ),
       ),
     );
+  }
+
+  _HomeTodoMeta _todoBadgeMeta(ZxShellTodo todo) {
+    switch (todo.type.toLowerCase()) {
+      case 'pending_payment':
+        return const _HomeTodoMeta('待付款', ZxColors.warning, Color(0x1AD97706));
+      case 'pending_delivery':
+        return const _HomeTodoMeta('待配送', ZxColors.warning, Color(0x1AD97706));
+      case 'delivering':
+        return const _HomeTodoMeta('配送中', ZxColors.primary, Color(0x1A2563EB));
+      case 'stock_warning':
+      case 'inventory':
+        return const _HomeTodoMeta('低库存', ZxColors.danger, Color(0x1AC45050));
+      case 'finance':
+      case 'receivable':
+        return const _HomeTodoMeta('待收款', ZxColors.primary, Color(0x1A2563EB));
+      case 'marketing':
+        return const _HomeTodoMeta('营销', ZxColors.warning, Color(0x1AD97706));
+      default:
+        return switch (todo.priority.toLowerCase()) {
+          'urgent' => const _HomeTodoMeta('紧急', ZxColors.danger, Color(0x1AC45050)),
+          'warning' =>
+            const _HomeTodoMeta('待处理', ZxColors.warning, Color(0x1AD97706)),
+          'finance' =>
+            const _HomeTodoMeta('待收款', ZxColors.primary, Color(0x1A2563EB)),
+          _ => const _HomeTodoMeta('待处理', ZxColors.primary, Color(0x1A2563EB)),
+        };
+    }
   }
 
   Widget _trendChart(List<ZxShellTrendPoint> points) {
@@ -862,29 +1386,34 @@ class _ZxHomePageState extends State<ZxHomePage> {
     return Column(
       children: [
         SizedBox(
-          height: 150,
+          key: const ValueKey('home-chart-wrap'),
+          height: 156,
           child: _TrendChart(
             points: points.map((p) => p.amount).toList(growable: false),
             average: avg,
           ),
         ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            for (final p in points)
-              Expanded(
-                child: Text(
-                  _formatTrendDate(p.date),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.clip,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: ZxColors.gray500,
+        const SizedBox(height: 10.4),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2.08),
+          child: Row(
+            children: [
+              for (final p in points)
+                Expanded(
+                  child: Text(
+                    _formatTrendDate(p.date),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    style: const TextStyle(
+                      fontSize: 13.52,
+                      fontWeight: FontWeight.w500,
+                      color: ZxColors.gray500,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -903,52 +1432,76 @@ Widget _searchBar(
   VoidCallback? onScan,
   VoidCallback? onNotifications,
 }) {
-  return GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: Container(
-      margin: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: ZxColors.gray100),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2))
-        ],
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.search, size: 18, color: ZxColors.gray400),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              hint,
-              style: ZxText.body.copyWith(color: ZxColors.gray400),
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(14.56, 10.4, 14.56, 0),
+    child: GestureDetector(
+      key: const ValueKey('home-search-bar'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        height: 43.68,
+        padding: const EdgeInsets.symmetric(horizontal: 16.64),
+        decoration: BoxDecoration(
+          color: ZxColors.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0x0F000000), width: 0.52),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x08000000),
+              blurRadius: 4.16,
+              offset: Offset(0, 1.04),
             ),
-          ),
-          if (onScan != null)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onScan,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6),
-                child: ZxScanIcon(size: 18),
+          ],
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.search, size: 17.68, color: ZxColors.gray500),
+            const SizedBox(width: 10.4),
+            Expanded(
+              child: Text(
+                hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15.6,
+                  color: ZxColors.gray500,
+                ),
               ),
             ),
-          if (onNotifications != null)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onNotifications,
-              child: const Padding(
-                padding: EdgeInsets.only(left: 4),
-                child: Icon(Icons.notifications_none,
-                    size: 20, color: ZxColors.gray600),
+            if (onScan != null)
+              ZxPressable(
+                key: const ValueKey('home-search-scan'),
+                pressedScale: 0.88,
+                onTap: onScan,
+                child: const SizedBox(
+                  width: 41.59,
+                  height: 41.59,
+                  child: Center(
+                    child: ZxScanIcon(size: 18.72, color: ZxColors.gray500),
+                  ),
+                ),
               ),
-            ),
-        ],
+            if (onScan != null && onNotifications != null)
+              const SizedBox(width: 2.08),
+            if (onNotifications != null)
+              ZxPressable(
+                key: const ValueKey('home-search-notifications'),
+                pressedScale: 0.88,
+                onTap: onNotifications,
+                child: const SizedBox(
+                  width: 41.59,
+                  height: 41.59,
+                  child: Center(
+                    child: Icon(
+                      Icons.notifications_none,
+                      size: 18.72,
+                      color: ZxColors.gray500,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     ),
   );
@@ -983,7 +1536,7 @@ class _TrendChartState extends State<_TrendChart>
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2500),
-  )..repeat(reverse: true);
+  )..repeat();
 
   @override
   void dispose() {
@@ -995,14 +1548,18 @@ class _TrendChartState extends State<_TrendChart>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _pulse,
-      builder: (_, __) => CustomPaint(
-        painter: _TrendPainter(
-          widget.points,
-          average: widget.average,
-          pulse: Curves.easeInOut.transform(_pulse.value),
-        ),
-        child: const SizedBox.expand(),
-      ),
+      builder: (_, __) {
+        final eased = Curves.easeInOut.transform(_pulse.value);
+        final wave = 1 - (2 * eased - 1).abs();
+        return CustomPaint(
+          painter: _TrendPainter(
+            widget.points,
+            average: widget.average,
+            pulse: wave,
+          ),
+          child: const SizedBox.expand(),
+        );
+      },
     );
   }
 }
@@ -1033,10 +1590,10 @@ class _TrendPainter extends CustomPainter {
     final baseY = size.height - _bottom;
 
     final grid = Paint()
-      ..color = const Color(0x14000000)
+      ..color = const Color(0x08000000)
       ..strokeWidth = 1;
     for (var g = 0; g < 3; g++) {
-      final y = _top + plotHeight * g / 2;
+      final y = _top + plotHeight * g / 3;
       canvas.drawLine(
         Offset(_left, y),
         Offset(size.width - _right, y),
@@ -1095,9 +1652,8 @@ class _TrendPainter extends CustomPainter {
           Color(0x0D2563EB),
           Color(0x002563EB),
         ],
-        stops: <double>[0, 0.55, 1],
+        stops: <double>[0, 0.5, 1],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
-    canvas.drawPath(areaPath, areaPaint);
 
     final avgRatio = ((average - minValue) / range).clamp(0.0, 1.0).toDouble();
     final avgY = _top + plotHeight - avgRatio * plotHeight;
@@ -1123,6 +1679,8 @@ class _TrendPainter extends CustomPainter {
       verticalCenter: true,
     );
 
+    canvas.drawPath(areaPath, areaPaint);
+
     final linePaint = Paint()
       ..color = ZxColors.primary
       ..strokeWidth = 2.5
@@ -1145,21 +1703,11 @@ class _TrendPainter extends CustomPainter {
     }
 
     final last = points.last;
-    final pulseRadius = 7.0 + 6.0 * pulse;
     canvas.drawCircle(
       last,
-      pulseRadius,
+      10,
       Paint()
-        ..color = ZxColors.primary.withValues(alpha: 0.06 * (1 - pulse * 0.7)),
-    );
-    canvas.drawCircle(last, 3, Paint()..color = Colors.white);
-    canvas.drawCircle(
-      last,
-      3,
-      Paint()
-        ..color = ZxColors.primary
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
+        ..color = ZxColors.primary.withValues(alpha: 0.06 + 0.08 * pulse),
     );
     _drawLabel(
       canvas,
@@ -1238,12 +1786,12 @@ String _trendCompactMoney(double amount) {
     final text = wan >= 100
         ? wan.toStringAsFixed(0)
         : wan.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '¥${text}万';
+    return '${text}万';
   }
   final text = value
       .toStringAsFixed(value >= 100 ? 0 : 2)
       .replaceFirst(RegExp(r'\.00$'), '');
-  return '¥$text';
+  return text;
 }
 
 class ZxProductsPage extends StatefulWidget {
@@ -3592,59 +4140,376 @@ Widget _pageHeader(String title, {Widget? right}) {
 }
 
 Widget _sectionCard({
+  Key? key,
+  int animationIndex = 0,
   required String title,
   required String right,
   required Widget child,
   VoidCallback? onRightTap,
+  Color rightColor = ZxColors.gray500,
 }) {
-  return Container(
-    margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: ZxColors.surface,
-      borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: ZxColors.cardBorder),
-      boxShadow: const [
-        BoxShadow(
-            color: Color(0x0A000000), blurRadius: 10, offset: Offset(0, 3)),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 4,
-              height: 16,
-              decoration: BoxDecoration(
-                color: ZxColors.primary,
-                borderRadius: BorderRadius.circular(2),
-              ),
+  return _HomeCardIn(
+    index: animationIndex,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12.48, 16.64, 12.48, 0),
+      child: Container(
+        key: key,
+        constraints: const BoxConstraints(minHeight: 145.6),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: ZxColors.surface,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: const Color(0x090F172A), width: 0.52),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0D0F172A),
+              blurRadius: 10.4,
+              offset: Offset(0, 3.12),
             ),
-            const SizedBox(width: 7),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-                color: ZxColors.textPrimary,
-              ),
-            ),
-            const Spacer(),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onRightTap,
-              child: Text(right,
-                  style: ZxText.caption.copyWith(color: ZxColors.gray400)),
+            BoxShadow(
+              color: Color(0x060F172A),
+              blurRadius: 2.08,
+              offset: Offset(0, 0.52),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        child,
-      ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 4.16,
+                  height: 16.64,
+                  decoration: BoxDecoration(
+                    color: ZxColors.primary,
+                    borderRadius: BorderRadius.circular(2.08),
+                  ),
+                ),
+                const SizedBox(width: 8.32),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    height: 1.3,
+                    letterSpacing: -0.26,
+                    color: ZxColors.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                if (right.isNotEmpty)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onRightTap,
+                    child: Text(
+                      right,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: rightColor,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12.48),
+            child,
+          ],
+        ),
+      ),
     ),
   );
+}
+
+class _HomeCardIn extends StatefulWidget {
+  final Widget child;
+  final int index;
+
+  const _HomeCardIn({
+    Key? key,
+    required this.child,
+    this.index = 0,
+  }) : super(key: key);
+
+  @override
+  State<_HomeCardIn> createState() => _HomeCardInState();
+}
+
+class _HomeCardInState extends State<_HomeCardIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final delayIndex = widget.index < 0
+        ? 0
+        : widget.index > 8
+            ? 8
+            : widget.index;
+    final delay = delayIndex * ZxMotion.stagger;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: delay + ZxMotion.enter),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _ctrl.duration?.inMilliseconds ?? ZxMotion.enter;
+    final delayIndex = widget.index < 0
+        ? 0
+        : widget.index > 8
+            ? 8
+            : widget.index;
+    final delay = delayIndex * ZxMotion.stagger;
+    final start = total <= 0 ? 0.0 : delay / total;
+    final curved = CurvedAnimation(
+      parent: _ctrl,
+      curve: Interval(start, 1, curve: ZxMotion.easeEnter),
+    );
+    return AnimatedBuilder(
+      animation: curved,
+      child: widget.child,
+      builder: (context, child) {
+        final t = curved.value;
+        return Opacity(
+          opacity: 0.35 + 0.65 * t,
+          child: Transform.translate(
+            offset: Offset(0, (1 - t) * 8),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HomeOrderPress extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onTap;
+
+  const _HomeOrderPress({
+    Key? key,
+    required this.child,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  State<_HomeOrderPress> createState() => _HomeOrderPressState();
+}
+
+class _HomeOrderPressState extends State<_HomeOrderPress> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onTapDown: (_) => _setPressed(true),
+      onTapUp: (_) => _setPressed(false),
+      onTapCancel: () => _setPressed(false),
+      child: AnimatedOpacity(
+        opacity: _pressed ? 0.8 : 1,
+        duration: const Duration(milliseconds: ZxMotion.micro),
+        curve: ZxMotion.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _HomeBreatheDot extends StatefulWidget {
+  final Widget child;
+
+  const _HomeBreatheDot({required this.child});
+
+  @override
+  State<_HomeBreatheDot> createState() => _HomeBreatheDotState();
+}
+
+class _HomeBreatheDotState extends State<_HomeBreatheDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+    return AnimatedBuilder(
+      animation: curved,
+      child: widget.child,
+      builder: (context, child) {
+        final t = curved.value;
+        return Transform.scale(
+          scale: 1 + 0.08 * t,
+          child: Opacity(
+            opacity: 1 - 0.28 * t,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color.lerp(
+                      const Color(0x402563EB),
+                      const Color(0x082563EB),
+                      t,
+                    )!,
+                    spreadRadius: 4.16 * t,
+                  ),
+                ],
+              ),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HomeBreatheLabel extends StatefulWidget {
+  final Widget child;
+
+  const _HomeBreatheLabel({required this.child});
+
+  @override
+  State<_HomeBreatheLabel> createState() => _HomeBreatheLabelState();
+}
+
+class _HomeBreatheLabelState extends State<_HomeBreatheLabel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+    return FadeTransition(
+      opacity: Tween<double>(begin: 1, end: 0.62).animate(curved),
+      child: widget.child,
+    );
+  }
+}
+
+class _HomeDashedBorderPainter extends CustomPainter {
+  const _HomeDashedBorderPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = ZxColors.gray100
+      ..strokeWidth = size.height;
+    const dash = 3.12;
+    const gap = 3.12;
+    var x = 0.0;
+    while (x < size.width) {
+      canvas.drawLine(
+        Offset(x, size.height / 2),
+        Offset(
+          (x + dash).clamp(0.0, size.width).toDouble(),
+          size.height / 2,
+        ),
+        paint,
+      );
+      x += dash + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HomeDashedBorderPainter oldDelegate) => false;
+}
+
+class _HomeExpandedWidth extends SingleChildRenderObjectWidget {
+  final double extra;
+
+  const _HomeExpandedWidth({
+    required Widget child,
+    required this.extra,
+  }) : super(child: child);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderHomeExpandedWidth(extra);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderHomeExpandedWidth renderObject,
+  ) {
+    renderObject.extra = extra;
+  }
+}
+
+class _RenderHomeExpandedWidth extends RenderShiftedBox {
+  _RenderHomeExpandedWidth(this._extra) : super(null);
+
+  double _extra;
+
+  set extra(double value) {
+    if (_extra == value) return;
+    _extra = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final width = constraints.maxWidth + _extra;
+    child.layout(
+      BoxConstraints(
+        minWidth: width,
+        maxWidth: width,
+        minHeight: constraints.minHeight,
+        maxHeight: constraints.maxHeight,
+      ),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(Size(constraints.maxWidth, child.size.height));
+    (child.parentData as BoxParentData).offset = Offset(-_extra / 2, 0);
+  }
+}
+
+class _HomeTodoMeta {
+  final String label;
+  final Color color;
+  final Color soft;
+
+  const _HomeTodoMeta(this.label, this.color, this.soft);
 }
 
 class _ZxLoadingBlock extends StatelessWidget {
