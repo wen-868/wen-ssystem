@@ -33,6 +33,8 @@ export const PROFILE = Object.freeze({
   // Flutter 原生 API 根：所有原生端点已自带 /api 前缀（如 /api/store/auth/login），
   // 因此 dart-define 必须使用 host 根而非 /api，避免拼出 /api/api/...
   flutterApiBaseUrl: 'https://api.onepan.cn',
+  // 原生 AI 助手复用商户登录态访问既有 AI 底座，和 H5 AI 使用同一生产前缀。
+  flutterAiBaseUrl: 'https://m.onepan.cn/ai-api',
 })
 
 export const RELEASE_SIGNING_ENV = Object.freeze([
@@ -129,7 +131,7 @@ export function releaseBuildCommands(profile = PROFILE) {
     },
     apk: {
       cwd: 'app-native',
-      command: `flutter build apk --release --target-platform android-arm64 --dart-define=ZX_API_BASE_URL=${profile.flutterApiBaseUrl} --dart-define=ZX_H5_BASE_URL=${profile.h5Url}`,
+      command: `flutter build apk --release --target-platform android-arm,android-arm64,android-x64 --dart-define=ZX_API_BASE_URL=${profile.flutterApiBaseUrl} --dart-define=ZX_H5_BASE_URL=${profile.h5Url} --dart-define=ZX_AI_BASE_URL=${profile.flutterAiBaseUrl}`,
     },
   }
 }
@@ -158,13 +160,25 @@ export function validateProductionProfile(profile = PROFILE) {
   checkUrl('H5 生产地址', profile.h5Url, 'm.onepan.cn')
   checkUrl('API 生产地址', profile.apiUrl, 'api.onepan.cn', '/api')
   checkUrl('Flutter API 根地址', profile.flutterApiBaseUrl, 'api.onepan.cn')
+  checkUrl('Flutter AI 底座地址', profile.flutterAiBaseUrl, 'm.onepan.cn', '/ai-api')
   if (profile.h5ApiBase !== '/api') problems.push('H5 构建 API 基址必须为同源 /api，不得为 localhost/任意 URL')
   if (new URL(profile.flutterApiBaseUrl).pathname !== '/') problems.push('Flutter API 根地址 path 必须为 /，原生端点自带 /api 前缀')
-  const all = [profile.h5Url, profile.apiUrl, profile.flutterApiBaseUrl, profile.h5ApiBase].join(' ')
+  const all = [profile.h5Url, profile.apiUrl, profile.flutterApiBaseUrl, profile.flutterAiBaseUrl, profile.h5ApiBase].join(' ')
   if (/localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0/i.test(all) || /http:\/\//i.test(all)) problems.push('生产配置不得包含 localhost/loopback/明文 HTTP')
   const cmds = releaseBuildCommands(profile)
   if (cmds.apk.command.includes('ZX_HYBRID_DEBUG_LOOPBACK')) problems.push('release 构建命令不得带 ZX_HYBRID_DEBUG_LOOPBACK')
-  if (!cmds.apk.command.includes('ZX_API_BASE_URL=') || !cmds.apk.command.includes('ZX_H5_BASE_URL=')) problems.push('release APK 必须显式注入生产 API/H5 地址')
+  if (
+    !cmds.apk.command.includes('ZX_API_BASE_URL=') ||
+    !cmds.apk.command.includes('ZX_H5_BASE_URL=') ||
+    !cmds.apk.command.includes('ZX_AI_BASE_URL=')
+  ) {
+    problems.push('release APK 必须显式注入生产 API/H5/AI 地址')
+  }
+  for (const abi of ['android-arm', 'android-arm64', 'android-x64']) {
+    if (!cmds.apk.command.includes(abi)) {
+      problems.push(`release APK 必须包含完整 ABI：缺少 ${abi}`)
+    }
+  }
   return problems
 }
 
@@ -246,6 +260,7 @@ export function checkReleaseSourceConfig(repoRoot = defaultRepoRoot, profile = P
 
   const mainManifestPath = path.join(repoRoot, 'app-native/android/app/src/main/AndroidManifest.xml')
   const mainManifest = readTextForCheck(mainManifestPath, problems, 'main AndroidManifest.xml')
+  if (!/android:label="智享全链"/.test(mainManifest)) problems.push('main manifest 应用名必须为 智享全链')
   if (!/android:usesCleartextTraffic="false"/.test(mainManifest)) problems.push('main manifest 必须 usesCleartextTraffic="false"')
   if (/android:networkSecurityConfig/.test(mainManifest)) problems.push('main manifest 不得携带 debug networkSecurityConfig')
   for (const perm of ['INTERNET', 'POST_NOTIFICATIONS', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_SCAN', 'BLUETOOTH_CONNECT', 'ACCESS_FINE_LOCATION', 'CAMERA']) {
@@ -255,6 +270,20 @@ export function checkReleaseSourceConfig(repoRoot = defaultRepoRoot, profile = P
     if (!mainManifest.includes(`android:name="${activity}"`)) problems.push(`main manifest 缺少 Activity ${activity}`)
   }
   if (fs.existsSync(path.join(repoRoot, 'app-native/android/app/src/main/res/xml/network_security_config.xml'))) problems.push('main source set 不得包含 network_security_config.xml')
+  const brandIconSources = {
+    mdpi: '60x60.png',
+    hdpi: '72x72.png',
+    xhdpi: '96x96.png',
+    xxhdpi: '144x144.png',
+    xxxhdpi: '192x192.png',
+  }
+  for (const [density, sourceName] of Object.entries(brandIconSources)) {
+    const actual = path.join(repoRoot, `app-native/android/app/src/main/res/mipmap-${density}/ic_launcher.png`)
+    const source = path.join(repoRoot, 'app-mobile/static/icons/app', sourceName)
+    if (!fs.existsSync(actual) || !fs.existsSync(source) || sha256File(actual) !== sha256File(source)) {
+      problems.push(`mipmap-${density} 启动图标必须与已登记 H5 品牌图标 ${sourceName} 一致`)
+    }
+  }
   const debugManifestPath = path.join(repoRoot, 'app-native/android/app/src/debug/AndroidManifest.xml')
   const debugManifest = readTextForCheck(debugManifestPath, problems, 'debug AndroidManifest.xml')
   if (!debugManifest.includes('android:networkSecurityConfig')) problems.push('debug manifest 应保留仅 debug 的 networkSecurityConfig（供隔离调试）')

@@ -40,17 +40,21 @@ class ZxWebViewUrlPolicy {
   ZxUrlVerdict validate(String raw) {
     // 控制字符必须在 trim 之前检查：末尾换行/回车等不得被 trim 静默吞掉。
     if (containsControlCharacters(raw)) {
-      return const ZxUrlVerdict(allowed: false, code: 'INVALID_URL', reason: '地址含非法字符');
+      return const ZxUrlVerdict(
+          allowed: false, code: 'INVALID_URL', reason: '地址含非法字符');
     }
     final url = raw.trim();
     if (url.isEmpty) {
-      return const ZxUrlVerdict(allowed: false, code: 'EMPTY_URL', reason: '地址为空');
+      return const ZxUrlVerdict(
+          allowed: false, code: 'EMPTY_URL', reason: '地址为空');
     }
     if (url.length > maxUrlLength) {
-      return const ZxUrlVerdict(allowed: false, code: 'URL_TOO_LONG', reason: '地址过长');
+      return const ZxUrlVerdict(
+          allowed: false, code: 'URL_TOO_LONG', reason: '地址过长');
     }
     if (containsControlCharacters(url)) {
-      return const ZxUrlVerdict(allowed: false, code: 'INVALID_URL', reason: '地址含非法字符');
+      return const ZxUrlVerdict(
+          allowed: false, code: 'INVALID_URL', reason: '地址含非法字符');
     }
     final lower = url.toLowerCase();
     for (final scheme in dangerousSchemes) {
@@ -69,7 +73,8 @@ class ZxWebViewUrlPolicy {
     }
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      return const ZxUrlVerdict(allowed: false, code: 'INVALID_URL', reason: '地址格式无效');
+      return const ZxUrlVerdict(
+          allowed: false, code: 'INVALID_URL', reason: '地址格式无效');
     }
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'https' && (allowHttpsOnly || scheme != 'http')) {
@@ -86,7 +91,8 @@ class ZxWebViewUrlPolicy {
         reason: '地址不得携带凭据',
       );
     }
-    final host = '${uri.host.toLowerCase()}${uri.hasPort ? ':${uri.port}' : ''}';
+    final host =
+        '${uri.host.toLowerCase()}${uri.hasPort ? ':${uri.port}' : ''}';
     if (!allowedHosts.any((h) => h.toLowerCase() == host)) {
       return ZxUrlVerdict(
         allowed: false,
@@ -138,11 +144,15 @@ abstract final class ZxHybridContextWhitelist {
     'qtyDecimals',
     'tenantId',
     'storeId',
+    'userId',
     'locale',
     'shortTicket',
     // 真实登录用户的权限码（服务端下发）——只用于 H5 既有入口/按钮权限门显隐，
     // 不是凭据；写操作仍由后端 requirePermission 真校验。
     'permissions',
+    // 非敏感用户展示/角色信息，供 H5 长尾页复用既有角色判断与账号展示；不含凭据。
+    'realName',
+    'roles',
   };
 
   static const Set<String> forbiddenKeyFragments = <String>{
@@ -169,8 +179,8 @@ abstract final class ZxHybridContextWhitelist {
         continue;
       }
       final v = entry.value;
-      if (key == 'permissions' && v is List) {
-        // 只保留字符串权限码（上限 512 条，防异常放大），其余类型一律丢弃。
+      if ((key == 'permissions' || key == 'roles') && v is List) {
+        // 只保留字符串权限码/角色码（上限 512 条，防异常放大），其余类型一律丢弃。
         out[key] = v.whereType<String>().take(512).toList(growable: false);
       } else if (v is String || v is num || v is bool) {
         out[key] = v;

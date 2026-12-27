@@ -259,26 +259,34 @@ describe('对账受控路由白名单（3 个固定 + 6 个对账）', () => {
     expect(sent.filter((u) => u.includes('/reconciliation/')).length).toBe(6)
   })
 
-  it('未登记端点/方法/错误前缀（含 /api 双前缀）一律 UNSUPPORTED_ENDPOINT，不发出 Bridge URL', async () => {
+  it('非法路径、/api 双前缀与路径穿越在发 Bridge 前拒绝；合法未登记路由走受控通用 HTTP 转发', async () => {
     await initHybrid()
     const before = sent.length
     for (const req of [
-      { url: '/admin/users', method: 'GET' },
-      { url: '/admin/auth/me', method: 'GET' },
       { url: '/api/admin/reconciliation/customer', method: 'GET' },
-      { url: '/admin/reconciliation/customer', method: 'POST' },
-      { url: '/admin/reconciliation/customer', method: 'DELETE' },
-      { url: '/admin/reconciliation/customer/12/confirm', method: 'GET' },
-      { url: '/admin/reconciliation/supplier/34/confirm', method: 'DELETE' },
-      { url: '/admin/reconciliation/supplier/34', method: 'POST' },
-      { url: '/admin/reconciliation/customer/12/extra', method: 'GET' },
-      { url: '/admin/reconciliation/transfer', method: 'POST' },
+      { url: '/admin/reconciliation/../auth/me', method: 'GET' },
+      { url: 'https://evil.example.test/admin/reconciliation/customer', method: 'GET' },
+      { url: '//evil.example.test/admin/reconciliation/customer', method: 'GET' },
+      { url: '/admin/reconciliation/customer', method: 'TRACE' },
     ]) {
       await expect(hybridRequest(req), `${req.method} ${req.url}`).rejects.toMatchObject({
-        code: 'UNSUPPORTED_ENDPOINT',
+        code: 'INVALID_ARGUMENT',
       })
     }
     expect(sent.length).toBe(before)
+
+    nativeReplies.push({
+      match: '/http/request',
+      reply: { data: { available: true, status: 200, data: { ok: true } } },
+    })
+    await expect(
+      hybridRequest({ url: '/admin/reconciliation/transfer', method: 'POST', data: { id: 1 } })
+    ).resolves.toEqual({ ok: true })
+    const genericUrl = new URL(sent[sent.length - 1])
+    expect(`${genericUrl.protocol}//${genericUrl.host}${genericUrl.pathname}`).toBe('zx://native/http/request')
+    expect(genericUrl.searchParams.get('path')).toBe('/api/admin/reconciliation/transfer')
+    expect(genericUrl.searchParams.get('method')).toBe('POST')
+    expect(genericUrl.searchParams.get('data')).toBe(JSON.stringify({ id: 1 }))
   })
 
   it('非法 customerId/supplierId（零/负/小数/前导零/科学计数/注入）INVALID_ARGUMENT 且不发 Bridge URL；路径穿越拒发', async () => {

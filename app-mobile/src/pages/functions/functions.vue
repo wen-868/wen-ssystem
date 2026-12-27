@@ -1,7 +1,7 @@
 <template>
   <view class="func-page" :class="{ 'func-page--sorting': isSorting }" @touchmove="onPageTouchMove">
     <!-- 顶部标题栏（与子页面统一：page-header 组件，主 tab 页无返回键） -->
-    <page-header title="功能" :show-back="false" />
+    <page-header title="功能" :show-back="hybridRequested" @back="goBack" />
     <!-- 搜索栏（UI1.2 打磨：头部区块删除，safe-area 移至顶部） -->
     <view class="func-search">
       <view class="search-bar">
@@ -133,7 +133,7 @@
     </view>
 
     <view class="safe-bottom"></view>
-    <app-tab-bar :current="'functions'" />
+    <app-tab-bar v-if="!hybridRequested" :current="'functions'" />
   </view>
 </template>
 
@@ -154,9 +154,26 @@ import { useMenuStore } from '@/stores/menu'
 import { usePermissionGate } from '@/composables/usePermissionGate'
 import { useLongPressSort } from '@/composables/useLongPressSort'
 import { revealFromElement } from '@/motion'
+import { hybridCall, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
 import { AI_BG_SOFT, AI_TAB_ACTIVE, AI_WARNING, AI_WARNING_SOFT } from '@/constants/colors'
 
 const keyword = ref('')
+const hybridRequested = isHybridRequested()
+
+/** 混合容器内「功能」是原生壳上推入的长尾页：保留返回，不再渲染第二套 H5 底部 Tab。 */
+async function goBack() {
+  if (isHybridActive()) {
+    try {
+      await hybridCall('navigation', 'back', {})
+    } catch {
+      /* 原生未响应时不误跳 H5 页面 */
+    }
+    return
+  }
+  const pages = getCurrentPages()
+  if (pages.length > 1) uni.navigateBack()
+  else uni.switchTab({ url: '/pages/home/home' })
+}
 /**
  * 岗位可见性：共用 stores/menu.ts（functions.vue 与 more-functions.vue 同一份，不再各拉一次）；
  * 判定口径见 config/function-menu.ts 的 isPageVisible（兼容态：code 精确命中 + 前缀回落）

@@ -64,7 +64,9 @@ class ZxShellDashboard {
 
   factory ZxShellDashboard.fromJson(Map<String, dynamic> json) {
     return ZxShellDashboard(
-      todaySales: _num(json['todaySalesAmount'] ?? json['todaySales'] ?? json['todayAmount']),
+      todaySales: _num(json['todaySalesAmount'] ??
+          json['todaySales'] ??
+          json['todayAmount']),
       todayOrders: _int(json['todayOrderCount'] ?? json['todayOrders']),
       monthSales: _num(json['monthSalesAmount'] ?? json['monthSales']),
       monthOrders: _int(json['monthOrderCount'] ?? json['monthOrders']),
@@ -117,10 +119,37 @@ class ZxShellTrendPoint {
   factory ZxShellTrendPoint.fromJson(Map<String, dynamic> json) {
     return ZxShellTrendPoint(
       date: _str(json['date'] ?? json['day'] ?? json['month']),
-      amount: _num(json['salesAmount'] ?? json['amount'] ?? json['totalAmount']),
+      amount:
+          _num(json['salesAmount'] ?? json['amount'] ?? json['totalAmount']),
       orderCount: _int(json['orderCount'] ?? json['count']),
     );
   }
+}
+
+class ZxHomeOrder {
+  const ZxHomeOrder({
+    required this.orderNo,
+    required this.customerName,
+    required this.channel,
+    required this.amount,
+    required this.status,
+    required this.createdAt,
+    required this.goodsText,
+    required this.isSaleBill,
+  });
+
+  final String orderNo;
+  final String customerName;
+  final String channel;
+  final double amount;
+  final String status;
+  final String createdAt;
+  final String goodsText;
+  final bool isSaleBill;
+
+  String get actionPath => isSaleBill
+      ? '/pages-sub/order/sales/sale-detail?billNo=${Uri.encodeQueryComponent(orderNo)}&action=collect'
+      : '/pages/orders/order-detail?orderNo=${Uri.encodeQueryComponent(orderNo)}';
 }
 
 class ZxShellProductPage {
@@ -164,19 +193,33 @@ class ZxShellProfile {
   final int? storeId;
 }
 
+class ZxShellBusinessHours {
+  const ZxShellBusinessHours({
+    required this.known,
+    required this.hours,
+  });
+
+  /// 服务端是否成功返回了配置；网络/权限/服务异常时为 false，不能冒充“休息中”。
+  final bool known;
+  final String hours;
+}
+
 ZxProduct? _mapProductRow(Map<String, dynamic> r) {
   final skuId = _positiveInt(r['skuId']);
   if (skuId == null) return null;
   final spuId = _positiveInt(r['spuId']) ?? 0;
-  final name = _str(r['name'] ?? r['spuName'] ?? r['productName'] ?? r['skuName']);
+  final name =
+      _str(r['name'] ?? r['spuName'] ?? r['productName'] ?? r['skuName']);
   final rawSkuName = _str(r['skuName']);
-  final spec = _str(r['specs'] ?? r['spec'] ?? (rawSkuName != name ? rawSkuName : ''));
+  final spec =
+      _str(r['specs'] ?? r['spec'] ?? (rawSkuName != name ? rawSkuName : ''));
   final retail = _num(r['retailPrice'] ?? r['price']);
   final wholesale = r['wholesalePrice'] != null
       ? _num(r['wholesalePrice'])
       : _num(r['price'] ?? r['retailPrice']);
   final baseUnit = _str(r['baseUnit'] ?? r['unit']);
-  final shelfLifeOn = r['shelfLifeOn'] == null ? true : _int(r['shelfLifeOn']) != 0;
+  final shelfLifeOn =
+      r['shelfLifeOn'] == null ? true : _int(r['shelfLifeOn']) != 0;
   return ZxProduct(
     skuId: skuId,
     spuId: spuId,
@@ -247,11 +290,114 @@ class ZxShellApi {
     final out = <ZxShellTrendPoint>[];
     for (final item in raw) {
       if (item is Map) {
-        final point = ZxShellTrendPoint.fromJson(Map<String, dynamic>.from(item));
+        final point =
+            ZxShellTrendPoint.fromJson(Map<String, dynamic>.from(item));
         if (point.date.isNotEmpty || point.amount != 0) out.add(point);
       }
     }
     return out;
+  }
+
+  /// 首页“未完成订单”：与 H5 home.vue 同源，读取即时零售订单与门店销售单。
+  /// 任一可选来源失败不拖垮首页（401 仍必须抛出让统一会话收口）。
+  Future<List<ZxHomeOrder>> fetchHomeOrders() async {
+    Future<ZxApiResponse?> optional(String path) async {
+      try {
+        return await _client.request(
+          'GET',
+          path,
+          query: const <String, String>{'page': '1', 'pageSize': '20'},
+        );
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) rethrow;
+        return null;
+      }
+    }
+
+    final results = await Future.wait<ZxApiResponse?>([
+      optional('/api/admin/orders'),
+      optional('/api/store/sale-bills'),
+    ]);
+    final out = <ZxHomeOrder>[];
+
+    final retailRows = _homeRows(results[0]?.data);
+    for (final row in retailRows) {
+      final status =
+          _str(row['orderStatus'] ?? row['order_status'] ?? row['status'])
+              .toUpperCase();
+      if (const <String>{'COMPLETED', 'CANCELLED', 'REFUNDED', 'CLOSED'}
+          .contains(status)) {
+        continue;
+      }
+      final orderNo =
+          _str(row['orderNo'] ?? row['order_no'] ?? row['platformOrderId']);
+      if (orderNo.isEmpty) continue;
+      final platform = _str(row['channel'] ?? row['platform']).toLowerCase();
+      final channel = switch (platform) {
+        'jd' || 'jd_seconds' || 'jd_sec' => '京东秒送',
+        'meituan' || 'mt' => '美团',
+        'eleme' || 'elm' => '饿了么',
+        _ => platform.isNotEmpty ? platform : '即时零售',
+      };
+      final amount = _num(row['totalAmount'] ??
+          row['total_amount'] ??
+          row['receivableAmount'] ??
+          row['receivable_amount']);
+      final itemCount = _int(row['itemCount'] ?? row['item_count']);
+      final goods = _str(row['goodsName'] ?? row['goods_name']);
+      out.add(ZxHomeOrder(
+        orderNo: orderNo,
+        customerName: _str(row['customerName'] ??
+                row['customer_name'] ??
+                row['receiverName'] ??
+                row['receiver_name'] ??
+                row['memberName'])
+            .ifEmpty('客户'),
+        channel: channel,
+        amount: amount,
+        status: status,
+        createdAt:
+            _str(row['createdAt'] ?? row['created_at'] ?? row['createTime']),
+        goodsText:
+            goods.isNotEmpty ? goods : (itemCount > 0 ? '$itemCount 种' : '—'),
+        isSaleBill: false,
+      ));
+    }
+
+    final saleRows = _homeRows(results[1]?.data);
+    for (final row in saleRows) {
+      final status =
+          _str(row['status'] ?? row['businessStatus'] ?? row['business_status'])
+              .toUpperCase();
+      if (const <String>{'PAID', 'COMPLETED', 'CANCELLED', 'REFUNDED', 'VOIDED'}
+          .contains(status)) {
+        continue;
+      }
+      final billNo = _str(row['billNo'] ?? row['bill_no']);
+      if (billNo.isEmpty) continue;
+      final customerType =
+          _str(row['customerType'] ?? row['customer_type']).toUpperCase();
+      final goods = _str(row['goodsName'] ?? row['goods_name']);
+      final itemCount = _int(row['itemCount'] ?? row['item_count']);
+      out.add(ZxHomeOrder(
+        orderNo: billNo,
+        customerName:
+            _str(row['partyName'] ?? row['party_name'] ?? row['customerName'])
+                .ifEmpty('客户'),
+        channel: customerType.contains('WHOLESALE') ? '门店批发' : '门店零售',
+        amount: _num(row['amount'] ??
+            row['receivableAmount'] ??
+            row['receivable_amount']),
+        status: status,
+        createdAt: _str(row['createdAt'] ?? row['created_at']),
+        goodsText:
+            goods.isNotEmpty ? goods : (itemCount > 0 ? '$itemCount 种' : '—'),
+        isSaleBill: true,
+      ));
+    }
+
+    out.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return out.take(10).toList();
   }
 
   Future<ZxShellProductPage> fetchProducts({
@@ -272,8 +418,9 @@ class ZxShellApi {
     );
     final data = res.data;
     final raw = data is Map ? _unwrapMap(data) : <String, dynamic>{};
-    final recordsRaw =
-        raw['records'] ?? raw['list'] ?? (data is List ? data : const <dynamic>[]);
+    final recordsRaw = raw['records'] ??
+        raw['list'] ??
+        (data is List ? data : const <dynamic>[]);
     final all = <ZxProduct>[];
     final seen = <int>{};
     if (recordsRaw is List) {
@@ -357,11 +504,49 @@ class ZxShellApi {
     final roles = _stringList(me['roles']);
     return ZxShellProfile(
       realName: _str(me['realName'] ?? me['username'] ?? me['name']),
-      role: _str(me['role'] ?? me['roleCode'] ?? (roles.isNotEmpty ? roles.first : '')),
+      role: _str(me['role'] ??
+          me['roleCode'] ??
+          (roles.isNotEmpty ? roles.first : '')),
       storeName: _str(info['storeName'] ?? info['name']),
       storeId: _intOrNull(me['storeId'] ?? info['storeId']),
       permissions: _stringList(me['permissions']),
       menus: _stringList(me['menus'] ?? info['menus']),
     );
   }
+
+  /// 与 H5 我的页同源：读取门店营业时间。该接口属于非关键展示配置，
+  /// 除 401 必须交回统一会话收口外，其余失败只返回 known=false。
+  Future<ZxShellBusinessHours> fetchBusinessHours() async {
+    try {
+      final res = await _client.request(
+        'GET',
+        '/api/admin/instant-retail/shop-config',
+      );
+      final data = _unwrapMap(res.data);
+      final hours =
+          _str(data['businessHours'] ?? data['business_hours']).trim();
+      return ZxShellBusinessHours(known: true, hours: hours);
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) rethrow;
+      return const ZxShellBusinessHours(known: false, hours: '');
+    }
+  }
+}
+
+extension on String {
+  String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
+}
+
+List<Map<String, dynamic>> _homeRows(dynamic data) {
+  dynamic raw = data;
+  if (data is Map) {
+    final map = Map<String, dynamic>.from(data);
+    raw = map['records'] ??
+        map['list'] ??
+        map['items'] ??
+        map['result'] ??
+        map['data'];
+  }
+  if (raw is! List) return const <Map<String, dynamic>>[];
+  return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
 }

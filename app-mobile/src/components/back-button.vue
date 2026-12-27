@@ -1,11 +1,27 @@
 <template>
-  <view class="zx-back-btn" @tap="emit('click')">
+  <view class="zx-back-btn" @tap="onTap">
     <image class="zx-back-icon" src="/static/icons/ic/chevron-left.svg" mode="aspectFit" />
   </view>
 </template>
 
 <script setup lang="ts">
+import { hybridCall, isHybridActive } from '@/utils/hybrid-runtime'
+
 const emit = defineEmits<{ click: [] }>()
+
+async function onTap() {
+  // 混合容器内统一走原生返回：有 WebView 历史则回退，无历史则关闭容器回到原生页。
+  // 普通浏览器仍保持原有页面栈返回行为，不由本组件接管。
+  if (isHybridActive()) {
+    try {
+      await hybridCall('navigation', 'back', {})
+    } catch {
+      /* 原生未响应时不误跳 H5 页面，等待用户再次操作 */
+    }
+    return
+  }
+  emit('click')
+}
 </script>
 
 <style lang="scss" scoped>

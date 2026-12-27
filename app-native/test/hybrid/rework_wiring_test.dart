@@ -8,24 +8,32 @@ String _src(String path) => File(path).readAsStringSync();
 
 void main() {
   group('R1 主壳最小接线：既有入口可达订单/打印/推送/会员供应商详情', () {
-    test('主壳仅接既有静态入口 onTap：订单管理、工作记录、打印设置、消息推送', () {
+    test('主壳既有入口全部可达：订单管理、工作记录、打印设置、消息推送与 H5 长尾兜底', () {
       final shell = _src('lib/src/pages/zx_main_shell.dart');
       expect(shell.contains('onRightTap:'), isTrue);
       expect(
-          RegExp(r"onRightTap:\s*\(\)\s*=>\s*Navigator\.of\(context\)\.pushNamed\('/pages/orders/orders'\)")
+          RegExp(r"onRightTap:\s*\(\)\s*=>\s*widget\.onNavigate\('/pages/orders/orders'\)")
               .hasMatch(shell),
           isTrue,
           reason: '首页订单进度「查看全部」必须保留最小 onTap 导航');
       expect(
-          RegExp(r"pushNamed\('/pages/orders/orders'\)").allMatches(shell).length,
-          greaterThanOrEqualTo(2),
-          reason: '查看全部 + 工作记录都应进入订单管理');
+          RegExp(r"onNavigate\('/pages/orders/orders'\)")
+              .allMatches(shell)
+              .length,
+          greaterThanOrEqualTo(3),
+          reason: '首页订单进度、最新订单、待办与订单入口均应进入订单管理');
       expect(shell.contains("'工作记录' =>"), isTrue);
       expect(shell.contains("'打印设置' =>"), isTrue);
-      expect(shell.contains("'printer.print'"), isTrue);
-      expect(shell.contains("'settingsOnly': true"), isTrue);
-      expect(shell.contains("'push.register'"), isTrue);
-      expect(shell.contains("items[i] == '消息推送'"), isTrue);
+      expect(shell.contains('/pages-sub/admin/print/print-settings'), isTrue);
+      expect(shell.contains("'消息推送': '/pages/notifications/notifications'"),
+          isTrue);
+      expect(shell.contains('_menuRoutes[visibleItems[i]]'), isTrue,
+          reason: '权限过滤后的可见菜单必须继续按同一路由表导航');
+      expect(
+          shell.contains(
+              r"'/hybrid/route?route=${Uri.encodeQueryComponent(route)}'"),
+          isTrue,
+          reason: '未由原生承接的功能必须进入统一受控 H5 容器');
     });
 
     test('功能入口 客户/会员 与 供应商 打开真实既有详情页，可进入拨号', () {
@@ -106,7 +114,8 @@ void main() {
         expect(k.contains(s), isTrue, reason: 'MainActivity 缺少真实实现：$s');
       }
       final manifest = _src('android/app/src/main/AndroidManifest.xml');
-      expect(manifest.contains('android.permission.POST_NOTIFICATIONS'), isTrue);
+      expect(
+          manifest.contains('android.permission.POST_NOTIFICATIONS'), isTrue);
       expect(manifest.contains('android.permission.BLUETOOTH_SCAN'), isTrue);
       expect(manifest.contains('android.permission.BLUETOOTH_CONNECT'), isTrue);
       expect(manifest.contains('android.permission.CAMERA'), isTrue);
@@ -118,7 +127,8 @@ void main() {
       expect(k.contains('消息推送已开启'), isFalse);
       expect(k.contains('本地通知通道已就绪'), isFalse);
       expect(k.contains('NotificationManager.notify('), isFalse);
-      expect(_src('lib/src/pages/zx_main_shell.dart').contains('消息通知已开启'), isFalse);
+      expect(_src('lib/src/pages/zx_main_shell.dart').contains('消息通知已开启'),
+          isFalse);
       // 第一版蓝牙打印：统一 platform 通道调用真实 SPP/ESC-POS 实现。
       expect(k.contains('ZxBluetoothPrinter'), isTrue);
       final bt = _src(
@@ -137,8 +147,7 @@ void main() {
         expect(bt.contains(s), isTrue, reason: 'ZxBluetoothPrinter 缺少真实实现：$s');
       }
       // R6：扫码为真实相机预览逐帧解码 + 连续录码；不再走“拍照后解码”。
-      expect(k.contains('decodeBarcode'), isFalse,
-          reason: '扫码不得再走拍照后解码旧路径');
+      expect(k.contains('decodeBarcode'), isFalse, reason: '扫码不得再走拍照后解码旧路径');
       expect(k.contains('beginCameraCapture("scan"'), isFalse,
           reason: 'scan 不得再启动系统拍照采集');
       final scanner = _src(
@@ -163,7 +172,8 @@ void main() {
         'ERROR_CAMERA_FAILED',
         'onBackPressed',
       ]) {
-        expect(scanner.contains(s), isTrue, reason: 'ZxScannerActivity 缺少连续扫码实现：$s');
+        expect(scanner.contains(s), isTrue,
+            reason: 'ZxScannerActivity 缺少连续扫码实现：$s');
       }
       expect(scanner.contains('ACTION_IMAGE_CAPTURE'), isFalse,
           reason: '连续扫码预览 Activity 不得依赖系统拍照确认');
@@ -176,9 +186,9 @@ void main() {
       expect(helper.contains("scan['available'] == true"), isTrue);
       expect(helper.contains("final raw = scan['codes'];"), isTrue,
           reason: '必须读取原生连续扫码返回的 codes 列表');
-      expect(helper.contains("scan['code']"), isTrue,
-          reason: '保留真实错误码与单码兼容');
-      expect(doc.contains("zxCameraScan(hint: '开单连续录码', continuous: true)"), isTrue);
+      expect(helper.contains("scan['code']"), isTrue, reason: '保留真实错误码与单码兼容');
+      expect(doc.contains("zxCameraScan(hint: '开单连续录码', continuous: true)"),
+          isTrue);
       expect(doc.contains('for (final code in codes)'), isTrue,
           reason: '必须逐个处理连续录入的条码');
       expect(doc.contains('fetchProductByBarcode(code)'), isTrue);
@@ -197,14 +207,12 @@ void main() {
 
     test('商品 Tab 扫码查询：直接打开相机扫描（单次）并查询商品，不弹手动输入框', () {
       final shell = _src('lib/src/pages/zx_main_shell.dart');
-      expect(
-          shell.contains("zxCameraScan(hint: '商品条码查询', continuous: false)"),
+      expect(shell.contains("zxCameraScan(hint: '商品条码查询', continuous: false)"),
           isTrue,
           reason: '商品页扫码必须直接经统一 Hub 打开相机预览，单次识别后自动回传');
       expect(shell.contains('_barcodeCtrl'), isFalse,
           reason: '商品页扫码查询不再保留手动输入控制器');
-      expect(shell.contains('请输入商品条码'), isFalse,
-          reason: '商品页扫码查询不弹手动输入框');
+      expect(shell.contains('请输入商品条码'), isFalse, reason: '商品页扫码查询不弹手动输入框');
       expect(shell.contains("find.text('条码查询')"), isFalse);
       // 商品页扫码查询拿到条码后仍用真实 by-barcode 接口并展示结果。
       expect(shell.contains('fetchProductByBarcode(code)'), isTrue);
@@ -217,25 +225,38 @@ void main() {
       expect(helper.contains("'scanner.scan'"), isTrue);
       final doc = _src('lib/src/render/zx_doc_page.dart');
       // 物流单号：单次识别，失败/不可用时回退手动录入。
-      expect(doc.contains("zxCameraScan(hint: '物流单号扫码', continuous: false)"), isTrue);
+      expect(doc.contains("zxCameraScan(hint: '物流单号扫码', continuous: false)"),
+          isTrue);
       // 追溯码：一单多件，连续录码后统一写入。
-      expect(doc.contains("zxCameraScan(hint: '追溯码连续扫码', continuous: true)"), isTrue);
+      expect(doc.contains("zxCameraScan(hint: '追溯码连续扫码', continuous: true)"),
+          isTrue);
       // 商品详情基础条码/单位条码：扫码图标直接开相机自动回填，不再只是聚焦输入框。
       final product = _src('lib/src/render/zx_product_detail_page.dart');
-      expect(product.contains("zxCameraScan(hint: '商品基础条码扫码', continuous: false)"), isTrue);
-      expect(product.contains("zxCameraScan(hint: '「\${unit.name}」条码扫码', continuous: false)"), isTrue);
+      expect(
+          product.contains("zxCameraScan(hint: '商品基础条码扫码', continuous: false)"),
+          isTrue);
+      expect(
+          product.contains(
+              "zxCameraScan(hint: '「\${unit.name}」条码扫码', continuous: false)"),
+          isTrue);
       expect(product.contains('_focusBaseBarcode'), isFalse);
       expect(product.contains('_focusUnitBarcode'), isFalse);
-      expect(product.contains("_setValue('barcode', scan.codes.first)"), isTrue);
+      expect(
+          product.contains("_setValue('barcode', scan.codes.first)"), isTrue);
       expect(product.contains('unit.barcode = scan.codes.first'), isTrue);
       // 通用表单字段条码：单次扫码 + 手动兜底。
       final field = _src('lib/src/render/zx_form_field.dart');
-      expect(field.contains("zxCameraScan(hint: '录入「\${unit.name}」条码', continuous: false)"), isTrue);
+      expect(
+          field.contains(
+              "zxCameraScan(hint: '录入「\${unit.name}」条码', continuous: false)"),
+          isTrue);
       // 库存调整/盘点等通用表单：连续录码并优先查真实 by-barcode；字段扫码单次。
       final form = _src('lib/src/render/zx_form_view.dart');
-      expect(form.contains("zxCameraScan(hint: '连续扫码添加商品', continuous: true)"), isTrue);
+      expect(form.contains("zxCameraScan(hint: '连续扫码添加商品', continuous: true)"),
+          isTrue);
       expect(form.contains('fetchProductByBarcode(code)'), isTrue);
-      expect(form.contains("zxCameraScan(hint: '扫码录入', continuous: false)"), isTrue);
+      expect(form.contains("zxCameraScan(hint: '扫码录入', continuous: false)"),
+          isTrue);
       // 商品 Tab 查询是单次 + 无手动输入；销售开单是连续 + 失败手动兜底。
       final shell = _src('lib/src/pages/zx_main_shell.dart');
       expect(shell.contains('zxCameraScan('), isTrue);
@@ -272,10 +293,14 @@ void main() {
           .where((f) => f.path.endsWith('.dart'));
       for (final f in all) {
         final normalized = f.path.replaceAll('\\', '/');
-        if (normalized.endsWith('lib/src/hybrid/zx_platform_capability_hub.dart')) {
+        if (normalized
+            .endsWith('lib/src/hybrid/zx_platform_capability_hub.dart')) {
           continue;
         }
-        expect(f.readAsStringSync().contains('com.zhixiang.zxform_engine/platform'),
+        expect(
+            f
+                .readAsStringSync()
+                .contains('com.zhixiang.zxform_engine/platform'),
             isFalse,
             reason: '${f.path} 不应散落 platform 平台通道调用');
       }
@@ -310,10 +335,10 @@ void main() {
       expect(male['contact'], '联系人');
       expect(
           zxBuildMemberMutationBody(
-                  name: '甲',
-                  mobile: '13800000000',
-                  customerType: 'RETAIL',
-                  gender: '女')['gender'],
+              name: '甲',
+              mobile: '13800000000',
+              customerType: 'RETAIL',
+              gender: '女')['gender'],
           '2');
       expect(
           zxBuildMemberMutationBody(
@@ -330,9 +355,18 @@ void main() {
           name: '供', settlementDay: '', shortName: '');
       expect(empty.containsKey('settlementDay'), isFalse);
       expect(empty.containsKey('shortName'), isFalse);
-      expect(zxBuildSupplierMutationBody(name: '供', settlementDay: '15')['settlementDay'], 15);
-      expect(zxBuildSupplierMutationBody(name: '供', settlementDay: '0').containsKey('settlementDay'), isFalse);
-      expect(zxBuildSupplierMutationBody(name: '供', settlementDay: '32').containsKey('settlementDay'), isFalse);
+      expect(
+          zxBuildSupplierMutationBody(
+              name: '供', settlementDay: '15')['settlementDay'],
+          15);
+      expect(
+          zxBuildSupplierMutationBody(name: '供', settlementDay: '0')
+              .containsKey('settlementDay'),
+          isFalse);
+      expect(
+          zxBuildSupplierMutationBody(name: '供', settlementDay: '32')
+              .containsKey('settlementDay'),
+          isFalse);
     });
   });
 }

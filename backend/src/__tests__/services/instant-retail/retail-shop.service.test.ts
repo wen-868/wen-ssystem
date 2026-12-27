@@ -66,6 +66,23 @@ describe("instant-retail/retail-shop.service", () => {
       expect(res).toBeNull();
       expect(mocks.queryOneWithTenant).toHaveBeenCalledTimes(1);
     });
+
+    it("精确门店配置不存在时回退读取 store_id=NULL 的旧配置", async () => {
+      mocks.queryOneWithTenant
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ id: 7, store_id: null, shop_name: "旧店名" });
+
+      const res = await getShopConfig(1, "t1");
+
+      expect(res).toEqual({ id: 7, store_id: null, shop_name: "旧店名" });
+      expect(mocks.queryOneWithTenant).toHaveBeenCalledTimes(2);
+      expect(mocks.queryOneWithTenant).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining("store_id IS NULL"),
+        ["t1"],
+        "t1"
+      );
+    });
   });
 
   describe("saveShopConfig - camelCase 映射 + 默认门店回退", () => {
@@ -143,6 +160,24 @@ describe("instant-retail/retail-shop.service", () => {
       const callArgs = mocks.queryWithTenant.mock.calls[0][1];
       expect(callArgs[1]).toBe("旧命名店");
       expect(callArgs[8]).toBe(20);
+    });
+
+    it("保存旧配置时写回 store_id，并按 id + tenant_id 精确更新", async () => {
+      mocks.queryOneWithTenant
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ id: 7, store_id: null });
+      mocks.queryWithTenant.mockResolvedValue({ affectedRows: 1 });
+
+      await saveShopConfig(5, {
+        shopName: "兼容店名",
+        deliveryFee: 2,
+      }, "t1");
+
+      expect(mocks.queryWithTenant).toHaveBeenCalledWith(
+        expect.stringMatching(/UPDATE t_retail_shop_config SET store_id = \?, shop_name = \?, delivery_fee = \? WHERE id = \? AND tenant_id = \?/),
+        [5, "兼容店名", 2, 7, "t1"],
+        "t1"
+      );
     });
   });
 

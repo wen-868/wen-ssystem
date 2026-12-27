@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../lib/src/api/zx_api_client.dart';
 import '../../lib/src/foundation/memory_adapters.dart';
+import '../../lib/src/hybrid/bridge_protocol.dart';
 import '../../lib/src/hybrid/hybrid_pages.dart';
+import '../../lib/src/hybrid/hybrid_ports.dart';
 import '../../lib/src/hybrid/hybrid_runtime.dart';
 
 void main() {
@@ -104,6 +106,89 @@ void main() {
     expect(policy.validate('https://evil.example.test/x').allowed, isFalse);
   });
 
+  test('动态 H5 长尾路由：只接受 pages/pages-sub，拒绝登录注册与路径注入', () {
+    expect(
+      normalizeHybridH5Route('/pages/functions/functions'),
+      'pages/functions/functions',
+    );
+    expect(
+      normalizeHybridH5Route(
+        'pages-sub/marketing/member/member-list?keyword=%E5%BC%A0',
+      ),
+      'pages-sub/marketing/member/member-list?keyword=%E5%BC%A0',
+    );
+    for (final bad in <String>[
+      '',
+      'https://evil.example.test/pages/home/home',
+      '/pages/login/login',
+      '/pages/register/register',
+      '/pages/../secret',
+      '//evil.example.test/pages/home/home',
+      'pages/home/home#frag',
+      'pages/home/home\\evil',
+    ]) {
+      expect(normalizeHybridH5Route(bad), isNull, reason: bad);
+    }
+    final target = resolveHybridH5TargetByRoute(
+      h5Route: 'pages-sub/admin/settings/settings',
+      baseUrl: 'https://app.example.test',
+    );
+    expect(target.ok, isTrue);
+    expect(
+      target.url,
+      'https://app.example.test/?zxHybrid=1&zxPage=pages-sub%2Fadmin%2Fsettings%2Fsettings#/pages-sub/admin/settings/settings',
+    );
+  });
+
+  test('原生承接核心路由仅放行静态白名单，不接受外部 URL', () {
+    expect(
+      ZxHybridPageRegistry.normalizeNativeOwnedH5Path(
+        '/pages/sales/returns?doc=pur_return',
+      ),
+      '/pages/sales/returns?doc=pur_return',
+    );
+    for (final bad in <String>[
+      '',
+      'https://evil.example.test/pages/sales/sales-create',
+      '//evil.example.test/pages/sales/sales-create',
+      '/pages/sales/sales-create/../secret',
+      '/pages/sales/sales-create?x=1#frag',
+      '/pages/functions/functions',
+    ]) {
+      expect(
+        ZxHybridPageRegistry.normalizeNativeOwnedH5Path(bad),
+        isNull,
+        reason: bad,
+      );
+    }
+  });
+
+  test('navigation/open 只通过白名单回调触达原生页面，拒绝任意路径', () async {
+    final store = MemorySessionStorePort();
+    final api = ZxApiClient(config: const ZxApiConfig(), sessionStore: store);
+    final navigated = <String>[];
+    final handlers = buildHybridBusinessHandlers(
+      pageKey: 'h5:pages/functions/functions',
+      apiClient: api,
+      sessionStore: store,
+      onNavigateNative: (path) async {
+        navigated.add(path);
+        return true;
+      },
+    );
+    final opened = await handlers[ZxBridgeMethodRegistry.navigationOpen]!(
+      <String, dynamic>{'path': '/pages/orders/orders'},
+    );
+    expect(opened['available'], isTrue);
+    expect(opened['handled'], isTrue);
+    expect(navigated, <String>['/pages/orders/orders']);
+    final rejected = await handlers[ZxBridgeMethodRegistry.navigationOpen]!(
+      <String, dynamic>{'path': 'https://evil.example.test/x'},
+    );
+    expect(rejected['available'], isFalse);
+    expect(rejected['code'], ZxBridgeErrors.invalidArgument);
+  });
+
   testWidgets('基址未配置时入口展示可理解错误页（不是 WebView，也不假装加载成功）', (tester) async {
     final store = MemorySessionStorePort();
     final api = ZxApiClient(config: const ZxApiConfig(), sessionStore: store);
@@ -157,18 +242,27 @@ void main() {
 
   group('隔离真机调试 loopback HTTP 受控入口（debug-only，默认关闭）', () {
     test('默认关闭：http loopback 仍被拒绝；debugBuild+flag 必须同时为 true 才启用', () {
-      for (final base in <String>['http://127.0.0.1:18080', 'http://localhost:18080']) {
-        final t = resolveHybridH5Target(pageKey: 'reconciliation', baseUrl: base);
+      for (final base in <String>[
+        'http://127.0.0.1:18080',
+        'http://localhost:18080'
+      ]) {
+        final t =
+            resolveHybridH5Target(pageKey: 'reconciliation', baseUrl: base);
         expect(t.ok, isFalse, reason: base);
       }
-      expect(zxHybridDebugLoopbackAllowed(debugBuild: true, flag: false), isFalse);
-      expect(zxHybridDebugLoopbackAllowed(debugBuild: false, flag: true), isFalse);
-      expect(zxHybridDebugLoopbackAllowed(debugBuild: true, flag: true), isTrue);
+      expect(
+          zxHybridDebugLoopbackAllowed(debugBuild: true, flag: false), isFalse);
+      expect(
+          zxHybridDebugLoopbackAllowed(debugBuild: false, flag: true), isFalse);
+      expect(
+          zxHybridDebugLoopbackAllowed(debugBuild: true, flag: true), isTrue);
       expect(zxHybridDebugLoopbackEnabled, isFalse,
-          reason: '测试进程未传 --dart-define=ZX_HYBRID_DEBUG_LOOPBACK=true，必须 fail-closed');
+          reason:
+              '测试进程未传 --dart-define=ZX_HYBRID_DEBUG_LOOPBACK=true，必须 fail-closed');
     });
 
-    test('显式允许时只接受 loopback http（127.0.0.1/localhost/::1），策略只允许该 host:port', () {
+    test('显式允许时只接受 loopback http（127.0.0.1/localhost/::1），策略只允许该 host:port',
+        () {
       for (final base in <String>[
         'http://127.0.0.1:18080',
         'http://localhost:18080',
@@ -182,9 +276,11 @@ void main() {
         expect(t.url!, startsWith('$base/?zxHybrid=1&zxPage=reconciliation#/'));
         final p = hybridPolicyFromH5BaseUrl(base, allowDebugLoopbackHttp: true);
         expect(p.validate(t.url!).allowed, isTrue, reason: base);
-        expect(p.validate(base.replaceFirst(':18080', ':19999')).allowed, isFalse,
+        expect(
+            p.validate(base.replaceFirst(':18080', ':19999')).allowed, isFalse,
             reason: '$base 只允许该 host:port');
-        expect(p.validate('http://evil.example.test:18080/?zxHybrid=1').allowed, isFalse);
+        expect(p.validate('http://evil.example.test:18080/?zxHybrid=1').allowed,
+            isFalse);
       }
     });
 
@@ -207,10 +303,12 @@ void main() {
           allowDebugLoopbackHttp: true);
       expect(p.validate('javascript:alert(1)').allowed, isFalse);
       expect(p.validate('data:text/html,x').allowed, isFalse);
-      expect(p.validate('http://127.0.0.1:18080.evil.example.test/x').allowed, isFalse);
+      expect(p.validate('http://127.0.0.1:18080.evil.example.test/x').allowed,
+          isFalse);
       // 未显式允许时策略仍是空白名单 + https-only。
       final strict = hybridPolicyFromH5BaseUrl('http://127.0.0.1:18080');
-      expect(strict.validate('http://127.0.0.1:18080/?zxHybrid=1').allowed, isFalse);
+      expect(strict.validate('http://127.0.0.1:18080/?zxHybrid=1').allowed,
+          isFalse);
     });
   });
 }

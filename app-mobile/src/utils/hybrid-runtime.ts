@@ -17,9 +17,13 @@ export interface ZxHybridContext {
   qtyDecimals?: number
   tenantId?: string
   storeId?: string
+  userId?: string
   locale?: string
   /** 原生认证态持有的真实权限码（服务端下发），仅用于 H5 既有权限门显隐；非凭据。 */
   permissions?: string[]
+  /** 非敏感展示/角色信息，供 H5 长尾页复用既有账号与角色判断；不含凭据。 */
+  realName?: string
+  roles?: string[]
 }
 
 export interface ZxHybridRequestOptions {
@@ -31,21 +35,82 @@ export interface ZxHybridRequestOptions {
 /** H5 混合运行时错误（message 只含可安全展示的中文文案）。 */
 export class ZxHybridApiError extends Error {
   readonly code: string
-  constructor(code: string, message: string) {
+  readonly statusCode?: number
+  readonly backendCode?: string
+  constructor(code: string, message: string, details?: { statusCode?: number; backendCode?: string }) {
     super(message)
     this.name = 'ZxHybridApiError'
     this.code = code
+    this.statusCode = details?.statusCode
+    this.backendCode = details?.backendCode
   }
 }
 
 const HYBRID_MARKER_KEY = 'zx_hybrid_runtime'
-const CONTEXT_KEYS = ['theme', 'priceDecimals', 'qtyDecimals', 'tenantId', 'storeId', 'locale', 'permissions'] as const
+const CONTEXT_KEYS = [
+  'theme',
+  'priceDecimals',
+  'qtyDecimals',
+  'tenantId',
+  'storeId',
+  'userId',
+  'locale',
+  'permissions',
+  'realName',
+  'roles',
+] as const
 
 let bridge: ZxNativeBridge | null = null
 let readyPromise: Promise<boolean> | null = null
 let hybridActive = false
 let hybridContext: ZxHybridContext = {}
 let unauthorizedSeen = false
+let navigationInterceptorInstalled = false
+const HYBRID_NATIVE_OWNED_PATHS = new Set([
+  '/pages/sales/sales-create',
+  '/pages/sales/purchase-create',
+  '/pages/sales/settlement',
+  '/pages/sales/returns',
+  '/pages/orders/orders',
+  '/pages/orders/order-detail',
+  '/pages/products/product-detail',
+  '/pages-sub/marketing/member/member-detail',
+  '/pages-sub/product/suppliers/detail',
+])
+
+/** 是否为由原生 Flutter 页面承接的核心业务路由（仅用于混合模式导航分流）。 */
+export function isNativeOwnedHybridRoute(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string') return false
+  const raw = rawUrl.trim()
+  if (!raw || raw.length > 512 || raw.includes('..') || raw.includes('\\') || raw.includes('//') || raw.includes('#')) {
+    return false
+  }
+  const qAt = raw.indexOf('?')
+  const path = qAt >= 0 ? raw.slice(0, qAt) : raw
+  if (!HYBRID_NATIVE_OWNED_PATHS.has(path)) return false
+  if (path === '/pages/products/product-detail') {
+    const query = new URLSearchParams(qAt >= 0 ? raw.slice(qAt + 1) : '')
+    return Boolean(query.get('id')?.trim())
+  }
+  return true
+}
+
+function installHybridNavigationInterceptor(): void {
+  if (navigationInterceptorInstalled) return
+  if (typeof uni === 'undefined' || typeof (uni as any).addInterceptor !== 'function') return
+  navigationInterceptorInstalled = true
+  for (const method of ['navigateTo', 'redirectTo', 'reLaunch', 'switchTab']) {
+    (uni as any).addInterceptor(method, {
+      invoke(args: { url?: unknown }): boolean {
+        const url = typeof args?.url === 'string' ? args.url.trim() : ''
+        if (!isHybridActive() || !isNativeOwnedHybridRoute(url)) return true
+        // 原生承接核心页：由桥推入原生页面栈；取消 WebView 内的重复 H5 表单。
+        void hybridCall('navigation', 'open', { path: url }).catch(() => {})
+        return false
+      },
+    })
+  }
+}
 // R1（门2复审）：启动审批超时即终态失败——置位后，任何迟到的握手/上下文完成都不得
 // 再激活运行时、写混合标记或覆盖当前 bridge（避免登录守卫已回退后又变成混合态）。
 // 审批超时是权威终态：Bridge 调用即使因自身 10s 超时更晚返回/成功，其结果也被丢弃，
@@ -102,9 +167,9 @@ function sanitizeContext(raw: unknown): ZxHybridContext {
     const v = src[key]
     if (key === 'priceDecimals' || key === 'qtyDecimals') {
       if (typeof v === 'number' && Number.isFinite(v)) out[key] = v
-    } else if (key === 'permissions') {
+    } else if (key === 'permissions' || key === 'roles') {
       if (Array.isArray(v)) {
-        out.permissions = v.filter((x): x is string => typeof x === 'string').slice(0, 512)
+        out[key] = v.filter((x): x is string => typeof x === 'string').slice(0, 512)
       }
     } else if (typeof v === 'string') {
       out[key] = v
@@ -147,6 +212,7 @@ export async function ensureHybridRuntime(): Promise<boolean> {
       bridge = candidate
       hybridActive = true
       writeMarker()
+      installHybridNavigationInterceptor()
       return true
     } catch {
       bridge = null
@@ -251,6 +317,7 @@ export function resetHybridRuntimeForTests(): void {
   hybridContext = {}
   unauthorizedSeen = false
   launchAborted = false
+  navigationInterceptorInstalled = false
 }
 
 /** 调用登记的受控 Bridge 方法（非业务 API）。 */
@@ -267,7 +334,10 @@ export async function hybridCall(
     return resp.data ?? {}
   } catch (e) {
     if (e instanceof ZxBridgeError) {
-      throw new ZxHybridApiError(e.code, e.message)
+      throw new ZxHybridApiError(e.code, e.message, {
+        statusCode: e.statusCode,
+        backendCode: e.backendCode,
+      })
     }
     throw new ZxHybridApiError('INTERNAL_ERROR', '操作失败，请稍后重试')
   }
@@ -302,11 +372,101 @@ const RECON_ID_ARG: Readonly<Record<string, string>> = {
   confirmSupplier: 'supplierId',
 }
 const RECON_DATE_METHODS = new Set(['customerList', 'supplierList', 'customerDetail', 'supplierDetail'])
+const HYBRID_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
 
 function isPositiveIntegerId(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
   if (!/^[1-9]\d{0,15}$/.test(raw)) return false
   return Number.isSafeInteger(Number(raw)) && Number(raw) > 0
+}
+
+function serializeQueryValue(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(',')
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function parseQueryString(raw: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!raw) return out
+  for (const part of raw.split('&')) {
+    if (!part) continue
+    const eq = part.indexOf('=')
+    const rawKey = eq >= 0 ? part.slice(0, eq) : part
+    const rawVal = eq >= 0 ? part.slice(eq + 1) : ''
+    let key = rawKey
+    let value = rawVal
+    try {
+      key = decodeURIComponent(rawKey.replace(/\+/g, ' '))
+      value = decodeURIComponent(rawVal.replace(/\+/g, ' '))
+    } catch {
+      // 非法编码不做猜测，直接由上层按 INVALID_ARGUMENT 拒绝。
+      throw new ZxHybridApiError('INVALID_ARGUMENT', '请求参数无效')
+    }
+    if (key) out[key] = value
+  }
+  return out
+}
+
+function isJsonBody(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return true
+  if (Array.isArray(value)) return true
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function normalizeGenericApiPath(raw: string): string | null {
+  if (!raw || raw.length > 500) return null
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/api/') || raw === '/api') return null
+  if (raw.includes('..') || raw.includes('\\') || raw.includes('#') || /\s/.test(raw)) return null
+  if (!/^\/[A-Za-z0-9_\-./:]+$/.test(raw)) return null
+  return `/api${raw}`
+}
+
+function buildGenericHttpArgs(
+  method: string,
+  rawUrl: string,
+  data: unknown
+): { path: string; query?: string; data?: string } {
+  if (!HYBRID_HTTP_METHODS.has(method)) {
+    throw new ZxHybridApiError('INVALID_ARGUMENT', '不支持的请求方法')
+  }
+  if (typeof rawUrl !== 'string' || rawUrl.includes('#')) {
+    throw new ZxHybridApiError('INVALID_ARGUMENT', '不受支持的请求路径')
+  }
+  const qAt = rawUrl.indexOf('?')
+  const rawPath = qAt >= 0 ? rawUrl.slice(0, qAt) : rawUrl
+  const rawQuery = qAt >= 0 ? rawUrl.slice(qAt + 1) : ''
+  const path = normalizeGenericApiPath(rawPath)
+  if (!path) {
+    throw new ZxHybridApiError('INVALID_ARGUMENT', '不受支持的请求路径')
+  }
+  const query = parseQueryString(rawQuery)
+  if (method === 'GET' || method === 'DELETE') {
+    if (data !== undefined && data !== null) {
+      if (!isJsonBody(data) || typeof data !== 'object' || Array.isArray(data)) {
+        throw new ZxHybridApiError('UNSUPPORTED_ENDPOINT', '当前请求参数类型暂不支持')
+      }
+      for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+        if (value !== undefined && value !== null && value !== '') {
+          query[key] = serializeQueryValue(value)
+        }
+      }
+    }
+    return {
+      path,
+      ...(Object.keys(query).length > 0 ? { query: JSON.stringify(query) } : {}),
+    }
+  }
+  if (!isJsonBody(data)) {
+    throw new ZxHybridApiError('UNSUPPORTED_ENDPOINT', '当前请求内容类型暂不支持')
+  }
+  return {
+    path,
+    ...(Object.keys(query).length > 0 ? { query: JSON.stringify(query) } : {}),
+    ...(data !== undefined && data !== null ? { data: JSON.stringify(data) } : {}),
+  }
 }
 
 /** 方法 + 路径 → 登记路由；未登记一律 null（fail-closed）。 */
@@ -389,10 +549,29 @@ export async function hybridRequest<T = unknown>(options: ZxHybridRequestOptions
     throw new ZxHybridApiError('UNAVAILABLE', '当前不在混合容器内')
   }
   const method = String(options.method || 'GET').toUpperCase()
-  const path = String(options.url || '').split('?')[0]
+  const rawUrl = String(options.url || '')
+  const path = rawUrl.split('?')[0]
   const matched = matchHybridRoute(method, path)
   if (!matched) {
-    throw new ZxHybridApiError('UNSUPPORTED_ENDPOINT', '当前操作暂不支持')
+    const args = buildGenericHttpArgs(method, rawUrl, options.data)
+    try {
+      const resp = await bridge.call('http', 'request', {
+        method,
+        path: args.path,
+        ...(args.query ? { query: args.query } : {}),
+        ...(args.data ? { data: args.data } : {}),
+      })
+      const payload = (resp.data ?? {}) as Record<string, unknown>
+      return (('data' in payload ? payload.data : payload) ?? null) as T
+    } catch (e) {
+      if (e instanceof ZxBridgeError) {
+        throw new ZxHybridApiError(e.code, e.message, {
+          statusCode: e.statusCode,
+          backendCode: e.backendCode,
+        })
+      }
+      throw new ZxHybridApiError('INTERNAL_ERROR', '操作失败，请稍后重试')
+    }
   }
   const route = matched.route
   const args: Record<string, unknown> = {}
@@ -428,7 +607,10 @@ export async function hybridRequest<T = unknown>(options: ZxHybridRequestOptions
     return (resp.data ?? {}) as T
   } catch (e) {
     if (e instanceof ZxBridgeError) {
-      throw new ZxHybridApiError(e.code, e.message)
+      throw new ZxHybridApiError(e.code, e.message, {
+        statusCode: e.statusCode,
+        backendCode: e.backendCode,
+      })
     }
     throw new ZxHybridApiError('INTERNAL_ERROR', '操作失败，请稍后重试')
   }

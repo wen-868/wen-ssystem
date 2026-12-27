@@ -210,8 +210,14 @@ void main() {
       }
     });
 
-    test('Bridge 白名单：6 个对账方法已登记，入参 schema 只允许正整数 ID 与 startDate/endDate', () {
-      expect(ZxBridgeMethodRegistry.specs.length, 25);
+    test('Bridge 白名单：6 个对账方法、通用 HTTP 与原生页面跳转已登记，入参 schema 只允许受控值', () {
+      expect(ZxBridgeMethodRegistry.specs.length, 27);
+      expect(
+        ZxBridgeMethodRegistry.byUri(
+          ZxBridgeMethodRegistry.navigationOpen,
+        ),
+        isNotNull,
+      );
       final methods = <String>[
         ZxBridgeMethodRegistry.reconciliationCustomerList,
         ZxBridgeMethodRegistry.reconciliationCustomerDetail,
@@ -774,7 +780,7 @@ void main() {
       expect(filtered.containsKey('accessToken'), isFalse);
     });
 
-    test('页面业务处理器按页面隔离：对账页 6 个、库存预警页 3 个、未知页不注册任何业务处理器', () {
+    test('页面业务处理器按页面隔离：专用方法隔离，通用 HTTP 网关仅作为唯一共享入口', () {
       final store = MemorySessionStorePort(initial: _session());
       final api = ZxApiClient(
         config: const ZxApiConfig(baseUrl: 'https://api.example.test'),
@@ -789,15 +795,20 @@ void main() {
         ZxBridgeMethodRegistry.reconciliationSupplierList,
         ZxBridgeMethodRegistry.reconciliationSupplierDetail,
         ZxBridgeMethodRegistry.reconciliationConfirmSupplier,
+        ZxBridgeMethodRegistry.httpRequest,
       });
       expect(recon.keys.any((k) => k.contains('stockWarning')), isFalse);
       final stock = buildHybridBusinessHandlers(
           pageKey: 'stock-warning', apiClient: api, sessionStore: store);
-      expect(stock.length, 3);
+      expect(stock.length, 4);
+      expect(stock.containsKey(ZxBridgeMethodRegistry.httpRequest), isTrue);
       expect(stock.keys.any((k) => k.contains('reconciliation')), isFalse);
       final unknown = buildHybridBusinessHandlers(
           pageKey: 'unknown', apiClient: api, sessionStore: store);
-      expect(unknown, isEmpty);
+      expect(
+        unknown.keys.toSet(),
+        <String>{ZxBridgeMethodRegistry.httpRequest},
+      );
       // 防止常量被误写：路由注册键必须是本批登记的两个页面键。
       expect(ZxHybridPageRegistry.reconciliationKey, 'reconciliation');
     });

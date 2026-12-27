@@ -189,17 +189,29 @@ void main() {
         isTrue);
     final shell = File('lib/src/pages/zx_main_shell.dart').readAsStringSync();
     expect(
-        shell.contains("pushNamed('/hybrid/page?key=stock-warning')"), isTrue,
-        reason: '「我的 → 库存预警」快捷入口必须接到受控 H5 页面路由');
+      shell.contains('/pages-sub/product/stock-warning/stock-warning'),
+      isTrue,
+      reason: '「我的 → 库存预警」快捷入口必须接到受控 H5 路由',
+    );
     expect(
-        shell.contains("pushNamed('/hybrid/page?key=reconciliation')"), isTrue,
-        reason: '「我的 → 对账」快捷入口必须接到受控 H5 页面路由');
+      shell.contains('/pages-sub/finance/reconciliation/reconciliation'),
+      isTrue,
+      reason: '「我的 → 对账」快捷入口必须接到受控 H5 路由',
+    );
+    expect(
+      shell.contains(
+          r"'/hybrid/route?route=${Uri.encodeQueryComponent(route)}'"),
+      isTrue,
+      reason: '未由原生承接的 H5 长尾路由必须统一进入受控动态容器',
+    );
   });
 
-  test('真机隔离调试明文仅限 debug 构建 loopback：main 仍禁明文、debug 配置只放行 127.0.0.1/localhost', () {
+  test('真机隔离调试明文仅限 debug 构建 loopback：main 仍禁明文、debug 配置只放行 127.0.0.1/localhost',
+      () {
     final mainManifest =
         File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
-    expect(mainManifest.contains('android:usesCleartextTraffic="false"'), isTrue,
+    expect(
+        mainManifest.contains('android:usesCleartextTraffic="false"'), isTrue,
         reason: 'release/main 必须保持禁明文');
     expect(mainManifest.contains('networkSecurityConfig'), isFalse,
         reason: 'main 不得引入调试明文配置');
@@ -213,10 +225,11 @@ void main() {
     expect(debugManifest.contains('android:usesCleartextTraffic='), isFalse,
         reason: '不得用 usesCleartextTraffic=true 全局放开明文');
 
-    final cfg = File(
-            'android/app/src/debug/res/xml/network_security_config.xml')
-        .readAsStringSync();
-    expect(cfg.contains('<base-config cleartextTrafficPermitted="false"'), isTrue,
+    final cfg =
+        File('android/app/src/debug/res/xml/network_security_config.xml')
+            .readAsStringSync();
+    expect(
+        cfg.contains('<base-config cleartextTrafficPermitted="false"'), isTrue,
         reason: 'debug 默认仍禁明文，只对 loopback domain 放行');
     expect(
         RegExp(r'<domain-config cleartextTrafficPermitted="true">')

@@ -101,10 +101,16 @@ onLaunch(async () => {
     // 权限码不是凭据；写操作仍由后端 requirePermission 真校验；不落任何 storage。
     const hybridContext = getHybridContext()
     userStore.user = {
+      id: hybridContext.userId,
+      realName: hybridContext.realName,
+      roles: Array.isArray(hybridContext.roles) ? [...hybridContext.roles] : [],
       permissions: Array.isArray(hybridContext.permissions) ? [...hybridContext.permissions] : [],
       tenantId: hybridContext.tenantId,
       storeId: hybridContext.storeId,
     } as any
+    // 长尾 H5 页面沿用与普通 H5 相同的金额/数量小数位、负库存销售等业务规则；
+    // 该请求经原生会话注入走受控 HTTP Bridge，不读取或写入任何长期凭据。
+    void loadBusinessSettings()
     return
   }
   // 检查登录状态

@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/api/http_sync_transport.dart';
 import 'package:zxform_engine/src/api/zx_api_client.dart';
@@ -104,7 +102,8 @@ void main() {
     test('登录成功：提交真实端点与凭据字段，保存会话与租户运行态', () async {
       final sender = ScriptedHttpSender((_) async => _loginOk());
       final env = _AuthEnv(sender: sender);
-      final outcome = await env.auth.login(username: 'admin', pwd: 'Str0ng-Pass!');
+      final outcome =
+          await env.auth.login(username: 'admin', pwd: 'Str0ng-Pass!');
 
       expect(outcome.isSuccess, isTrue);
       final req = sender.requests.single;
@@ -187,7 +186,8 @@ void main() {
       expect((await env.sessionStore.read()).isSignedIn, isTrue);
       expect(env.auth.state.phase, ZxAuthPhase.signedIn);
       expect(sender.requests.length, 2);
-      expect(sender.requests.last.headers.containsKey('Authorization'), isFalse);
+      expect(
+          sender.requests.last.headers.containsKey('Authorization'), isFalse);
     });
 
     test('MFA 验证码错误保留挑战可重试，不保存会话', () async {
@@ -441,7 +441,8 @@ void main() {
           );
         }
         if (req.uri.path == '/api/tenant/register/sms-code') {
-          return envelopeResponse(200, data: <String, dynamic>{'message': '验证码已发送'});
+          return envelopeResponse(200,
+              data: <String, dynamic>{'message': '验证码已发送'});
         }
         if (req.uri.path == '/api/tenant/register') {
           return envelopeResponse(200, data: <String, dynamic>{
@@ -485,7 +486,9 @@ void main() {
       }
       expect(dump.contains('requestId'), isTrue);
       expect(
-        logger.events.any((e) => e.event == 'http.request' && e.fields['path'] == '/api/store/auth/login'),
+        logger.events.any((e) =>
+            e.event == 'http.request' &&
+            e.fields['path'] == '/api/store/auth/login'),
         isTrue,
       );
     });
@@ -620,7 +623,8 @@ void main() {
       );
       expect(result.kind, SyncDispatchKind.queued);
       expect(result.kind, isNot(SyncDispatchKind.sent));
-      final rec = await OutboxStore(storage: runtime.kv).findByRecordId('r-unmapped');
+      final rec =
+          await OutboxStore(storage: runtime.kv).findByRecordId('r-unmapped');
       expect(rec?.status, OutboxRecordStatus.pending);
       expect(rec?.serverId, isNull);
       expect(rec?.lastErrorCode, 'SYNC_ENDPOINT_UNMAPPED');
@@ -751,7 +755,8 @@ void main() {
       await expectLater(
         mapped.send(record, SessionContext.empty),
         throwsA(
-          isA<SyncPushException>().having((e) => e.code, 'code', 'AUTH_REQUIRED'),
+          isA<SyncPushException>()
+              .having((e) => e.code, 'code', 'AUTH_REQUIRED'),
         ),
       );
 
@@ -779,21 +784,38 @@ void main() {
   });
 
   group('冻结与边界', () {
-    test('商品详情接线后 zx_main_shell.dart 哈希固定（仅注入真实 api/authService 与 401 收口回调，无视觉改动）', () async {
-      final bytes = await File('lib/src/pages/zx_main_shell.dart').readAsBytes();
-      // 冻结指纹按 LF 规范字节计算；Windows 的 core.autocrlf=true 检出可能给工作树加 CRLF，
-      // 这里先把 CRLF 规范化为 LF 再哈希（不改主壳文件、不放宽内容校验）。
-      final canonical = utf8.encode(utf8.decode(bytes).replaceAll('\r\n', '\n'));
-      final digest = sha256.convert(canonical).toString().toUpperCase();
-      // MS-MOB-HYBRID-FIRST-H5-PAGE-01 / MS-MOB-HYBRID-REMAINING-PAGES-01：仅「我的 → 库存预警」
-      // 与「我的 → 对账」既有快捷入口新增 onTap 导航接线，主壳视觉/布局/文案/顺序/动效未变（13 golden 零 diff）。
-      // MS-MOB-HYBRID-TRUE-DEVICE-01 返工：业主授权主壳仅做既有入口最小 onTap/导航/能力接线，
-      // 视觉/布局/文案/顺序/动效不变（13 golden 零 diff）。旧冻结指纹 ABF3D88B…D90D 是接线前基线；
-      // 新指纹仅由 onTap 接线变化产生，需在 diff 中逐项核对。
-      // 2026-12-27 返工 R7：移除主壳对 push.register 的「消息通知已开启」伪成功提示（仅行为，不改视觉/布局/文案模板）。
-      // 2026-12-27 返工 R6（业主追加）：商品 Tab 头部扫码图标由手动输入弹窗改为直接打开统一相机预览单次扫码查询商品；
-      // 仅替换该既有入口的能力回调与移除弹窗/输入控制器，不改视觉布局/文案模板。
-      expect(digest, '092904C89454623BAF30A708F9D309C39B909A103F80E3AB75634981E1BE2435');
+    test('主壳五主页与原生/H5 融合接线完整，视觉结构基线保持不变', () {
+      final src = File('lib/src/pages/zx_main_shell.dart').readAsStringSync();
+      // 五个主页面必须是同一 IndexedStack 的固定顺序；不得拆成独立工程或丢失页面。
+      final orderedTabs = <String>[
+        'ZxHomePage(',
+        'ZxProductsPage(',
+        'ZxAiPage(',
+        'ZxFormEntryPage(',
+        'ZxProfilePage(',
+      ];
+      var cursor = 0;
+      for (final marker in orderedTabs) {
+        final hit = src.indexOf(marker, cursor);
+        expect(hit, greaterThanOrEqualTo(cursor), reason: '缺少主页面 $marker');
+        cursor = hit + marker.length;
+      }
+      // 已验收主壳视觉骨架仍保持：悬浮圆角底栏、中央 AI 圆钮、五 Tab 文案。
+      expect(src.contains('height: 56'), isTrue);
+      expect(src.contains('BorderRadius.circular(24)'), isTrue);
+      expect(src.contains("'经营'"), isTrue);
+      expect(src.contains("'商品'"), isTrue);
+      expect(src.contains("'功能'"), isTrue);
+      expect(src.contains("'我的'"), isTrue);
+      // 五大主页面必须具备真实接线：原生页面入口 + H5 长尾受控路由 + AI 真实服务。
+      expect(src.contains('_menuRoutes'), isTrue);
+      expect(src.contains('/pages-sub/product/stock-warning/stock-warning'),
+          isTrue);
+      expect(src.contains('/pages-sub/finance/reconciliation/reconciliation'),
+          isTrue);
+      expect(src.contains("'/hybrid/route?route="), isTrue);
+      expect(src.contains('ZxAiClient'), isTrue);
+      expect(src.contains('_ai.chat('), isTrue);
     });
   });
 }

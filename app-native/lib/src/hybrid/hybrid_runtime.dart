@@ -9,7 +9,9 @@ import '../api/zx_api_client.dart';
 import '../foundation/platform_ports.dart';
 import 'android_webview_adapter.dart';
 import 'bridge_protocol.dart';
+import 'http_gateway.dart';
 import 'hybrid_pages.dart';
+import 'hybrid_ports.dart';
 import 'hybrid_session.dart';
 import 'platform_capabilities.dart';
 import 'reconciliation_gateway.dart';
@@ -69,10 +71,16 @@ ZxHybridWebViewContainer buildAndroidHybridContainer({
   ZxWebViewUrlPolicy? policy,
   void Function(String blockedUrl)? onExternalBlocked,
   String? title,
+  List<String> permissions = const <String>[],
+  String realName = '',
+  List<String> roles = const <String>[],
 }) {
   final session = ZxNativeSessionProvider(
     store: sessionStore,
     clock: const SystemClockPort(),
+    permissions: List<String>.unmodifiable(permissions),
+    realName: realName,
+    roles: List<String>.unmodifiable(roles),
   );
   // 与既有原生页面共用同一个 Hub/端口实例，避免两套平台调用语义漂移。
   final bridge = ZxBridgeDispatcher(
@@ -98,6 +106,7 @@ Map<String, ZxBridgeBusinessHandler> buildHybridBusinessHandlers({
   required String pageKey,
   required ZxApiClient apiClient,
   required SessionStorePort sessionStore,
+  Future<bool> Function(String path)? onNavigateNative,
 }) {
   final handlers = <String, ZxBridgeBusinessHandler>{};
   if (pageKey == ZxHybridPageRegistry.stockWarningKey) {
@@ -137,6 +146,33 @@ Map<String, ZxBridgeBusinessHandler> buildHybridBusinessHandlers({
         reconciliation.invoke(
             ZxBridgeMethodRegistry.reconciliationConfirmSupplier, args);
   }
+  // 通用受控 HTTP 转发：让完整 H5 页面（含未登记专用语义网关的页面）在容器内
+  // 也能经原生会话调用后端 API；路径/方法/大小均 fail-closed 校验，鉴权由原生注入。
+  final httpGateway = ZxHybridHttpGateway(
+    api: apiClient,
+    sessionStore: sessionStore,
+  );
+  handlers[ZxBridgeMethodRegistry.httpRequest] = httpGateway.invoke;
+  if (onNavigateNative != null) {
+    handlers[ZxBridgeMethodRegistry.navigationOpen] = (args) async {
+      final normalized = ZxHybridPageRegistry.normalizeNativeOwnedH5Path(
+        (args['path'] ?? '').toString(),
+      );
+      if (normalized == null) {
+        return <String, dynamic>{
+          'available': false,
+          'handled': false,
+          'code': ZxBridgeErrors.invalidArgument,
+          'message': '不受支持的原生页面路径',
+        };
+      }
+      final handled = await onNavigateNative(normalized);
+      return <String, dynamic>{
+        'available': handled,
+        'handled': handled,
+      };
+    };
+  }
   return handlers;
 }
 
@@ -154,6 +190,9 @@ Widget buildAndroidHybridPage({
   required ZxApiClient apiClient,
   required VoidCallback onSessionExpired,
   List<String> permissions = const <String>[],
+  String realName = '',
+  List<String> roles = const <String>[],
+  Future<bool> Function(String path)? onNavigateNative,
 }) {
   final spec = ZxHybridPageRegistry.byKey(pageKey);
   final baseUrl = hybridH5BaseUrlFromEnvironment();
@@ -175,6 +214,8 @@ Widget buildAndroidHybridPage({
     store: sessionStore,
     clock: const SystemClockPort(),
     permissions: List<String>.unmodifiable(permissions),
+    realName: realName,
+    roles: List<String>.unmodifiable(roles),
   );
   final bridge = ZxBridgeDispatcher(
     capabilities: zxPlatformCapabilities,
@@ -184,6 +225,68 @@ Widget buildAndroidHybridPage({
       pageKey: pageKey,
       apiClient: apiClient,
       sessionStore: sessionStore,
+      onNavigateNative: onNavigateNative,
+    ),
+  );
+  return ZxHybridWebViewContainer(
+    url: target.url!,
+    policy: hybridPolicyFromH5BaseUrl(
+      baseUrl,
+      allowDebugLoopbackHttp: allowDebugLoopbackHttp,
+    ),
+    adapter: AndroidWebViewAdapter(),
+    bridge: bridge,
+    session: session,
+    onSessionExpired: onSessionExpired,
+    title: null,
+  );
+}
+
+/// 动态受控 H5 长尾页面入口：与专用页面共用同一个 WebView 容器、Bridge 与原生会话，
+/// 仅路由来自受控 pages/pages-sub 表，不接受任意 URL。
+Widget buildAndroidHybridRoutePage({
+  required String h5Route,
+  required SessionStorePort sessionStore,
+  required ZxApiClient apiClient,
+  required VoidCallback onSessionExpired,
+  List<String> permissions = const <String>[],
+  String realName = '',
+  List<String> roles = const <String>[],
+  Future<bool> Function(String path)? onNavigateNative,
+}) {
+  final normalized = normalizeHybridH5Route(h5Route);
+  final existing =
+      normalized == null ? null : ZxHybridPageRegistry.byH5Route(normalized);
+  final baseUrl = hybridH5BaseUrlFromEnvironment();
+  final allowDebugLoopbackHttp = zxHybridDebugLoopbackEnabled;
+  final target = resolveHybridH5TargetByRoute(
+    h5Route: h5Route,
+    baseUrl: baseUrl,
+    allowDebugLoopbackHttp: allowDebugLoopbackHttp,
+  );
+  if (normalized == null || !target.ok) {
+    return ZxHybridUnavailablePage(
+      title: existing?.title ?? '暂时无法打开',
+      message: target.error ?? '该页面路由无效，暂时无法打开',
+    );
+  }
+  final session = ZxNativeSessionProvider(
+    store: sessionStore,
+    clock: const SystemClockPort(),
+    permissions: List<String>.unmodifiable(permissions),
+    realName: realName,
+    roles: List<String>.unmodifiable(roles),
+  );
+  final pageKey = existing?.key ?? 'h5:$normalized';
+  final bridge = ZxBridgeDispatcher(
+    capabilities: zxPlatformCapabilities,
+    session: session,
+    onUnauthorized: onSessionExpired,
+    businessHandlers: buildHybridBusinessHandlers(
+      pageKey: pageKey,
+      apiClient: apiClient,
+      sessionStore: sessionStore,
+      onNavigateNative: onNavigateNative,
     ),
   );
   return ZxHybridWebViewContainer(

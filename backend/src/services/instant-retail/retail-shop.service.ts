@@ -21,6 +21,7 @@ interface RetailShopConfigRow {
 /** t_retail_shop_config 仅 id 行（存在性判断） */
 interface RetailShopConfigIdRow {
   id: number;
+  store_id?: number | null;
 }
 
 /** t_store 仅 id 行（默认门店回退） */
@@ -160,17 +161,41 @@ function normalizeBannerInput(data: RetailBannerInput): RetailBannerInput {
 export async function getShopConfig(storeId: number | undefined, tenantId: string) {
   if (!storeId) storeId = await resolveDefaultStoreId(tenantId);
   if (!storeId) return null;
-  return queryOneWithTenant<RetailShopConfigRow>("SELECT * FROM t_retail_shop_config WHERE store_id = ? AND tenant_id = ?", [storeId, tenantId], tenantId);
+  const exact = await queryOneWithTenant<RetailShopConfigRow>("SELECT * FROM t_retail_shop_config WHERE store_id = ? AND tenant_id = ?", [storeId, tenantId], tenantId);
+  if (exact) return exact;
+  // 兼容 017 旧表升级前遗留的 store_id=NULL 配置行，避免升级后整条配置消失。
+  return queryOneWithTenant<RetailShopConfigRow>(
+    "SELECT * FROM t_retail_shop_config WHERE tenant_id = ? AND store_id IS NULL ORDER BY id ASC LIMIT 1",
+    [tenantId],
+    tenantId
+  );
 }
 
 export async function saveShopConfig(storeId: number | undefined, data: RetailShopConfigInput, tenantId: string) {
   const normalized = normalizeShopConfigInput(data);
   if (!storeId) storeId = await resolveDefaultStoreId(tenantId);
   if (!storeId) throw new Error("门店ID不能为空");
-  const existing = await queryOneWithTenant<RetailShopConfigIdRow>("SELECT id FROM t_retail_shop_config WHERE store_id = ? AND tenant_id = ?", [storeId, tenantId], tenantId);
+  let legacyStoreless = false;
+  let existing = await queryOneWithTenant<RetailShopConfigIdRow>(
+    "SELECT id, store_id FROM t_retail_shop_config WHERE store_id = ? AND tenant_id = ?",
+    [storeId, tenantId],
+    tenantId
+  );
+  if (!existing) {
+    existing = await queryOneWithTenant<RetailShopConfigIdRow>(
+      "SELECT id, store_id FROM t_retail_shop_config WHERE tenant_id = ? AND store_id IS NULL ORDER BY id ASC LIMIT 1",
+      [tenantId],
+      tenantId
+    );
+    legacyStoreless = Boolean(existing);
+  }
   if (existing) {
     const fields: string[] = [];
     const values: unknown[] = [];
+    if (legacyStoreless) {
+      fields.push("store_id = ?");
+      values.push(storeId);
+    }
     if (normalized.shop_name !== undefined) { fields.push("shop_name = ?"); values.push(normalized.shop_name); }
     if (normalized.shop_logo !== undefined) { fields.push("shop_logo = ?"); values.push(normalized.shop_logo); }
     if (normalized.shop_description !== undefined) { fields.push("shop_description = ?"); values.push(normalized.shop_description); }
@@ -185,8 +210,13 @@ export async function saveShopConfig(storeId: number | undefined, data: RetailSh
     if (normalized.announcement !== undefined) { fields.push("announcement = ?"); values.push(normalized.announcement); }
     if (normalized.status !== undefined) { fields.push("status = ?"); values.push(normalized.status); }
     if (fields.length > 0) {
-      values.push(storeId, tenantId);
-      await queryWithTenant(`UPDATE t_retail_shop_config SET ${fields.join(", ")} WHERE store_id = ? AND tenant_id = ?`, values, tenantId);
+      if (legacyStoreless) {
+        values.push(existing.id, tenantId);
+        await queryWithTenant(`UPDATE t_retail_shop_config SET ${fields.join(", ")} WHERE id = ? AND tenant_id = ?`, values, tenantId);
+      } else {
+        values.push(storeId, tenantId);
+        await queryWithTenant(`UPDATE t_retail_shop_config SET ${fields.join(", ")} WHERE store_id = ? AND tenant_id = ?`, values, tenantId);
+      }
     }
     return { id: existing.id };
   } else {

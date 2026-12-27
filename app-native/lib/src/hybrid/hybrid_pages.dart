@@ -72,7 +72,8 @@ abstract final class ZxHybridPageRegistry {
   );
 
   /// 唯一受控页面表：本卡只登记「库存预警」与本批「财务对账」，不批量接其他页面。
-  static const Map<String, ZxHybridPageSpec> entries = <String, ZxHybridPageSpec>{
+  static const Map<String, ZxHybridPageSpec> entries =
+      <String, ZxHybridPageSpec>{
     stockWarningKey: stockWarning,
     reconciliationKey: reconciliation,
   };
@@ -86,6 +87,49 @@ abstract final class ZxHybridPageRegistry {
     }
     return null;
   }
+
+  /// 已由 Flutter 原生页面承接的核心业务路由。
+  ///
+  /// H5 长尾页点击这些入口时，经 `navigation/open` 交还原生路由，
+  /// 避免同一业务在 WebView 内再加载一份旧 H5 表单。
+  static const Set<String> nativeOwnedH5Paths = <String>{
+    '/pages/sales/sales-create',
+    '/pages/sales/purchase-create',
+    '/pages/sales/settlement',
+    '/pages/sales/returns',
+    '/pages/orders/orders',
+    '/pages/orders/order-detail',
+    '/pages/products/product-detail',
+    '/pages-sub/marketing/member/member-detail',
+    '/pages-sub/product/suppliers/detail',
+  };
+
+  /// 仅放行上述原生承接路径；保留受控 query，拒绝 scheme、双斜杠、回退路径与片段。
+  static String? normalizeNativeOwnedH5Path(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty ||
+        value.length > 512 ||
+        value.contains('..') ||
+        value.contains('\\') ||
+        value.contains('//') ||
+        value.contains('#')) {
+      return null;
+    }
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        uri.hasScheme ||
+        uri.host.isNotEmpty ||
+        !value.startsWith('/') ||
+        !nativeOwnedH5Paths.contains(uri.path)) {
+      return null;
+    }
+    // 商品详情无 id 是 H5 既有的「新增商品」完整表单；原生详情页当前只承接已有商品。
+    if (uri.path == '/pages/products/product-detail' &&
+        (uri.queryParameters['id'] ?? '').trim().isEmpty) {
+      return null;
+    }
+    return value;
+  }
 }
 
 class ZxHybridH5Target {
@@ -95,6 +139,24 @@ class ZxHybridH5Target {
   final String? error;
 
   bool get ok => url != null && error == null;
+}
+
+final RegExp _hybridH5RoutePattern = RegExp(
+    r'^(?:pages|pages-sub)/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)+(?:\?[^\s#\\]*)?$');
+
+/// 规范化并校验 H5 页面路由（只允许本应用的 pages / pages-sub 页面）。
+/// 登录/注册页不在融合入口开放；其余长尾页面由 H5 自身路由和权限门处理。
+String? normalizeHybridH5Route(String raw) {
+  var route = raw.trim();
+  if (route.startsWith('#')) route = route.substring(1);
+  if (route.startsWith('/')) route = route.substring(1);
+  if (route.isEmpty || route.contains('..') || route.contains('//'))
+    return null;
+  if (!_hybridH5RoutePattern.hasMatch(route)) return null;
+  if (route.startsWith('pages/login/') || route.startsWith('pages/register/')) {
+    return null;
+  }
+  return route;
 }
 
 /// H5 基址只允许来自编译期配置（默认空 → fail-closed）。
@@ -134,5 +196,37 @@ ZxHybridH5Target resolveHybridH5Target({
   // 受控参数告诉 H5 处于 App 混合容器内；业务路由走 hash（uni-app H5 默认路由模式）。
   final url =
       '$base/?zxHybrid=1&zxPage=${Uri.encodeQueryComponent(spec.key)}#/${spec.h5Route}';
+  return ZxHybridH5Target(url: url);
+}
+
+/// 动态 H5 长尾路由入口：仍只允许编译期基址 + 受控页面路由。
+ZxHybridH5Target resolveHybridH5TargetByRoute({
+  required String h5Route,
+  required String baseUrl,
+  bool allowDebugLoopbackHttp = false,
+}) {
+  final normalized = normalizeHybridH5Route(h5Route);
+  if (normalized == null) {
+    return const ZxHybridH5Target(error: '该页面路由无效，暂时无法打开');
+  }
+  final raw = baseUrl.trim();
+  if (raw.isEmpty) {
+    return const ZxHybridH5Target(error: '当前版本未配置 H5 服务地址，暂时无法打开该页面');
+  }
+  final uri = Uri.tryParse(raw);
+  final loopbackHttp = uri != null &&
+      zxIsDebugLoopbackBaseUri(uri,
+          allowDebugLoopbackHttp: allowDebugLoopbackHttp);
+  if (uri == null ||
+      (uri.scheme != 'https' && !loopbackHttp) ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    return const ZxHybridH5Target(error: 'H5 服务地址配置无效，暂时无法打开该页面');
+  }
+  final base = raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+  final url =
+      '$base/?zxHybrid=1&zxPage=${Uri.encodeQueryComponent(normalized)}#/$normalized';
   return ZxHybridH5Target(url: url);
 }

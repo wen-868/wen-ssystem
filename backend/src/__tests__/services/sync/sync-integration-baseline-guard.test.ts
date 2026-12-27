@@ -2,7 +2,8 @@
  * MS-TOTAL-OFFLINE-SYNC-CONTRACT-INTEGRATION-01 集成守卫（静态断言）
  *
  * 锁定的回归面：
- *  - 当前基线已有迁移 212/213 与基线表结构不被 A2 集成覆盖/丢失（最高编号 217，缺口 214-216 不复用更高编号）；
+ *  - 当前基线已有迁移 212/213 与基线表结构不被 A2 集成覆盖/丢失；
+ *  - 迁移 217/218 按序保留，最高编号 218，不复用更高编号；
  *  - 迁移 217 幂等建表 + 唯一键 (tenant_id, action, idempotency_key)，docs/init_database.sql 同步；
  *  - 离线订单必须复用 createSaleBill（源码不得直接 INSERT t_sale_bill 绕过领域服务）；
  *  - 增量必须加载单位链/库存并使用幂等执行器；
@@ -36,16 +37,17 @@ describe("集成守卫 · 当前基线迁移与启动/权限资产不被回退",
     expect(s213).toContain("CREATE TABLE IF NOT EXISTS t_library_archive_sync_run");
   });
 
-  it("当前迁移链最高编号 = 217（缺口 214-216 允许，未复用更高编号）且测试期望一致", () => {
+  it("当前迁移链最高编号 = 218（217/218 不复用更高编号）且测试期望一致", () => {
     const files = readdirSync(MIG_DIR).filter((f) => f.endsWith(".sql"));
     const numbers = files
       .map((f) => (/^(\d{3})_/.exec(f) ?? [])[1])
       .filter((v): v is string => !!v)
       .map(Number);
-    expect(Math.max(...numbers)).toBe(217);
+    expect(Math.max(...numbers)).toBe(218);
     expect(files.filter((f) => f.startsWith("217_"))).toEqual(["217_sync_idempotency.sql"]);
+    expect(files.filter((f) => f.startsWith("218_"))).toEqual(["218_retail_schema_align.sql"]);
     const c6 = read(C6_TEST);
-    expect(c6).toMatch(/const EXPECTED_MAX_MIGRATION = 217;/);
+    expect(c6).toMatch(/const EXPECTED_MAX_MIGRATION = 218;/);
     expect(c6).not.toMatch(/const EXPECTED_MAX_MIGRATION = 213;/);
   });
 

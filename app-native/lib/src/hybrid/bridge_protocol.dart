@@ -46,7 +46,8 @@ class ZxBridgeUri {
 enum ZxArgType { string, number, boolean, map, list }
 
 class ZxArgSpec {
- const ZxArgSpec(this.name, this.type, {this.required = true, this.maxLength = 4096});
+  const ZxArgSpec(this.name, this.type,
+      {this.required = true, this.maxLength = 4096});
 
   final String name;
   final ZxArgType type;
@@ -152,14 +153,15 @@ class ZxBridgeResponse {
     this.version = zxBridgeNativeVersion,
   });
 
-  static ZxBridgeResponse success(String requestId, [Map<String, dynamic>? data]) =>
+  static ZxBridgeResponse success(String requestId,
+          [Map<String, dynamic>? data]) =>
       ZxBridgeResponse(
-    requestId,
-    ok: true,
-    code: ZxBridgeErrors.ok,
-    message: '成功',
-    data: data,
-  );
+        requestId,
+        ok: true,
+        code: ZxBridgeErrors.ok,
+        message: '成功',
+        data: data,
+      );
 
   static ZxBridgeResponse error(
     String requestId,
@@ -168,12 +170,12 @@ class ZxBridgeResponse {
     Map<String, dynamic>? data,
   }) =>
       ZxBridgeResponse(
-    requestId,
-    ok: false,
-    code: code,
-    message: message,
-    data: data,
-  );
+        requestId,
+        ok: false,
+        code: code,
+        message: message,
+        data: data,
+      );
 
   String toJson() => jsonEncode(<String, dynamic>{
         'ok': ok,
@@ -203,6 +205,9 @@ abstract final class ZxBridgeMethodRegistry {
   static const cacheGet = 'zx://native/cache/get';
   static const cachePut = 'zx://native/cache/put';
 
+  /// 通用受控 HTTP 转发：仅同源 /api/ 路径 + 方法白名单，由原生注入真实会话。
+  static const httpRequest = 'zx://native/http/request';
+
   /// 首个 H5 长尾页面（库存预警）的受控业务方法（语义化操作，不是通用 HTTP 转发）。
   static const stockWarningList = 'zx://native/stockWarning/list';
   static const stockWarningConfigs = 'zx://native/stockWarning/configs';
@@ -224,6 +229,9 @@ abstract final class ZxBridgeMethodRegistry {
 
   /// H5 页头返回：与原生返回同语义（优先 WebView 历史，无历史则关闭容器回原生「我的」）。
   static const navigationBack = 'zx://native/navigation/back';
+
+  /// H5 长尾页进入原生承接的核心业务页（仅限静态白名单路径）。
+  static const navigationOpen = 'zx://native/navigation/open';
 
   static const List<ZxBridgeMethodSpec> specs = <ZxBridgeMethodSpec>[
     ZxBridgeMethodSpec(
@@ -370,7 +378,8 @@ abstract final class ZxBridgeMethodRegistry {
       uri: reconciliationCustomerList,
       version: 1,
       args: <ZxArgSpec>[
-        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('startDate', ZxArgType.string,
+            required: false, maxLength: 10),
         ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
       ],
       timeoutMs: 15000,
@@ -380,7 +389,8 @@ abstract final class ZxBridgeMethodRegistry {
       version: 1,
       args: <ZxArgSpec>[
         ZxArgSpec('customerId', ZxArgType.number),
-        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('startDate', ZxArgType.string,
+            required: false, maxLength: 10),
         ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
       ],
       timeoutMs: 15000,
@@ -395,7 +405,8 @@ abstract final class ZxBridgeMethodRegistry {
       uri: reconciliationSupplierList,
       version: 1,
       args: <ZxArgSpec>[
-        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('startDate', ZxArgType.string,
+            required: false, maxLength: 10),
         ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
       ],
       timeoutMs: 15000,
@@ -405,7 +416,8 @@ abstract final class ZxBridgeMethodRegistry {
       version: 1,
       args: <ZxArgSpec>[
         ZxArgSpec('supplierId', ZxArgType.number),
-        ZxArgSpec('startDate', ZxArgType.string, required: false, maxLength: 10),
+        ZxArgSpec('startDate', ZxArgType.string,
+            required: false, maxLength: 10),
         ZxArgSpec('endDate', ZxArgType.string, required: false, maxLength: 10),
       ],
       timeoutMs: 15000,
@@ -421,6 +433,27 @@ abstract final class ZxBridgeMethodRegistry {
       version: 1,
       args: <ZxArgSpec>[],
       timeoutMs: 3000,
+    ),
+    ZxBridgeMethodSpec(
+      uri: navigationOpen,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('path', ZxArgType.string, maxLength: 512),
+      ],
+      timeoutMs: 3000,
+      requiresSession: true,
+    ),
+    ZxBridgeMethodSpec(
+      uri: httpRequest,
+      version: 1,
+      args: <ZxArgSpec>[
+        ZxArgSpec('method', ZxArgType.string),
+        ZxArgSpec('path', ZxArgType.string),
+        ZxArgSpec('query', ZxArgType.string, required: false, maxLength: 8192),
+        ZxArgSpec('data', ZxArgType.string, required: false, maxLength: 200000),
+      ],
+      timeoutMs: 30000,
+      requiresSession: true,
     ),
   ];
 
@@ -495,11 +528,14 @@ class ZxBridgeDispatcher {
   Future<ZxBridgeResponse> dispatch(
     String payload, {
     DateTime? now,
-    Future<Map<String, dynamic>> Function(ZxBridgeMethodSpec spec, ZxBridgeEnvelope envelope)? executor,
+    Future<Map<String, dynamic>> Function(
+            ZxBridgeMethodSpec spec, ZxBridgeEnvelope envelope)?
+        executor,
   }) async {
     final envelope = ZxBridgeEnvelope.fromJson(payload);
     if (envelope == null) {
-      return ZxBridgeResponse.error('unknown', ZxBridgeErrors.invalidArgument, '请求格式无效');
+      return ZxBridgeResponse.error(
+          'unknown', ZxBridgeErrors.invalidArgument, '请求格式无效');
     }
     return dispatchEnvelope(envelope, now: now, executor: executor);
   }
@@ -507,14 +543,18 @@ class ZxBridgeDispatcher {
   Future<ZxBridgeResponse> dispatchEnvelope(
     ZxBridgeEnvelope envelope, {
     DateTime? now,
-    Future<Map<String, dynamic>> Function(ZxBridgeMethodSpec spec, ZxBridgeEnvelope envelope)? executor,
+    Future<Map<String, dynamic>> Function(
+            ZxBridgeMethodSpec spec, ZxBridgeEnvelope envelope)?
+        executor,
   }) async {
     final id = envelope.requestId;
     final parsed = ZxBridgeUri.parse(envelope.method);
-    final spec = parsed == null ? null : ZxBridgeMethodRegistry.byUri(parsed.path);
+    final spec =
+        parsed == null ? null : ZxBridgeMethodRegistry.byUri(parsed.path);
     if (parsed == null || spec == null) {
       _audit(envelope.method, ZxBridgeErrors.unknownMethod);
-      return ZxBridgeResponse.error(id, ZxBridgeErrors.unknownMethod, '未登记的桥方法');
+      return ZxBridgeResponse.error(
+          id, ZxBridgeErrors.unknownMethod, '未登记的桥方法');
     }
     if (envelope.version != spec.version || envelope.version > nativeVersion) {
       _audit(spec.uri, ZxBridgeErrors.versionMismatch);
@@ -526,23 +566,27 @@ class ZxBridgeDispatcher {
     }
     if (spec.requiresHandshake && !_handshaked) {
       _audit(spec.uri, ZxBridgeErrors.notHandshaked);
-      return ZxBridgeResponse.error(id, ZxBridgeErrors.notHandshaked, '尚未完成能力握手');
+      return ZxBridgeResponse.error(
+          id, ZxBridgeErrors.notHandshaked, '尚未完成能力握手');
     }
     final schemaError = _validateSchema(spec, envelope.args);
     if (schemaError != null) {
       _audit(spec.uri, ZxBridgeErrors.invalidArgument);
-      return ZxBridgeResponse.error(id, ZxBridgeErrors.invalidArgument, schemaError);
+      return ZxBridgeResponse.error(
+          id, ZxBridgeErrors.invalidArgument, schemaError);
     }
     final ctxError = _validateContext(spec, envelope.args);
     if (ctxError != null) {
       _audit(spec.uri, ZxBridgeErrors.contextForbidden);
-      return ZxBridgeResponse.error(id, ZxBridgeErrors.contextForbidden, ctxError);
+      return ZxBridgeResponse.error(
+          id, ZxBridgeErrors.contextForbidden, ctxError);
     }
     try {
       final future = executor != null
           ? executor(spec, envelope)
           : _execute(spec, envelope);
-      final result = await future.timeout(Duration(milliseconds: spec.timeoutMs));
+      final result =
+          await future.timeout(Duration(milliseconds: spec.timeoutMs));
       if (result['available'] == false) {
         final code = (result['code']?.toString() ?? '').isNotEmpty
             ? result['code'].toString()
@@ -596,9 +640,8 @@ class ZxBridgeDispatcher {
 
   static bool _matchesType(Object value, ZxArgType type) => switch (type) {
         ZxArgType.string => value is String,
-        ZxArgType.number =>
-          (value is num && value is! bool) ||
-              (value is String && num.tryParse(value.trim()) != null),
+        ZxArgType.number => (value is num && value is! bool) ||
+            (value is String && num.tryParse(value.trim()) != null),
         ZxArgType.boolean => value is bool,
         ZxArgType.map => value is Map,
         ZxArgType.list => value is List,
@@ -609,13 +652,16 @@ class ZxBridgeDispatcher {
     final expectedStore = _session.storeId;
     final argTenant = args['tenantId']?.toString();
     final argStore = args['storeId']?.toString();
-    if (argTenant != null && (expectedTenant == null || argTenant != expectedTenant)) {
+    if (argTenant != null &&
+        (expectedTenant == null || argTenant != expectedTenant)) {
       return '租户越权';
     }
-    if (argStore != null && (expectedStore == null || argStore != expectedStore)) {
+    if (argStore != null &&
+        (expectedStore == null || argStore != expectedStore)) {
       return '门店越权';
     }
-    if (spec.requiresSession && (expectedTenant == null || expectedTenant.isEmpty)) {
+    if (spec.requiresSession &&
+        (expectedTenant == null || expectedTenant.isEmpty)) {
       return '会话已失效';
     }
     return null;
@@ -637,13 +683,15 @@ class ZxBridgeDispatcher {
       return <String, dynamic>{
         'nativeVersion': nativeVersion,
         'minH5Version': zxBridgeMinH5Version,
-        'supportedMethods': ZxBridgeMethodRegistry.specs.map((s) => s.uri).toList(),
+        'supportedMethods':
+            ZxBridgeMethodRegistry.specs.map((s) => s.uri).toList(),
         'capabilities': matrix.map((k, v) => MapEntry(k, v.name)),
       };
     }
     if (spec.requiresCapability != null) {
       final matrix = await _matrix();
-      final status = matrix[spec.requiresCapability] ?? ZxCapabilityStatus.unavailable;
+      final status =
+          matrix[spec.requiresCapability] ?? ZxCapabilityStatus.unavailable;
       if (status != ZxCapabilityStatus.available) {
         return <String, dynamic>{
           'available': false,
@@ -674,7 +722,8 @@ class ZxBridgeDispatcher {
     }
     final capability = spec.uri.split('/')[3];
     final method = spec.uri.split('/')[4];
-    final data = await _capabilities.invoke('$capability.$method', envelope.args);
+    final data =
+        await _capabilities.invoke('$capability.$method', envelope.args);
     return Map<String, dynamic>.from(data);
   }
 

@@ -43,6 +43,17 @@ vi.mock("../../middleware/auth", async (importOriginal) => {
   };
 });
 
+// 平台系统配置路由已补 requirePlatformPermission("sysconfig:view|manage")。
+// 本文件只验证控制器业务契约；鉴权矩阵由 platform-rbac 独立测试覆盖，因此与 auth mock 同口径放行。
+vi.mock("../../middleware/platform-rbac", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    requirePlatformPermission: (_code: string) =>
+      (_req: unknown, _res: unknown, next: () => void) => next(),
+  };
+});
+
 import { subscriptionRouter } from "../../routes/subscription.routes";
 import { platformConfigRouter } from "../../routes/platform-config.routes";
 

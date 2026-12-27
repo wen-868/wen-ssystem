@@ -81,7 +81,9 @@ const FILE_191 = `191_${MIG_191}`;
 // MS-TOTAL-OFFLINE-SYNC-FULFILLMENT-ALIGN-01（2026-12-20）：对齐已记账 214（order progress tenant_id 36）、
 //   215（sale_bill fulfillment）、216（sale fulfillment RBAC codes）到当前基线；214/215/216 不再是缺口，
 //   当前文件实算最高编号仍为 217（未新增/复用更高编号），EXPECTED_MAX_MIGRATION 保持 217，判据不放宽。
-const EXPECTED_MAX_MIGRATION = 217;
+// MS-MOB-HYBRID-RELEASE-01（2026-12-28）：新增 `218_retail_schema_align.sql`，补齐 017/074
+//   即时零售表结构漂移（store_id / sku_id / platform / tenant_id 宽度）⇒ 最高编号 217 → 218。
+const EXPECTED_MAX_MIGRATION = 218;
 
 const mig190 = readSql(MIG_190);
 const mig191 = readSql(FILE_191);

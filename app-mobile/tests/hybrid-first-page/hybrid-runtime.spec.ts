@@ -370,19 +370,80 @@ describe('受控 API 网关（仅登记端点）', () => {
     expect(url).not.toContain('999')
   })
 
-  it('未登记端点/方法一律 UNSUPPORTED_ENDPOINT，不发出 Bridge URL', async () => {
+  it('非法路径/方法/双前缀/穿越在发 Bridge 前拒绝，不发出 Bridge URL', async () => {
     await initHybrid()
     const before = sent.length
     for (const req of [
-      { url: '/admin/users', method: 'GET' },
-      { url: '/admin/auth/me', method: 'GET' },
-      { url: '/admin/stock-warnings', method: 'POST' },
-      { url: '/admin/stock-warnings/config', method: 'DELETE' },
+      { url: 'https://evil.example.test/api/admin/users', method: 'GET' },
+      { url: '//evil.example.test/api/admin/users', method: 'GET' },
       { url: '/api/admin/stock-warnings', method: 'GET' },
+      { url: '/admin/../auth/me', method: 'GET' },
+      { url: '/admin/stock-warnings', method: 'TRACE' },
     ]) {
-      await expect(hybridRequest(req)).rejects.toMatchObject({ code: 'UNSUPPORTED_ENDPOINT' })
+      await expect(hybridRequest(req)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
     }
     expect(sent.length).toBe(before)
+  })
+
+  it('通用受控 HTTP 转发：GET 查询合并、JSON 体传递、原生解包且不携带长期凭据', async () => {
+    nativeReplies.push({
+      match: '/http/request',
+      reply: { data: { available: true, status: 200, data: { records: [{ id: 1 }], total: 1 } } },
+    })
+    await initHybrid()
+    const res = await hybridRequest<any>({
+      url: '/admin/users?role=admin',
+      method: 'GET',
+      data: { page: 2, empty: '', ids: [1, 2] },
+    })
+    expect(res).toEqual({ records: [{ id: 1 }], total: 1 })
+    const bridgeUrl = sent[sent.length - 1]
+    expect(bridgeUrl).toContain('zx://native/http/request?')
+    expect(bridgeUrl).not.toContain(forbiddenContextValue)
+    const parsed = new URL(bridgeUrl)
+    expect(parsed.searchParams.get('method')).toBe('GET')
+    expect(parsed.searchParams.get('path')).toBe('/api/admin/users')
+    expect(JSON.parse(parsed.searchParams.get('query') ?? '{}')).toEqual({
+      role: 'admin',
+      page: '2',
+      ids: '1,2',
+    })
+    expect(parsed.searchParams.get('data')).toBeNull()
+
+    nativeReplies.unshift({
+      match: '/http/request',
+      reply: { data: { available: true, status: 200, data: { id: 9 } } },
+    })
+    const posted = await hybridRequest<any>({
+      url: '/admin/users',
+      method: 'POST',
+      data: { name: '甲', nested: { active: true } },
+    })
+    expect(posted).toEqual({ id: 9 })
+    const postUrl = new URL(sent[sent.length - 1])
+    expect(postUrl.searchParams.get('method')).toBe('POST')
+    expect(JSON.parse(postUrl.searchParams.get('data') ?? '{}')).toEqual({
+      name: '甲',
+      nested: { active: true },
+    })
+  })
+
+  it('通用受控 HTTP 转发保留后端状态码并触发 401 会话清理回调', async () => {
+    await initHybrid()
+    nativeReplies.unshift({
+      match: '/http/request',
+      reply: {
+        ok: false,
+        code: 'UNAUTHORIZED',
+        message: '登录已失效，请重新登录',
+        data: { status: 401, backendCode: '401' },
+      },
+    })
+    await expect(hybridRequest({ url: '/admin/users', method: 'GET' })).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+      statusCode: 401,
+    })
+    expect(hasHybridUnauthorized()).toBe(true)
   })
 
   it('401 拒绝并标记未授权（原生负责清会话/回登录，H5 不重复跳转）；403 不清会话语义', async () => {
@@ -405,22 +466,33 @@ describe('受控 API 网关（仅登记端点）', () => {
 })
 
 describe('request.ts 混合模式路由', () => {
-  it('混合模式只经 Bridge；登记端点不调用 uni.request，未登记端点也不回落到 uni.request', async () => {
+  it('混合模式只经 Bridge：专用端点与通用端点均不调用 uni.request，非法路径也不回落', async () => {
     nativeReplies.push({
       match: '/stockWarning/list',
       reply: { data: { available: true, list: [{ skuId: 101, skuName: '甲商品', currentStock: 2, minQty: 5 }], total: 1 } },
+    })
+    nativeReplies.push({
+      match: '/http/request',
+      reply: { data: { available: true, status: 200, data: { ok: true } } },
     })
     await initHybrid()
     const uniRequest = vi.fn()
     ;(globalThis as any).uni = {
       request: uniRequest,
       getStorageSync: () => '',
+      showToast: vi.fn(),
     }
     const { request } = await import('../../src/api/request')
     const data: any = await request({ url: '/admin/stock-warnings', method: 'GET' })
     expect(data.list[0].skuId).toBe(101)
     expect(uniRequest).not.toHaveBeenCalled()
-    await expect(request({ url: '/admin/users', method: 'GET' })).rejects.toMatchObject({ code: 'UNSUPPORTED_ENDPOINT' })
+    const generic: any = await request({ url: '/admin/users', method: 'GET' })
+    expect(generic.ok).toBe(true)
+    const bridgeCount = sent.length
+    await expect(request({ url: 'https://evil.example.test/users', method: 'GET' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+    expect(sent.length).toBe(bridgeCount)
     expect(uniRequest).not.toHaveBeenCalled()
   })
 })
@@ -504,6 +576,7 @@ describe('混合请求 fail-closed 与 App.vue 守卫边界', () => {
     expect(approvedSeg).toContain(
       'permissions: Array.isArray(hybridContext.permissions) ? [...hybridContext.permissions] : []'
     )
+    expect(approvedSeg).toContain('void loadBusinessSettings()')
     expect(approvedSeg).toContain('return')
     expect(approvedSeg).not.toContain('setStorageSync')
     // 不得再按 hybridRequested（未握手成功的 URL 标记）跳过更新检查等启动副作用

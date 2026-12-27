@@ -68,14 +68,35 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(checkReleaseSourceConfig(repoRoot, PROFILE).problems).toEqual([])
   })
 
+  it('正式应用名与启动图标必须使用“智享全链”品牌资源，不得回退 Flutter 默认', () => {
+    const manifest = readFileSync(
+      join(repoRoot, 'app-native/android/app/src/main/AndroidManifest.xml'),
+      'utf8',
+    )
+    expect(manifest).toContain('android:label="智享全链"')
+    expect(manifest).not.toContain('android:label="zxform_engine"')
+    for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+      const icon = readFileSync(
+        join(repoRoot, `app-native/android/app/src/main/res/mipmap-${density}/ic_launcher.png`),
+      )
+      expect(icon.length).toBeGreaterThan(1000)
+    }
+    expect(checkReleaseSourceConfig(repoRoot, PROFILE).problems).toEqual([])
+  })
+
   it('H5/API 生产地址必须受控 HTTPS，禁止 loopback/开发端口', () => {
     expect(validateProductionProfile(PROFILE)).toEqual([])
     expect(PROFILE.h5Url).toBe('https://m.onepan.cn')
     expect(PROFILE.apiUrl).toBe('https://api.onepan.cn/api')
     expect(PROFILE.flutterApiBaseUrl).toBe('https://api.onepan.cn')
+    expect(PROFILE.flutterAiBaseUrl).toBe('https://m.onepan.cn/ai-api')
     const cmds = releaseBuildCommands(PROFILE)
     expect(cmds.apk.command).toContain('ZX_API_BASE_URL=https://api.onepan.cn ')
     expect(cmds.apk.command).toContain('ZX_H5_BASE_URL=https://m.onepan.cn')
+    expect(cmds.apk.command).toContain('ZX_AI_BASE_URL=https://m.onepan.cn/ai-api')
+    expect(cmds.apk.command).toContain(
+      '--target-platform android-arm,android-arm64,android-x64',
+    )
     expect(cmds.apk.command).not.toContain('ZX_HYBRID_DEBUG_LOOPBACK')
     expect(cmds.h5.env.VITE_API_BASE).toBe('/api')
   })

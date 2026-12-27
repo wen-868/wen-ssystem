@@ -46,6 +46,10 @@ export const ZX_NATIVE_METHODS: ReadonlyArray<ZxNativeMethodMeta> = [
   { service: 'reconciliation', method: 'confirmSupplier', version: 1, requiredArgs: ['supplierId'], optionalArgs: [] },
   // H5 页头返回：与原生返回同语义（WebView 历史优先；无历史关闭容器回原生「我的」）。
   { service: 'navigation', method: 'back', version: 1, requiredArgs: [], optionalArgs: [] },
+  // H5 长尾页进入原生承接的核心业务页；仅限原生静态白名单路径，不接受任意 URL。
+  { service: 'navigation', method: 'open', version: 1, requiredArgs: ['path'], optionalArgs: [] },
+  // 通用受控 HTTP 转发：只允许同源 /api/ 路径和方法白名单；Authorization/租户/CSRF 由原生注入。
+  { service: 'http', method: 'request', version: 1, requiredArgs: ['method', 'path'], optionalArgs: ['query', 'data'] },
 ]
 
 export function findNativeMethod(service: string, method: string): ZxNativeMethodMeta | undefined {

@@ -44,10 +44,18 @@ export interface ZxNativeBridgeOptions {
 
 export class ZxBridgeError extends Error {
   readonly code: string
-  constructor(code: string, message: string) {
+  readonly statusCode?: number
+  readonly backendCode?: string
+  constructor(
+    code: string,
+    message: string,
+    details?: { statusCode?: number; backendCode?: string }
+  ) {
     super(message)
     this.name = 'ZxBridgeError'
     this.code = code
+    this.statusCode = details?.statusCode
+    this.backendCode = details?.backendCode
   }
 }
 
@@ -175,7 +183,14 @@ export class ZxNativeBridge {
     args: Record<string, unknown> = {}
   ): Promise<ZxBridgeResponse> {
     const resp = await this.rawCall(service, method, args)
-    if (!resp.ok) throw new ZxBridgeError(resp.code, resp.message)
+    if (!resp.ok) {
+      const data = (resp.data && typeof resp.data === 'object' ? resp.data : {}) as Record<string, unknown>
+      const rawStatus = Number(data.status)
+      throw new ZxBridgeError(resp.code, resp.message, {
+        statusCode: Number.isFinite(rawStatus) && rawStatus > 0 ? rawStatus : undefined,
+        backendCode: typeof data.backendCode === 'string' ? data.backendCode : undefined,
+      })
+    }
     return resp
   }
 
@@ -207,7 +222,17 @@ export class ZxNativeBridge {
       if (v !== null && typeof v === 'object') {
         throw new ZxBridgeError('INVALID_ARGUMENT', `参数类型不符：${key}`)
       }
-      if (String(v).length > 4096) {
+      const maxChars =
+        service === 'http' && method === 'request'
+          ? key === 'data'
+            ? 200000
+            : key === 'query'
+              ? 8192
+              : key === 'path'
+                ? 512
+                : 4096
+          : 4096
+      if (String(v).length > maxChars) {
         throw new ZxBridgeError('INVALID_ARGUMENT', `参数过长：${key}`)
       }
     }
@@ -222,7 +247,7 @@ export class ZxNativeBridge {
         if (this.pending.delete(requestId)) {
           reject(new ZxBridgeError('TIMEOUT', 'Bridge 调用超时'))
         }
-      }, this.timeoutMs)
+      }, service === 'http' && method === 'request' ? Math.max(this.timeoutMs, 35000) : this.timeoutMs)
       this.pending.set(requestId, { resolve, reject, timer })
       try {
         this.transport.send(url)

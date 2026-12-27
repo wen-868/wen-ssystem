@@ -32,7 +32,8 @@ ZxApiClient _client(
       baseUrl: 'https://api.example.test',
       requestTimeout: requestTimeout,
     ),
-    sessionStore: sessionStore ?? MemorySessionStorePort(initial: testSession()),
+    sessionStore:
+        sessionStore ?? MemorySessionStorePort(initial: testSession()),
     sender: sender,
     idGenerator: SequenceIdGenerator(),
     clock: FixedClockPort(DateTime.utc(2026, 12, 24)),
@@ -150,8 +151,10 @@ ScriptedHttpSender _productsSender() {
     _storeRow(1, 201, '酒水商品01', 1),
     _storeRow(2, 202, '酒水商品02', 1),
     _storeRow(3, 203, '酒水商品03', 1),
-    _storeRow(31, 231, '休闲商品甲', 2, skuName: '原味', retail: 8.5, wholesale: 7.5, qty: 30),
-    _storeRow(32, 232, '休闲商品乙', 2, skuName: '香辣', retail: 9.5, wholesale: 8.5, qty: 0),
+    _storeRow(31, 231, '休闲商品甲', 2,
+        skuName: '原味', retail: 8.5, wholesale: 7.5, qty: 30),
+    _storeRow(32, 232, '休闲商品乙', 2,
+        skuName: '香辣', retail: 9.5, wholesale: 8.5, qty: 0),
   ];
   return ScriptedHttpSender((req) async {
     if (req.uri.path == '/api/admin/products/categories') {
@@ -165,7 +168,8 @@ ScriptedHttpSender _productsSender() {
     }
     if (req.uri.path == '/api/admin/products/by-barcode') {
       return envelopeResponse(200, data: <String, dynamic>{
-        'record': _productRow(301, 401, '条码命中商品', retail: 5.5, wholesale: 4.5, qty: 2),
+        'record': _productRow(301, 401, '条码命中商品',
+            retail: 5.5, wholesale: 4.5, qty: 2),
       });
     }
     if (req.uri.path == '/api/store/products') {
@@ -180,7 +184,8 @@ ScriptedHttpSender _productsSender() {
         }
         return true;
       }).toList();
-      return envelopeResponse(200, data: <String, dynamic>{'records': filtered});
+      return envelopeResponse(200,
+          data: <String, dynamic>{'records': filtered});
     }
     return envelopeResponse(404, code: '404', msg: 'not found');
   });
@@ -207,7 +212,8 @@ ScriptedHttpSender _shellSender() {
         });
       case '/api/admin/products/by-barcode':
         return envelopeResponse(200, data: <String, dynamic>{
-          'record': _productRow(301, 401, '条码命中商品', retail: 5.5, wholesale: 4.5, qty: 2),
+          'record': _productRow(301, 401, '条码命中商品',
+              retail: 5.5, wholesale: 4.5, qty: 2),
         });
       case '/api/store/me':
         return envelopeResponse(200, data: <String, dynamic>{
@@ -227,6 +233,7 @@ ScriptedHttpSender _shellSender() {
     }
   });
 }
+
 class _ThrowingClearSessionStore extends MemorySessionStorePort {
   _ThrowingClearSessionStore({required super.initial});
 
@@ -475,8 +482,13 @@ void main() {
           .where((r) => r.uri.path == '/api/store/products')
           .toList();
       expect(productReqs.length, 3);
-      expect(productReqs.every((r) => !r.uri.queryParameters.containsKey('page')), isTrue);
-      expect(productReqs.every((r) => !r.uri.queryParameters.containsKey('pageSize')), isTrue);
+      expect(
+          productReqs.every((r) => !r.uri.queryParameters.containsKey('page')),
+          isTrue);
+      expect(
+          productReqs
+              .every((r) => !r.uri.queryParameters.containsKey('pageSize')),
+          isTrue);
     });
 
     testWidgets('搜索：提交关键词走真实列表接口并刷新结果', (tester) async {
@@ -628,10 +640,12 @@ void main() {
       _setView(tester);
       final sender = ScriptedHttpSender((req) async {
         if (req.uri.path == '/api/admin/products/categories') {
-          return envelopeResponse(200, data: const <String, dynamic>{'list': <dynamic>[]});
+          return envelopeResponse(200,
+              data: const <String, dynamic>{'list': <dynamic>[]});
         }
         if (req.uri.path == '/api/store/products') {
-          return envelopeResponse(200, data: const <String, dynamic>{'records': <dynamic>[]});
+          return envelopeResponse(200,
+              data: const <String, dynamic>{'records': <dynamic>[]});
         }
         return envelopeResponse(404, code: '404', msg: 'not found');
       });
@@ -647,7 +661,8 @@ void main() {
       expect(find.text('可口可乐 330ml×24'), findsNothing);
     });
 
-    testWidgets('扫码入口直接打开相机扫描（单次）查询条码：真实 by-barcode 接口命中后展示结果，无手动输入框', (tester) async {
+    testWidgets('扫码入口直接打开相机扫描（单次）查询条码：真实 by-barcode 接口命中后展示结果，无手动输入框',
+        (tester) async {
       _setView(tester);
       const channel = MethodChannel('com.zhixiang.zxform_engine/platform');
       Map<dynamic, dynamic>? scanArgs;
@@ -667,8 +682,8 @@ void main() {
         }
         return null;
       });
-      addTearDown(() => TestDefaultBinaryMessengerBinding.instance
-          .defaultBinaryMessenger
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null));
       final sender = _productsSender();
       await tester.pumpWidget(MaterialApp(
@@ -701,6 +716,42 @@ void main() {
   });
 
   group('我的页（ZxProfilePage）', () {
+    test('营业状态按真实配置和当前时间计算，未知状态不伪造为营业中', () {
+      final open = DateTime(2026, 12, 24, 10, 30);
+      final closed = DateTime(2026, 12, 24, 23, 0);
+      final overnight = DateTime(2026, 12, 24, 2, 0);
+      expect(
+        zxBusinessStatusLabel(
+            known: false, loading: true, hours: '', now: open),
+        '加载中',
+      );
+      expect(
+        zxBusinessStatusLabel(
+            known: false, loading: false, hours: '', now: open),
+        '状态未知',
+      );
+      expect(
+        zxBusinessStatusLabel(
+            known: true, loading: false, hours: '', now: open),
+        '休息中',
+      );
+      expect(
+        zxBusinessStatusLabel(
+            known: true, loading: false, hours: '09:00-22:00', now: open),
+        '营业中',
+      );
+      expect(
+        zxBusinessStatusLabel(
+            known: true, loading: false, hours: '09:00-22:00', now: closed),
+        '休息中',
+      );
+      expect(
+        zxBusinessStatusLabel(
+            known: true, loading: false, hours: '20:00-06:00', now: overnight),
+        '营业中',
+      );
+    });
+
     testWidgets('真实账号/门店/角色；退出点击清会话与租户运行态并回登录页', (tester) async {
       _setView(tester);
       final store = MemorySessionStorePort(
@@ -733,11 +784,18 @@ void main() {
       expect(find.text('总部旗舰店 · ADMIN'), findsOneWidget);
       expect(find.text('智享商户'), findsNothing);
       expect(find.text('默认门店 · 管理员'), findsNothing);
+      expect(find.text('营业中'), findsNothing);
+      expect(find.text('状态未知'), findsOneWidget);
       expect(find.text('退出登录'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.ensureVisible(find.text('退出登录'));
       await tester.tap(find.text('退出登录'));
+      await tester.pump();
+      expect(find.text('确认退出'), findsOneWidget);
+      expect((await store.read()).isSignedIn, isTrue,
+          reason: '第一次点击只展开二次确认，不清除会话');
+      await tester.tap(find.text('确认退出'));
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1000));
@@ -849,6 +907,9 @@ void main() {
       await tester.pump();
       await tester.ensureVisible(find.text('退出登录'));
       await tester.tap(find.text('退出登录'));
+      await tester.pump();
+      expect(find.text('确认退出'), findsOneWidget);
+      await tester.tap(find.text('确认退出'));
       await tester.pump();
       await tester.pump();
 

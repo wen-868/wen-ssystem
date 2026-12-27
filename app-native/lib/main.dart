@@ -17,6 +17,7 @@ import 'src/pages/zx_main_shell.dart';
 import 'src/render/zx_form_primitives.dart';
 import 'src/render/zx_doc_page.dart';
 import 'src/render/zx_member_detail_page.dart';
+import 'src/render/zx_product_detail_page.dart';
 import 'src/render/zx_supplier_detail_page.dart';
 import 'src/render/zx_order_detail_page.dart';
 import 'src/render/zx_orders_page.dart';
@@ -25,6 +26,7 @@ import 'src/foundation/platform_ports.dart';
 import 'src/api/zx_auth_service.dart';
 import 'src/api/zx_master_api.dart';
 import 'src/api/zx_order_api.dart';
+import 'src/hybrid/hybrid_pages.dart';
 import 'src/hybrid/hybrid_runtime.dart';
 
 Future<void> main() async {
@@ -223,6 +225,22 @@ class ZxFormApp extends StatelessWidget {
             docKey: doc == 'pur_return' ? 'pur_return' : 'sale_return',
           ),
         );
+      case '/pages/sales/sales-create':
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const ZxDocPage(docKey: 'sale_order'),
+        );
+      case '/pages/products/product-detail':
+        final query = uri?.queryParameters ?? const <String, String>{};
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxProductDetailPage(
+            productId: query['id'] ?? '',
+            api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
+        );
       case '/pages/sales/settlement':
         final query = uri?.queryParameters ?? const <String, String>{};
         final doc = query['doc'];
@@ -257,6 +275,25 @@ class ZxFormApp extends StatelessWidget {
             // 真实权限码来自原生认证态（登录响应 / /admin/auth/me）；H5 仅用于既有权限门显隐。
             permissions: ZxSyncBootstrap.auth.state.user?.permissions ??
                 const <String>[],
+            realName: ZxSyncBootstrap.auth.state.user?.realName ?? '',
+            roles: ZxSyncBootstrap.auth.state.user?.roles ?? const <String>[],
+            onNavigateNative: _openNativeHybridRoute,
+          ),
+        );
+      case '/hybrid/route':
+        final routeQuery = uri?.queryParameters ?? const <String, String>{};
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => buildAndroidHybridRoutePage(
+            h5Route: routeQuery['route'] ?? '',
+            sessionStore: ZxSyncBootstrap.runtime.sessionStore,
+            apiClient: ZxSyncBootstrap.runtime.apiClient,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+            permissions: ZxSyncBootstrap.auth.state.user?.permissions ??
+                const <String>[],
+            realName: ZxSyncBootstrap.auth.state.user?.realName ?? '',
+            roles: ZxSyncBootstrap.auth.state.user?.roles ?? const <String>[],
+            onNavigateNative: _openNativeHybridRoute,
           ),
         );
       case '/hybrid/webview':
@@ -268,6 +305,10 @@ class ZxFormApp extends StatelessWidget {
             sessionStore: ZxSyncBootstrap.runtime.sessionStore,
             onSessionExpired: _handleSessionExpiredFromRoute,
             title: hybridQuery['title'],
+            permissions: ZxSyncBootstrap.auth.state.user?.permissions ??
+                const <String>[],
+            realName: ZxSyncBootstrap.auth.state.user?.realName ?? '',
+            roles: ZxSyncBootstrap.auth.state.user?.roles ?? const <String>[],
           ),
         );
       case '/pages/orders/order-detail':
@@ -291,5 +332,14 @@ class ZxFormApp extends StatelessWidget {
       default:
         return null;
     }
+  }
+
+  /// H5 长尾页请求进入原生承接的业务页：只允许静态白名单路径，并推入根导航栈。
+  static Future<bool> _openNativeHybridRoute(String path) async {
+    final route = ZxHybridPageRegistry.normalizeNativeOwnedH5Path(path);
+    final navigator = _navigatorKey.currentState;
+    if (route == null || navigator == null) return false;
+    unawaited(navigator.pushNamed(route));
+    return true;
   }
 }

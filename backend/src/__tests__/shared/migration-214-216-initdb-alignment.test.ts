@@ -14,13 +14,13 @@ const INIT = resolve(WT, "docs/init_database.sql");
 const read = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
 
 describe("214/215/216 对齐当前基线 · 编号与幂等", () => {
-  it("保留 210/212/213/217，新增 214/215/216，最高编号仍为 217 且编号唯一", () => {
+  it("保留 210/212/213/214-217，新增 218，最高编号为 218 且编号唯一", () => {
     const files = readdirSync(MIG).filter((f) => f.endsWith(".sql"));
-    for (const prefix of ["210_", "212_", "213_", "214_", "215_", "216_", "217_"]) {
+    for (const prefix of ["210_", "212_", "213_", "214_", "215_", "216_", "217_", "218_"]) {
       expect(files.filter((f) => f.startsWith(prefix)), `${prefix} 应唯一`).toHaveLength(1);
     }
     const max = Math.max(...files.map((f) => Number(/^(\d{3})_/.exec(f)?.[1] ?? 0)));
-    expect(max).toBe(217);
+    expect(max).toBe(218);
   });
 
   it("214 幂等扩列：CHARACTER_MAXIMUM_LENGTH < 36 + PREPARE/EXECUTE，不改 209 既有语义", () => {

@@ -19,7 +19,8 @@ class ZxApiConfig {
   final Duration connectTimeout;
   final Duration requestTimeout;
 
-  static const String _definedBaseUrl = String.fromEnvironment('ZX_API_BASE_URL');
+  static const String _definedBaseUrl =
+      String.fromEnvironment('ZX_API_BASE_URL');
 
   factory ZxApiConfig.fromEnvironment() =>
       const ZxApiConfig(baseUrl: _definedBaseUrl);
@@ -217,6 +218,7 @@ class ZxApiResponse {
   final String? msg;
   final dynamic data;
   final String? traceId;
+
   /// 响应头（小写/原样由底层发送器决定；读取幂等重放头时须大小写不敏感）。
   final Map<String, String> headers;
 
@@ -263,7 +265,7 @@ class ZxApiClient {
   Future<ZxApiResponse> request(
     String method,
     String path, {
-    Map<String, dynamic>? body,
+    Object? body,
     Map<String, String>? query,
     Map<String, String>? headers,
     bool auth = true,
@@ -377,8 +379,8 @@ class ZxApiClient {
       if (cancelToken != null) {
         effective = Future.any<ZxHttpExchangeResponse>([
           effective,
-          cancelToken.whenCancelled
-              .then<ZxHttpExchangeResponse>((_) => throw const _ZxCancelSignal()),
+          cancelToken.whenCancelled.then<ZxHttpExchangeResponse>(
+              (_) => throw const _ZxCancelSignal()),
         ]);
       }
       raw = await effective;
@@ -441,9 +443,7 @@ class ZxApiClient {
 
     final status = raw.statusCode;
     if (status == 401 || code == '401') {
-      final message = (msg != null && msg.isNotEmpty)
-          ? msg
-          : '登录已失效，请重新登录';
+      final message = (msg != null && msg.isNotEmpty) ? msg : '登录已失效，请重新登录';
       report(httpStatus: status, ok: false, errorCode: '401');
       throw ZxApiException(
         kind: ZxApiErrorKind.unauthorized,
@@ -478,9 +478,9 @@ class ZxApiClient {
           headers: raw.headers,
         );
       }
-      final message =
-          (msg != null && msg.isNotEmpty) ? msg : '请求失败，请稍后重试';
-      report(httpStatus: status, ok: false, errorCode: code ?? 'BUSINESS_ERROR');
+      final message = (msg != null && msg.isNotEmpty) ? msg : '请求失败，请稍后重试';
+      report(
+          httpStatus: status, ok: false, errorCode: code ?? 'BUSINESS_ERROR');
       throw ZxApiException(
         kind: ZxApiErrorKind.business,
         code: code ?? 'BUSINESS_ERROR',
@@ -492,8 +492,7 @@ class ZxApiClient {
     }
 
     if (status >= 500) {
-      final message =
-          (msg != null && msg.isNotEmpty) ? msg : '服务暂时不可用，请稍后重试';
+      final message = (msg != null && msg.isNotEmpty) ? msg : '服务暂时不可用，请稍后重试';
       report(httpStatus: status, ok: false, errorCode: code ?? '$status');
       throw ZxApiException(
         kind: ZxApiErrorKind.http,
@@ -505,8 +504,7 @@ class ZxApiClient {
       );
     }
 
-    final message =
-        (msg != null && msg.isNotEmpty) ? msg : '请求失败，请稍后重试';
+    final message = (msg != null && msg.isNotEmpty) ? msg : '请求失败，请稍后重试';
     report(httpStatus: status, ok: false, errorCode: code ?? '$status');
     throw ZxApiException(
       kind: ZxApiErrorKind.business,
