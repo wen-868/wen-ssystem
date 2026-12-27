@@ -67,6 +67,10 @@ describe("tenant-register.service", () => {
     mocks.hashPassword.mockResolvedValue("hashed_password");
     mocks.query.mockResolvedValue({ insertId: 1 });
     mocks.isSmsVerifyEnabled.mockResolvedValue(false);
+    mocks.transaction.mockImplementation(async (cb: any) => {
+      await cb({});
+    });
+    mocks.connExecute.mockResolvedValue([{ insertId: 1 }]);
     // S3-144：默认未携带邀请码/代理商（官网自注册，不写归因）
     mocks.resolveAttributionTarget.mockResolvedValue(null);
     mocks.writeTenantAttribution.mockResolvedValue({ id: 1 });
@@ -77,7 +81,7 @@ describe("tenant-register.service", () => {
     });
   });
 
-  describe("applyTenantRegister", () => {
+  describe("applyTenantRegister（注册即开通）", () => {
     const validInput = {
       company_name: "测试公司",
       contact_person: "张三",
@@ -90,11 +94,13 @@ describe("tenant-register.service", () => {
     it("密码强度不足应拒绝", async () => {
       mocks.validatePassword.mockReturnValue({ valid: false, errors: ["密码长度不足"] });
       await expect(applyTenantRegister(validInput)).rejects.toThrow("密码不符合要求");
+      expect(mocks.transaction).not.toHaveBeenCalled();
     });
 
     it("公司名称已存在应拒绝", async () => {
       mocks.queryOne.mockResolvedValueOnce({ id: 1 });
       await expect(applyTenantRegister(validInput)).rejects.toThrow("该公司名称已提交过注册申请");
+      expect(mocks.transaction).not.toHaveBeenCalled();
     });
 
     it("手机号已存在应拒绝", async () => {
@@ -123,45 +129,105 @@ describe("tenant-register.service", () => {
       await expect(applyTenantRegister(validInput)).rejects.toThrow("请输入短信验证码");
     });
 
-    it("短信开关开启且验证码正确时提交成功", async () => {
+    it("短信开关开启且验证码正确时注册并开通成功", async () => {
       mocks.isSmsVerifyEnabled.mockResolvedValue(true);
       mocks.queryOne.mockResolvedValue(null);
-      mocks.query.mockResolvedValue({ insertId: 123 });
+      mocks.connExecute.mockResolvedValue([{ insertId: 123 }]);
 
       const result = await applyTenantRegister({ ...validInput, sms_code: "123456" });
 
-      expect(result).toEqual({ applicationId: 123 });
+      expect(result).toEqual({
+        applicationId: 123,
+        tenantId: expect.any(String),
+        adminUsername: "admin",
+        loginReady: true,
+      });
       expect(mocks.hashPassword).toHaveBeenCalledWith("Pass@1234");
-      expect(mocks.query).toHaveBeenCalled();
+      expect(mocks.transaction).toHaveBeenCalledTimes(1);
     });
 
-    it("注册申请提交成功", async () => {
+    it("注册成功在同一事务内创建租户/管理员/门店/价格等级/支付方式", async () => {
       mocks.queryOne.mockResolvedValue(null);
-      mocks.query.mockResolvedValue({ insertId: 123 });
+      const calls: { sql: string; params: unknown[] }[] = [];
+      mocks.connExecute.mockImplementation(async (_conn: any, sql: string, params: unknown[] = []) => {
+        calls.push({ sql, params });
+        return [{ insertId: 7 }];
+      });
 
       const result = await applyTenantRegister(validInput);
 
-      expect(result).toEqual({ applicationId: 123 });
-      expect(mocks.hashPassword).toHaveBeenCalledWith("Pass@1234");
-      expect(mocks.query).toHaveBeenCalled();
+      expect(result.tenantId).toBeTruthy();
+      expect(result.loginReady).toBe(true);
+      expect(result.adminUsername).toBe("admin");
+      expect(mocks.transaction).toHaveBeenCalledTimes(1);
+      expect(calls.some((c) => isTenantInsert(c.sql))).toBe(true);
+      expect(calls.some((c) => /INSERT INTO t_sys_user/i.test(c.sql))).toBe(true);
+      expect(calls.some((c) => /INSERT INTO t_tenant_admin/i.test(c.sql))).toBe(true);
+      expect(calls.some((c) => /INSERT INTO t_store/i.test(c.sql))).toBe(true);
+      expect(
+        calls.some(
+          (c) => /INSERT INTO t_price_level/i.test(c.sql) && /RETAIL/.test(c.sql) && /WHOLESALE/.test(c.sql)
+        )
+      ).toBe(true);
+      expect(
+        calls.some(
+          (c) =>
+            /INSERT INTO t_payment_method/i.test(c.sql) &&
+            /CASH/.test(c.sql) &&
+            /WECHAT/.test(c.sql) &&
+            /ALIPAY/.test(c.sql)
+        )
+      ).toBe(true);
+      const applicationCall = calls.find((c) => c.sql.includes("INSERT INTO t_tenant_register_application"));
+      expect(applicationCall).toBeTruthy();
+      expect(applicationCall!.sql).toContain("'APPROVED'");
+      // 注册即开通也在同一事务内同步已审核商品库商品
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledTimes(1);
+      expect(mocks.syncApprovedLibraryProductsToTenant).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          tenantId: result.tenantId,
+          operatorId: null,
+          operatorName: "租户开通初始化",
+        })
+      );
     });
 
-    it("S3-144：带推广码/代理商注册时随申请落库（camelCase 也受理）", async () => {
+    it("商品同步失败时注册整单失败（不吞错，交给事务回滚）", async () => {
       mocks.queryOne.mockResolvedValue(null);
-      mocks.query.mockResolvedValue({ insertId: 321 });
+      mocks.syncApprovedLibraryProductsToTenant.mockRejectedValueOnce(new Error("商品同步失败"));
+      await expect(applyTenantRegister(validInput)).rejects.toThrow("商品同步失败");
+      expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    });
 
+    it("S3-144：带推广码/代理商注册时随申请落库并用于归因（camelCase 也受理）", async () => {
+      mocks.queryOne.mockResolvedValue(null);
+      mocks.resolveAttributionTarget.mockResolvedValueOnce({
+        attributionType: "PROMO",
+        promoCodeId: 42,
+        agentId: 7,
+      });
       await applyTenantRegister({
         ...validInput,
         promoCode: "PCABCDEFGH",
         agentId: 7,
       } as any);
 
-      const [sql, params] = mocks.query.mock.calls[0];
-      expect(String(sql)).toContain("promo_code, agent_id");
-      // 列顺序 = company_name, company_short_name, contact_person, contact_mobile, contact_email（原实现传反，随本单修正）
+      expect(mocks.resolveAttributionTarget).toHaveBeenCalledWith({
+        promoCode: "PCABCDEFGH",
+        agentId: 7,
+      });
+      const appCall = mocks.connExecute.mock.calls.find((c: any[]) =>
+        String(c[1]).includes("INSERT INTO t_tenant_register_application")
+      );
+      expect(appCall).toBeTruthy();
+      const params = appCall![2] as unknown[];
+      // 列顺序 = company_name, company_short_name, contact_person, contact_mobile, contact_email
       expect(params[2]).toBe("张三");
       expect(params[3]).toBe("13800000000");
       expect(params.slice(-2)).toEqual(["PCABCDEFGH", 7]);
+      const tenantCall = mocks.connExecute.mock.calls.find((c: any[]) => isTenantInsert(String(c[1])));
+      expect((tenantCall![2] as unknown[])[17]).toBe("INVITATION");
     });
 
     it("S3-144：推广码超长（>32）⇒ 400", async () => {

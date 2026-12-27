@@ -1144,8 +1144,9 @@ function realLogin(acc,pwd){
     .then(function(r){return r.json().then(function(j){return {ok:r.ok,body:j}}).catch(function(){return {ok:r.ok,body:{}}})})
     .then(function(res){
       var b=res.body||{},d=b.data||{};
-      var token=d.token,buser=d.user;
+      var token=d.token,buser=d.user||{};
       if(!res.ok||!token){throw new Error(b.message||b.msg||'账号或密码错误')}
+      if(d.csrfToken)buser.csrfToken=d.csrfToken;
       try{localStorage.setItem('zxql_cred',JSON.stringify({u:acc,p:pwd}))}catch(e){}
       try{localStorage.setItem('admin_auth',JSON.stringify({token:token,user:buser}))}catch(e){}
       removeClass(dom.loginBtn,'loading');addClass(dom.loginBtn,'success');
@@ -1162,7 +1163,7 @@ function autoEnter(){
   dom.statusSpan.textContent='检测到已保存账号，正在进入…';
   fetch('https://api.onepan.cn/api/admin/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:c.u,password:c.p})})
     .then(function(r){return r.json().then(function(j){return {ok:r.ok,body:j}}).catch(function(){return {ok:r.ok,body:{}}})})
-    .then(function(res){var b=res.body||{},d=b.data||{},tk=d.token;if(!res.ok||!tk){throw new Error('auth failed')}try{localStorage.setItem('admin_auth',JSON.stringify({token:tk,user:d.user}))}catch(e){}window.location.href=WORKBENCH})
+    .then(function(res){var b=res.body||{},d=b.data||{},tk=d.token,u=d.user||{};if(!res.ok||!tk){throw new Error('auth failed')}if(d.csrfToken)u.csrfToken=d.csrfToken;try{localStorage.setItem('admin_auth',JSON.stringify({token:tk,user:u}))}catch(e){}window.location.href=WORKBENCH})
     .catch(function(){try{localStorage.removeItem('zxql_cred')}catch(e){}enterLogin()})
 }
 function handleRegister(){
@@ -1186,7 +1187,7 @@ function realRegister(acc,pwd){
       return fetch('https://api.onepan.cn/api/tenant/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({companyName:acc+'商户',contactMobile:acc,adminUsername:acc,adminPassword:pwd,contactPerson:acc})})
         .then(function(r){return r.json().then(function(j){return {ok:r.ok,body:j}}).catch(function(){return {ok:r.ok,body:{}}})})
         .then(function(res){var b=res.body||{};if(!res.ok||b.success===false){fail(b.message||b.msg||'注册失败');return}
-          removeClass(dom.registerBtn,'loading');addClass(dom.registerBtn,'success');showToast('申请已提交，等待平台审核','\u2713');setTimeout(function(){switchToLogin()},1800)})
+          removeClass(dom.registerBtn,'loading');addClass(dom.registerBtn,'success');showToast('注册成功，正在自动登录','\u2713');setTimeout(function(){switchToLogin();dom.accountInput.value=acc;dom.passwordInput.value=pwd;syncEye();realLogin(acc,pwd)},600)})
     })
     .catch(function(){fail('网络异常，请稍后重试')})
 }

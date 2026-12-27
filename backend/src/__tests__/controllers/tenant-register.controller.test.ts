@@ -47,7 +47,7 @@ describe("tenant-register.controller", () => {
 
   describe("handleApplyTenantRegister", () => {
     it("租户注册申请提交成功", async () => {
-      tenantRegisterService.applyTenantRegister.mockResolvedValue({ applicationId: 123 });
+      tenantRegisterService.applyTenantRegister.mockResolvedValue({ applicationId: 123, tenantId: "tenant-1", adminUsername: "admin", loginReady: true });
 
       const req = mockReq({ body: { companyName: "测试公司", adminUsername: "admin", adminPassword: "Pass@1234", contactPerson: "张三", contactMobile: "13800000000" } });
       const res = mockRes();
@@ -55,7 +55,7 @@ describe("tenant-register.controller", () => {
       await handleApplyTenantRegister(req, res);
 
       expect(tenantRegisterService.applyTenantRegister).toHaveBeenCalledWith(req.body);
-      expect(res.json).toHaveBeenCalledWith(ok({ applicationId: 123, message: "申请已提交，等待平台管理员审核" }));
+      expect(res.json).toHaveBeenCalledWith(ok({ applicationId: 123, tenantId: "tenant-1", adminUsername: "admin", loginReady: true, message: "注册成功，可用新账号登录" }));
     });
   });
 
