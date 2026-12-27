@@ -75,7 +75,7 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
   - 经营：`GET /api/store/dashboard`、`GET /api/admin/dashboard/todos`、`GET /api/admin/dashboard/sales-trend-daily?days=7`；
   - 商品：`GET /api/store/products`（真实支持 `keyword`/`categoryId` 服务端过滤；`records` → SKU 粒度 `ZxProduct`，缺 `skuId` 行跳过、重复去重；按返回集合做本地分页）、`GET /api/admin/products/by-barcode?barcode=`、`GET /api/admin/products/categories`；`/api/admin/products` 列表接口不消费 `categoryId`，不用于主壳分类筛选（已记 `BACKEND_HANDOFF_REQUIRED`）；
   - 我的：`GET /api/store/me` + `GET /api/store/info`（真实账号/门店/角色）。
-- `ZxMainShell` 五页接线：经营真实看板/待办/趋势（加载、空、错误/403 业务提示、超时、重试；不回退示例数字）；商品主壳模式真实列表/搜索/分类筛选/本地分页“加载更多”/条码查询/详情入口传真实 `spuId`；我的真实账号/门店/角色与真实“退出登录”点击（调用 `ZxAuthService.logout()` → 清会话/租户运行态 → 回登录页；退出失败保留登录态并提示）。
+- `ZxMainShell` 五页接线：经营真实看板/待办/趋势（加载、空、错误/403 业务提示、超时、重试；不回退示例数字）；商品主壳模式真实列表/搜索/父子分类树/本地分页触底加载/扫码命中进详情/详情入口传真实 `spuId`；我的真实账号/门店/角色与真实“退出登录”点击（调用 `ZxAuthService.logout()` → 清会话/租户运行态 → 回登录页；退出失败保留登录态并提示）。
 - 主壳数据请求 401 统一收口：`ZxAuthService.expireSession()` 清会话 + 租户运行态 + 状态置 signedOut，主壳去重后回登录页（并发多个 401 只导航一次）；403/5xx/超时保留错误态 + 重试，不清会话；我的页加载失败态仍保留“退出登录”入口。
 - 既有开单页“选择商品”模式（`selectionMode`）保持已验收行为与样本数据不变；业务表单页未改。
 - 修复既有 `Expanded` 嵌套断言：`ZxHomePage._smallMetric` 不再自行包 `Expanded`（由调用方包裹），390×844 完整 `ZxMainShell` 可渲染。
@@ -152,6 +152,7 @@ lib/
     │   ├── zx_form_entry.dart         # 功能页开单入口
     │   ├── zx_doc_page.dart           # 四大开单页（create-sale.vue 真源）
     │   ├── zx_product_detail_page.dart# 商品详情页（product-detail.vue 真源）
+    │   ├── zx_products_page.dart      # 商品主页面（products.vue 真源）
     │   ├── zx_form_primitives.dart    # 按压/开关/Toast
     │   └── zx_theme.dart              # 主题令牌
     ├── pages/
@@ -176,7 +177,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # All tests passed（320 个测试；真实隔离后端联调需环境变量，默认跳过）
+flutter test             # 499 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
 flutter build apk --release
 ```
 
@@ -189,6 +190,7 @@ flutter build apk --release
 - `test/member_detail_test.dart` + `goldens/member-detail-view.png` / `member-detail-new.png`：会员表单查看/编辑/new=1 新增、概览/基本信息/会员等级/标签备注/状态/历史单据、系统拨号、充值/调整积分弹窗与单据明细浮层。
 - `test/supplier_detail_test.dart` + `goldens/supplier-detail-view.png` / `supplier-detail-new.png`：供应商表单查看/编辑/id=new 新增、概览/基本信息/结算信息与银行卡/备注/状态/历史单据、系统拨号、单据明细浮层。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
+- `test/products_page_parity_test.dart` + `goldens/products-page.png`：商品主页面 390×844 几何/父子分类树/右侧操作行/商品卡规格与库存三态/加载延迟/空错重试/搜索清除/扫码命中与未命中/按压与错峰入场/选择商品模式回归。
 - `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理真实读取（页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放/403/5xx/超时/401/真实命名路由 401 回登录页）。
 - `test/order_wiring_api_test.dart`：订单列表多来源端点/映射契约与 7 类单据只读详情真实读取、404/空单号/未知类型。
 - `test/order_detail_wiring_test.dart`：只读详情真实字段/商品行/单位链/只读动作不发写请求、404/空单号/401/403/5xx/超时重试。

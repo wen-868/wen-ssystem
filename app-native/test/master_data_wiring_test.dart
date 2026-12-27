@@ -279,7 +279,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  test('13 个既有 golden 字节零变更 + 功能页/首页新基线', () {
+  test('13 个既有 golden 字节零变更 + 功能页/首页/商品页新基线', () {
     const expected = <String, String>{
       'form-payment.png': '9b789df4d3df1cb9b2fd4357a67a4419c349f7a481cf1f3df3b7dbd60fda6173',
       'form-pur-return.png': '2557a45d61773845fa52dd7577a08f0bd1bea95d5ed819851466b8d4b5e00a8d',
@@ -294,6 +294,7 @@ void main() {
       'member-detail-view.png': '4758a991ab66ad61a45c07a74e89897d2ea0cbee8435804587936e0cd2ee0e0d',
       'order-detail.png': '850be5f28d39f0d978af1a8584f395454ebb82d67e29b767971489e02b5a4241',
       'orders-manage.png': 'bf800dea50357a9da606951bf7f12f51a6c2631aaad97e3fb2cc0fecae551473',
+      'products-page.png': '41911f00e0ac5a242ba5c91e5ae3750385025cf7c792a0d478a4454d5b9d462d',
       'supplier-detail-new.png': '7b0e88d1ee1c38c9dc087fdb94d4c8cc4873b5ac438fc368c37099b1e3e61efc',
       'supplier-detail-view.png': '2d9f0910ba18c4ffb41e520daa99d64a468c91b1f534d26ee5cbc8d724a2d11d',
     };

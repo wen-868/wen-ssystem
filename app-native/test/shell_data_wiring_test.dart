@@ -461,18 +461,21 @@ void main() {
       await tester.pump();
       expect(paths, <String>['/pages/products/product-detail?id=201']);
 
-      expect(find.text('加载更多'), findsOneWidget);
-      await tester.ensureVisible(find.text('加载更多'));
-      await tester.tap(find.text('加载更多'));
+      expect(find.text('加载更多'), findsNothing);
+      await tester.drag(
+        find.byKey(const ValueKey('products-list')),
+        const Offset(0, -600),
+      );
       await tester.pump();
       await tester.pump();
       expect(find.text('酒水商品03'), findsOneWidget);
       expect(find.text('休闲商品甲'), findsOneWidget);
       expect(find.text('休闲商品乙'), findsNothing);
-      expect(find.text('加载更多'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('加载更多'));
-      await tester.tap(find.text('加载更多'));
+      await tester.drag(
+        find.byKey(const ValueKey('products-list')),
+        const Offset(0, -600),
+      );
       await tester.pump();
       await tester.pump();
       expect(find.text('休闲商品乙'), findsOneWidget);
@@ -558,7 +561,7 @@ void main() {
           .where((r) => r.uri.path == '/api/store/products')
           .last;
       expect(req.uri.queryParameters['categoryId'], '3');
-      expect(find.text('暂无商品'), findsOneWidget);
+      expect(find.text('暂无商品数据'), findsOneWidget);
       expect(find.text('休闲商品甲'), findsNothing);
 
       // 取消分类（全部）→ 恢复完整列表
@@ -572,7 +575,7 @@ void main() {
       expect(find.text('酒水商品01'), findsOneWidget);
       expect(find.text('酒水商品02'), findsOneWidget);
       expect(find.text('休闲商品甲'), findsNothing);
-      expect(find.text('加载更多'), findsOneWidget);
+      expect(find.text('加载更多'), findsNothing);
 
       // 分类内翻页：「酒水饮料」共 3 条、pageSize 2 → 加载更多后补齐且不再有更多
       await tester.tap(find.text('酒水饮料'));
@@ -586,10 +589,11 @@ void main() {
       expect(find.text('酒水商品02'), findsOneWidget);
       expect(find.text('酒水商品03'), findsNothing);
       expect(find.text('宠物商品'), findsNothing);
-      expect(find.text('加载更多'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('加载更多'));
-      await tester.tap(find.text('加载更多'));
+      expect(find.text('加载更多'), findsNothing);
+      await tester.drag(
+        find.byKey(const ValueKey('products-list')),
+        const Offset(0, -600),
+      );
       await tester.pump();
       await tester.pump();
       expect(find.text('酒水商品03'), findsOneWidget);
@@ -624,7 +628,6 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('商品加载失败'), findsOneWidget);
       expect(find.text('网络异常，请稍后重试'), findsOneWidget);
       expect(find.text('飞天茅台 53度 2026年 原箱'), findsNothing);
 
@@ -633,7 +636,7 @@ void main() {
       await tester.pump();
       expect(productCalls, 2);
       expect(find.text('重试后的真实商品'), findsOneWidget);
-      expect(find.text('商品加载失败'), findsNothing);
+      expect(find.text('网络异常，请稍后重试'), findsNothing);
     });
 
     testWidgets('空列表显示暂无商品，不回落示例数据', (tester) async {
@@ -656,12 +659,12 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('暂无商品'), findsOneWidget);
+      expect(find.text('暂无商品数据'), findsOneWidget);
       expect(find.text('飞天茅台 53度 2026年 原箱'), findsNothing);
       expect(find.text('可口可乐 330ml×24'), findsNothing);
     });
 
-    testWidgets('扫码入口直接打开相机扫描（单次）查询条码：真实 by-barcode 接口命中后展示结果，无手动输入框',
+    testWidgets('扫码入口直接打开相机扫描（单次）查询条码：真实 by-barcode 命中后进入详情，无手动输入框',
         (tester) async {
       _setView(tester);
       const channel = MethodChannel('com.zhixiang.zxform_engine/platform');
@@ -686,9 +689,10 @@ void main() {
           .instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null));
       final sender = _productsSender();
+      final paths = <String>[];
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: ZxProductsPage(onNavigate: (_) {}, api: _shellApi(sender)),
+          body: ZxProductsPage(onNavigate: paths.add, api: _shellApi(sender)),
         ),
       ));
       await tester.pump();
@@ -706,8 +710,9 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing,
           reason: '商品页扫码查询不弹出手动输入对话框');
       expect(find.text('请输入商品条码'), findsNothing);
-      expect(find.text('条码命中商品'), findsOneWidget);
-      expect(find.text('酒水商品01'), findsNothing);
+      expect(paths, <String>['/pages/products/product-detail?id=401']);
+      expect(find.text('条码命中商品'), findsNothing);
+      expect(find.text('酒水商品01'), findsOneWidget);
       final req = sender.requests
           .where((r) => r.uri.path == '/api/admin/products/by-barcode')
           .single;

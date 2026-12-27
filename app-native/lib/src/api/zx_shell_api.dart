@@ -169,10 +169,15 @@ class ZxShellProductPage {
 }
 
 class ZxShellCategory {
-  const ZxShellCategory({required this.id, required this.name});
+  const ZxShellCategory({
+    required this.id,
+    required this.name,
+    this.parentId,
+  });
 
   final int id;
   final String name;
+  final int? parentId;
 }
 
 class ZxShellProfile {
@@ -488,7 +493,13 @@ class ZxShellApi {
       final id = _positiveInt(item['id']);
       final name = _str(item['name'] ?? item['categoryName']);
       if (id != null && name.isNotEmpty) {
-        out.add(ZxShellCategory(id: id, name: name));
+        out.add(
+          ZxShellCategory(
+            id: id,
+            name: name,
+            parentId: _positiveInt(item['parentId'] ?? item['parent_id']),
+          ),
+        );
       }
     }
     return out;
