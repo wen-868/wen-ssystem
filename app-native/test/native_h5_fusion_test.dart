@@ -60,21 +60,59 @@ void main() {
           profile.contains("widget.onNavigate('/pages/profile/edit')"), isTrue);
     });
 
-    test('功能主页面搜索真实过滤；全部功能、四大开单与高频 H5/原生入口齐备', () async {
+    test('功能主页面与 H5 functions.vue 同源：开单/高频/数据工具/前台分组/原生入口齐备', () async {
       final src = _read('lib/src/render/zx_form_entry.dart');
+      for (final section in <String>[
+        '开单入口',
+        '高频功能',
+        '数据 · 工具',
+        '商品库存',
+        '客户会员',
+        '营销活动',
+        '财务对账',
+        '其它表单',
+      ]) {
+        expect(src.contains("'$section'"), isTrue, reason: section);
+      }
       for (final label in <String>[
-        '全部功能',
         '销售开单',
         '采购开单',
         '收付款',
         '退货单',
-        '订单管理',
-        '会员管理',
-        '供应商管理',
+        '单据管理',
         '库存管理',
+        '供应商管理',
+        '会员管理',
+        '经营报表',
+        '销售排行',
+        '库存报表',
+        '采购报表',
+        '客户报表',
+        '财务报表',
+        '溯源查询',
+        '商品分类',
+        '价格管理',
+        '批次管理',
+        '盘点调拨',
+        '报损报益',
+        '会员等级',
+        '积分管理',
+        '储值卡',
+        '收货地址',
+        '优惠券',
+        '营销活动',
+        '秒杀活动',
+        '拼团活动',
+        '砍价活动',
+        '社区营销',
+        '收款管理',
+        '应收账款',
+        '费用支出',
+        '对账单',
         '库存调整/盘点',
         '采购入库',
         '付款单',
+        '销售退货',
         '采购退货',
         '客户/会员',
         '供应商',
@@ -82,16 +120,23 @@ void main() {
       ]) {
         expect(src.contains("'$label'"), isTrue, reason: label);
       }
+      for (final path in <String>[
+        '/pages-sub/product/inventory/inventory',
+        '/pages-sub/marketing/member/member-list',
+        '/pages-sub/product/suppliers/suppliers',
+        '/pages-sub/marketing/marketing/coupons',
+        '/pages-sub/finance/reports/reports',
+        '/pages-sub/product/trace/trace-query',
+        '/pages-sub/finance/reconciliation/reconciliation',
+      ]) {
+        expect(src.contains(path), isTrue, reason: path);
+      }
       expect(src.contains('TextField('), isTrue, reason: '搜索框必须可输入');
       expect(src.contains('function-search-input'), isTrue);
       expect(src.contains('未找到'), isTrue);
-      expect(
-        src.contains('pushNamed(') &&
-            src.contains('/hybrid/route?route=') &&
-            src.contains('pages/functions/functions'),
-        isTrue,
-        reason: '“全部功能”必须直接打开完整 H5 功能中心，不能再切回当前原生页',
-      );
+      expect(src.contains('onNavigate'), isTrue, reason: 'H5 长尾入口必须交给主壳受控路由');
+      expect(src.contains('if (g.admin) continue;'), isTrue,
+          reason: 'H5 functions.vue 以 includeAdmin=false 获取分组，后台管理组不得出现在功能页');
     });
 
     testWidgets('功能页搜索：真实输入过滤与无结果空态', (tester) async {
@@ -105,7 +150,9 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('全部功能'), findsOneWidget);
+      expect(find.text('开单入口'), findsOneWidget);
+      expect(find.text('高频功能'), findsOneWidget);
+      expect(find.text('数据 · 工具'), findsOneWidget);
       expect(find.text('销售开单'), findsOneWidget);
       expect(find.text('库存管理'), findsOneWidget);
       expect(find.text('供应商管理'), findsOneWidget);
@@ -117,8 +164,8 @@ void main() {
       await tester.pump();
       expect(find.text('库存管理'), findsOneWidget);
       expect(find.text('库存调整/盘点'), findsOneWidget);
+      expect(find.text('库存报表'), findsOneWidget);
       expect(find.text('销售开单'), findsNothing);
-      expect(find.text('全部功能'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('function-search-input')),
@@ -126,7 +173,6 @@ void main() {
       );
       await tester.pump();
       expect(find.text('未找到「不存在」相关功能'), findsOneWidget);
-      expect(find.text('全部功能'), findsOneWidget);
     });
   });
 }
