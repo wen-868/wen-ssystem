@@ -235,6 +235,10 @@ class _ZxMainShellState extends State<ZxMainShell> {
       Navigator.of(context).pushNamed(path);
       return;
     }
+    if (cleanPath == '/pages-sub/product/suppliers/suppliers') {
+      Navigator.of(context).pushNamed(path);
+      return;
+    }
     if (cleanPath.contains('product-detail') &&
         (query['id'] ?? '').trim().isNotEmpty) {
       final id = query['id'] ?? '';

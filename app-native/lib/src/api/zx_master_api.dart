@@ -719,6 +719,53 @@ Map<String, dynamic> zxBuildSupplierMutationBody({
   return body;
 }
 
+/// 供应商列表页的一行真实数据（GET /api/admin/suppliers）。
+class ZxSupplierListRow {
+  const ZxSupplierListRow({
+    required this.id,
+    required this.supplierCode,
+    required this.name,
+    required this.contactPerson,
+    required this.contactMobile,
+    required this.supplyType,
+    required this.status,
+    required this.settlementType,
+    this.settlementDay,
+    this.creditLevel = '',
+    this.totalPurchase,
+    this.unpaidTotal,
+    this.lastPurchase,
+  });
+
+  final int id;
+  final String supplierCode;
+  final String name;
+  final String contactPerson;
+  final String contactMobile;
+  final String supplyType;
+  final int status;
+  final String settlementType;
+  final int? settlementDay;
+  final String creditLevel;
+  final double? totalPurchase;
+  final double? unpaidTotal;
+  final String? lastPurchase;
+
+  bool get active => status == 1;
+}
+
+class ZxSupplierListPageData {
+  const ZxSupplierListPageData({
+    required this.records,
+    this.total,
+    this.onTotal,
+  });
+
+  final List<ZxSupplierListRow> records;
+  final int? total;
+  final int? onTotal;
+}
+
 /// 商品/会员/供应商详情真实接口适配层（全部经 [ZxApiClient] 与真实会话）。
 class ZxMasterApi {
   ZxMasterApi({required ZxApiClient client}) : _client = client;
@@ -747,6 +794,84 @@ class ZxMasterApi {
     final res = await _client.request('GET', '/api/admin/suppliers',
         query: <String, String>{'page': '1', 'pageSize': '1'});
     return _firstRecordId(res.data);
+  }
+
+  /// 供应商列表（GET /api/admin/suppliers）。
+  ///
+  /// 关键词与合作状态均由服务端筛选；同时读取合作中总数供汇总卡展示。
+  Future<ZxSupplierListPageData> fetchSupplierList({
+    int page = 1,
+    int pageSize = 20,
+    String keyword = '',
+    String? status,
+  }) async {
+    final normalizedStatus = (status ?? '').trim();
+    final res = await _client.request(
+      'GET',
+      '/api/admin/suppliers',
+      query: <String, String>{
+        'page': '$page',
+        'pageSize': '$pageSize',
+        if (keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
+        if (normalizedStatus.isNotEmpty && normalizedStatus != 'all')
+          'status': normalizedStatus,
+      },
+    );
+    final data = _asMap(res.data);
+    final rows = <ZxSupplierListRow>[];
+    for (final raw in _asList(data)) {
+      if (raw is! Map) continue;
+      final row = Map<String, dynamic>.from(raw);
+      final id = _positiveInt(row['id']);
+      if (id == null) continue;
+      final totalRaw = row['totalPurchase'];
+      final unpaidRaw = row['unpaidTotal'];
+      final lastRaw = row['lastPurchase'];
+      rows.add(ZxSupplierListRow(
+        id: id,
+        supplierCode: _str(row['supplierCode'] ?? row['supplier_code']),
+        name: _str(row['name']),
+        contactPerson:
+            _str(row['contactPerson'] ?? row['contact_person']),
+        contactMobile:
+            _str(row['contactMobile'] ?? row['contact_mobile']),
+        supplyType: _str(row['supplyType'] ?? row['supply_type']),
+        status: _int(row['status'] ?? 1),
+        settlementType: _str(
+            row['settlementType'] ?? row['settlement_type'] ?? ''),
+        settlementDay: _intOrNull(
+            row['settlementDay'] ?? row['settlement_day']),
+        creditLevel: _str(row['creditLevel'] ?? row['credit_level']),
+        totalPurchase: totalRaw == null ? null : _num(totalRaw),
+        unpaidTotal: unpaidRaw == null ? null : _num(unpaidRaw),
+        lastPurchase: lastRaw == null ? null : _str(lastRaw),
+      ));
+    }
+    final total = _intOrNull(data['total']);
+    int? onTotal;
+    if (normalizedStatus == '1') {
+      onTotal = total;
+    } else {
+      try {
+        final onRes = await _client.request(
+          'GET',
+          '/api/admin/suppliers',
+          query: const <String, String>{
+            'page': '1',
+            'pageSize': '1',
+            'status': '1',
+          },
+        );
+        onTotal = _intOrNull(_asMap(onRes.data)['total']);
+      } catch (_) {
+        onTotal = null;
+      }
+    }
+    return ZxSupplierListPageData(
+      records: rows,
+      total: total,
+      onTotal: onTotal,
+    );
   }
 
   // ===== 商品详情 =====

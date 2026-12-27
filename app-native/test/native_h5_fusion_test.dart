@@ -62,7 +62,7 @@ void main() {
           profile.contains("widget.onNavigate('/pages/profile/edit')"), isTrue);
     });
 
-    test('功能主页面与 H5 functions.vue 同源：开单/高频/数据工具/前台分组/原生入口齐备', () async {
+    test('功能主页面与 H5 functions.vue 同源：开单/高频/数据工具/前台分组齐备且无其它表单', () async {
       final src = _read('lib/src/render/zx_form_entry.dart');
       for (final section in <String>[
         '开单入口',
@@ -72,10 +72,11 @@ void main() {
         '客户会员',
         '营销活动',
         '财务对账',
-        '其它表单',
       ]) {
         expect(src.contains("'$section'"), isTrue, reason: section);
       }
+      expect(src.contains("'其它表单'"), isFalse);
+      expect(src.contains('_nativeEntries'), isFalse);
       for (final label in <String>[
         '销售开单',
         '采购开单',
@@ -111,16 +112,15 @@ void main() {
         '应收账款',
         '费用支出',
         '对账单',
-        '库存调整/盘点',
-        '采购入库',
-        '付款单',
-        '销售退货',
-        '采购退货',
-        '客户/会员',
-        '供应商',
-        '商品详情',
       ]) {
         expect(src.contains("'$label'"), isTrue, reason: label);
+      }
+      for (final forbidden in <String>[
+        '库存调整/盘点',
+        '客户/会员',
+        'Icons.storefront_outlined',
+      ]) {
+        expect(src.contains(forbidden), isFalse, reason: forbidden);
       }
       for (final path in <String>[
         '/pages-sub/product/inventory/inventory',
@@ -137,7 +137,7 @@ void main() {
       expect(src.contains('function-search-input'), isTrue);
       expect(src.contains('未找到'), isTrue);
       expect(src.contains('onNavigate'), isTrue, reason: 'H5 长尾入口必须交给主壳受控路由');
-      expect(src.contains('if (g.admin) continue;'), isTrue,
+      expect(src.contains('if (group.admin) continue;'), isTrue,
           reason: 'H5 functions.vue 以 includeAdmin=false 获取分组，后台管理组不得出现在功能页');
     });
 
@@ -165,7 +165,6 @@ void main() {
       );
       await tester.pump();
       expect(find.text('库存管理'), findsOneWidget);
-      expect(find.text('库存调整/盘点'), findsOneWidget);
       expect(find.text('库存报表'), findsOneWidget);
       expect(find.text('销售开单'), findsNothing);
 

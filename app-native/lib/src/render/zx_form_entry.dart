@@ -8,14 +8,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_auth_service.dart';
-import '../api/zx_api_client.dart';
-import '../api/zx_master_api.dart';
-import '../api/zx_shell_api.dart';
 import '../sync/sync_service.dart';
 import 'zx_doc_page.dart';
-import 'zx_member_detail_page.dart';
-import 'zx_product_detail_page.dart';
-import 'zx_supplier_detail_page.dart';
+import 'zx_h5_svg_icon.dart';
 import 'zx_theme.dart';
 
 class ZxFormEntryPage extends StatefulWidget {
@@ -40,32 +35,28 @@ class ZxFormEntryPage extends StatefulWidget {
 }
 
 class _FnItem {
+  final String code;
   final String label;
-  final IconData icon;
+  final String iconAsset;
   final String path;
   final String? sub;
   final bool hot;
   final bool tool;
   final bool inProfile;
-  final String? formKey;
-  final String? variant;
-  final Color? tint;
-  final List<String>? anyPermCodes;
-  final List<String>? allPermCodes;
+  final List<String>? permCodes;
+  final List<String>? anyGateIds;
 
   const _FnItem(
+    this.code,
     this.label,
-    this.icon,
+    this.iconAsset,
     this.path, {
     this.sub,
     this.hot = false,
     this.tool = false,
     this.inProfile = false,
-    this.formKey,
-    this.variant,
-    this.tint,
-    this.anyPermCodes,
-    this.allPermCodes,
+    this.permCodes,
+    this.anyGateIds,
   });
 }
 
@@ -85,194 +76,192 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
   /// 与 H5 functions.vue quickEntries 同源：4 个开单分组页。
   static const List<_FnItem> _quickEntries = [
     _FnItem(
+      'quick:sale',
       '销售开单',
-      Icons.shopping_cart_outlined,
+      'assets/h5/icons/fn-open.svg',
       '/pages/sales/sales-create',
-      anyPermCodes: ['sale-create-hold', 'sale-receipt-sub'],
+      anyGateIds: ['sale-create-hold', 'sale-receipt-sub'],
     ),
     _FnItem(
+      'quick:purchase',
       '采购开单',
-      Icons.assignment_outlined,
+      'assets/h5/icons/fn-purchase-order.svg',
       '/pages/sales/purchase-create',
-      anyPermCodes: ['purchase-sub-order', 'purchase-sub-inbound'],
+      anyGateIds: ['purchase-sub-order', 'purchase-sub-inbound'],
     ),
     _FnItem(
+      'quick:settlement',
       '收付款',
-      Icons.attach_money,
+      'assets/h5/icons/hp-payment.svg',
       '/pages/sales/settlement',
-      tint: Color(0xFFDC2626),
-      anyPermCodes: ['sale-receipt-sub', 'purchase-sub-payment'],
+      anyGateIds: ['sale-receipt-sub', 'purchase-sub-payment'],
     ),
     _FnItem(
+      'quick:return',
       '退货单',
-      Icons.description_outlined,
+      'assets/h5/icons/fn-order.svg',
       '/pages/sales/returns',
-      anyPermCodes: ['purchase-sub-return', 'sale-create-hold'],
+      anyGateIds: ['purchase-sub-return', 'sale-create-hold'],
     ),
   ];
 
   /// 与 H5 config/function-menu.ts 同源（label/path/分组一致）。
   static const List<_FnGroup> _menuGroups = [
     _FnGroup('开单收银', [
-      _FnItem(
-          '销售开单', Icons.shopping_cart_outlined, '/pages/sales/sales-create'),
-      _FnItem('单据管理', Icons.description_outlined, '/pages/orders/orders',
+      _FnItem('sale:bill', '销售开单', 'assets/h5/icons/fn-open.svg',
+          '/pages/sales/sales-create'),
+      _FnItem('sale:record', '单据管理', 'assets/h5/icons/fn-order.svg',
+          '/pages/orders/orders',
           hot: true),
     ]),
     _FnGroup('商品库存', [
-      _FnItem('商品分类', Icons.grid_view_outlined,
+      _FnItem('goods:category', '商品分类', 'assets/h5/icons/fn-category.svg',
           '/pages-sub/product/categories/categories'),
-      _FnItem('价格管理', Icons.local_offer_outlined,
+      _FnItem('goods:price', '价格管理', 'assets/h5/icons/fn-price.svg',
           '/pages-sub/product/price/price-manage'),
-      _FnItem('批次管理', Icons.layers_outlined,
+      _FnItem('goods:batch', '批次管理', 'assets/h5/icons/fn-batch.svg',
           '/pages-sub/product/batches/batch-list'),
-      _FnItem('库存管理', Icons.view_in_ar_outlined,
+      _FnItem('goods:inventory', '库存管理', 'assets/h5/icons/fn-stockin.svg',
           '/pages-sub/product/inventory/inventory',
           hot: true),
-      _FnItem('库存预警', Icons.warning_amber_outlined,
+      _FnItem('goods:stock-warning', '库存预警', 'assets/h5/icons/fn-alert.svg',
           '/pages-sub/product/stock-warning/stock-warning',
-          inProfile: true, allPermCodes: ['inventory:adjust']),
-      _FnItem('盘点调拨', Icons.fact_check_outlined,
+          inProfile: true, permCodes: ['inventory:adjust']),
+      _FnItem('goods:stock-check', '盘点调拨', 'assets/h5/icons/fn-check.svg',
           '/pages-sub/product/stock-check/stock-checks',
-          allPermCodes: ['inventory:create', 'inventory:adjust']),
-      _FnItem('报损报益', Icons.description_outlined,
+          permCodes: ['inventory:create', 'inventory:adjust']),
+      _FnItem('goods:loss-gain', '报损报益', 'assets/h5/icons/fn-loss-gain.svg',
           '/pages-sub/finance/loss-gain/loss-gain-report',
-          allPermCodes: ['inventory:adjust']),
+          permCodes: ['inventory:adjust']),
     ]),
     _FnGroup('采购供应商', [
-      _FnItem('采购订单', Icons.assignment_outlined,
+      _FnItem('purchase:order', '采购订单',
+          'assets/h5/icons/fn-purchase-order.svg',
           '/pages-sub/finance/purchase/orders',
-          allPermCodes: ['purchase:create']),
-      _FnItem('进货入库', Icons.inventory_outlined,
+          permCodes: ['purchase:create']),
+      _FnItem('purchase:inbound', '进货入库',
+          'assets/h5/icons/fn-stockin.svg',
           '/pages-sub/finance/purchase/in-stock',
-          allPermCodes: ['inventory:inbound']),
+          permCodes: ['inventory:inbound']),
       _FnItem(
+        'purchase:supplier',
         '供应商管理',
-        Icons.storefront_outlined,
+        'assets/h5/icons/fn-supplier.svg',
         '/pages-sub/product/suppliers/suppliers',
         hot: true,
-        tint: Color(0xFFDC2626),
       ),
     ]),
     _FnGroup('客户会员', [
-      _FnItem('会员管理', Icons.group_outlined,
+      _FnItem('customer:list', '会员管理', 'assets/h5/icons/fn-member.svg',
           '/pages-sub/marketing/member/member-list',
           hot: true),
-      _FnItem('会员等级', Icons.workspace_premium_outlined,
+      _FnItem('customer:level', '会员等级', 'assets/h5/icons/fn-level.svg',
           '/pages-sub/marketing/member-levels/member-levels'),
-      _FnItem('积分管理', Icons.stars_outlined,
+      _FnItem('customer:points', '积分管理', 'assets/h5/icons/fn-points.svg',
           '/pages-sub/marketing/points/points-detail'),
-      _FnItem('储值卡', Icons.credit_card_outlined,
+      _FnItem('customer:stored-card', '储值卡',
+          'assets/h5/icons/fn-stored-card.svg',
           '/pages-sub/marketing/stored-cards/stored-cards'),
-      _FnItem('收货地址', Icons.location_on_outlined,
+      _FnItem('customer:address', '收货地址', 'assets/h5/icons/fn-address.svg',
           '/pages-sub/marketing/member/address'),
     ]),
     _FnGroup('营销活动', [
-      _FnItem('优惠券', Icons.confirmation_number_outlined,
+      _FnItem('marketing:coupon', '优惠券',
+          'assets/h5/icons/fn-coupon.svg',
           '/pages-sub/marketing/marketing/coupons',
-          allPermCodes: ['marketing:create']),
-      _FnItem('营销活动', Icons.campaign_outlined,
+          permCodes: ['marketing:create']),
+      _FnItem('marketing:activities', '营销活动',
+          'assets/h5/icons/fn-activity.svg',
           '/pages-sub/marketing/marketing/activities',
-          allPermCodes: ['marketing:create']),
-      _FnItem('秒杀活动', Icons.flash_on_outlined,
+          permCodes: ['marketing:create']),
+      _FnItem('marketing:seckill', '秒杀活动', 'assets/h5/icons/fn-flash.svg',
           '/pages-sub/marketing/marketing/seckill-list'),
-      _FnItem('拼团活动', Icons.group_work_outlined,
+      _FnItem('marketing:group-buy', '拼团活动',
+          'assets/h5/icons/fn-group-buy.svg',
           '/pages-sub/marketing/marketing/group-buy-list'),
-      _FnItem('砍价活动', Icons.gavel_outlined,
+      _FnItem('marketing:bargain', '砍价活动',
+          'assets/h5/icons/fn-bargain.svg',
           '/pages-sub/marketing/marketing/bargain-list'),
-      _FnItem('社区营销', Icons.diversity_3_outlined,
+      _FnItem('marketing:community', '社区营销',
+          'assets/h5/icons/fn-community.svg',
           '/pages-sub/marketing/marketing/community-activities'),
     ]),
     _FnGroup('财务对账', [
-      _FnItem('收款管理', Icons.payments_outlined,
+      _FnItem('finance:receipt', '收款管理',
+          'assets/h5/icons/fn-settle.svg',
           '/pages-sub/finance/receipts/receipts'),
-      _FnItem('应收账款', Icons.request_quote_outlined,
+      _FnItem('finance:receivable', '应收账款',
+          'assets/h5/icons/fn-receivable.svg',
           '/pages-sub/finance/receivable/receivable'),
-      _FnItem('收银对账', Icons.fact_check_outlined,
+      _FnItem('finance:reconciliation', '收银对账',
+          'assets/h5/icons/fn-settle.svg',
           '/pages-sub/finance/reconciliation/reconciliation',
-          hot: true, inProfile: true, allPermCodes: ['report:finance']),
-      _FnItem('费用支出', Icons.money_off_outlined,
+          hot: true, inProfile: true, permCodes: ['report:finance']),
+      _FnItem('finance:expenses', '费用支出',
+          'assets/h5/icons/fn-expense.svg',
           '/pages-sub/finance/finance/expenses'),
-      _FnItem('对账单', Icons.receipt_outlined,
+      _FnItem('finance:statement', '对账单',
+          'assets/h5/icons/fn-statement.svg',
           '/pages-sub/finance/statements/statements'),
     ]),
     _FnGroup('数据分析 · 工具', [
-      _FnItem('经营报表', Icons.bar_chart_outlined,
+      _FnItem('report:dashboard', '经营报表', 'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/reports',
           sub: '营业额、利润、趋势分析', tool: true),
-      _FnItem('销售排行', Icons.signal_cellular_alt_outlined,
+      _FnItem('report:sales', '销售排行', 'assets/h5/icons/fn-rank.svg',
           '/pages-sub/finance/reports/sales-reports',
-          sub: '商品销量TOP排行', tool: true, tint: Color(0xFF16A34A)),
-      _FnItem('库存报表', Icons.inventory_outlined,
+          sub: '商品销量TOP排行', tool: true),
+      _FnItem('report:inventory', '库存报表', 'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/inventory-reports',
           sub: '库存进销存分析', tool: true),
-      _FnItem('采购报表', Icons.bar_chart_outlined,
+      _FnItem('report:purchase', '采购报表', 'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/purchase-reports',
           sub: '采购进货分析', tool: true),
-      _FnItem('客户报表', Icons.groups_outlined,
+      _FnItem('report:customer', '客户报表', 'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/customer-reports',
           sub: '客户消费分析', tool: true),
-      _FnItem('财务报表', Icons.account_balance_wallet_outlined,
+      _FnItem('report:finance-report', '财务报表',
+          'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/finance-reports',
           sub: '收支利润分析', tool: true),
-      _FnItem('溯源查询', Icons.access_time_outlined,
+      _FnItem('goods:trace', '溯源查询', 'assets/h5/icons/fn-trace.svg',
           '/pages-sub/product/trace/trace-query',
-          sub: '商品来源与批次追踪', tool: true, tint: Color(0xFFD97706)),
+          sub: '商品来源与批次追踪', tool: true),
     ]),
     _FnGroup(
         '门店组织',
         [
-          _FnItem(
-              '门店管理', Icons.store_outlined, '/pages-sub/admin/stores/stores',
+          _FnItem('store:list', '门店管理', 'assets/h5/icons/fn-store.svg',
+              '/pages-sub/admin/stores/stores',
               inProfile: true, hot: true),
-          _FnItem(
-              '员工管理', Icons.badge_outlined, '/pages-sub/admin/admin/employees',
+          _FnItem('store:employees', '员工管理', 'assets/h5/icons/fn-staff.svg',
+              '/pages-sub/admin/admin/employees',
               inProfile: true,
-              allPermCodes: ['system:user:create', 'system:user:edit']),
-          _FnItem('岗位管理', Icons.shield_outlined, '/pages-sub/admin/roles/roles',
-              allPermCodes: ['system:role:create', 'system:role:edit']),
+              permCodes: ['system:user:create', 'system:user:edit']),
+          _FnItem('store:roles', '岗位管理', 'assets/h5/icons/fn-role.svg',
+              '/pages-sub/admin/roles/roles',
+              permCodes: ['system:role:create', 'system:role:edit']),
         ],
         admin: true),
     _FnGroup(
         '系统设置',
         [
-          _FnItem('单据打印', Icons.print_outlined,
+          _FnItem('system:print', '单据打印', 'assets/h5/icons/fn-print.svg',
               '/pages-sub/admin/print/print-records',
               hot: true, inProfile: true),
-          _FnItem('系统设置', Icons.settings_outlined,
+          _FnItem('system:config', '系统设置', 'assets/h5/icons/fn-setting.svg',
               '/pages-sub/admin/settings/settings',
               inProfile: true),
-          _FnItem(
-              '操作日志', Icons.history, '/pages-sub/admin/system/operation-logs'),
-          _FnItem('报表权限', Icons.verified_user_outlined,
+          _FnItem('system:operation-log', '操作日志',
+              'assets/h5/icons/fn-log.svg',
+              '/pages-sub/admin/system/operation-logs'),
+          _FnItem('system:permission', '报表权限',
+              'assets/h5/icons/fn-permission.svg',
               '/pages-sub/admin/report-permission/index'),
-          _FnItem('更多功能', Icons.more_horiz_outlined,
+          _FnItem('system:more', '更多功能', 'assets/h5/icons/fn-more.svg',
               '/pages-sub/admin/more/more-functions'),
         ],
         admin: true),
-  ];
-
-  /// 原生核心入口（保留开单/客户/供应商/商品详情直达）。
-  static const List<_FnItem> _nativeEntries = [
-    _FnItem('采购入库', Icons.inventory_outlined,
-        '/pages/sales/purchase-create?doc=pur_inbound'),
-    _FnItem('付款单', Icons.payment_outlined,
-        '/pages/sales/settlement?doc=pur_payment'),
-    _FnItem(
-        '销售退货', Icons.undo_outlined, '/pages/sales/returns?doc=sale_return'),
-    _FnItem(
-        '采购退货', Icons.replay_outlined, '/pages/sales/returns?doc=pur_return'),
-    _FnItem('库存调整/盘点', Icons.fact_check_outlined,
-        '/pages-sub/product/stock-check/stock-checks'),
-    _FnItem('客户/会员', Icons.person_add_alt_1_outlined,
-        '/pages-sub/marketing/member/member-detail',
-        formKey: 'party.master', variant: 'customer'),
-    _FnItem(
-        '供应商', Icons.business_outlined, '/pages-sub/product/suppliers/detail',
-        formKey: 'party.master', variant: 'supplier'),
-    _FnItem(
-        '商品详情', Icons.inventory_2_outlined, '/pages/products/product-detail',
-        formKey: 'product.archive'),
   ];
 
   /// H5 homeGroups：剔除 inProfile 项，空分组去掉。
@@ -299,50 +288,74 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
         if (it.tool) it,
   ];
 
-  /// H5 filteredGroups：剔除 tool / 高频 / 快捷入口已展示项后的完整分组。
-  static final List<_FnGroup> _allGroups = () {
-    final hotCodes = _hotEntries.map((e) => e.path).toSet();
-    final quickPaths = _quickEntries.map((e) => e.path).toSet();
-    const quickCoveredPaths = {
-      '/pages-sub/finance/purchase/orders',
-      '/pages-sub/finance/purchase/in-stock',
-    };
-    final result = <_FnGroup>[];
-    for (final g in _homeGroups) {
-      if (g.admin) continue;
-      final items = g.items
-          .where((it) =>
-              !it.tool &&
-              !hotCodes.contains(it.path) &&
-              !quickPaths.contains(it.path) &&
-              !quickCoveredPaths.contains(it.path))
-          .toList(growable: false);
-      if (items.isNotEmpty) result.add(_FnGroup(g.title, items));
+  /// H5 ENTRY_GATES 的本端映射（快捷入口只存门 id，不把门 id 当权限码使用）。
+  static const Map<String, List<String>> _entryGateCodes = {
+    'sale-create-hold': ['sale:create'],
+    'sale-receipt-sub': ['sale:create'],
+    'purchase-sub-order': ['purchase:create'],
+    'purchase-sub-inbound': ['inventory:inbound'],
+    'purchase-sub-return': ['sale:return'],
+    'purchase-sub-payment': ['finance:payment'],
+  };
+
+  static bool _matchPermissionCode(Set<String> held, String code) {
+    if (held.contains('*') || held.contains(code)) return true;
+    final domainIndex = code.indexOf(':');
+    if (domainIndex > 0 &&
+        held.contains('${code.substring(0, domainIndex)}:*')) {
+      return true;
     }
-    return result;
-  }();
+    final actionIndex = code.lastIndexOf(':');
+    if (actionIndex > -1 &&
+        actionIndex < code.length - 1 &&
+        held.contains('*:${code.substring(actionIndex + 1)}')) {
+      return true;
+    }
+    return false;
+  }
 
   List<_FnItem> _permissionAllowed(List<_FnItem> items) {
     final user = _auth.state.user;
     if (user == null) return items;
     final held = user.permissions.toSet();
     return items.where((item) {
-      final any = item.anyPermCodes;
-      if (any != null && any.isNotEmpty && !any.any(held.contains)) {
-        return false;
+      final gateIds = item.anyGateIds;
+      if (gateIds != null && gateIds.isNotEmpty) {
+        final anyGateVisible = gateIds.any((gateId) {
+          final codes = _entryGateCodes[gateId];
+          if (codes == null || codes.isEmpty) return true;
+          return codes.every((code) => _matchPermissionCode(held, code));
+        });
+        if (!anyGateVisible) return false;
       }
-      final all = item.allPermCodes;
-      if (all != null && all.isNotEmpty && !all.every(held.contains)) {
+      final required = item.permCodes;
+      if (required != null &&
+          required.isNotEmpty &&
+          !required.every((code) => _matchPermissionCode(held, code))) {
         return false;
       }
       return true;
     }).toList(growable: false);
   }
 
-  List<_FnGroup> _permissionAllowedGroups(List<_FnGroup> groups) {
+  /// H5 filteredGroups：按已可见高频与快捷入口去重，再执行权限门。
+  List<_FnGroup> _visibleAllGroups(
+    List<_FnItem> visibleQuick,
+    List<_FnItem> visibleHot,
+  ) {
+    final hotCodes = visibleHot.map((e) => e.code).toSet();
+    final quickPaths = visibleQuick.map((e) => e.path).toSet();
+    const quickCoveredCodes = {'purchase:order', 'purchase:inbound'};
     final result = <_FnGroup>[];
-    for (final group in groups) {
-      final items = _permissionAllowed(group.items);
+    for (final group in _homeGroups) {
+      if (group.admin) continue;
+      final items = _permissionAllowed(group.items
+          .where((it) =>
+              !it.tool &&
+              !hotCodes.contains(it.code) &&
+              !quickPaths.contains(it.path) &&
+              !quickCoveredCodes.contains(it.code))
+          .toList(growable: false));
       if (items.isNotEmpty) {
         result.add(_FnGroup(group.title, items, admin: group.admin));
       }
@@ -384,17 +397,19 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
-    final quick = _filterItems(_permissionAllowed(_quickEntries));
-    final hot = _filterItems(_permissionAllowed(_hotEntries));
-    final tools = _filterItems(_permissionAllowed(_toolEntries));
-    final groups = _filterGroups(_permissionAllowedGroups(_allGroups));
-    final natives = _filterItems(_nativeEntries);
+    final roleQuick = _permissionAllowed(_quickEntries);
+    final roleHot = _permissionAllowed(_hotEntries);
+    final roleTools = _permissionAllowed(_toolEntries);
+    final quick = _filterItems(roleQuick);
+    final hot = _filterItems(roleHot);
+    final tools = _filterItems(roleTools);
+    final groups =
+        _filterGroups(_visibleAllGroups(roleQuick, roleHot));
     final noMatch = _keyword.trim().isNotEmpty &&
         quick.isEmpty &&
         hot.isEmpty &&
         tools.isEmpty &&
-        groups.isEmpty &&
-        natives.isEmpty;
+        groups.isEmpty;
     return Scaffold(
       backgroundColor: ZxColors.background,
       body: SafeArea(
@@ -415,8 +430,6 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
                   _buildSection(title: '数据 · 工具', items: tools),
                 for (final g in groups)
                   _buildSection(title: g.title, items: g.items),
-                if (natives.isNotEmpty)
-                  _buildSection(title: '其它表单', items: natives),
               ],
             ],
           ),
@@ -461,7 +474,10 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
         ),
         child: Row(
           children: [
-            const Icon(Icons.search, size: 16.64, color: ZxColors.gray400),
+            const ZxH5SvgIcon(
+              asset: 'assets/h5/icons/sc-search.svg',
+              size: 16.64,
+            ),
             const SizedBox(width: 8.32),
             Expanded(
               child: TextField(
@@ -490,7 +506,10 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
                 },
                 child: const Padding(
                   padding: EdgeInsets.only(left: 6),
-                  child: Icon(Icons.close, size: 16, color: ZxColors.gray400),
+                  child: ZxH5SvgIcon(
+                    asset: 'assets/h5/icons/ic/clear.svg',
+                    size: 16.64,
+                  ),
                 ),
               ),
           ],
@@ -585,6 +604,7 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
       rows.add(Row(children: cells));
     }
     return Container(
+      key: const ValueKey('function-quick-card'),
       margin: const EdgeInsets.fromLTRB(12.48, 12.48, 12.48, 0),
       padding: const EdgeInsets.fromLTRB(16.64, 18.72, 16.64, 8.32),
       decoration: _cardDecoration(),
@@ -614,7 +634,12 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
             SizedBox(
               width: 39.52,
               height: 39.52,
-              child: Icon(item.icon, size: 22.88, color: _quickColor(item)),
+              child: Center(
+                child: ZxH5SvgIcon(
+                  asset: item.iconAsset,
+                  size: 22.88,
+                ),
+              ),
             ),
             const SizedBox(height: 8.32),
             Text(
@@ -633,10 +658,6 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
         ),
       ),
     );
-  }
-
-  Color _quickColor(_FnItem item) {
-    return item.tint ?? ZxColors.primary;
   }
 
   Widget _buildGridCard({required String title, required List<_FnItem> items}) {
@@ -776,10 +797,9 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
                 color: ZxColors.primarySoft,
                 borderRadius: BorderRadius.circular(radius),
               ),
-              child: Icon(
-                item.icon,
+              child: ZxH5SvgIcon(
+                asset: item.iconAsset,
                 size: iconSize,
-                color: item.tint ?? ZxColors.primary,
               ),
             ),
             SizedBox(height: labelGap),
@@ -811,83 +831,6 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
   }
 
   Future<void> _openItem(_FnItem item) async {
-    final api = ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
-    if (item.formKey == 'party.master' && item.variant == 'customer') {
-      var id = 0;
-      try {
-        id = await api.fetchFirstMemberId();
-      } on ZxApiException catch (e) {
-        if (e.isUnauthorized) {
-          await ZxSyncBootstrap.auth.expireSession();
-          widget.onSessionExpired?.call();
-          return;
-        }
-      }
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ZxMemberDetailPage(
-            memberId: id,
-            isNew: id <= 0,
-            api: api,
-            authService: _auth,
-            onSessionExpired: widget.onSessionExpired,
-          ),
-        ),
-      );
-      return;
-    }
-    if (item.formKey == 'party.master' && item.variant == 'supplier') {
-      var id = 0;
-      try {
-        id = await api.fetchFirstSupplierId();
-      } on ZxApiException catch (e) {
-        if (e.isUnauthorized) {
-          await ZxSyncBootstrap.auth.expireSession();
-          widget.onSessionExpired?.call();
-          return;
-        }
-      }
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ZxSupplierDetailPage(
-            supplierId: id,
-            isNew: id <= 0,
-            api: api,
-            authService: _auth,
-            onSessionExpired: widget.onSessionExpired,
-          ),
-        ),
-      );
-      return;
-    }
-    if (item.formKey == 'product.archive') {
-      var productId = 0;
-      try {
-        final page = await ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient)
-            .fetchProducts(pageSize: 1);
-        if (page.items.isNotEmpty) productId = page.items.first.spuId;
-      } on ZxApiException catch (e) {
-        if (e.isUnauthorized) {
-          await ZxSyncBootstrap.auth.expireSession();
-          widget.onSessionExpired?.call();
-          return;
-        }
-      }
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ZxProductDetailPage(
-            productId: '$productId',
-            api: api,
-            authService: _auth,
-            onSessionExpired: widget.onSessionExpired,
-          ),
-        ),
-      );
-      return;
-    }
     final callback = widget.onNavigate;
     if (callback != null) {
       callback(item.path);
@@ -923,6 +866,10 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
       return;
     }
     if (clean == '/pages/orders/orders') {
+      await Navigator.of(context).pushNamed(clean);
+      return;
+    }
+    if (clean == '/pages-sub/product/suppliers/suppliers') {
       await Navigator.of(context).pushNamed(clean);
       return;
     }

@@ -1,14 +1,12 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
+import 'zx_h5_svg_assets.dart';
 
 /// 直接渲染 H5 真源 SVG，避免用 Material 近似图标造成视觉漂移。
 ///
 /// H5 图标均为 24×24 的线性 SVG（少量为 48×48），只使用 path/line/polyline/
 /// polygon/circle/rect/ellipse 与常见路径命令。这里保持在资源层解析一次，
 /// 绘制时按 viewBox 等比缩放，确保图标轮廓、线宽和颜色与 H5 一致。
-class ZxH5SvgIcon extends StatefulWidget {
+class ZxH5SvgIcon extends StatelessWidget {
   final String asset;
   final double size;
   final Color? color;
@@ -21,62 +19,35 @@ class ZxH5SvgIcon extends StatefulWidget {
   }) : super(key: key);
 
   @override
-  State<ZxH5SvgIcon> createState() => _ZxH5SvgIconState();
-}
-
-class _ZxH5SvgIconState extends State<ZxH5SvgIcon> {
-  static final Map<String, Future<_SvgIconData>> _cache =
-      <String, Future<_SvgIconData>>{};
-
-  late Future<_SvgIconData> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _load(widget.asset);
-  }
-
-  @override
-  void didUpdateWidget(covariant ZxH5SvgIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.asset != widget.asset) {
-      _future = _load(widget.asset);
-    }
-  }
-
-  static Future<_SvgIconData> _load(String asset) {
-    return _cache.putIfAbsent(asset, () async {
-      final source = await rootBundle.loadString(asset);
-      return _SvgIconData.parse(source);
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final data = _SvgIconData.cached(asset);
     return SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: FutureBuilder<_SvgIconData>(
-        future: _future,
-        builder: (context, snapshot) {
-          final data = snapshot.data;
-          if (data == null) return const SizedBox.shrink();
-          return CustomPaint(
-            size: Size.square(widget.size),
-            painter: _SvgPainter(data, widget.color),
-          );
-        },
-      ),
+      width: size,
+      height: size,
+      child: data == null
+          ? const SizedBox.shrink()
+          : CustomPaint(
+              size: Size.square(size),
+              painter: _SvgPainter(data, color),
+            ),
     );
   }
 }
 
 class _SvgIconData {
+  static final Map<String, _SvgIconData> _cache = <String, _SvgIconData>{};
+
   final double viewBoxWidth;
   final double viewBoxHeight;
   final List<_SvgShape> shapes;
 
   const _SvgIconData(this.viewBoxWidth, this.viewBoxHeight, this.shapes);
+
+  static _SvgIconData? cached(String asset) {
+    final source = zxH5SvgAssets[asset];
+    if (source == null || source.isEmpty) return null;
+    return _cache.putIfAbsent(asset, () => _SvgIconData.parse(source));
+  }
 
   factory _SvgIconData.parse(String source) {
     final root = _parseAttributes(

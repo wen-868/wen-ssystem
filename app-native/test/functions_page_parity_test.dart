@@ -4,6 +4,7 @@ import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/api/zx_auth_service.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
 import 'package:zxform_engine/src/render/zx_form_entry.dart';
+import 'package:zxform_engine/src/render/zx_h5_svg_icon.dart';
 import 'package:zxform_engine/src/render/zx_theme.dart';
 
 class _StubAuthService extends ZxAuthService {
@@ -33,6 +34,7 @@ ZxAuthService _signedInWith(List<String> permissions) {
 Future<void> _pumpPage(
   WidgetTester tester, {
   ZxAuthService? auth,
+  void Function(String path)? onNavigate,
   bool settle = true,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -43,6 +45,7 @@ Future<void> _pumpPage(
     MaterialApp(
       theme: ZxTheme.light,
       home: ZxFormEntryPage(
+        onNavigate: onNavigate,
         authService: auth ??
             _StubAuthService(
               const ZxAuthState(phase: ZxAuthPhase.idle),
@@ -65,6 +68,9 @@ void main() {
     expect(find.text('客户会员'), findsOneWidget);
     expect(find.text('营销活动'), findsWidgets);
     expect(find.text('财务对账'), findsOneWidget);
+    expect(find.text('其它表单'), findsNothing);
+    expect(find.text('供应商'), findsNothing);
+    expect(find.text('采购订单'), findsNothing);
 
     for (final hidden in <String>[
       '门店组织',
@@ -98,6 +104,26 @@ void main() {
     expect(tool.top, greaterThan(hot.bottom + 40));
   });
 
+  testWidgets('供应商管理从功能页进入列表页，不再直达详情，且无“其它表单”', (tester) async {
+    final paths = <String>[];
+    await _pumpPage(tester, onNavigate: paths.add);
+    final tile = find.byKey(const ValueKey('function-entry-供应商管理'));
+    expect(tile, findsOneWidget);
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pump();
+    expect(paths, <String>['/pages-sub/product/suppliers/suppliers']);
+    expect(paths.contains('/pages-sub/product/suppliers/detail'), isFalse);
+
+    final assets = tester
+        .widgetList<ZxH5SvgIcon>(find.byType(ZxH5SvgIcon))
+        .map((e) => e.asset)
+        .toList();
+    expect(assets, contains('assets/h5/icons/fn-open.svg'));
+    expect(assets, contains('assets/h5/icons/fn-supplier.svg'));
+    expect(assets, contains('assets/h5/icons/fn-report.svg'));
+  });
+
   testWidgets('搜索过滤与空态与 H5 一致，不添加 H5 不存在的空态图标', (tester) async {
     await _pumpPage(tester);
     await tester.enterText(
@@ -109,7 +135,6 @@ void main() {
 
     expect(find.text('库存管理'), findsOneWidget);
     expect(find.text('库存报表'), findsOneWidget);
-    expect(find.text('库存调整/盘点'), findsOneWidget);
     expect(find.text('销售开单'), findsNothing);
 
     await tester.enterText(
@@ -125,13 +150,7 @@ void main() {
   testWidgets('权限门按 H5 quick/entry gates 过滤，未登录时不裁剪', (tester) async {
     await _pumpPage(tester, auth: _signedInWith(const <String>[]));
 
-    for (final hidden in <String>['销售开单', '采购开单', '收付款', '退货单']) {
-      expect(
-        find.byKey(ValueKey('function-entry-$hidden')),
-        findsNothing,
-        reason: hidden,
-      );
-    }
+    expect(find.byKey(const ValueKey('function-quick-card')), findsNothing);
     expect(
       find.byKey(const ValueKey('function-entry-优惠券')),
       findsNothing,
@@ -143,20 +162,37 @@ void main() {
 
     await _pumpPage(
       tester,
-      auth: _signedInWith(const <String>['sale-create-hold']),
+      auth: _signedInWith(const <String>['sale:create']),
     );
+    final quick = find.byKey(const ValueKey('function-quick-card'));
+    expect(quick, findsOneWidget);
     expect(
-      find.byKey(const ValueKey('function-entry-销售开单')),
+      find.descendant(of: quick, matching: find.text('销售开单')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('function-entry-退货单')),
+      find.descendant(of: quick, matching: find.text('退货单')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('function-entry-采购开单')),
+      find.descendant(of: quick, matching: find.text('采购开单')),
       findsNothing,
     );
+
+    await _pumpPage(
+      tester,
+      auth: _signedInWith(const <String>['*']),
+    );
+    for (final visible in <String>['销售开单', '采购开单', '收付款', '退货单']) {
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('function-quick-card')),
+          matching: find.text(visible),
+        ),
+        findsOneWidget,
+        reason: visible,
+      );
+    }
   });
 
   testWidgets('入场 zxCardIn 与按压缩放/透明度与 H5 对齐', (tester) async {

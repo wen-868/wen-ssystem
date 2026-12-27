@@ -13,6 +13,7 @@ import 'package:zxform_engine/src/pages/zx_main_shell.dart';
 import 'package:zxform_engine/src/render/zx_member_detail_page.dart';
 import 'package:zxform_engine/src/render/zx_product_detail_page.dart';
 import 'package:zxform_engine/src/render/zx_supplier_detail_page.dart';
+import 'package:zxform_engine/src/render/zx_supplier_list_page.dart';
 import 'package:zxform_engine/src/splash/login_page.dart';
 import 'package:zxform_engine/src/sync/sync_service.dart';
 
@@ -290,7 +291,7 @@ void main() {
       'form-receipt.png': '682e36b17f0f645288b0abb1ebffbbefaeca38d0306f20398a09e9971fa3d2fe',
       'form-return.png': 'aee7088405cff6b06b49966b2522b5abe55b86b80d694caf8b76d3fc3338a26d',
       'form-sale.png': '4bca23bc73b42b29bc327f2696a8edaeeb12f7e2fd14ee594f77fa88d5a27e99',
-      'functions-page.png': 'a20df18823680e718fc16967749311fe820640a8690b424b2a1fc89429406c0f',
+      'functions-page.png': '2e7a53d2ed32fff28ffecf71039c3bcb34e51364479f43420d520c56f15ff915',
       'home-page.png': 'ecc8556c1dc9bb62372b722f630dd75f67acf5d23b65867e838dd40151b08cbd',
       'member-detail-new.png': '1ef323b9588100dd6312b6939b3dc62cdcaab27201f2cdc4f187e37cc4d4f717',
       'member-detail-view.png': '4758a991ab66ad61a45c07a74e89897d2ea0cbee8435804587936e0cd2ee0e0d',
@@ -402,16 +403,15 @@ void main() {
     expect(find.byType(LoginPage), findsOneWidget);
   });
 
-  testWidgets('真实入口 401：功能页客户/会员入口点击后才发目标请求，401 清会话并进入登录页', (tester) async {
+  testWidgets('真实入口 401：功能页供应商管理进入原生列表后才请求，401 清会话并进入登录页', (tester) async {
     _setView(tester);
     var armed = false;
     final seen = <String>[];
     final sender = ScriptedHttpSender((req) async {
       seen.add('${req.method} ${req.uri.path}');
-      // 隔离初始（含 IndexedStack 离屏页面）请求：点击前一律 200；仅点击目标入口后的请求返回 401。
       if (armed &&
           req.method == 'GET' &&
-          req.uri.path == '/api/store/members/manage') {
+          req.uri.path == '/api/admin/suppliers') {
         return envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录');
       }
       return envelopeResponse(200, data: <String, dynamic>{
@@ -433,14 +433,36 @@ void main() {
         shellApi: ZxShellApi(client: runtime.apiClient),
         authService: runtime.auth,
       ),
+      onGenerateRoute: (settings) {
+        if (settings.name == '/pages-sub/product/suppliers/suppliers') {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (pageContext) => ZxSupplierListPage(
+              api: ZxMasterApi(client: runtime.apiClient),
+              authService: runtime.auth,
+              onSessionExpired: () {
+                Navigator.of(pageContext).pushAndRemoveUntil(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LoginPage(
+                      onLoginSuccess: () {},
+                    ),
+                  ),
+                  (route) => false,
+                );
+              },
+            ),
+          );
+        }
+        return null;
+      },
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
-    // 点击前：仍已登录，且客户/会员入口尚未发起任何请求（初始离屏请求均 200，未触发 401）。
+    // 点击前：仍已登录，供应商列表页尚未挂载，不提前发起列表请求。
     expect((await runtime.sessionStore.read()).isSignedIn, isTrue);
-    expect(seen.where((e) => e == 'GET /api/store/members/manage'), isEmpty);
-    final tile = find.byKey(const ValueKey('function-entry-客户/会员'));
+    expect(seen.where((e) => e == 'GET /api/admin/suppliers'), isEmpty);
+    final tile = find.byKey(const ValueKey('function-entry-供应商管理'));
     expect(tile, findsOneWidget);
     await tester.ensureVisible(tile);
     await tester.pump(const Duration(milliseconds: 100));
@@ -451,7 +473,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(seen.where((e) => e == 'GET /api/store/members/manage').length, 1);
+    expect(seen.where((e) => e == 'GET /api/admin/suppliers').length, 1);
     expect((await runtime.sessionStore.read()).isSignedIn, isFalse);
     expect(find.byType(LoginPage), findsOneWidget);
   });

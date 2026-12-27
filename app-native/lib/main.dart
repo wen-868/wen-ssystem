@@ -19,6 +19,7 @@ import 'src/render/zx_doc_page.dart';
 import 'src/render/zx_member_detail_page.dart';
 import 'src/render/zx_product_detail_page.dart';
 import 'src/render/zx_supplier_detail_page.dart';
+import 'src/render/zx_supplier_list_page.dart';
 import 'src/render/zx_order_detail_page.dart';
 import 'src/render/zx_orders_page.dart';
 import 'src/sync/sync_service.dart';
@@ -197,6 +198,15 @@ class ZxFormApp extends StatelessWidget {
           builder: (_) => ZxSupplierDetailPage(
             supplierId: id,
             isNew: isNew,
+            api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
+        );
+      case '/pages-sub/product/suppliers/suppliers':
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxSupplierListPage(
             api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
             authService: ZxSyncBootstrap.auth,
             onSessionExpired: _handleSessionExpiredFromRoute,

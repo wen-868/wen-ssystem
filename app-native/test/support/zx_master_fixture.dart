@@ -180,6 +180,40 @@ class ZxMasterFixtureSender implements ZxHttpSender {
       });
     }
 
+    if (path == '/api/admin/suppliers' && request.method == 'GET') {
+      final keyword = (query['keyword'] ?? '').trim().toLowerCase();
+      final status = (query['status'] ?? '').trim();
+      final filtered = zxSupplierStore.where((s) {
+        if (status.isNotEmpty && '${s.status}' != status) return false;
+        if (keyword.isEmpty) return true;
+        return s.name.toLowerCase().contains(keyword) ||
+            s.supplierCode.toLowerCase().contains(keyword) ||
+            s.contactPerson.toLowerCase().contains(keyword) ||
+            s.contactMobile.toLowerCase().contains(keyword);
+      }).toList(growable: false);
+      final currentPage = int.tryParse(query['page'] ?? '1') ?? 1;
+      final currentPageSize =
+          int.tryParse(query['pageSize'] ?? '20') ?? 20;
+      final start = (currentPage - 1) * currentPageSize;
+      final end = (start + currentPageSize).clamp(0, filtered.length);
+      final paged = start >= filtered.length
+          ? const <ZxSupplier>[]
+          : filtered.sublist(start, end);
+      return envelopeResponse(200, data: <String, dynamic>{
+        'records': paged
+            .map((s) => <String, dynamic>{
+                  ..._supplierJson(s),
+                  'totalPurchase': s.payable,
+                  'unpaidTotal': s.payable,
+                  'lastPurchase': s.docs.isEmpty ? null : s.docs.first.date,
+                })
+            .toList(),
+        'total': filtered.length,
+        'page': currentPage,
+        'pageSize': currentPageSize,
+      });
+    }
+
     if (path == '/api/admin/suppliers' && request.method == 'POST') {
       final id = zxSupplierStore.fold<int>(
                 0, (mx, e) => e.id > mx ? e.id : mx) +

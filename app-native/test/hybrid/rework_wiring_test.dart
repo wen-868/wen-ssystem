@@ -38,19 +38,17 @@ void main() {
           reason: '未由原生承接的功能必须进入统一受控 H5 容器');
     });
 
-    test('功能入口 客户/会员 与 供应商 打开真实既有详情页，可进入拨号', () {
+    test('功能入口按 H5 注册表进入供应商/会员列表，不直达详情；详情页仍可拨号', () {
       final entry = _src('lib/src/render/zx_form_entry.dart');
-      expect(entry.contains('zx_member_detail_page.dart'), isTrue);
-      expect(entry.contains('zx_supplier_detail_page.dart'), isTrue);
-      expect(entry.contains('ZxMemberDetailPage('), isTrue);
-      expect(entry.contains('ZxSupplierDetailPage('), isTrue);
-      expect(entry.contains('fetchFirstMemberId()'), isTrue);
-      expect(entry.contains('fetchFirstSupplierId()'), isTrue);
-      expect(entry.contains('memberId: id'), isTrue);
-      expect(entry.contains('supplierId: id'), isTrue);
-      expect(entry.contains('isNew: id <= 0'), isTrue);
-      expect(entry.contains('fetchProducts(pageSize: 1)'), isTrue);
-      expect(entry.contains("productId: '20001'"), isFalse);
+      expect(entry.contains('/pages-sub/product/suppliers/suppliers'), isTrue);
+      expect(
+          entry.contains("'/pages-sub/product/suppliers/detail'"), isFalse);
+      expect(entry.contains('/pages-sub/marketing/member/member-list'), isTrue);
+      expect(
+          entry.contains("'/pages-sub/marketing/member/member-detail'"), isFalse);
+      expect(entry.contains('ZxSupplierDetailPage('), isFalse);
+      expect(entry.contains('ZxMemberDetailPage('), isFalse);
+      expect(entry.contains('_nativeEntries'), isFalse);
       for (final page in <String>[
         'lib/src/render/zx_member_detail_page.dart',
         'lib/src/render/zx_supplier_detail_page.dart',
