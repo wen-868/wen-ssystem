@@ -30,6 +30,9 @@ export const PROFILE = Object.freeze({
   h5Url: 'https://m.onepan.cn',
   h5ApiBase: '/api',
   apiUrl: 'https://api.onepan.cn/api',
+  // Flutter 原生 API 根：所有原生端点已自带 /api 前缀（如 /api/store/auth/login），
+  // 因此 dart-define 必须使用 host 根而非 /api，避免拼出 /api/api/...
+  flutterApiBaseUrl: 'https://api.onepan.cn',
 })
 
 export const RELEASE_SIGNING_ENV = Object.freeze([
@@ -126,7 +129,7 @@ export function releaseBuildCommands(profile = PROFILE) {
     },
     apk: {
       cwd: 'app-native',
-      command: `flutter build apk --release --target-platform android-arm64 --dart-define=ZX_API_BASE_URL=${profile.apiUrl} --dart-define=ZX_H5_BASE_URL=${profile.h5Url}`,
+      command: `flutter build apk --release --target-platform android-arm64 --dart-define=ZX_API_BASE_URL=${profile.flutterApiBaseUrl} --dart-define=ZX_H5_BASE_URL=${profile.h5Url}`,
     },
   }
 }
@@ -154,8 +157,10 @@ export function validateProductionProfile(profile = PROFILE) {
   }
   checkUrl('H5 生产地址', profile.h5Url, 'm.onepan.cn')
   checkUrl('API 生产地址', profile.apiUrl, 'api.onepan.cn', '/api')
+  checkUrl('Flutter API 根地址', profile.flutterApiBaseUrl, 'api.onepan.cn')
   if (profile.h5ApiBase !== '/api') problems.push('H5 构建 API 基址必须为同源 /api，不得为 localhost/任意 URL')
-  const all = [profile.h5Url, profile.apiUrl, profile.h5ApiBase].join(' ')
+  if (new URL(profile.flutterApiBaseUrl).pathname !== '/') problems.push('Flutter API 根地址 path 必须为 /，原生端点自带 /api 前缀')
+  const all = [profile.h5Url, profile.apiUrl, profile.flutterApiBaseUrl, profile.h5ApiBase].join(' ')
   if (/localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0/i.test(all) || /http:\/\//i.test(all)) problems.push('生产配置不得包含 localhost/loopback/明文 HTTP')
   const cmds = releaseBuildCommands(profile)
   if (cmds.apk.command.includes('ZX_HYBRID_DEBUG_LOOPBACK')) problems.push('release 构建命令不得带 ZX_HYBRID_DEBUG_LOOPBACK')

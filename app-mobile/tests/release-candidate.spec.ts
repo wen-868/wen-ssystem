@@ -72,11 +72,18 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(validateProductionProfile(PROFILE)).toEqual([])
     expect(PROFILE.h5Url).toBe('https://m.onepan.cn')
     expect(PROFILE.apiUrl).toBe('https://api.onepan.cn/api')
+    expect(PROFILE.flutterApiBaseUrl).toBe('https://api.onepan.cn')
     const cmds = releaseBuildCommands(PROFILE)
-    expect(cmds.apk.command).toContain('ZX_API_BASE_URL=https://api.onepan.cn/api')
+    expect(cmds.apk.command).toContain('ZX_API_BASE_URL=https://api.onepan.cn ')
     expect(cmds.apk.command).toContain('ZX_H5_BASE_URL=https://m.onepan.cn')
     expect(cmds.apk.command).not.toContain('ZX_HYBRID_DEBUG_LOOPBACK')
     expect(cmds.h5.env.VITE_API_BASE).toBe('/api')
+  })
+
+  it('Flutter API 根地址不能重复携带 /api（原生端点自带 /api 前缀）', () => {
+    const cmds = releaseBuildCommands(PROFILE)
+    expect(cmds.apk.command).not.toContain('ZX_API_BASE_URL=https://api.onepan.cn/api')
+    expect(validateProductionProfile({ ...PROFILE, flutterApiBaseUrl: 'https://api.onepan.cn/api' })).toContain('Flutter API 根地址 path 必须为 /，原生端点自带 /api 前缀')
   })
 
   it('正式 release 签名配置 fail-closed 且不得回退 debug', () => {
