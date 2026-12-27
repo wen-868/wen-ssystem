@@ -265,7 +265,7 @@ void main() {
         home: Scaffold(body: ZxHomePage(onNavigate: (_) {}, api: api)),
       ));
       await tester.pump();
-      expect(find.text('正在加载首页数据'), findsOneWidget);
+      expect(find.text('加载中…'), findsOneWidget);
       gate.complete(_dashboardOk());
       await tester.pump();
       await tester.pump();
@@ -278,7 +278,7 @@ void main() {
       expect(find.text('最早: 2026-12-24 08:00'), findsOneWidget);
       expect(find.text('2项库存预警'), findsOneWidget);
       expect(find.text('2项需处理'), findsOneWidget);
-      expect(find.text('日均 ¥400'), findsOneWidget);
+      expect(find.text('日均 ¥400.00'), findsOneWidget);
       for (final legacy in <String>[
         '¥8,640.00',
         '¥186,420',
@@ -315,7 +315,7 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('首页数据加载失败'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-state-bar')), findsOneWidget);
       expect(find.text('网络异常，请稍后重试'), findsOneWidget);
       expect(find.text('¥3,456.78'), findsNothing);
       expect(find.text('¥8,640.00'), findsNothing);
@@ -325,7 +325,7 @@ void main() {
       await tester.pump();
       expect(dashboardCalls, 2);
       expect(find.text('¥3,456.78'), findsOneWidget);
-      expect(find.text('首页数据加载失败'), findsNothing);
+      expect(find.text('网络异常，请稍后重试'), findsNothing);
     });
 
     testWidgets('超时显示超时提示，不回落示例数据', (tester) async {
@@ -348,10 +348,10 @@ void main() {
         ),
       ));
       await tester.pump();
-      expect(find.text('正在加载首页数据'), findsOneWidget);
+      expect(find.text('加载中…'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pump();
-      expect(find.text('请求超时，请检查网络后重试'), findsOneWidget);
+      expect(find.text('加载超时，请检查网络后重试'), findsOneWidget);
       expect(find.text('¥8,640.00'), findsNothing);
     });
 
@@ -379,7 +379,7 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('暂无待办'), findsOneWidget);
+      expect(find.text('今日暂无待办事项'), findsOneWidget);
       expect(find.text('暂无趋势数据'), findsOneWidget);
       expect(find.text('0项需处理'), findsOneWidget);
       expect(find.text('¥0.00'), findsWidgets);
@@ -418,8 +418,8 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      expect(find.text('首页数据加载失败'), findsOneWidget);
-      expect(find.text('无权查看看板'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-state-bar')), findsOneWidget);
+      expect(find.text('无权限查看经营数据，请联系管理员授权'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
       expect(expired, isFalse);
       expect((await store.read()).isSignedIn, isTrue);
