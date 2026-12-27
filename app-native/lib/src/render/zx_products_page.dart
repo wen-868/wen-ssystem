@@ -22,6 +22,7 @@ class ZxProductsPage extends StatefulWidget {
   final bool selectionMode;
   final VoidCallback? onBack;
   final void Function(List<ZxProduct> products, List<int> qtys)? onConfirm;
+  final String customerType;
   final ZxShellApi? api;
   final ZxAuthService? authService;
   final VoidCallback? onSessionExpired;
@@ -33,6 +34,7 @@ class ZxProductsPage extends StatefulWidget {
     this.selectionMode = false,
     this.onBack,
     this.onConfirm,
+    this.customerType = 'RETAIL',
     this.api,
     this.authService,
     this.onSessionExpired,
@@ -51,6 +53,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _listCtrl = ScrollController();
   final Map<int, int> _picked = <int, int>{};
+  final Map<int, ZxProduct> _pickedProducts = <int, ZxProduct>{};
   final Set<int> _expandedCategories = <int>{};
 
   bool _pickedPanelVisible = false;
@@ -78,10 +81,8 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   void initState() {
     super.initState();
     _pageSize = widget.pageSize;
-    if (!widget.selectionMode) {
-      unawaited(_reload());
-      unawaited(_loadCategories());
-    }
+    unawaited(_reload());
+    unawaited(_loadCategories());
   }
 
   @override
@@ -333,7 +334,6 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }
 
   void _onSearch([String? value]) {
-    if (widget.selectionMode) return;
     _keyword = (value ?? _searchCtrl.text).trim();
     _scrollToTop();
     unawaited(_reload());
@@ -343,14 +343,11 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     _searchCtrl.clear();
     _keyword = '';
     setState(() {});
-    if (!widget.selectionMode) {
-      _scrollToTop();
-      unawaited(_reload());
-    }
+    _scrollToTop();
+    unawaited(_reload());
   }
 
   void _selectCategory(int? id) {
-    if (widget.selectionMode) return;
     _categoryId = id;
     _scrollToTop();
     unawaited(_reload());
@@ -423,14 +420,20 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   double get _pickedAmount {
     var total = 0.0;
     _picked.forEach((skuId, qty) {
-      for (final product in zxDemoProducts) {
-        if (product.skuId == skuId) {
-          total += product.retailPrice * qty;
-          break;
-        }
-      }
+      final product = _pickedProducts[skuId];
+      if (product == null) return;
+      total += _selectionPrice(product) * qty;
     });
     return total;
+  }
+
+  bool get _isWholesaleCustomer {
+    final value = widget.customerType.trim().toUpperCase();
+    return value.contains('WHOLESALE') || value.contains('批发');
+  }
+
+  double _selectionPrice(ZxProduct product) {
+    return _isWholesaleCustomer ? product.wholesalePrice : product.retailPrice;
   }
 
   void _changePick(ZxProduct product, int delta) {
@@ -438,9 +441,11 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     setState(() {
       if (next <= 0) {
         _picked.remove(product.skuId);
+        _pickedProducts.remove(product.skuId);
         if (_picked.isEmpty) _pickedPanelVisible = false;
       } else {
         _picked[product.skuId] = next;
+        _pickedProducts[product.skuId] = product;
       }
       if (delta > 0) {
         _successId = product.skuId;
@@ -459,13 +464,10 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     final products = <ZxProduct>[];
     final qtys = <int>[];
     _picked.forEach((skuId, qty) {
-      for (final product in zxDemoProducts) {
-        if (product.skuId == skuId) {
-          products.add(product);
-          qtys.add(qty);
-          break;
-        }
-      }
+      final product = _pickedProducts[skuId];
+      if (product == null) return;
+      products.add(product);
+      qtys.add(qty);
     });
     widget.onConfirm?.call(products, qtys);
   }
@@ -505,7 +507,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                   Expanded(child: _buildBody()),
                 ],
               ),
-              if (_pickedKinds > 0)
+              if (widget.selectionMode)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -624,44 +626,34 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
             const _ProductSearchIcon(size: 16.64),
             const SizedBox(width: 14.56),
             Expanded(
-              child: widget.selectionMode
-                  ? const Text(
-                      '搜索商品名/条码/品牌',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15.6,
-                        color: ZxColors.gray300,
-                      ),
-                    )
-                  : TextField(
-                      key: const ValueKey('products-search-input'),
-                      controller: controller,
-                      textInputAction: TextInputAction.search,
-                      onChanged: (_) => setState(() {}),
-                      onSubmitted: _onSearch,
-                      maxLines: 1,
-                      textAlignVertical: TextAlignVertical.center,
-                      style: const TextStyle(
-                        fontSize: 15.6,
-                        color: ZxColors.gray700,
-                      ),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                        filled: false,
-                        hintText: '搜索商品名/条码/品牌',
-                        hintStyle: TextStyle(
-                          fontSize: 15.6,
-                          color: ZxColors.gray300,
-                        ),
-                      ),
-                    ),
+              child: TextField(
+                key: const ValueKey('products-search-input'),
+                controller: controller,
+                textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: _onSearch,
+                maxLines: 1,
+                textAlignVertical: TextAlignVertical.center,
+                style: const TextStyle(
+                  fontSize: 15.6,
+                  color: ZxColors.gray700,
+                ),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  filled: false,
+                  hintText: '搜索商品名/条码/品牌',
+                  hintStyle: TextStyle(
+                    fontSize: 15.6,
+                    color: ZxColors.gray300,
+                  ),
+                ),
+              ),
             ),
-            if (!widget.selectionMode && controller.text.isNotEmpty) ...[
+            if (controller.text.isNotEmpty) ...[
               const SizedBox(width: 8.32),
               GestureDetector(
                 key: const ValueKey('products-search-clear'),
@@ -677,32 +669,21 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
             const SizedBox(width: 8.32),
             Transform.translate(
               offset: const Offset(12.48, 0),
-              child: widget.selectionMode
-                  ? const SizedBox(
-                      width: 37.44,
-                      height: 37.44,
-                      child: Center(
-                        child: ZxScanIcon(
-                          size: 18.72,
-                          color: ZxColors.gray500,
-                        ),
-                      ),
-                    )
-                  : ZxPressable(
-                      key: const ValueKey('products-search-scan'),
-                      pressedScale: 0.88,
-                      onTap: _scanProduct,
-                      child: const SizedBox(
-                        width: 37.44,
-                        height: 37.44,
-                        child: Center(
-                          child: ZxScanIcon(
-                            size: 18.72,
-                            color: ZxColors.gray500,
-                          ),
-                        ),
-                      ),
+              child: ZxPressable(
+                key: const ValueKey('products-search-scan'),
+                pressedScale: 0.88,
+                onTap: _scanProduct,
+                child: const SizedBox(
+                  width: 37.44,
+                  height: 37.44,
+                  child: Center(
+                    child: ZxScanIcon(
+                      size: 18.72,
+                      color: ZxColors.gray500,
                     ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -711,7 +692,6 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }
 
   Widget _buildBody() {
-    if (widget.selectionMode) return _legacySelectionBody();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -858,7 +838,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildActionRow(),
+        if (!widget.selectionMode) _buildActionRow(),
         Expanded(child: _buildListArea()),
       ],
     );
@@ -974,7 +954,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
           key: const ValueKey('products-list'),
           controller: _listCtrl,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 12.48),
+          padding: EdgeInsets.only(bottom: widget.selectionMode ? 88 : 12.48),
           itemCount: _products.length + (_loadingMore ? 1 : 0),
           itemBuilder: (_, index) {
             if (index >= _products.length) {
@@ -982,13 +962,20 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
             }
             final product = _products[index];
             return _ProductCard(
-              key: ValueKey('products-product-${product.skuId}'),
+              key: ValueKey(
+                widget.selectionMode
+                    ? 'products-select-${product.skuId}'
+                    : 'products-product-${product.skuId}',
+              ),
               product: product,
-              selectionMode: false,
-              success: false,
-              successCount: 0,
+              selectionMode: widget.selectionMode,
+              customerType: widget.customerType,
+              success: widget.selectionMode && _successId == product.skuId,
+              successCount: _successCount,
               index: index,
-              onTap: () => _openProduct(product),
+              onTap: widget.selectionMode
+                  ? () => _changePick(product, 1)
+                  : () => _openProduct(product),
             );
           },
         ),
@@ -1017,103 +1004,53 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     );
   }
 
-  /// 既有开单页“选择商品”模式保持已验收行为（沿用其样本数据）。
-  Widget _legacySelectionBody() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 79.04,
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              _categoryItem(
-                label: '全部',
-                selected: true,
-                onTap: () {},
-              ),
-              _categoryItem(label: '酒水饮料', selected: false, onTap: () {}),
-              _categoryItem(label: '休闲食品', selected: false, onTap: () {}),
-              _categoryItem(label: '日用百货', selected: false, onTap: () {}),
-              _categoryItem(label: '粮油调味', selected: false, onTap: () {}),
-            ],
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding:
-                const EdgeInsets.only(left: 12.48, right: 12.48, top: 12.48),
-            child: ListView.builder(
-              padding: const EdgeInsets.only(bottom: 95),
-              itemCount: zxDemoProducts.length,
-              itemBuilder: (_, index) {
-                final product = zxDemoProducts[index];
-                return _ProductCard(
-                  key: ValueKey('products-select-${product.skuId}'),
-                  product: product,
-                  selectionMode: true,
-                  success: _successId == product.skuId,
-                  successCount: _successCount,
-                  index: index,
-                  onTap: () => _changePick(product, 1),
-                );
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildSelectFooter(double bottom) {
     final pickedRows = <Widget>[];
     _picked.forEach((skuId, qty) {
-      for (final product in zxDemoProducts) {
-        if (product.skuId != skuId) continue;
-        pickedRows.add(
-          Container(
-            constraints: const BoxConstraints(minHeight: 58.24),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12.48, vertical: 10.4),
-            decoration: const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: ZxColors.gray100, width: 1),
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        product.spuName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15.6,
-                          fontWeight: FontWeight.w600,
-                          color: ZxColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4.16),
-                      Text(
-                        '¥${zxFormatMoney(product.retailPrice)}',
-                        style: const TextStyle(
-                          fontSize: 13.52,
-                          color: ZxColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _qtyStepper(product, qty),
-              ],
+      final product = _pickedProducts[skuId];
+      if (product == null) return;
+      pickedRows.add(
+        Container(
+          constraints: const BoxConstraints(minHeight: 58.24),
+          padding:
+              const EdgeInsets.symmetric(horizontal: 12.48, vertical: 10.4),
+          decoration: const BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: ZxColors.gray100, width: 1),
             ),
           ),
-        );
-        break;
-      }
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.spuName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.6,
+                        fontWeight: FontWeight.w600,
+                        color: ZxColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4.16),
+                    Text(
+                      '¥${zxFormatMoney(_selectionPrice(product))}',
+                      style: const TextStyle(
+                        fontSize: 13.52,
+                        color: ZxColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _qtyStepper(product, qty),
+            ],
+          ),
+        ),
+      );
     });
 
     return Container(
@@ -1364,6 +1301,7 @@ class _ProductCategoryNode {
 class _ProductCard extends StatelessWidget {
   final ZxProduct product;
   final bool selectionMode;
+  final String customerType;
   final bool success;
   final int successCount;
   final int index;
@@ -1373,6 +1311,7 @@ class _ProductCard extends StatelessWidget {
     Key? key,
     required this.product,
     required this.selectionMode,
+    this.customerType = 'RETAIL',
     required this.success,
     required this.successCount,
     required this.onTap,
@@ -1392,21 +1331,23 @@ class _ProductCard extends StatelessWidget {
             : ZxColors.gray500;
     final stockWeight = qty <= 10 ? FontWeight.w700 : FontWeight.w400;
     final stockDot = qty <= 10 ? ZxColors.danger : ZxColors.gray400;
+    final wholesale = customerType.trim().toUpperCase().contains('WHOLESALE');
+    final selectionPrice = wholesale ? p.wholesalePrice : p.retailPrice;
 
     final priceWidgets = selectionMode
         ? <Widget>[
             Expanded(
               child: Text(
-                '零 ¥${zxFormatMoney(p.retailPrice)}',
+                '${wholesale ? '批' : '零'} ¥${zxFormatMoney(selectionPrice)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.44,
                   height: 1.2,
                   fontWeight: FontWeight.w700,
                   fontFamily: 'monospace',
-                  color: ZxColors.gray400,
-                  decoration: TextDecoration.lineThrough,
+                  color: wholesale ? ZxColors.primary : ZxColors.gray400,
+                  decoration: wholesale ? null : TextDecoration.lineThrough,
                 ),
               ),
             ),

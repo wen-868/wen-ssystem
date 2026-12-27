@@ -30,6 +30,8 @@ import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
 import 'zx_camera_scan.dart';
 import 'zx_bluetooth_print_sheet.dart';
+import 'zx_product_detail_page.dart';
+import 'zx_products_page.dart';
 import 'zx_theme.dart';
 
 class ZxDocPage extends StatefulWidget {
@@ -4141,57 +4143,74 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Future<void> _openProductPicker() async {
     if (_submitting) return;
-    final List<ZxProduct> products;
-    try {
-      final page = await _shellApi.fetchProducts(pageSize: 100);
-      products = page.items;
-    } on ZxApiException catch (e) {
-      if (e.isUnauthorized) {
-        await _onUnauthorized();
-        return;
-      }
-      _toast(e.userMessage.isNotEmpty ? e.userMessage : '商品加载失败，请稍后重试');
-      return;
-    } catch (_) {
-      _toast('商品加载失败，请稍后重试');
-      return;
-    }
-    if (!mounted) return;
-    final picked = await showZxPickerSheet<ZxProduct>(
-      context: context,
-      title: '选择商品',
-      searchable: true,
-      searchPlaceholder: '搜索商品名/条码/规格',
-      emptyText: '没有匹配的商品',
-      maxHeightFactor: 0.7,
-      options: <ZxSheetOption<ZxProduct>>[
-        for (final p in products)
-          ZxSheetOption<ZxProduct>(
-            title: p.spuName.isNotEmpty ? p.spuName : p.skuName,
-            subtitle: p.spec,
-            meta:
-                '¥${zxFormatMoney(p.retailPrice)} · 库${zxFormatQty(p.availableQty ?? 0)}',
-            value: p,
-          ),
-      ],
+    final rawType = (_model.value('customerType') ?? '').toString();
+    final selectionCustomerType = _isPurchaseFlow
+        ? 'RETAIL'
+        : (rawType.toUpperCase().contains('WHOLESALE') || rawType.contains('批发')
+            ? 'WHOLESALE'
+            : 'RETAIL');
+    final picked = await Navigator.of(context)
+        .push<(List<ZxProduct>, List<int>)>(
+      MaterialPageRoute<(List<ZxProduct>, List<int>)>(
+        builder: (pickerContext) => ZxProductsPage(
+          selectionMode: true,
+          customerType: selectionCustomerType,
+          api: _shellApi,
+          authService: _auth,
+          onBack: () => Navigator.of(pickerContext).pop(),
+          onSessionExpired: _onUnauthorized,
+          onConfirm: (products, qtys) =>
+              Navigator.of(pickerContext).pop((products, qtys)),
+          onNavigate: (path) {
+            final uri = Uri.tryParse(path);
+            if (uri?.path == '/pages/products/product-detail') {
+              final id = uri?.queryParameters['id'] ?? '';
+              Navigator.of(pickerContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ZxProductDetailPage(
+                    productId: id,
+                    api: _masterApi,
+                    authService: _auth,
+                    onSessionExpired: widget.onSessionExpired,
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ),
     );
-    if (picked == null) return;
-    var product = picked;
-    try {
-      // 真实单位链来自商品详情（sku.units）；详情不可用时按列表字段退化，不伪造单位。
-      final detail = await _masterApi.fetchProductDetail(picked.spuId);
-      product = ZxTradeProducts.enrich(picked, detail);
-    } on ZxApiException catch (e) {
-      if (e.isUnauthorized) {
-        await _onUnauthorized();
-        return;
+    if (picked == null || !mounted) return;
+    final products = picked.$1;
+    final qtys = picked.$2;
+    final added = <String>[];
+    for (var i = 0; i < products.length; i++) {
+      var product = products[i];
+      try {
+        // 真实单位链来自商品详情（sku.units）；详情不可用时按列表字段退化，不伪造单位。
+        final detail = await _masterApi.fetchProductDetail(product.spuId);
+        product = ZxTradeProducts.enrich(product, detail);
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+      } catch (_) {
+        // 保留列表字段（无动态单位链），提交仍按行单位与原值交给服务端。
       }
-    } catch (_) {
-      // 保留列表字段（无动态单位链），提交仍按行单位与原值交给服务端。
+      if (!mounted) return;
+      final qty = i < qtys.length ? qtys[i] : 1;
+      final row = _model.addProduct(
+        product,
+        qty: qty > 0 ? qty.toDouble() : 1,
+      );
+      added.add(row.skuName.isEmpty ? row.skuId : row.skuName);
     }
-    if (!mounted) return;
-    final row = _model.addProduct(product);
-    _toast('已添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
+    if (!mounted || added.isEmpty) return;
+    _toast(
+      added.length == 1 ? '已添加 ${added.first}' : '已添加 ${added.length} 项商品',
+      success: true,
+    );
   }
 
   Future<void> _openScanAdd() async {

@@ -592,6 +592,7 @@ void main() {
           body: ZxProductsPage(
             onNavigate: (_) {},
             selectionMode: true,
+            api: _productsFixtureApi(),
             onConfirm: (products, qtys) {
               pickedKinds = products.length;
               pickedQtys = qtys;
@@ -602,7 +603,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('选择商品'), findsOneWidget);
       expect(find.text('建议核价'), findsNothing);
-      expect(find.text('选好了'), findsNothing);
+      expect(find.text('选好了'), findsOneWidget);
 
       await tester.tap(find.text('飞天茅台 53度 2026年 原箱'));
       await tester.pump(const Duration(milliseconds: 200));
@@ -639,6 +640,8 @@ void main() {
       expect(find.text('选择商品'), findsOneWidget);
       expect(find.text('可口可乐 330ml×24'), findsWidgets);
       await tester.tap(find.text('可口可乐 330ml×24').last);
+      await tester.pump();
+      await tester.tap(find.text('选好了'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
@@ -679,6 +682,8 @@ void main() {
       await tester.tap(find.text('添加商品'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('农夫山泉 550ml×24').last);
+      await tester.pump();
+      await tester.tap(find.text('选好了'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
@@ -845,6 +850,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('飞天茅台 53度 2026年 原箱').last);
       await tester.pump();
+      await tester.tap(find.text('选好了'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));
@@ -953,6 +960,8 @@ void main() {
       await tester.tap(find.text('添加商品'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('飞天茅台 53度 2026年 原箱').last);
+      await tester.pump();
+      await tester.tap(find.text('选好了'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));

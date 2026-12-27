@@ -534,6 +534,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final sender = _sender();
     List<int>? pickedQtys;
     await tester.pumpWidget(
       MaterialApp(
@@ -542,19 +543,47 @@ void main() {
           body: ZxProductsPage(
             onNavigate: (_) {},
             selectionMode: true,
+            api: _shellApi(sender),
             onConfirm: (_, qtys) => pickedQtys = qtys,
           ),
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump();
     expect(find.text('建议核价'), findsNothing);
+    expect(find.text('选好了'), findsOneWidget);
+
+    // H5 选择模式完整复用搜索与分类，而不是只展示旧 demo 清单。
+    await tester.enterText(
+      find.byKey(const ValueKey('products-search-input')),
+      '低库存',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('低库存商品'), findsOneWidget);
+    expect(find.text('飞天茅台 53度 2026年 原箱'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('products-search-clear')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('飞天茅台 53度 2026年 原箱'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('products-category-toggle-10')),
+    );
+    await tester.pump(const Duration(milliseconds: 180));
+    await tester.tap(find.byKey(const ValueKey('products-category-11')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('飞天茅台 53度 2026年 原箱'), findsOneWidget);
+    expect(find.text('休闲商品甲'), findsNothing);
 
     await tester.tap(find.text('飞天茅台 53度 2026年 原箱'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('+1'), findsOneWidget);
-    expect(
-        find.byKey(const ValueKey('products-sweep-10001-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('products-sweep-101-1')), findsOneWidget);
     expect(find.text('1 种 · 1 件'), findsOneWidget);
 
     await tester.tap(find.text('选好了'));

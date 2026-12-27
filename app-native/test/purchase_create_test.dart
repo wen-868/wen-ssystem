@@ -37,8 +37,10 @@ Future<void> _addProduct(WidgetTester tester, String name) async {
   await tester.ensureVisible(find.text(name).last);
   await tester.pump(const Duration(milliseconds: 100));
   await tester.tap(find.text(name).last);
-  // 商品行带入可编辑数量输入框后光标闪烁会持续调度帧，改用定长 pump 收敛。
   await tester.pump();
+  await tester.tap(find.text('选好了'));
+  await tester.pump();
+  // 商品行带入可编辑数量输入框后光标闪烁会持续调度帧，改用定长 pump 收敛。
   await tester.pump(const Duration(milliseconds: 300));
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 400));
