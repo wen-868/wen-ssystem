@@ -71,7 +71,7 @@
       "gateExpr": "onActionTap: act.writeGate=gateSaleCreate",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "store-sale-bill.routes.ts:11 requirePermission(\"sale:create\") [POST /store/sale-bills]"
+      "codeProof": "store-sale-bill.routes.ts:21 requirePermission(\"sale:create\") [POST /store/sale-bills]"
     },
     {
       "id": "cs-convertSaleReceipt",
@@ -89,7 +89,7 @@
       "status": "GATED",
       "reach": "确认链：先创建销售单再切收款单（卡§三.2）",
       "countedAsCompleted": true,
-      "codeProof": "store-sale-bill.routes.ts:11 requirePermission(\"sale:create\") [POST /store/sale-bills]"
+      "codeProof": "store-sale-bill.routes.ts:21 requirePermission(\"sale:create\") [POST /store/sale-bills]"
     },
     {
       "id": "cs-convertPurInbound",
@@ -106,7 +106,7 @@
       "gateExpr": "onActionTap: act.writeGate=gatePurchaseOrder",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "purchase.routes.ts:16 requirePermission(\"purchase:create\") [POST /admin/purchase-orders]"
+      "codeProof": "purchase.routes.ts:19 requirePermission(\"purchase:create\") [POST /admin/purchase-orders]"
     },
     {
       "id": "cs-updatePurOrder",
@@ -123,7 +123,7 @@
       "gateExpr": "savePurchaseOrderDetail 首行 gatePurchaseOrderUpdate.value.enabled",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "purchase.routes.ts:20 requirePermission(\"purchase:create\") [PUT /:orderNo]"
+      "codeProof": "purchase.routes.ts:23 requirePermission(\"purchase:create\") [PUT /:orderNo]"
     },
     {
       "id": "cs-purOrderInStock",
@@ -140,7 +140,7 @@
       "gateExpr": "handlePurchaseOrderInStock 首行 gatePurchaseOrderInStock.value.enabled",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "purchase.routes.ts:22 requirePermission(\"purchase:create\") [POST /:orderNo/in-stock]"
+      "codeProof": "purchase.routes.ts:25 requirePermission(\"purchase:create\") [POST /:orderNo/in-stock]"
     },
     {
       "id": "cs-convertPurPayment",
@@ -156,7 +156,7 @@
       "gateVar": "gatePurchaseIn",
       "gateExpr": "onActionTap: act.writeGate=gatePurchaseIn",
       "status": "GATED",
-      "codeProof": "purchase-in-stock.routes.ts:15 requirePermission(\"inventory:inbound\")（不是 purchase:create；注册表 purchase-sub-inbound 同码）",
+      "codeProof": "purchase-in-stock.routes.ts:18 requirePermission(\"inventory:inbound\")（不是 purchase:create；注册表 purchase-sub-inbound 同码）",
       "countedAsCompleted": true
     },
     {
@@ -173,7 +173,7 @@
       "gateVar": "gateReceiptCreate",
       "gateExpr": "onActionTap: act.writeGate=gateReceiptCreate",
       "status": "GATED",
-      "codeProof": "backend/src/routes/receipt.routes.ts:13 requirePermission(\"sale:create\")；finance:receipt:create 属 /void 路由（同文件:23），不得错绑",
+      "codeProof": "backend/src/routes/receipt.routes.ts:16 requirePermission(\"sale:create\")；finance:receipt:create 属 /void 路由（同文件:26），不得错绑",
       "countedAsCompleted": true
     },
     {
@@ -238,7 +238,7 @@
       "gateVar": "gatePurchaseReturn",
       "gateExpr": "onActionTap: act.writeGate=gatePurchaseReturn",
       "status": "GATED",
-      "codeProof": "purchase-return.routes.ts:14 requirePermission(\"sale:return\")（不是 purchase:create）",
+      "codeProof": "purchase-return.routes.ts:17 requirePermission(\"sale:return\")（不是 purchase:create）",
       "countedAsCompleted": true
     },
     {
@@ -256,7 +256,7 @@
       "gateExpr": "confirmSaleOrder 首行 gateOfflinePayment.value.enabled",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "store-sale-bill.routes.ts:19 requirePermission(\"sale:create\") [POST /:billNo/offline-payment]"
+      "codeProof": "store-sale-bill.routes.ts:44 requirePermission(\"sale:create\") [POST /:billNo/offline-payment]"
     },
     {
       "id": "cs-ui-toggles",
@@ -533,7 +533,7 @@
       "gateVar": "gateReceiptVoid",
       "gateExpr": ":disabled=\"!gateReceiptVoid.enabled\" + @tap=\"gateReceiptVoid.enabled && voidReceipt(item)\"",
       "status": "GATED",
-      "codeProof": "receipt.routes.ts:23 requirePermission(\"finance:receipt:create\")",
+      "codeProof": "receipt.routes.ts:26 requirePermission(\"finance:receipt:create\")",
       "countedAsCompleted": true,
       "reach": "MOBILE-32 已接线，本卡纳入 manifest 守恒（32F2 时该页在 manifest 之外）"
     },
@@ -934,7 +934,7 @@
       "gateExpr": "purchaseFlowGateAllowed: gatePurchaseOrder.value.enabled（handler 预检）+ action.writeGate",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "purchase.routes.ts:17 requirePermission(\"purchase:create\") [POST /:orderNo/submit]"
+      "codeProof": "purchase.routes.ts:20 requirePermission(\"purchase:create\") [POST /:orderNo/submit]"
     },
     {
       "id": "cs-purOrderApprove",
@@ -951,7 +951,7 @@
       "gateExpr": "purchaseFlowGateAllowed: gatePurchaseApprove.value.enabled（handler 预检）+ action.writeGate",
       "status": "GATED",
       "countedAsCompleted": true,
-      "codeProof": "purchase.routes.ts:18 requirePermission(\"purchase:approve\") [POST /:orderNo/approve]"
+      "codeProof": "purchase.routes.ts:21 requirePermission(\"purchase:approve\") [POST /:orderNo/approve]"
     }
   ],
   "backendCodeGaps": [

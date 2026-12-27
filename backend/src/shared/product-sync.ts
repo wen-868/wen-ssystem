@@ -65,7 +65,7 @@ export async function syncProductFullChain(
 
   // 获取商品当前信息
   const product = await queryOneWithTenant<Record<string, unknown>>(
-    `SELECT p.id, p.name AS productName, p.category_id AS categoryId, c.category_name AS categoryName,
+    `SELECT p.id, p.name AS productName, p.category_id AS categoryId, c.name AS categoryName,
             p.brand, p.unit, p.main_image AS mainImage, p.status
      FROM t_product_spu p
      LEFT JOIN t_product_category c ON c.id = p.category_id

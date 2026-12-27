@@ -35,6 +35,16 @@ describe("product-sync", () => {
       expect(result.stages).toEqual([]);
     });
 
+    it("分类名取 t_product_category.name（库表无 category_name 列）", async () => {
+      mockQueryOneWithTenant.mockResolvedValue(null);
+
+      await syncProductFullChain(999, [], "default");
+
+      const sql = String(mockQueryOneWithTenant.mock.calls[0][0]);
+      expect(sql).toContain("c.name AS categoryName");
+      expect(sql).not.toContain("category_name");
+    });
+
     it("商品存在且变更名称时同步到多个表", async () => {
       mockQueryOneWithTenant.mockResolvedValue({
         id: 1,

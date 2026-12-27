@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * MS-MOB-ZXFORM-DB-IMPORT-GRAPH-03 · 离线数据库单入口 AST / 模块导入图守卫
  *

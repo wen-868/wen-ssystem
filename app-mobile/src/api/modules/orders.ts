@@ -81,6 +81,12 @@ export interface OrderListResult {
   pageSize: number
 }
 
+/** GET /admin/orders/stats 真实分组计数（后端 GROUP BY order_status） */
+export interface OrderStatusCount {
+  status: string
+  count: number
+}
+
 const ordersApi = {
   async list(params?: OrderListParams): Promise<OrderListResult> {
     // R94-03 结构对齐：后端返回 data.records（订单行），前端统一映射为 list + statusLabel
@@ -93,6 +99,14 @@ const ordersApi = {
       page: raw?.page ?? params?.page ?? 1,
       pageSize: raw?.pageSize ?? params?.pageSize ?? 20,
     }
+  },
+
+  /** 订单状态真实汇总计数（后端 GROUP BY order_status；前端不伪造计数） */
+  async stats(): Promise<OrderStatusCount[]> {
+    const res: any = await get('/admin/orders/stats')
+    const raw = res?.result ?? res
+    const rows: any[] = Array.isArray(raw) ? raw : (Array.isArray(raw?.records) ? raw.records : [])
+    return rows.map((r) => ({ status: String(r.status ?? r.orderStatus ?? ''), count: Number(r.count ?? 0) }))
   },
 
   async detail(orderNo: string): Promise<OrderInfo> {

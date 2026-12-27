@@ -141,7 +141,7 @@ import { useUserStore } from '@/stores/user'
 import AppTabBar from '@/components/app-tab-bar.vue'
 // S3-230 入口权限门：员工/岗位管理入口、库存预警/对账快捷入口按码显隐
 import { usePermissionGate } from '@/composables/usePermissionGate'
-import { retailShopApi } from '@/api/modules/retail-shop'
+import { retailShopApi, retailShopConfigNotice } from '@/api/modules/retail-shop'
 import { sysConfigApi } from '@/api/modules/sys-config'
 import {
   AI_BG_SOFT,
@@ -215,13 +215,14 @@ const shortcuts = computed<ProfileShortcut[]>(() =>
 
 /** 真实数据：门店营业时间 / 租户联系方式 / 应用版本 */
 const businessHours = ref('')
+/** 营业时间配置是否已成功读取：接口失败时为 false，不能把「未知」显示成「休息中」 */
+const businessHoursKnown = ref(false)
 const profileLoading = ref(false)
 const profileLoadError = ref('')
 const profileErrorText = computed(() => {
-  const msg = String(profileLoadError.value || '')
-  if (/403|无权限|权限不足/i.test(msg)) return '无权限读取门店信息，请联系管理员授权'
-  if (/超时|timeout/i.test(msg)) return '门店信息加载超时，请重试'
-  return msg || '门店信息加载失败，请重试'
+  // 门店营业时间/企业信息属于非关键配置：失败时只做解释性、非阻断提示，
+  // 不把底层「服务器内部错误」原文抛给用户，也不影响账号卡与退出登录。
+  return retailShopConfigNotice(profileLoadError.value)
 })
 function retryProfile() {
   void loadProfileExtras()
@@ -247,6 +248,7 @@ const isOpenNow = computed(() => {
 })
 
 const businessStatusText = computed(() => {
+  if (!businessHoursKnown.value) return profileLoading.value ? '加载中' : '状态未知'
   if (!businessHours.value) return '休息中'
   return isOpenNow.value ? '营业中' : '休息中'
 })
@@ -256,15 +258,23 @@ async function loadProfileExtras() {
   let firstErr = ''
   try {
     const [config, tenant] = await Promise.all([
-      retailShopApi.get().catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
-      sysConfigApi.getTenantInfo().catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
+      // 非关键扩展配置：silent 读取（不弹全局原始错误 toast），失败由本页给出解释性非阻断提示与重试
+      retailShopApi.get({ silent: true }).catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
+      sysConfigApi.getTenantInfo({ silent: true }).catch((e) => { firstErr = firstErr || String((e as Error)?.message || ''); return null }),
     ])
-    businessHours.value = config?.businessHours || ''
+    if (config) {
+      businessHours.value = config.businessHours || ''
+      businessHoursKnown.value = true
+    } else {
+      businessHours.value = ''
+      businessHoursKnown.value = false
+    }
     companyName.value = tenant?.companyName || tenant?.companyShortName || ''
     if (firstErr) profileLoadError.value = firstErr
   } catch (err) {
     businessHours.value = ''
-    profileLoadError.value = (err as Error)?.message || '门店信息加载失败，请重试'
+    businessHoursKnown.value = false
+    profileLoadError.value = (err as Error)?.message || ''
   } finally {
     profileLoading.value = false
   }
