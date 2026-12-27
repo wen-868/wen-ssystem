@@ -20,39 +20,16 @@ import '../render/zx_form_field.dart';
 import '../render/zx_form_primitives.dart';
 import '../render/zx_product_detail_page.dart';
 import '../render/zx_products_page.dart';
+import '../render/zx_profile_page.dart';
 import '../render/zx_theme.dart';
 import '../splash/login_page.dart';
 import '../sync/sync_service.dart';
 
 export '../render/zx_ai_page.dart';
 export '../render/zx_products_page.dart';
+export '../render/zx_profile_page.dart';
 
 enum ZxTab { home, products, ai, functions, profile }
-
-/// 与 H5 profile.vue 同源：营业时间只有在服务端成功返回后才展示，
-/// 未读取时显示“状态未知”，避免把未知状态硬编码成“营业中”。
-String zxBusinessStatusLabel({
-  required bool known,
-  required bool loading,
-  required String hours,
-  DateTime? now,
-}) {
-  if (!known) return loading ? '加载中' : '状态未知';
-  final raw = hours.trim();
-  if (raw.isEmpty) return '休息中';
-  final match = RegExp(
-    r'(\d{1,2})\s*[:：]\s*(\d{2})\s*[-~—至到]\s*(\d{1,2})\s*[:：]\s*(\d{2})',
-  ).firstMatch(raw);
-  if (match == null) return '休息中';
-  final start =
-      int.parse(match.group(1)!) * 60 + int.parse(match.group(2)!);
-  final end = int.parse(match.group(3)!) * 60 + int.parse(match.group(4)!);
-  final current = now ?? DateTime.now();
-  final minute = current.hour * 60 + current.minute;
-  final open =
-      end > start ? minute >= start && minute < end : minute >= start || minute < end;
-  return open ? '营业中' : '休息中';
-}
 
 class ZxMainShell extends StatefulWidget {
   final ZxTab initialTab;
@@ -424,8 +401,8 @@ class _ZxHomePageState extends State<ZxHomePage> {
                       onTap: () =>
                           widget.onNavigate('/pages/products/products'),
                       onScan: _scanProduct,
-                      onNotifications: () => widget.onNavigate(
-                          '/pages/notifications/notifications'),
+                      onNotifications: () => widget
+                          .onNavigate('/pages/notifications/notifications'),
                     ),
                     if (!_loading && _error == null) ..._content(),
                   ],
@@ -457,7 +434,8 @@ class _ZxHomePageState extends State<ZxHomePage> {
       alignment: Alignment.center,
       decoration: const BoxDecoration(
         color: ZxColors.surface,
-        border: Border(bottom: BorderSide(color: Color(0x0F000000), width: 0.52)),
+        border:
+            Border(bottom: BorderSide(color: Color(0x0F000000), width: 0.52)),
       ),
       child: const Text(
         '首页',
@@ -807,8 +785,8 @@ class _ZxHomePageState extends State<ZxHomePage> {
               pressedScale: 0.95,
               onTap: () => widget.onNavigate('/pages/orders/orders'),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 4.16, vertical: 8.32),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 4.16, vertical: 8.32),
                 decoration: BoxDecoration(
                   color: tiles[i].$4,
                   borderRadius: BorderRadius.circular(16.64),
@@ -1044,8 +1022,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                       ),
                       const Spacer(),
                       GestureDetector(
-                        key: ValueKey(
-                            'home-order-process-${order.orderNo}'),
+                        key: ValueKey('home-order-process-${order.orderNo}'),
                         behavior: HitTestBehavior.opaque,
                         onTap: () => widget.onNavigate(order.actionPath),
                         child: Container(
@@ -1109,10 +1086,9 @@ class _ZxHomePageState extends State<ZxHomePage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final lineTop = 6.76;
-        final lineWidth =
-            (constraints.maxWidth - 16.64)
-                .clamp(0.0, double.infinity)
-                .toDouble();
+        final lineWidth = (constraints.maxWidth - 16.64)
+            .clamp(0.0, double.infinity)
+            .toDouble();
         return Column(
           key: ValueKey('home-order-step-$label'),
           children: [
@@ -1383,7 +1359,8 @@ class _ZxHomePageState extends State<ZxHomePage> {
         return const _HomeTodoMeta('营销', ZxColors.warning, Color(0x1AD97706));
       default:
         return switch (todo.priority.toLowerCase()) {
-          'urgent' => const _HomeTodoMeta('紧急', ZxColors.danger, Color(0x1AC45050)),
+          'urgent' =>
+            const _HomeTodoMeta('紧急', ZxColors.danger, Color(0x1AC45050)),
           'warning' =>
             const _HomeTodoMeta('待处理', ZxColors.warning, Color(0x1AD97706)),
           'finance' =>
@@ -1720,8 +1697,7 @@ class _TrendPainter extends CustomPainter {
     canvas.drawCircle(
       last,
       10,
-      Paint()
-        ..color = ZxColors.primary.withValues(alpha: 0.06 + 0.08 * pulse),
+      Paint()..color = ZxColors.primary.withValues(alpha: 0.06 + 0.08 * pulse),
     );
     _drawLabel(
       canvas,
@@ -1806,529 +1782,6 @@ String _trendCompactMoney(double amount) {
       .toStringAsFixed(value >= 100 ? 0 : 2)
       .replaceFirst(RegExp(r'\.00$'), '');
   return text;
-}
-
-class ZxProfilePage extends StatefulWidget {
-  final void Function(String path) onNavigate;
-  final ZxShellApi? api;
-  final ZxAuthService? authService;
-  final VoidCallback? onLoggedOut;
-  final VoidCallback? onSessionExpired;
-
-  const ZxProfilePage({
-    Key? key,
-    required this.onNavigate,
-    this.api,
-    this.authService,
-    this.onLoggedOut,
-    this.onSessionExpired,
-  }) : super(key: key);
-
-  @override
-  State<ZxProfilePage> createState() => _ZxProfilePageState();
-}
-
-class _ZxProfilePageState extends State<ZxProfilePage> {
-  late final ZxShellApi _api =
-      widget.api ?? ZxShellApi(client: ZxSyncBootstrap.runtime.apiClient);
-  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
-
-  bool _loading = true;
-  String? _error;
-  ZxShellProfile? _profile;
-  bool _loggingOut = false;
-  String? _logoutError;
-  bool _logoutConfirmVisible = false;
-  bool _businessHoursLoading = true;
-  bool _businessHoursKnown = false;
-  String _businessHours = '';
-
-  static const Map<String, String> _menuRoutes = <String, String>{
-    '企业信息': '/pages-sub/admin/stores/stores',
-    '员工管理': '/pages-sub/admin/admin/employees',
-    '岗位管理': '/pages-sub/admin/roles/roles',
-    '营业时间': '/pages-sub/admin/stores/business-hours',
-    '系统设置': '/pages-sub/admin/settings/settings',
-    '消息推送': '/pages/notifications/notifications',
-    '客服帮助': '/pages/ai-chat/ai-chat?scene=service',
-    'AI 设置': '/pages/ai-chat/ai-chat',
-    '关于': '/pages-sub/settings/about',
-  };
-
-  static const Map<String, List<String>> _menuPermissions =
-      <String, List<String>>{
-    '员工管理': <String>['system:user:create', 'system:user:edit'],
-    '岗位管理': <String>['system:role:create', 'system:role:edit'],
-  };
-
-  static const Map<String, List<String>> _shortcutPermissions =
-      <String, List<String>>{
-    '库存预警': <String>['inventory:adjust'],
-    '对账': <String>['report:finance'],
-  };
-
-  bool _canEntry(List<String>? codes) {
-    if (codes == null || codes.isEmpty) return true;
-    final held = _auth.state.user?.permissions;
-    if (held == null) return false;
-    bool matches(String required) {
-      if (held.contains('*')) return true;
-      final colon = required.indexOf(':');
-      if (colon > 0 && held.contains('${required.substring(0, colon)}:*')) {
-        return true;
-      }
-      final start = required.lastIndexOf(':') + 1;
-      if (start > 0 && held.contains('*:${required.substring(start)}')) {
-        return true;
-      }
-      return held.contains(required);
-    }
-
-    return codes.every(matches);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  Future<void> _load() async {
-    if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final profile = await _api.fetchProfile();
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _profile = profile;
-      });
-      unawaited(_loadBusinessHours());
-    } on ZxApiException catch (e) {
-      if (!mounted) return;
-      if (e.isUnauthorized) {
-        await _auth.expireSession();
-        if (!mounted) return;
-      }
-      setState(() {
-        _loading = false;
-        _error = e.userMessage;
-      });
-      if (e.isUnauthorized) widget.onSessionExpired?.call();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = '加载失败，请稍后重试';
-      });
-    }
-  }
-
-  Future<void> _loadBusinessHours() async {
-    if (!mounted) return;
-    setState(() {
-      _businessHoursLoading = true;
-    });
-    try {
-      final result = await _api.fetchBusinessHours();
-      if (!mounted) return;
-      setState(() {
-        _businessHoursLoading = false;
-        _businessHoursKnown = result.known;
-        _businessHours = result.hours;
-      });
-    } on ZxApiException catch (e) {
-      if (!mounted) return;
-      if (e.isUnauthorized) {
-        await _auth.expireSession();
-        if (!mounted) return;
-        widget.onSessionExpired?.call();
-        return;
-      }
-      setState(() {
-        _businessHoursLoading = false;
-        _businessHoursKnown = false;
-        _businessHours = '';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _businessHoursLoading = false;
-        _businessHoursKnown = false;
-        _businessHours = '';
-      });
-    }
-  }
-
-  Future<void> _logout() async {
-    if (_loggingOut) return;
-    setState(() {
-      _loggingOut = true;
-      _logoutError = null;
-    });
-    try {
-      await _auth.logout();
-      if (!mounted) return;
-      setState(() => _loggingOut = false);
-      widget.onLoggedOut?.call();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loggingOut = false;
-        _logoutError = '退出失败，请稍后重试';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 90),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _pageHeader('我的'),
-            if (_loading)
-              const _ZxLoadingBlock(label: '正在加载账号信息')
-            else if (_error != null) ...[
-              _ZxStatePanel(
-                icon: Icons.error_outline,
-                title: '账号信息加载失败',
-                message: _error,
-                onRetry: _load,
-              ),
-              _logoutButton(),
-            ] else ...[
-              _accountCard(_profile!),
-              _shortcuts(),
-              _menuSection('门店管理', const [
-                '企业信息',
-                '员工管理',
-                '岗位管理',
-                '营业时间',
-              ]),
-              _menuSection('系统', const [
-                '系统设置',
-                '消息推送',
-                '客服帮助',
-                'AI 设置',
-                '关于',
-              ]),
-              _logoutButton(),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _logoutButton() {
-    return Column(
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _loggingOut
-              ? null
-              : () {
-                  if (!_logoutConfirmVisible) {
-                    setState(() => _logoutConfirmVisible = true);
-                    return;
-                  }
-                  setState(() => _logoutConfirmVisible = false);
-                  unawaited(_logout());
-                },
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(14, 20, 14, 0),
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: ZxColors.surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: ZxColors.dangerSoft),
-            ),
-            child: Text(
-              _loggingOut ? '正在退出' : (_logoutConfirmVisible ? '确认退出' : '退出登录'),
-              style: const TextStyle(fontSize: 17, color: ZxColors.danger),
-            ),
-          ),
-        ),
-        if (_logoutConfirmVisible)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-            child: Text(
-              '将同时清除本机记住的账号密码，下次需重新输入。再点一次确认退出。',
-              textAlign: TextAlign.center,
-              style: ZxText.caption.copyWith(color: ZxColors.gray500),
-            ),
-          ),
-        if (_logoutError != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              _logoutError!,
-              textAlign: TextAlign.center,
-              style: ZxText.caption.copyWith(color: ZxColors.danger),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _accountCard(ZxShellProfile profile) {
-    final name = profile.realName.isEmpty ? '未获取到账号' : profile.realName;
-    final storeName = profile.storeName.isEmpty ? '未获取到门店' : profile.storeName;
-    final role = profile.role.isEmpty ? '未获取到角色' : profile.role;
-    final businessStatus = zxBusinessStatusLabel(
-      known: _businessHoursKnown,
-      loading: _businessHoursLoading,
-      hours: _businessHours,
-    );
-    final businessOpen = businessStatus == '营业中';
-    final avatar =
-        profile.realName.isEmpty ? '智' : profile.realName.substring(0, 1);
-    return Container(
-      margin: const EdgeInsets.all(14),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => widget.onNavigate('/pages/profile/edit'),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: ZxColors.surface,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x08000000),
-                  blurRadius: 12,
-                  offset: Offset(0, 3))
-            ],
-            border: Border.all(color: ZxColors.cardBorder),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 54,
-                height: 54,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                      colors: [Color(0xFF60A5FA), Color(0xFF2563EB)]),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  avatar,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(name,
-                        style: const TextStyle(
-                            fontSize: 19, fontWeight: FontWeight.w700)),
-                    Text('$storeName · $role',
-                        style: const TextStyle(
-                            fontSize: 13, color: ZxColors.gray500)),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: businessOpen
-                      ? const Color(0xFFECFDF5)
-                      : const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  businessStatus,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: businessOpen
-                        ? const Color(0xFF059669)
-                        : ZxColors.gray500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showMessage(String text) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
-    );
-  }
-
-  Widget _shortcuts() {
-    final allItems = <(String, IconData)>[
-      ('工作记录', Icons.description_outlined),
-      ('库存预警', Icons.warning_amber_outlined),
-      ('对账', Icons.receipt_long),
-      ('打印设置', Icons.print_outlined),
-    ];
-    final items = allItems
-        .where((item) => _canEntry(_shortcutPermissions[item.$1]))
-        .toList(growable: false);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: ZxColors.cardBorder),
-      ),
-      child: Row(
-        children: [
-          for (final item in items)
-            Expanded(
-              // 仅接线既有静态入口的 onTap：不改变视觉/布局/文案/顺序/动效。
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: switch (item.$1) {
-                  '工作记录' => () => widget.onNavigate('/pages/todos/todos'),
-                  '库存预警' => () => widget.onNavigate(
-                      '/pages-sub/product/stock-warning/stock-warning'),
-                  '对账' => () => widget.onNavigate(
-                      '/pages-sub/finance/reconciliation/reconciliation'),
-                  '打印设置' => () => widget
-                      .onNavigate('/pages-sub/admin/print/print-settings'),
-                  _ => null,
-                },
-                child: Column(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(item.$2, size: 20, color: ZxColors.primary),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(item.$1,
-                        style: const TextStyle(
-                            fontSize: 12, color: ZxColors.gray600)),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _menuSection(String title, List<String> items) {
-    final visibleItems = items
-        .where((item) => _canEntry(_menuPermissions[item]))
-        .toList(growable: false);
-    if (visibleItems.isEmpty) return const SizedBox.shrink();
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 18, 14, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 6),
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: ZxColors.gray500,
-              ),
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              color: ZxColors.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: ZxColors.cardBorder),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < visibleItems.length; i++)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      final route = _menuRoutes[visibleItems[i]];
-                      if (route != null) {
-                        widget.onNavigate(route);
-                      } else {
-                        _showMessage('该功能暂不可用');
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 12),
-                      decoration: BoxDecoration(
-                        border: i == visibleItems.length - 1
-                            ? null
-                            : const Border(
-                                bottom: BorderSide(color: ZxColors.gray100)),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              visibleItems[i],
-                              style: const TextStyle(
-                                  fontSize: 15, color: ZxColors.textPrimary),
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right,
-                              size: 16, color: ZxColors.gray300),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-Widget _pageHeader(String title, {Widget? right}) {
-  return Container(
-    height: 44,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    alignment: Alignment.center,
-    decoration: const BoxDecoration(
-      color: ZxColors.surface,
-      border: Border(bottom: BorderSide(color: ZxColors.gray100, width: 1)),
-    ),
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-            color: ZxColors.textPrimary,
-          ),
-        ),
-        if (right != null)
-          Align(alignment: Alignment.centerRight, child: right),
-      ],
-    ),
-  );
 }
 
 Widget _sectionCard({
@@ -2702,95 +2155,4 @@ class _HomeTodoMeta {
   final Color soft;
 
   const _HomeTodoMeta(this.label, this.color, this.soft);
-}
-
-class _ZxLoadingBlock extends StatelessWidget {
-  final String label;
-
-  const _ZxLoadingBlock({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 16),
-      child: Column(
-        children: [
-          const SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2.4),
-          ),
-          const SizedBox(height: 12),
-          Text(label, style: ZxText.caption.copyWith(color: ZxColors.gray500)),
-        ],
-      ),
-    );
-  }
-}
-
-class _ZxStatePanel extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String? message;
-  final VoidCallback? onRetry;
-
-  const _ZxStatePanel({
-    required this.icon,
-    required this.title,
-    this.message,
-    this.onRetry,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      child: Column(
-        children: [
-          Icon(icon, size: 40, color: ZxColors.gray300),
-          const SizedBox(height: 10),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: ZxColors.textPrimary,
-            ),
-          ),
-          if (message != null && message!.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              message!,
-              textAlign: TextAlign.center,
-              style: ZxText.caption.copyWith(color: ZxColors.gray500),
-            ),
-          ],
-          if (onRetry != null) ...[
-            const SizedBox(height: 14),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onRetry,
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: ZxColors.primary,
-                  borderRadius: BorderRadius.circular(19),
-                ),
-                child: const Text(
-                  '重试',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }

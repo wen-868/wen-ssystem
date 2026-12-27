@@ -202,11 +202,27 @@ class ZxShellBusinessHours {
   const ZxShellBusinessHours({
     required this.known,
     required this.hours,
+    this.notice,
   });
 
   /// 服务端是否成功返回了配置；网络/权限/服务异常时为 false，不能冒充“休息中”。
   final bool known;
   final String hours;
+
+  /// 非关键配置读取失败时给个人中心的用户可读提示；成功时为 null。
+  final String? notice;
+}
+
+class ZxShellProfileExtras {
+  const ZxShellProfileExtras({
+    required this.businessHours,
+    required this.companyName,
+    required this.notice,
+  });
+
+  final ZxShellBusinessHours businessHours;
+  final String companyName;
+  final String? notice;
 }
 
 ZxProduct? _mapProductRow(Map<String, dynamic> r) {
@@ -539,9 +555,75 @@ class ZxShellApi {
       return ZxShellBusinessHours(known: true, hours: hours);
     } on ZxApiException catch (e) {
       if (e.isUnauthorized) rethrow;
-      return const ZxShellBusinessHours(known: false, hours: '');
+      return ZxShellBusinessHours(
+        known: false,
+        hours: '',
+        notice: retailShopConfigNotice(e.userMessage),
+      );
     }
   }
+
+  /// 对齐 H5 `profile.vue#loadProfileExtras`：门店营业配置与租户企业信息并行读取。
+  /// 两项均是非关键展示数据，除 401 必须交回统一会话失效外，失败不阻断账号卡与退出。
+  Future<ZxShellProfileExtras> fetchProfileExtras() async {
+    String firstError = '';
+
+    Future<ZxShellBusinessHours> loadShop() async {
+      try {
+        return await fetchBusinessHours();
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) rethrow;
+        if (firstError.isEmpty) firstError = e.userMessage;
+        return const ZxShellBusinessHours(known: false, hours: '');
+      }
+    }
+
+    Future<String> loadTenant() async {
+      try {
+        final res = await _client.request(
+          'GET',
+          '/api/admin/sys-config/tenant-info',
+        );
+        final data = _unwrapMap(res.data);
+        return _str(
+          data['companyName'] ??
+              data['company_name'] ??
+              data['companyShortName'] ??
+              data['company_short_name'],
+        ).trim();
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) rethrow;
+        if (firstError.isEmpty) firstError = e.userMessage;
+        return '';
+      }
+    }
+
+    final results = await Future.wait<Object>([
+      loadShop(),
+      loadTenant(),
+    ]);
+    final businessHours = results[0] as ZxShellBusinessHours;
+    final companyName = results[1] as String;
+    String? notice = businessHours.notice;
+    if (notice == null && firstError.isNotEmpty) {
+      notice = retailShopConfigNotice(firstError);
+    }
+    return ZxShellProfileExtras(
+      businessHours: businessHours,
+      companyName: companyName,
+      notice: notice,
+    );
+  }
+}
+
+String retailShopConfigNotice(String raw) {
+  if (RegExp(r'403|无权限|权限不足', caseSensitive: false).hasMatch(raw)) {
+    return '无权限读取门店营业配置（不影响账号信息与退出登录）';
+  }
+  if (RegExp(r'超时|timeout', caseSensitive: false).hasMatch(raw)) {
+    return '门店营业配置加载超时，可点击重试（不影响账号信息与退出登录）';
+  }
+  return '门店营业配置暂时无法读取，不影响账号信息与退出登录';
 }
 
 extension on String {

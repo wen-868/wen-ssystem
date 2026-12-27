@@ -153,6 +153,7 @@ lib/
     │   ├── zx_doc_page.dart           # 四大开单页（create-sale.vue 真源）
     │   ├── zx_product_detail_page.dart# 商品详情页（product-detail.vue 真源）
     │   ├── zx_products_page.dart      # 商品主页面（products.vue 真源）
+    │   ├── zx_profile_page.dart       # 我的主页面（profile.vue 真源）
     │   ├── zx_ai_page.dart            # AI 实时对话（ai-chat.vue 真源）
     │   ├── zx_form_primitives.dart    # 按压/开关/Toast
     │   └── zx_theme.dart              # 主题令牌
@@ -178,7 +179,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # 512 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
+flutter test             # 518 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
 flutter build apk --release
 ```
 
@@ -194,6 +195,7 @@ flutter build apk --release
 - `test/products_page_parity_test.dart` + `goldens/products-page.png`：商品主页面 390×844 几何/父子分类树/右侧操作行/商品卡规格与库存三态/加载延迟/空错重试/搜索清除/扫码命中与未命中/按压与错峰入场/选择商品模式回归。
 - `test/ai_page_parity_test.dart` + `goldens/ai-page.png`：AI 页 390×844 顶部栏/欢迎气泡/快捷胶囊/底部输入栏、模型与作用域请求、停止生成、错误重试、多会话持久化、图片附件、工具预览确认/取消、语音识别/播报、客服模式与抽屉/按压动效。
 - `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理真实读取（页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放/403/5xx/超时/401/真实命名路由 401 回登录页）。
+- `test/profile_page_parity_test.dart` + `goldens/profile-page.png`：我的页 390×844 页头/账号卡/营业状态/快捷入口/门店管理与系统分区、配置读取失败非阻断提示与重试、权限门与路由接线、角色文案、按压缩放与状态点呼吸动效、两段确认退出。
 - `test/order_wiring_api_test.dart`：订单列表多来源端点/映射契约与 7 类单据只读详情真实读取、404/空单号/未知类型。
 - `test/order_detail_wiring_test.dart`：只读详情真实字段/商品行/单位链/只读动作不发写请求、404/空单号/401/403/5xx/超时重试。
 
@@ -202,7 +204,7 @@ flutter build apk --release
 - 当前是**纯原生 Flutter**，不再混用 H5 页面；登录/注册/MFA/会话恢复、经营/商品/我的三页与商品/会员/供应商三张详情页已接真实后端接口；开单业务表单页的样本数据与同步端点映射仍留待后续接线卡。
 - 运行需注入 API 地址：`flutter run --dart-define=ZX_API_BASE_URL=http://<host>:<port>`（不注入则认证请求失败关闭并提示“服务暂不可用”）。
 - 默认 HTTP 同步传输对未映射的业务单据保持待处理（`SYNC_ENDPOINT_UNMAPPED`），不视为服务端已落单。
-- `zx_main_shell.dart` 仅保留五页顺序接线与 AI 页 serviceMode 入口，无底栏视觉/布局/文案/顺序/动效改动；LF 规范 SHA-256 为 `150169C21E29576E35E5AF1A879015884A2ACD5E3E286C94686A6C7EA16FD4EE`；17 个 golden 基线由测试逐项校验。
+- `zx_main_shell.dart` 仅保留五页顺序接线与 AI 页 serviceMode 入口，无底栏视觉/布局/文案/顺序/动效改动；LF 规范 SHA-256 为 `7D71B81AEFF87962EC4A8F229AD6096116FA957DE3C066C873ADB0B83B106785`；18 个 golden 基线由测试逐项校验。
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码为 Android 原生 Camera 预览 + ZXing 实时连续解码（`ZxScannerActivity`，无需拍照确认）；图片上传、蓝牙打印等硬件能力已接真实平台通道（见 §八）；其他平台尚未实测。

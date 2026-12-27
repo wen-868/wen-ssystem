@@ -10,6 +10,7 @@ void main() {
   group('R1 主壳最小接线：既有入口可达订单/打印/推送/会员供应商详情', () {
     test('主壳既有入口全部可达：订单管理、工作记录、打印设置、消息推送与 H5 长尾兜底', () {
       final shell = _src('lib/src/pages/zx_main_shell.dart');
+      final profile = _src('lib/src/render/zx_profile_page.dart');
       expect(shell.contains('onRightTap:'), isTrue);
       expect(
           RegExp(r"onRightTap:\s*\(\)\s*=>\s*widget\.onNavigate\('/pages/orders/orders'\)")
@@ -22,12 +23,13 @@ void main() {
               .length,
           greaterThanOrEqualTo(3),
           reason: '首页订单进度、最新订单、待办与订单入口均应进入订单管理');
-      expect(shell.contains("'工作记录' =>"), isTrue);
-      expect(shell.contains("'打印设置' =>"), isTrue);
-      expect(shell.contains('/pages-sub/admin/print/print-settings'), isTrue);
-      expect(shell.contains("'消息推送': '/pages/notifications/notifications'"),
+      expect(profile.contains("'工作记录'"), isTrue);
+      expect(profile.contains('/pages/todos/todos'), isTrue);
+      expect(profile.contains("'打印设置'"), isTrue);
+      expect(profile.contains('/pages-sub/admin/print/print-settings'), isTrue);
+      expect(profile.contains("'消息推送': '/pages/notifications/notifications'"),
           isTrue);
-      expect(shell.contains('_menuRoutes[visibleItems[i]]'), isTrue,
+      expect(profile.contains('_menuRoutes[label]'), isTrue,
           reason: '权限过滤后的可见菜单必须继续按同一路由表导航');
       expect(
           shell.contains(

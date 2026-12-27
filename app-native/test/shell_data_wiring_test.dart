@@ -785,8 +785,9 @@ void main() {
       await tester.pump();
       await tester.pump();
 
+      expect(find.text('管理员'), findsOneWidget);
       expect(find.text('张三'), findsOneWidget);
-      expect(find.text('总部旗舰店 · ADMIN'), findsOneWidget);
+      expect(find.text('总部旗舰店 · ADMIN'), findsNothing);
       expect(find.text('智享商户'), findsNothing);
       expect(find.text('默认门店 · 管理员'), findsNothing);
       expect(find.text('营业中'), findsNothing);
@@ -862,8 +863,9 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(meCalls, 2);
+      expect(find.text('员工'), findsOneWidget);
       expect(find.text('李四'), findsOneWidget);
-      expect(find.text('东区店 · STAFF'), findsOneWidget);
+      expect(find.text('东区店 · STAFF'), findsNothing);
       expect(find.text('退出登录'), findsOneWidget);
     });
 
