@@ -179,7 +179,7 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # 518 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
+flutter test             # 523 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
 flutter build apk --release
 ```
 
@@ -193,7 +193,7 @@ flutter build apk --release
 - `test/supplier_detail_test.dart` + `goldens/supplier-detail-view.png` / `supplier-detail-new.png`：供应商表单查看/编辑/id=new 新增、概览/基本信息/结算信息与银行卡/备注/状态/历史单据、系统拨号、单据明细浮层。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
 - `test/products_page_parity_test.dart` + `goldens/products-page.png`：商品主页面 390×844 几何/父子分类树/右侧操作行/商品卡规格与库存三态/加载延迟/空错重试/搜索清除/扫码命中与未命中/按压与错峰入场/选择商品模式回归。
-- `test/ai_page_parity_test.dart` + `goldens/ai-page.png`：AI 页 390×844 顶部栏/欢迎气泡/快捷胶囊/底部输入栏、模型与作用域请求、停止生成、错误重试、多会话持久化、图片附件、工具预览确认/取消、语音识别/播报、客服模式与抽屉/按压动效。
+- `test/ai_page_parity_test.dart` + `goldens/ai-page.png`：AI 页 390×844 顶部栏/欢迎气泡/快捷胶囊/底部输入栏（聚焦展开两行、1–6 行自适应、180ms 高度过渡、附件菜单锚点与点击外部收起、H5 SVG 图标）、模型与作用域请求、停止生成、错误重试、多会话持久化、图片附件、工具预览确认/取消、语音识别/播报、客服模式与抽屉/按压动效。
 - `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理真实读取（页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放/403/5xx/超时/401/真实命名路由 401 回登录页）。
 - `test/profile_page_parity_test.dart` + `goldens/profile-page.png`：我的页 390×844 页头/账号卡/营业状态/快捷入口/门店管理与系统分区、配置读取失败非阻断提示与重试、权限门与路由接线、角色文案、按压缩放与状态点呼吸动效、两段确认退出。
 - `test/order_wiring_api_test.dart`：订单列表多来源端点/映射契约与 7 类单据只读详情真实读取、404/空单号/未知类型。

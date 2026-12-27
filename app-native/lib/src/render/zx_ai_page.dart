@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -14,6 +15,7 @@ import '../hybrid/hybrid_ports.dart';
 import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_primitives.dart';
+import 'zx_h5_svg_icon.dart';
 import 'zx_theme.dart';
 
 /// 原生 AI 实时对话页：对齐 H5 1.0.6 `pages/ai-chat/ai-chat.vue`。
@@ -49,6 +51,9 @@ class ZxAiPage extends StatefulWidget {
 }
 
 class _ZxAiPageState extends State<ZxAiPage> {
+  static const double _inputLineHeight = 20.8;
+  static const int _inputMaxLines = 6;
+
   late final ZxAiClient _ai = widget.api ??
       ZxAiClient(sessionStore: ZxSyncBootstrap.runtime.sessionStore);
   late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
@@ -60,7 +65,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
   late final TextEditingController _input = TextEditingController();
   late final FocusNode _inputFocus = FocusNode();
   final ScrollController _scroll = ScrollController();
-  final LayerLink _footerLink = LayerLink();
+  final LayerLink _inputBoxLink = LayerLink();
 
   final List<_AiMessage> _messages = <_AiMessage>[];
   final List<_AiConversation> _conversations = <_AiConversation>[];
@@ -352,6 +357,11 @@ class _ZxAiPageState extends State<ZxAiPage> {
   void _closeAttachMenu() {
     if (!_showAttachMenu) return;
     setState(() => _showAttachMenu = false);
+  }
+
+  void _handlePageTap() {
+    _closeAttachMenu();
+    if (_inputFocus.hasFocus) _inputFocus.unfocus();
   }
 
   Future<void> _pickAttachment(String source) async {
@@ -688,6 +698,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onHorizontalDragEnd: _onHorizontalDragEnd,
+        onTap: _handlePageTap,
         child: ColoredBox(
           color: const Color(0xFFF8F9FC),
           child: SafeArea(
@@ -703,7 +714,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                 ),
                 if (_showAttachMenu)
                   CompositedTransformFollower(
-                    link: _footerLink,
+                    link: _inputBoxLink,
                     showWhenUnlinked: false,
                     targetAnchor: Alignment.topLeft,
                     followerAnchor: Alignment.bottomLeft,
@@ -827,7 +838,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
   Widget _buildMessageList() {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onTap: _closeAttachMenu,
+      onTap: _handlePageTap,
       child: ListView(
         key: const ValueKey('ai-chat-list'),
         controller: _scroll,
@@ -1415,86 +1426,137 @@ class _ZxAiPageState extends State<ZxAiPage> {
 
   Widget _buildFooter() {
     final hasText = _input.text.trim().isNotEmpty;
-    return CompositedTransformTarget(
-      link: _footerLink,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(8.32, 0, 8.32, 8.32),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20.8),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 24.96, sigmaY: 24.96),
-            child: Container(
-              key: const ValueKey('ai-footer'),
-              margin: EdgeInsets.zero,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 9.36,
-                vertical: 8.32,
-              ),
-              decoration: BoxDecoration(
-                color: const Color(0xEBFFFFFF),
-                borderRadius: BorderRadius.circular(20.8),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(
-                    color: Color(0x14000000),
-                    blurRadius: 10.4,
-                    offset: Offset(0, 2.08),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8.32, 0, 8.32, 8.32),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20.8),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 24.96, sigmaY: 24.96),
+          child: Container(
+            key: const ValueKey('ai-footer'),
+            margin: EdgeInsets.zero,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 9.36,
+              vertical: 8.32,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xEBFFFFFF),
+              borderRadius: BorderRadius.circular(20.8),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x14000000),
+                  blurRadius: 10.4,
+                  offset: Offset(0, 2.08),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (_attachmentImage.isNotEmpty) _buildAttachmentPreview(),
+                CompositedTransformTarget(
+                  link: _inputBoxLink,
+                  child: Padding(
+                    key: const ValueKey('ai-input-box'),
+                    padding:
+                        const EdgeInsets.only(top: 4.16, bottom: 3.12),
+                    child: _buildInputBox(hasText),
                   ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (_attachmentImage.isNotEmpty) _buildAttachmentPreview(),
+                ),
+                if (_recording)
                   Padding(
-                    padding: const EdgeInsets.only(top: 4.16, bottom: 3.12),
-                    child: _isInputExpanded
-                        ? Column(
-                            children: <Widget>[
-                              _buildTextField(),
-                              const SizedBox(height: 4.16),
-                              Row(
-                                children: <Widget>[
-                                  _buildAttachButton(),
-                                  const Spacer(),
-                                  _buildVoiceSendButton(hasText),
-                                ],
-                              ),
-                            ],
-                          )
-                        : Row(
-                            children: <Widget>[
-                              _buildAttachButton(),
-                              const SizedBox(width: 8.32),
-                              Expanded(child: _buildTextField()),
-                              const SizedBox(width: 8.32),
-                              _buildVoiceSendButton(hasText),
-                            ],
+                    padding: const EdgeInsets.only(top: 7.28, left: 4.16),
+                    child: Row(
+                      children: <Widget>[
+                        const _AiRecordingDot(),
+                        const SizedBox(width: 5.2),
+                        Text(
+                          '录音中 ${_recordingSeconds}s，再点一次结束',
+                          style: const TextStyle(
+                            fontSize: 13.52,
+                            color: Color(0xFFC45050),
                           ),
-                  ),
-                  if (_recording)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 7.28, left: 4.16),
-                      child: Row(
-                        children: <Widget>[
-                          const _AiRecordingDot(),
-                          const SizedBox(width: 5.2),
-                          Text(
-                            '录音中 $_recordingSeconds s，请说话并完成识别',
-                            style: const TextStyle(
-                              fontSize: 13.52,
-                              color: Color(0xFFDC2626),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildInputBox(bool hasText) {
+    if (_isInputExpanded) {
+      return Column(
+        key: const ValueKey('ai-input-box-expanded'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _buildAnimatedTextField(),
+          const SizedBox(height: 4.16),
+          Row(
+            children: <Widget>[
+              _buildAttachButton(),
+              const Spacer(),
+              _buildVoiceSendButton(hasText),
+            ],
+          ),
+        ],
+      );
+    }
+    return Row(
+      key: const ValueKey('ai-input-box-collapsed'),
+      children: <Widget>[
+        _buildAttachButton(),
+        const SizedBox(width: 8.32),
+        Expanded(child: _buildAnimatedTextField()),
+        const SizedBox(width: 8.32),
+        _buildVoiceSendButton(hasText),
+      ],
+    );
+  }
+
+  Widget _buildAnimatedTextField() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(0.0, constraints.maxWidth);
+        final height = _inputHeightForWidth(width);
+        return AnimatedContainer(
+          key: const ValueKey('ai-input-size'),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.ease,
+          height: height,
+          alignment: Alignment.topCenter,
+          child: _buildTextField(),
+        );
+      },
+    );
+  }
+
+  double _inputHeightForWidth(double width) {
+    final raw = _input.text;
+    if (raw.trim().isEmpty || width <= 0) {
+      return _inputLineHeight.roundToDouble();
+    }
+    final painter = TextPainter(
+      text: TextSpan(
+        text: raw,
+        style: const TextStyle(
+          fontSize: 15.6,
+          height: 1.3333333333,
+        ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: _inputMaxLines,
+    )..layout(maxWidth: width);
+    final lines = painter.computeLineMetrics().length;
+    painter.dispose();
+    return (math.min(_inputMaxLines, math.max(1, lines)) * _inputLineHeight)
+        .roundToDouble();
   }
 
   Widget _buildAttachmentPreview() {
@@ -1519,7 +1581,12 @@ class _ZxAiPageState extends State<ZxAiPage> {
             else
               const ColoredBox(
                 color: ZxColors.gray100,
-                child: Icon(Icons.image_outlined, color: ZxColors.gray400),
+                child: Center(
+                  child: ZxH5SvgIcon(
+                    asset: 'assets/h5/icons/ic/image.svg',
+                    size: 31.2,
+                  ),
+                ),
               ),
             Positioned(
               right: 3.12,
@@ -1574,10 +1641,9 @@ class _ZxAiPageState extends State<ZxAiPage> {
         width: 29.12,
         height: 29.12,
         child: Center(
-          child: Icon(
-            Icons.add,
-            size: 17,
-            color: ZxColors.gray500,
+          child: ZxH5SvgIcon(
+            asset: 'assets/h5/icons/ic/plus.svg',
+            size: 15.6,
           ),
         ),
       ),
@@ -1590,14 +1656,16 @@ class _ZxAiPageState extends State<ZxAiPage> {
       controller: _input,
       focusNode: _inputFocus,
       enabled: !_sending,
-      minLines: 1,
-      maxLines: 6,
+      minLines: null,
+      maxLines: null,
+      expands: true,
+      keyboardType: TextInputType.multiline,
       maxLength: 1000,
       textInputAction: TextInputAction.send,
       onSubmitted: (_) => unawaited(_sendMessage()),
       style: const TextStyle(
         fontSize: 15.6,
-        height: 1.33,
+        height: 1.3333333333,
         color: ZxColors.gray900,
       ),
       decoration: InputDecoration(
@@ -1611,7 +1679,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
         hintText: _placeholder,
         hintStyle: const TextStyle(
           fontSize: 15.6,
-          height: 1.33,
+          height: 1.3333333333,
           color: ZxColors.gray400,
         ),
       ),
@@ -1624,9 +1692,21 @@ class _ZxAiPageState extends State<ZxAiPage> {
       width: 29.12,
       height: 29.12,
       decoration: BoxDecoration(
-        color: hasText ? ZxColors.primary : const Color(0x0F000000),
+        color: _recording
+            ? const Color(0xFFC45050)
+            : hasText
+                ? ZxColors.primary
+                : const Color(0x0F000000),
         shape: BoxShape.circle,
-        boxShadow: hasText
+        boxShadow: _recording
+            ? const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x4DF56C6C),
+                  blurRadius: 12.48,
+                  offset: Offset(0, 3.12),
+                ),
+              ]
+            : hasText
             ? const <BoxShadow>[
                 BoxShadow(
                   color: Color(0x332563EB),
@@ -1637,10 +1717,11 @@ class _ZxAiPageState extends State<ZxAiPage> {
             : null,
       ),
       alignment: Alignment.center,
-      child: Icon(
-        hasText ? Icons.send_rounded : Icons.mic_none_rounded,
-        size: 15,
-        color: hasText ? Colors.white : ZxColors.gray500,
+      child: ZxH5SvgIcon(
+        asset: hasText
+            ? 'assets/h5/icons/ic/send.svg'
+            : 'assets/h5/icons/ic/mic.svg',
+        size: 15.6,
       ),
     );
     if (_recording) {
@@ -1679,19 +1760,19 @@ class _ZxAiPageState extends State<ZxAiPage> {
         children: <Widget>[
           _attachItem(
             'ai-attach-camera',
-            Icons.photo_camera_outlined,
+            'assets/h5/icons/ic/camera.svg',
             '拍照',
             () => unawaited(_pickAttachment('camera')),
           ),
           _attachItem(
             'ai-attach-album',
-            Icons.image_outlined,
+            'assets/h5/icons/ic/image-blue.svg',
             '照片',
             () => unawaited(_pickAttachment('album')),
           ),
           _attachItem(
             'ai-attach-file',
-            Icons.insert_drive_file_outlined,
+            'assets/h5/icons/ic/file.svg',
             '文件',
             () => unawaited(_pickAttachment('file')),
           ),
@@ -1702,31 +1783,15 @@ class _ZxAiPageState extends State<ZxAiPage> {
 
   Widget _attachItem(
     String key,
-    IconData icon,
+    String asset,
     String label,
     VoidCallback onTap,
   ) {
-    return ZxPressable(
+    return _AiAttachMenuButton(
       key: ValueKey(key),
-      pressedScale: 0.97,
+      asset: asset,
+      label: label,
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11.44, vertical: 6.24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 20.8, color: ZxColors.primary),
-            const SizedBox(height: 3.12),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13.52,
-                color: Color(0xFF334155),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -2252,6 +2317,64 @@ class _AiSpinnerState extends State<_AiSpinner>
   }
 }
 
+class _AiAttachMenuButton extends StatefulWidget {
+  final String asset;
+  final String label;
+  final VoidCallback onTap;
+
+  const _AiAttachMenuButton({
+    Key? key,
+    required this.asset,
+    required this.label,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  State<_AiAttachMenuButton> createState() => _AiAttachMenuButtonState();
+}
+
+class _AiAttachMenuButtonState extends State<_AiAttachMenuButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _setPressed(true),
+      onTapUp: (_) => _setPressed(false),
+      onTapCancel: () => _setPressed(false),
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 80),
+        padding: const EdgeInsets.symmetric(horizontal: 11.44, vertical: 6.24),
+        decoration: BoxDecoration(
+          color: _pressed ? const Color(0xFFEFF6FF) : Colors.transparent,
+          borderRadius: BorderRadius.circular(7.28),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ZxH5SvgIcon(asset: widget.asset, size: 20.8),
+            const SizedBox(height: 3.12),
+            Text(
+              widget.label,
+              style: const TextStyle(
+                fontSize: 13.52,
+                color: Color(0xFF334155),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AiRecordingPulse extends StatefulWidget {
   final Widget child;
 
@@ -2314,7 +2437,7 @@ class _AiRecordingDotState extends State<_AiRecordingDot>
         height: 8.32,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Color(0xFFDC2626),
+            color: Color(0xFFC45050),
             shape: BoxShape.circle,
           ),
         ),

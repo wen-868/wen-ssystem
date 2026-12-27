@@ -9,6 +9,7 @@ import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
 import 'package:zxform_engine/src/hybrid/hybrid_ports.dart';
 import 'package:zxform_engine/src/render/zx_ai_page.dart';
+import 'package:zxform_engine/src/render/zx_h5_svg_icon.dart';
 import 'package:zxform_engine/src/render/zx_theme.dart';
 
 import 'support/zx_test_support.dart';
@@ -461,6 +462,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai-attach-btn')));
     await tester.pump();
     expect(find.byKey(const ValueKey('ai-attach-menu')), findsOneWidget);
+    final menuIcons = tester
+        .widgetList<ZxH5SvgIcon>(
+          find.descendant(
+            of: find.byKey(const ValueKey('ai-attach-menu')),
+            matching: find.byType(ZxH5SvgIcon),
+          ),
+        )
+        .map((icon) => icon.asset)
+        .toList(growable: false);
+    expect(
+      menuIcons,
+      containsAll(<String>[
+        'assets/h5/icons/ic/camera.svg',
+        'assets/h5/icons/ic/image-blue.svg',
+        'assets/h5/icons/ic/file.svg',
+      ]),
+    );
     expect(find.text('拍照'), findsOneWidget);
     expect(find.text('照片'), findsOneWidget);
     expect(find.text('文件'), findsOneWidget);
@@ -483,6 +501,118 @@ void main() {
     expect(
         sender.chatBodies.last['image'], startsWith('data:image/png;base64,'));
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('AI 输入框：H5 SVG 图标、180ms 高度过渡、多行上限与失焦收起',
+      (tester) async {
+    final sender = _AiSender();
+    await _pumpPage(tester, sender: sender);
+
+    expect(find.byKey(const ValueKey('ai-input-box-collapsed')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-input-box-expanded')), findsNothing);
+    expect(
+      tester
+          .widget<ZxH5SvgIcon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('ai-attach-btn')),
+              matching: find.byType(ZxH5SvgIcon),
+            ),
+          )
+          .asset,
+      'assets/h5/icons/ic/plus.svg',
+    );
+    expect(
+      tester
+          .widget<ZxH5SvgIcon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('ai-voice-send-btn')),
+              matching: find.byType(ZxH5SvgIcon),
+            ),
+          )
+          .asset,
+      'assets/h5/icons/ic/mic.svg',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ai-input')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('ai-input-box-expanded')), findsOneWidget);
+    final input = tester.getRect(find.byKey(const ValueKey('ai-input')));
+    final plus = tester.getRect(find.byKey(const ValueKey('ai-attach-btn')));
+    final send = tester.getRect(find.byKey(const ValueKey('ai-voice-send-btn')));
+    expect(plus.top, greaterThan(input.bottom - 0.5));
+    expect(send.top, moreOrLessEquals(plus.top, epsilon: 0.05));
+    expect(input.width, moreOrLessEquals(354.6, epsilon: 0.2));
+
+    final animated = tester.widget<AnimatedContainer>(
+      find.byKey(const ValueKey('ai-input-size')),
+    );
+    expect(animated.duration, const Duration(milliseconds: 180));
+    final startHeight =
+        tester.getSize(find.byKey(const ValueKey('ai-input-size'))).height;
+    await tester.enterText(
+      find.byKey(const ValueKey('ai-input')),
+      '第一行\n第二行\n第三行',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final midHeight =
+        tester.getSize(find.byKey(const ValueKey('ai-input-size'))).height;
+    await tester.pump(const Duration(milliseconds: 120));
+    final threeLineHeight =
+        tester.getSize(find.byKey(const ValueKey('ai-input-size'))).height;
+    expect(midHeight, greaterThan(startHeight));
+    expect(midHeight, lessThan(threeLineHeight));
+    expect(threeLineHeight, 62);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('ai-input')),
+      '1\n2\n3\n4\n5\n6\n7\n8',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('ai-input-size'))).height,
+      125,
+    );
+    expect(
+      tester
+          .widget<ZxH5SvgIcon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('ai-voice-send-btn')),
+              matching: find.byType(ZxH5SvgIcon),
+            ),
+          )
+          .asset,
+      'assets/h5/icons/ic/send.svg',
+    );
+
+    await tester.enterText(find.byKey(const ValueKey('ai-input')), '');
+    await tester.pump();
+    await tester.tapAt(const Offset(195, 260));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.byKey(const ValueKey('ai-input-box-collapsed')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('ai-input-size'))).height,
+      21,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ai-attach-btn')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('ai-attach-menu')), findsOneWidget);
+    final follower = tester.widget<CompositedTransformFollower>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('ai-attach-menu')),
+        matching: find.byType(CompositedTransformFollower),
+      ),
+    );
+    expect(follower.targetAnchor, Alignment.topLeft);
+    expect(follower.followerAnchor, Alignment.bottomLeft);
+    expect(follower.offset, const Offset(0, -6.24));
+    await tester.tapAt(const Offset(195, 260));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('ai-attach-menu')), findsNothing);
   });
 
   testWidgets('语音识别填充输入，AI 回复可触发系统语音播报', (tester) async {
