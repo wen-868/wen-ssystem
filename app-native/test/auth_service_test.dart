@@ -801,9 +801,13 @@ void main() {
         expect(hit, greaterThanOrEqualTo(cursor), reason: '缺少主页面 $marker');
         cursor = hit + marker.length;
       }
-      // 已验收主壳视觉骨架仍保持：悬浮圆角底栏、中央 AI 圆钮、五 Tab 文案。
-      expect(src.contains('height: 56'), isTrue);
-      expect(src.contains('BorderRadius.circular(24)'), isTrue);
+      // 主壳底栏以 H5 app-tab-bar 为真源：112rpx 内高、48rpx 圆角、
+      // 中央 104rpx AI 圆钮与五 Tab 文案均不得退回近似实现。
+      expect(src.contains('height: 58.24'), isTrue);
+      expect(src.contains('BorderRadius.circular(24.96)'), isTrue);
+      expect(src.contains('width: 54.08'), isTrue);
+      expect(src.contains('assets/h5/tabbar/home-active.svg'), isTrue);
+      expect(src.contains('assets/h5/tabbar/functions-active.png'), isTrue);
       expect(src.contains("'经营'"), isTrue);
       expect(src.contains("'商品'"), isTrue);
       expect(src.contains("'功能'"), isTrue);

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 商品：标准纸箱（六边形箱体 + 顶面折线 + 中缝） -->
+  <path d="M12 3 21 8v10l-9 5-9-5V8l9-5Z"/>
+  <path d="M3 8l9 5 9-5"/>
+  <path d="M12 13v10"/>
+</svg>

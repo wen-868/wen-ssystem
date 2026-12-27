@@ -19,3 +19,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/h5/tabbar/
+    - assets/h5/icons/
+    - assets/h5/icons/ic/

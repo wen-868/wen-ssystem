@@ -3,6 +3,8 @@
 /// 各页内容按 H5 真源页面级结构还原；交互为原生页面导航。
 
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +20,7 @@ import '../render/zx_camera_scan.dart';
 import '../render/zx_form_entry.dart';
 import '../render/zx_form_field.dart';
 import '../render/zx_form_primitives.dart';
+import '../render/zx_h5_svg_icon.dart';
 import '../render/zx_product_detail_page.dart';
 import '../render/zx_products_page.dart';
 import '../render/zx_profile_page.dart';
@@ -102,89 +105,97 @@ class _ZxMainShellState extends State<ZxMainShell> {
   }
 
   Widget _buildTabBar(double bottomInset) {
-    return Container(
-      margin: EdgeInsets.fromLTRB(12, 0, 12, 10 + bottomInset),
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.88),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: ZxColors.black06),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x24000000), blurRadius: 16, offset: Offset(0, 6)),
-        ],
-      ),
-      child: Row(
-        children: [
-          _tabItem(ZxTab.home, Icons.bar_chart, '经营'),
-          _tabItem(ZxTab.products, Icons.inventory_2_outlined, '商品'),
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() {
-                _tab = ZxTab.ai;
-                _aiServiceMode = false;
-              }),
-              child: Center(
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF7C3AED), Color(0xFF4F46E5)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Color(0x407C3AED),
-                          blurRadius: 14,
-                          offset: Offset(0, 4)),
-                    ],
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12.48, 0, 12.48, 10.4 + bottomInset),
+      child: Container(
+        key: const ValueKey('native-tabbar'),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.88),
+          borderRadius: BorderRadius.circular(24.96),
+          border: Border.all(color: const Color(0x0D000000), width: 1.04),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x24000000),
+              blurRadius: 12.48,
+              offset: Offset(0, 4.16),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 24.96, sigmaY: 24.96),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3.12),
+            child: SizedBox(
+              height: 58.24,
+              child: Row(
+                children: [
+                  _tabItem(
+                    ZxTab.home,
+                    '经营',
+                    activeAsset: 'assets/h5/tabbar/home-active.svg',
+                    inactiveAsset: 'assets/h5/tabbar/home.svg',
                   ),
-                  child: const Icon(Icons.auto_awesome,
-                      size: 22, color: Colors.white),
-                ),
+                  _tabItem(
+                    ZxTab.products,
+                    '商品',
+                    activeAsset: 'assets/h5/tabbar/product-active.svg',
+                    inactiveAsset: 'assets/h5/tabbar/product.svg',
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: _ZxAiTabButton(
+                        active: _tab == ZxTab.ai,
+                        onTap: () => setState(() {
+                          _tab = ZxTab.ai;
+                          _aiServiceMode = false;
+                        }),
+                      ),
+                    ),
+                  ),
+                  _tabItem(
+                    ZxTab.functions,
+                    '功能',
+                    activeAsset: 'assets/h5/tabbar/functions-active.png',
+                    inactiveAsset: 'assets/h5/tabbar/functions.png',
+                    raster: true,
+                  ),
+                  _tabItem(
+                    ZxTab.profile,
+                    '我的',
+                    activeAsset: 'assets/h5/tabbar/user-active.png',
+                    inactiveAsset: 'assets/h5/tabbar/user.png',
+                    raster: true,
+                  ),
+                ],
               ),
             ),
           ),
-          _tabItem(ZxTab.functions, Icons.apps_outlined, '功能'),
-          _tabItem(ZxTab.profile, Icons.person_outline, '我的'),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _tabItem(ZxTab tab, IconData icon, String label) {
+  Widget _tabItem(
+    ZxTab tab,
+    String label, {
+    required String activeAsset,
+    required String inactiveAsset,
+    bool raster = false,
+  }) {
     final active = _tab == tab;
     return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: _ZxTabButton(
+        key: ValueKey('native-tab-${tab.name}'),
+        label: label,
+        active: active,
+        activeAsset: activeAsset,
+        inactiveAsset: inactiveAsset,
+        raster: raster,
         onTap: () => setState(() {
           _tab = tab;
           if (tab == ZxTab.ai) _aiServiceMode = false;
         }),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 20,
-              color: active ? ZxColors.primary : ZxColors.gray500,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                color: active ? ZxColors.primary : ZxColors.gray500,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -293,6 +304,288 @@ class _ZxMainShellState extends State<ZxMainShell> {
     if (_handlingSessionExpired) return;
     _handlingSessionExpired = true;
     _openLoginAfterLogout();
+  }
+}
+
+class _ZxTabButton extends StatefulWidget {
+  final String label;
+  final bool active;
+  final String activeAsset;
+  final String inactiveAsset;
+  final bool raster;
+  final VoidCallback onTap;
+
+  const _ZxTabButton({
+    Key? key,
+    required this.label,
+    required this.active,
+    required this.activeAsset,
+    required this.inactiveAsset,
+    required this.raster,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  State<_ZxTabButton> createState() => _ZxTabButtonState();
+}
+
+class _ZxTabButtonState extends State<_ZxTabButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _tabOn = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: ZxMotion.enter),
+  );
+  bool _pressed = false;
+
+  @override
+  void didUpdateWidget(covariant _ZxTabButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) {
+      _tabOn.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabOn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.active ? ZxColors.primary : ZxColors.gray500;
+    final icon = widget.raster
+        ? Image.asset(
+            widget.active ? widget.activeAsset : widget.inactiveAsset,
+            width: 22.88,
+            height: 22.88,
+            fit: BoxFit.contain,
+          )
+        : ZxH5SvgIcon(
+            asset: widget.active ? widget.activeAsset : widget.inactiveAsset,
+            size: 22.88,
+          );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedBuilder(
+        animation: _tabOn,
+        builder: (context, child) {
+          final enter = ZxMotion.easeSpringSoft
+              .transform(widget.active ? _tabOn.value : 1.0);
+          return Opacity(
+            opacity: widget.active ? 0.7 + 0.3 * enter : 1,
+            child: Transform.translate(
+              offset: Offset(0, widget.active ? 1 * (1 - enter) : 0),
+              child: Transform.scale(
+                scale: widget.active ? 0.96 + 0.04 * enter : 1,
+                child: child,
+              ),
+            ),
+          );
+        },
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const SizedBox(height: 4.16),
+            AnimatedScale(
+              scale: _pressed ? 0.88 : (widget.active ? 1.04 : 1),
+              duration: const Duration(milliseconds: ZxMotion.enter),
+              curve: ZxMotion.easeSpringSoft,
+              child: Transform.translate(
+                offset: Offset(0, widget.active ? -1.04 : 0),
+                child: SizedBox(
+                  width: 22.88,
+                  height: 22.88,
+                  child: Center(child: icon),
+                ),
+              ),
+            ),
+            const SizedBox(height: 2.08),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: ZxMotion.base),
+              curve: ZxMotion.easeOut,
+              transform: Matrix4.translationValues(
+                0,
+                widget.active ? -0.52 : 0,
+                0,
+              ),
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 13.52,
+                  height: 1,
+                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w400,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ZxAiTabButton extends StatefulWidget {
+  final bool active;
+  final VoidCallback onTap;
+
+  const _ZxAiTabButton({
+    Key? key,
+    required this.active,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  State<_ZxAiTabButton> createState() => _ZxAiTabButtonState();
+}
+
+class _ZxAiTabButtonState extends State<_ZxAiTabButton>
+    with TickerProviderStateMixin {
+  late final AnimationController _breathe = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2600),
+  )..repeat();
+  late final AnimationController _tabOn = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: ZxMotion.enter),
+  );
+
+  @override
+  void didUpdateWidget(covariant _ZxAiTabButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) {
+      _tabOn.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _breathe.dispose();
+    _tabOn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: const ValueKey('native-tab-ai'),
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: SizedBox(
+        width: 54.08,
+        height: 54.08,
+        child: AnimatedBuilder(
+          animation: Listenable.merge(<Listenable>[_breathe, _tabOn]),
+          builder: (context, child) {
+            final phase = 2 * math.pi * _breathe.value;
+            final pulse = 0.5 * (1 - math.cos(phase));
+            final ringProgress = (_breathe.value / 0.7).clamp(0.0, 1.0);
+            final easedRing = Curves.easeOut.transform(ringProgress);
+            final ringScale = 0.88 + 0.5 * easedRing;
+            final ringOpacity = 0.85 * (1 - easedRing);
+            final enter = ZxMotion.easeSpringSoft
+                .transform(widget.active ? _tabOn.value : 1.0);
+            final activeScale = widget.active ? 1.05 : 1.0;
+            final breatheAlpha = 0.32 + 0.28 * pulse;
+            final blur = 16.64 + 12.48 * pulse;
+            return Opacity(
+              opacity: widget.active ? 0.7 + 0.3 * enter : 1,
+              child: Transform.translate(
+                offset: Offset(0, widget.active ? 1 * (1 - enter) : 0),
+                child: Transform.scale(
+                  scale: (widget.active ? 0.96 + 0.04 * enter : 1.0) *
+                      activeScale,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      Transform.scale(
+                        scale: ringScale,
+                        child: Opacity(
+                          opacity: ringOpacity,
+                          child: Container(
+                            key: const ValueKey('native-ai-ring'),
+                            width: 54.08,
+                            height: 54.08,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0x8CA855F7),
+                                width: 2.08,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        key: const ValueKey('native-ai-button'),
+                        width: 54.08,
+                        height: 54.08,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            stops: <double>[0, 0.55, 1],
+                            colors: <Color>[
+                              Color(0xFF7C3AED),
+                              Color(0xFF9333EA),
+                              Color(0xFFA855F7),
+                            ],
+                          ),
+                          boxShadow: widget.active
+                              ? const <BoxShadow>[
+                                  BoxShadow(
+                                    color: Color(0xA6A855F7),
+                                    blurRadius: 22.88,
+                                    offset: Offset(0, 4.16),
+                                  ),
+                                  BoxShadow(
+                                    color: Color(0x2EA855F7),
+                                    blurRadius: 0,
+                                    spreadRadius: 2.08,
+                                  ),
+                                ]
+                              : <BoxShadow>[
+                                  BoxShadow(
+                                    color: Color.fromRGBO(
+                                      124,
+                                      58,
+                                      237,
+                                      breatheAlpha,
+                                    ),
+                                    blurRadius: blur,
+                                    offset: const Offset(0, 4.16),
+                                  ),
+                                ],
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          'AI',
+                          style: TextStyle(
+                            fontSize: 17.68,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 0.26,
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 }
 
