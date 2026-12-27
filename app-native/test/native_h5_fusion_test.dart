@@ -10,6 +10,7 @@ void main() {
   group('五大主页面完整性与 H5 长尾融合', () {
     test('经营/商品/AI/功能/我的均有真实入口接线，无空占位入口', () {
       final shell = _read('lib/src/pages/zx_main_shell.dart');
+      final products = _read('lib/src/render/zx_products_page.dart');
 
       // 经营：搜索/扫码/消息/订单/待办/趋势均已接线。
       expect(shell.contains('fetchHomeOrders()'), isTrue);
@@ -23,9 +24,9 @@ void main() {
         '/pages-sub/product/batch-price/batch-price',
         '/pages-sub/product/price-anomaly/price-anomaly',
       ]) {
-        expect(shell.contains(route), isTrue, reason: route);
+        expect(products.contains(route), isTrue, reason: route);
       }
-      expect(shell.contains("'/pages/products/product-detail'"), isTrue);
+      expect(products.contains("'/pages/products/product-detail'"), isTrue);
 
       // AI 页已接原生 AI 客户端，不再用本地假回复冒充。
       expect(shell.contains('ZxAiClient'), isTrue);

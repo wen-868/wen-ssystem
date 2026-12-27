@@ -206,17 +206,19 @@ void main() {
     });
 
     test('商品 Tab 扫码查询：直接打开相机扫描（单次）并查询商品，不弹手动输入框', () {
-      final shell = _src('lib/src/pages/zx_main_shell.dart');
-      expect(shell.contains("zxCameraScan(hint: '商品条码查询', continuous: false)"),
+      final products = _src('lib/src/render/zx_products_page.dart');
+      expect(
+          products.contains("zxCameraScan(hint: '商品条码查询', continuous: false)"),
           isTrue,
           reason: '商品页扫码必须直接经统一 Hub 打开相机预览，单次识别后自动回传');
-      expect(shell.contains('_barcodeCtrl'), isFalse,
+      expect(products.contains('_barcodeCtrl'), isFalse,
           reason: '商品页扫码查询不再保留手动输入控制器');
-      expect(shell.contains('请输入商品条码'), isFalse, reason: '商品页扫码查询不弹手动输入框');
-      expect(shell.contains("find.text('条码查询')"), isFalse);
-      // 商品页扫码查询拿到条码后仍用真实 by-barcode 接口并展示结果。
-      expect(shell.contains('fetchProductByBarcode(code)'), isTrue);
-      expect(shell.contains('未找到该条码对应的商品'), isTrue);
+      expect(products.contains('请输入商品条码'), isFalse, reason: '商品页扫码查询不弹手动输入框');
+      expect(products.contains("find.text('条码查询')"), isFalse);
+      // 商品页扫码查询拿到条码后走真实 by-barcode 接口；命中直接进详情，未命中如实提示。
+      expect(products.contains('fetchProductByBarcode(code)'), isTrue);
+      expect(products.contains('未找到该条码商品'), isTrue);
+      expect(products.contains('product-detail?id='), isTrue);
     });
 
     test('全局扫码入口：按业务场景统一相机预览；单次/连续分流，失败按场景保留手动兜底', () {
