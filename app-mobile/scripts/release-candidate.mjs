@@ -437,7 +437,12 @@ export function verifyReleaseManifest(manifest, opts = {}) {
   if (Number(manifest.versionCode) !== PROFILE.versionCode) problems.push('manifest.versionCode 与版本单一来源不符')
   if (manifest.packageName !== PROFILE.packageName) problems.push('manifest.packageName 不符')
   if (manifest.baseline !== PROFILE.baseline) problems.push('manifest.baseline 不符')
-  if (manifest.branch !== PROFILE.branch) problems.push('manifest.branch 不符')
+  const expectedBranch = opts.expectedBranch || null
+  if (expectedBranch) {
+    if (manifest.branch !== expectedBranch) problems.push('manifest.branch 不符')
+  } else if (manifest.branch !== PROFILE.branch && manifest.branch !== 'main') {
+    problems.push('manifest.branch 不符')
+  }
   if (!manifest.codeCommit || manifest.codeCommit === PROFILE.baseline) problems.push('manifest.codeCommit 必须为本卡后继提交，不能等于 baseline')
   if (opts.expectedHead && manifest.codeCommit !== opts.expectedHead) problems.push('manifest.codeCommit 与最终 HEAD 不一致')
   if (manifest.endpoints?.h5BaseUrl !== PROFILE.h5Url || manifest.endpoints?.apiBaseUrl !== PROFILE.apiUrl || manifest.endpoints?.h5BuildApiBase !== PROFILE.h5ApiBase) problems.push('manifest endpoints 与生产配置不符')
@@ -611,7 +616,7 @@ export function generateReleaseManifest({ repoRoot = defaultRepoRoot, releaseDir
   const manifest = buildReleaseManifest({ head, branch, generatedAt, h5Artifact: h5Res.artifact, apk, h5BuildExitCode, apkAttemptExitCode })
   const manifestPath = path.join(releaseDir, 'release-manifest.json')
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8')
-  const verification = verifyReleaseManifest(manifest, { releaseDir, repoRoot, expectedHead: head })
+  const verification = verifyReleaseManifest(manifest, { releaseDir, repoRoot, expectedHead: head, expectedBranch: branch })
   return { manifestPath, manifest, verification }
 }
 
@@ -664,7 +669,7 @@ if (isMain) {
       try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) } catch (e) { console.error('manifest 解析失败: ' + e.message); process.exitCode = 1; manifest = null }
       if (manifest) {
         const headArg = args.head
-        const v = verifyReleaseManifest(manifest, { releaseDir, repoRoot, expectedHead: headArg })
+        const v = verifyReleaseManifest(manifest, { releaseDir, repoRoot, expectedHead: headArg, expectedBranch: args.branch || null })
         const result = v.ok && v.blocked ? 'BLOCKED_RELEASE_SIGNING' : v.ok && v.ready ? 'RELEASE_CANDIDATE_VERIFY_PASS' : 'RELEASE_MANIFEST_VERIFY_FAIL'
         log({ command: 'release-manifest-verify', result, releaseDir, codeCommit: manifest.codeCommit, h5FileCount: manifest.artifacts?.h5?.fileCount, verification: v })
         process.exitCode = v.ok ? (v.blocked ? 2 : 0) : 1

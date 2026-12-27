@@ -193,6 +193,14 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(manifest.healthCheck.steps.length).toBeGreaterThanOrEqual(3)
   })
 
+  it('合并后从 main 构建的清单可被 verify 接受，且不会误写回候选分支', () => {
+    const { releaseDir, mainManifest, head } = fixture()
+    const r = verifyReleaseManifest(mainManifest, { releaseDir, repoRoot, expectedHead: head, expectedBranch: 'main' })
+    expect(r.problems).toEqual([])
+    expect(r.ok).toBe(true)
+    expect(mainManifest.branch).toBe('main')
+  })
+
   it('release manifest 安装/升级与健康检查步骤缺失必须被拒绝', () => {
     const { releaseDir, manifest, head } = fixture()
     const bad = structuredClone(manifest)
