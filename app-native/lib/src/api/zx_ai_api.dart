@@ -35,10 +35,34 @@ class ZxAiToolPreview {
   const ZxAiToolPreview({
     required this.operation,
     required this.summary,
+    this.details = const <String, dynamic>{},
   });
 
   final String operation;
   final String summary;
+  final Map<String, dynamic> details;
+}
+
+class ZxAiModelOption {
+  const ZxAiModelOption({
+    required this.value,
+    required this.label,
+    required this.isExternal,
+  });
+
+  final String value;
+  final String label;
+  final bool isExternal;
+}
+
+class ZxAiModels {
+  const ZxAiModels({
+    required this.defaultModel,
+    required this.models,
+  });
+
+  final String defaultModel;
+  final List<ZxAiModelOption> models;
 }
 
 class ZxAiChatReply {
@@ -46,6 +70,8 @@ class ZxAiChatReply {
     required this.text,
     this.conversationId,
     this.toolMessages = const <String>[],
+    this.toolMessage,
+    this.toolSuccess,
     this.preview,
     this.confirmationId,
   });
@@ -53,6 +79,8 @@ class ZxAiChatReply {
   final String text;
   final String? conversationId;
   final List<String> toolMessages;
+  final String? toolMessage;
+  final bool? toolSuccess;
   final ZxAiToolPreview? preview;
   final String? confirmationId;
 }
@@ -115,6 +143,7 @@ class ZxAiClient {
     String path, {
     Object? body,
     required String accept,
+    ZxApiCancelToken? cancelToken,
   }) async {
     final session = await _sessionStore.read();
     if (!session.isSignedIn) {
@@ -149,18 +178,67 @@ class ZxAiClient {
       body: body == null ? null : jsonEncode(body),
       connectTimeout: _config.connectTimeout,
       requestTimeout: _config.requestTimeout,
+      cancelToken: cancelToken,
     );
     try {
-      return await _sender.send(request).timeout(_config.requestTimeout);
+      if (cancelToken?.isCancelled ?? false) {
+        throw const _AiCancelSignal();
+      }
+      final completer = Completer<ZxHttpExchangeResponse>();
+      Timer? timeoutTimer;
+      timeoutTimer = Timer(_config.requestTimeout, () {
+        timeoutTimer?.cancel();
+        if (!completer.isCompleted) {
+          completer.completeError(
+            TimeoutException('AI request timeout', _config.requestTimeout),
+          );
+        }
+      });
+      if (cancelToken != null) {
+        unawaited(cancelToken.whenCancelled.then((_) {
+          timeoutTimer?.cancel();
+          if (!completer.isCompleted) {
+            completer.completeError(const _AiCancelSignal());
+          }
+        }));
+      }
+      unawaited(Future<ZxHttpExchangeResponse>.sync(
+        () => _sender.send(request),
+      ).then<void>(
+        (response) {
+          timeoutTimer?.cancel();
+          if (!completer.isCompleted) completer.complete(response);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          timeoutTimer?.cancel();
+          if (!completer.isCompleted) {
+            completer.completeError(error, stackTrace);
+          }
+        },
+      ));
+      return await completer.future;
     } on TimeoutException {
       throw const ZxApiException(
         kind: ZxApiErrorKind.timeout,
         code: 'TIMEOUT',
         message: 'AI 响应超时，请稍后重试',
       );
+    } on _AiCancelSignal {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.cancelled,
+        code: 'CANCELLED',
+        message: '请求已取消',
+      );
     } on ZxApiException {
       rethrow;
     } catch (_) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw const ZxApiException(
+          kind: ZxApiErrorKind.cancelled,
+          code: 'CANCELLED',
+          message: '请求已取消',
+        );
+      }
       throw const ZxApiException(
         kind: ZxApiErrorKind.network,
         code: 'NETWORK_ERROR',
@@ -201,6 +279,10 @@ class ZxAiClient {
   Future<ZxAiChatReply> chat(
     String message, {
     String? conversationId,
+    String? model,
+    String scope = 'mgmt',
+    String? image,
+    ZxApiCancelToken? cancelToken,
   }) async {
     final text = message.trim();
     if (text.isEmpty) {
@@ -217,13 +299,72 @@ class ZxAiClient {
         'message': text,
         if (conversationId != null && conversationId.trim().isNotEmpty)
           'conversationId': conversationId.trim(),
+        if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
+        if (scope.trim().isNotEmpty) 'scope': scope.trim(),
+        if (image != null && image.trim().isNotEmpty) 'image': image.trim(),
       },
       accept: 'text/event-stream',
+      cancelToken: cancelToken,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       _throwHttpError(res.statusCode, res.body);
     }
     return _parseChatSse(res.body);
+  }
+
+  Future<ZxAiModels> fetchModels() async {
+    final res = await _send(
+      'GET',
+      '/api/chat/models',
+      accept: 'application/json',
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      _throwHttpError(res.statusCode, res.body);
+    }
+    Object? decoded;
+    try {
+      decoded = jsonDecode(res.body);
+    } catch (_) {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.malformed,
+        code: 'AI_MODELS_MALFORMED',
+        message: '模型列表响应格式异常',
+      );
+    }
+    Map<String, dynamic> root = const <String, dynamic>{};
+    if (decoded is Map) {
+      root = Map<String, dynamic>.from(decoded);
+      final nested = root['data'];
+      if (nested is Map) root = Map<String, dynamic>.from(nested);
+    }
+    final rawModels = root['models'];
+    if (rawModels is! List) {
+      throw const ZxApiException(
+        kind: ZxApiErrorKind.malformed,
+        code: 'AI_MODELS_MALFORMED',
+        message: '模型列表响应格式异常',
+      );
+    }
+    final models = <ZxAiModelOption>[];
+    for (final raw in rawModels) {
+      if (raw is! Map) continue;
+      final value = (raw['value'] ?? '').toString().trim();
+      if (value.isEmpty) continue;
+      final label = (raw['label'] ?? value).toString().trim();
+      models.add(ZxAiModelOption(
+        value: value,
+        label: label.isEmpty ? value : label,
+        isExternal: (raw['type'] ?? '').toString() == 'external',
+      ));
+    }
+    final preferred = (root['default'] ?? '').toString().trim();
+    final selected = models.any((m) => m.value == preferred)
+        ? preferred
+        : (models.isEmpty ? '' : models.first.value);
+    return ZxAiModels(
+      defaultModel: selected,
+      models: List<ZxAiModelOption>.unmodifiable(models),
+    );
   }
 
   Future<ZxAiConfirmResult> confirm(
@@ -268,6 +409,8 @@ class ZxAiClient {
     String? conversationId;
     ZxAiToolPreview? preview;
     String? confirmationId;
+    String? toolMessage;
+    bool? toolSuccess;
     var eventCount = 0;
 
     void consume(Map<String, dynamic> event) {
@@ -276,20 +419,31 @@ class ZxAiClient {
       if (type == 'text') {
         final content = event['content'];
         if (content != null) text.write(content.toString());
+      } else if (type == 'tool_start') {
+        final tool = event['tool']?.toString().trim() ?? '';
+        if (tool.isNotEmpty) tools.add('正在调用工具：$tool');
       } else if (type == 'tool_result') {
         final tool = event['tool']?.toString() ?? '';
         final ok = event['success'] != false;
         if (!ok) {
           final raw = event['message'] ?? event['error'] ?? '工具执行失败，请重新描述需求';
-          tools.add(raw.toString());
+          toolMessage = raw.toString();
+          toolSuccess = false;
+          tools.add(toolMessage!);
         } else if (tool.isNotEmpty) {
-          tools.add('工具 $tool 已执行');
+          toolMessage = _summarizeToolData(event['data']);
+          toolSuccess = true;
+          tools.add(toolMessage!);
         }
         final rawPreview = event['preview'];
         if (rawPreview is Map) {
+          final rawDetails = rawPreview['details'];
           preview = ZxAiToolPreview(
             operation: (rawPreview['operation'] ?? '待确认操作').toString(),
             summary: (rawPreview['summary'] ?? '').toString(),
+            details: rawDetails is Map
+                ? Map<String, dynamic>.from(rawDetails)
+                : const <String, dynamic>{},
           );
           final id = event['confirmationId'];
           if (id != null && id.toString().trim().isNotEmpty) {
@@ -343,8 +497,29 @@ class ZxAiClient {
       text: text.toString().trim(),
       conversationId: conversationId,
       toolMessages: List<String>.unmodifiable(tools),
+      toolMessage: toolMessage,
+      toolSuccess: toolSuccess,
       preview: preview,
       confirmationId: confirmationId,
     );
   }
+
+  static String _summarizeToolData(Object? raw) {
+    if (raw == null) return '查询完成';
+    if (raw is Map) {
+      final message = raw['message'];
+      if (message != null && message.toString().trim().isNotEmpty) {
+        return message.toString().trim();
+      }
+      final summary = raw['summary'];
+      if (summary != null && summary.toString().trim().isNotEmpty) {
+        return summary.toString().trim();
+      }
+    }
+    return '查询完成';
+  }
+}
+
+class _AiCancelSignal implements Exception {
+  const _AiCancelSignal();
 }

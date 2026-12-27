@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -69,7 +70,91 @@ void main() {
     expect(jsonDecode(request.body!), <String, dynamic>{
       'message': '查看库存异常',
       'conversationId': 'conv-0',
+      'scope': 'mgmt',
     });
+  });
+
+  test('AI 原生客户端：模型列表、作用域/模型/图片参数与工具详情', () async {
+    final sender = _ScriptedSender(<ZxHttpExchangeResponse>[
+      const ZxHttpExchangeResponse(
+        statusCode: 200,
+        body: '{"default":"glm-4-flash","models":['
+            '{"value":"glm-4-flash","label":"GLM 4 Flash","type":"builtin"},'
+            '{"value":"qwen-max","label":"通义千问","type":"external"}]}',
+      ),
+      ZxHttpExchangeResponse(
+        statusCode: 200,
+        body: <String>[
+          'data: {"type":"tool_start","tool":"sale.preview"}',
+          '',
+          'data: {"type":"text","content":"已生成预览"}',
+          '',
+          'data: {"type":"tool_result","tool":"sale.preview","success":true,'
+              '"data":{"message":"预览完成"},"preview":{"operation":"创建销售单",'
+              '"summary":"客户张三","details":{"customerName":"张三","items":'
+              '[{"skuName":"飞天茅台","quantity":2,"unitPrice":1200}]}},'
+              '"confirmationId":"conf-9"}',
+          '',
+          'data: {"type":"done","conversationId":"conv-9"}',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+    final client = ZxAiClient(
+      config: const ZxAiConfig(baseUrl: 'https://ai.example.test/ai-api'),
+      sessionStore: MemorySessionStorePort(initial: _session()),
+      sender: sender,
+    );
+
+    final models = await client.fetchModels();
+    expect(models.defaultModel, 'glm-4-flash');
+    expect(
+        models.models.map((e) => e.value), <String>['glm-4-flash', 'qwen-max']);
+    expect(models.models.last.isExternal, isTrue);
+    expect(sender.requests.first.method, 'GET');
+    expect(
+      sender.requests.first.uri.toString(),
+      'https://ai.example.test/ai-api/api/chat/models',
+    );
+
+    final reply = await client.chat(
+      '开销售单',
+      model: 'qwen-max',
+      scope: 'platform',
+      image: 'data:image/jpeg;base64,AA==',
+    );
+    expect(reply.text, '已生成预览');
+    expect(reply.toolMessages.first, '正在调用工具：sale.preview');
+    expect(reply.toolMessage, '预览完成');
+    expect(reply.toolSuccess, isTrue);
+    expect(reply.preview?.operation, '创建销售单');
+    expect(reply.preview?.details['customerName'], '张三');
+    expect(reply.preview?.details['items'], isA<List<dynamic>>());
+    final body = jsonDecode(sender.requests.last.body!) as Map<String, dynamic>;
+    expect(body['model'], 'qwen-max');
+    expect(body['scope'], 'platform');
+    expect(body['image'], 'data:image/jpeg;base64,AA==');
+  });
+
+  test('AI 原生客户端：取消令牌真实中止请求并返回 cancelled', () async {
+    final gate = Completer<ZxHttpExchangeResponse>();
+    final sender = _GateSender(gate);
+    final client = ZxAiClient(
+      config: const ZxAiConfig(baseUrl: 'https://ai.example.test/ai-api'),
+      sessionStore: MemorySessionStorePort(initial: _session()),
+      sender: sender,
+    );
+    final token = ZxApiCancelToken();
+    final future = client.chat('停止这条', cancelToken: token);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    token.cancel();
+    await expectLater(
+      future,
+      throwsA(
+        isA<ZxApiException>()
+            .having((e) => e.kind, 'kind', ZxApiErrorKind.cancelled),
+      ),
+    );
   });
 
   test('确认/取消操作走真实端点并保留服务端结果', () async {
@@ -177,4 +262,13 @@ class _ThrowingSender implements ZxHttpSender {
   Future<ZxHttpExchangeResponse> send(ZxHttpExchangeRequest request) {
     throw const SocketException('offline');
   }
+}
+
+class _GateSender implements ZxHttpSender {
+  _GateSender(this.gate);
+  final Completer<ZxHttpExchangeResponse> gate;
+
+  @override
+  Future<ZxHttpExchangeResponse> send(ZxHttpExchangeRequest request) =>
+      gate.future;
 }

@@ -279,8 +279,10 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  test('13 个既有 golden 字节零变更 + 功能页/首页/商品页新基线', () {
+  test('17 个 golden 基线逐项核对：既有基线零变更 + 功能/首页/商品/AI 页新基线', () {
     const expected = <String, String>{
+      'ai-page.png':
+          '158ca8318c16b93e77761e05536e1d801288418cd6ccbe2a6e7899b2ef6eeca1',
       'form-payment.png': '9b789df4d3df1cb9b2fd4357a67a4419c349f7a481cf1f3df3b7dbd60fda6173',
       'form-pur-return.png': '2557a45d61773845fa52dd7577a08f0bd1bea95d5ed819851466b8d4b5e00a8d',
       'form-purchase-inbound.png': '8e2da95634db598d93f6f55f82bf536714c10325cf330f85a08469ebbf1c7ea2',

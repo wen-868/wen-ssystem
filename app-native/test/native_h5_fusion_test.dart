@@ -11,6 +11,7 @@ void main() {
     test('经营/商品/AI/功能/我的均有真实入口接线，无空占位入口', () {
       final shell = _read('lib/src/pages/zx_main_shell.dart');
       final products = _read('lib/src/render/zx_products_page.dart');
+      final aiPage = _read('lib/src/render/zx_ai_page.dart');
 
       // 经营：搜索/扫码/消息/订单/待办/趋势均已接线。
       expect(shell.contains('fetchHomeOrders()'), isTrue);
@@ -29,10 +30,11 @@ void main() {
       expect(products.contains("'/pages/products/product-detail'"), isTrue);
 
       // AI 页已接原生 AI 客户端，不再用本地假回复冒充。
-      expect(shell.contains('ZxAiClient'), isTrue);
-      expect(shell.contains('_ai.chat('), isTrue);
-      expect(shell.contains('_messages.add(_AiBubble.user'), isTrue);
-      expect(shell.contains('确认执行'), isTrue);
+      expect(shell.contains('ZxAiPage('), isTrue);
+      expect(aiPage.contains('ZxAiClient'), isTrue);
+      expect(aiPage.contains('_ai.chat('), isTrue);
+      expect(aiPage.contains('_AiMessage.user'), isTrue);
+      expect(aiPage.contains('确认执行'), isTrue);
 
       // 我的：账号卡、4 个快捷入口、门店管理 4 项、系统 5 项全部有路由。
       final profile =

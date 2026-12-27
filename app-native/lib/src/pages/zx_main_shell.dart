@@ -8,11 +8,11 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_auth_service.dart';
-import '../api/zx_ai_api.dart';
 import '../api/zx_api_client.dart';
 import '../api/zx_master_api.dart';
 import '../api/zx_shell_api.dart';
 import '../foundation/platform_ports.dart';
+import '../render/zx_ai_page.dart';
 import '../render/zx_doc_page.dart';
 import '../render/zx_camera_scan.dart';
 import '../render/zx_form_entry.dart';
@@ -24,6 +24,7 @@ import '../render/zx_theme.dart';
 import '../splash/login_page.dart';
 import '../sync/sync_service.dart';
 
+export '../render/zx_ai_page.dart';
 export '../render/zx_products_page.dart';
 
 enum ZxTab { home, products, ai, functions, profile }
@@ -71,6 +72,7 @@ class ZxMainShell extends StatefulWidget {
 
 class _ZxMainShellState extends State<ZxMainShell> {
   late ZxTab _tab;
+  bool _aiServiceMode = false;
   bool _handlingSessionExpired = false;
 
   @override
@@ -101,6 +103,7 @@ class _ZxMainShellState extends State<ZxMainShell> {
           ),
           ZxAiPage(
             onNavigate: _open,
+            serviceMode: _aiServiceMode,
             authService: widget.authService,
             onSessionExpired: _handleSessionExpired,
           ),
@@ -142,7 +145,10 @@ class _ZxMainShellState extends State<ZxMainShell> {
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _tab = ZxTab.ai),
+              onTap: () => setState(() {
+                _tab = ZxTab.ai;
+                _aiServiceMode = false;
+              }),
               child: Center(
                 child: Container(
                   width: 48,
@@ -179,7 +185,10 @@ class _ZxMainShellState extends State<ZxMainShell> {
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _tab = tab),
+        onTap: () => setState(() {
+          _tab = tab;
+          if (tab == ZxTab.ai) _aiServiceMode = false;
+        }),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -270,7 +279,10 @@ class _ZxMainShellState extends State<ZxMainShell> {
       return;
     }
     if (cleanPath == '/pages/ai-chat/ai-chat') {
-      setState(() => _tab = ZxTab.ai);
+      setState(() {
+        _tab = ZxTab.ai;
+        _aiServiceMode = query['scene'] == 'service';
+      });
       return;
     }
     final route = path.startsWith('/') ? path.substring(1) : path;
@@ -1794,678 +1806,6 @@ String _trendCompactMoney(double amount) {
       .toStringAsFixed(value >= 100 ? 0 : 2)
       .replaceFirst(RegExp(r'\.00$'), '');
   return text;
-}
-
-class ZxAiPage extends StatefulWidget {
-  final void Function(String path) onNavigate;
-  final ZxAiClient? api;
-  final ZxAuthService? authService;
-  final VoidCallback? onSessionExpired;
-
-  const ZxAiPage({
-    Key? key,
-    required this.onNavigate,
-    this.api,
-    this.authService,
-    this.onSessionExpired,
-  }) : super(key: key);
-
-  @override
-  State<ZxAiPage> createState() => _ZxAiPageState();
-}
-
-class _ZxAiPageState extends State<ZxAiPage> {
-  late final ZxAiClient _ai = widget.api ??
-      ZxAiClient(sessionStore: ZxSyncBootstrap.runtime.sessionStore);
-  late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
-  final TextEditingController _ctrl = TextEditingController();
-  final ScrollController _scroll = ScrollController();
-  final List<_AiBubble> _messages = <_AiBubble>[];
-  bool _sending = false;
-  bool _confirming = false;
-  String? _sendError;
-  String? _lastPrompt;
-  String? _conversationId;
-
-  static const List<String> _tips = [
-    '今日经营分析',
-    '库存异常诊断',
-    '利润优化建议',
-    '快速开单',
-  ];
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).padding.bottom;
-    return SafeArea(
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.8),
-              border: const Border(bottom: BorderSide(color: ZxColors.gray100)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.menu, size: 20, color: ZxColors.gray700),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'AI · 实时对话',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: ZxColors.textPrimary,
-                    ),
-                  ),
-                ),
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: const BoxDecoration(
-                      color: Color(0x0F000000), shape: BoxShape.circle),
-                  child: const Icon(Icons.close,
-                      size: 16, color: ZxColors.gray600),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF7C3AED), Color(0xFF2563EB)],
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: const Text(
-                        'AI',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: ZxColors.surface,
-                          borderRadius: const BorderRadius.only(
-                            topRight: Radius.circular(18),
-                            bottomLeft: Radius.circular(6),
-                            bottomRight: Radius.circular(18),
-                          ),
-                          border: Border.all(color: ZxColors.gray100),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '你好，我是智享全链 AI 助手。今天想了解什么？',
-                              style: TextStyle(
-                                  fontSize: 15,
-                                  color: ZxColors.gray700,
-                                  height: 1.7),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final t in _tips)
-                                  GestureDetector(
-                                    key: ValueKey('ai-tip-$t'),
-                                    onTap: _sending ? null : () => _submit(t),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(16),
-                                        border:
-                                            Border.all(color: ZxColors.gray200),
-                                      ),
-                                      child: Text(
-                                        t,
-                                        style: const TextStyle(
-                                            fontSize: 13,
-                                            color: ZxColors.primary),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                for (final message in _messages) _messageBubble(message),
-                if (_sending)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Row(
-                      children: [
-                        _AiAvatar(),
-                        SizedBox(width: 8),
-                        _AiTypingBubble(),
-                      ],
-                    ),
-                  ),
-                if (_sendError != null) _sendErrorBubble(_sendError!),
-                if (_messages.isEmpty) const SizedBox(height: 8),
-              ],
-            ),
-          ),
-          Container(
-            margin: EdgeInsets.fromLTRB(8, 0, 8, 8 + bottom),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: const [
-                BoxShadow(
-                    color: Color(0x14000000),
-                    blurRadius: 12,
-                    offset: Offset(0, 4))
-              ],
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.add_circle_outline,
-                    size: 22, color: ZxColors.gray500),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _ctrl,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      hintText: '输入问题，回车发送',
-                      hintStyle:
-                          TextStyle(fontSize: 15, color: ZxColors.gray300),
-                    ),
-                    onSubmitted: (_) => _submit(_ctrl.text),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: _sending ? null : () => _submit(_ctrl.text),
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: _sending ? ZxColors.gray300 : ZxColors.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: _sending
-                        ? const Padding(
-                            padding: EdgeInsets.all(8),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.send, size: 15, color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _messageBubble(_AiBubble message) {
-    if (message.isUser) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 260),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: const BoxDecoration(
-                  color: ZxColors.primary,
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(18),
-                    topRight: Radius.circular(18),
-                    bottomLeft: Radius.circular(18),
-                    bottomRight: Radius.circular(6),
-                  ),
-                ),
-                child: Text(
-                  message.text,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: Colors.white,
-                    height: 1.6,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _AiAvatar(),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: ZxColors.surface,
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(6),
-                      bottomRight: Radius.circular(18),
-                    ),
-                    border: Border.all(color: ZxColors.gray100),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        message.text,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          color: ZxColors.gray700,
-                          height: 1.7,
-                        ),
-                      ),
-                      if (message.toolMessages.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        for (final line in message.toolMessages)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Text(
-                              line,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: ZxColors.gray500,
-                              ),
-                            ),
-                          ),
-                      ],
-                      if (message.preview != null) ...[
-                        const SizedBox(height: 10),
-                        _aiPreviewCard(message),
-                      ],
-                    ],
-                  ),
-                ),
-                if (message.confirmationId != null && !message.resolved) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      _aiActionButton(
-                        '取消',
-                        () => _confirm(
-                          message,
-                          confirm: false,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _aiActionButton(
-                        _confirming ? '处理中…' : '确认执行',
-                        () => _confirm(
-                          message,
-                          confirm: true,
-                        ),
-                        primary: true,
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _aiPreviewCard(_AiBubble message) {
-    final preview = message.preview!;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFFDE68A)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '待确认 · ${preview.operation}',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFFB45309),
-            ),
-          ),
-          if (preview.summary.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              preview.summary,
-              style: const TextStyle(
-                fontSize: 13,
-                color: ZxColors.gray700,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _aiActionButton(
-    String label,
-    VoidCallback? onTap, {
-    bool primary = false,
-  }) {
-    return GestureDetector(
-      onTap: _confirming ? null : onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: primary ? ZxColors.primary : ZxColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: primary ? ZxColors.primary : ZxColors.gray200,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: primary ? Colors.white : ZxColors.gray700,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _sendErrorBubble(String message) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _AiAvatar(),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFFECACA)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    message,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: ZxColors.danger,
-                      height: 1.5,
-                    ),
-                  ),
-                  if (_lastPrompt != null)
-                    GestureDetector(
-                      onTap: _sending
-                          ? null
-                          : () => _submit(_lastPrompt!, addUser: false),
-                      child: const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                          '重试',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: ZxColors.primary,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _submit(String raw, {bool addUser = true}) async {
-    if (_sending) return;
-    final text = raw.trim();
-    if (text.isEmpty) return;
-    _ctrl.clear();
-    setState(() {
-      if (addUser) _messages.add(_AiBubble.user(text));
-      _sending = true;
-      _sendError = null;
-      _lastPrompt = text;
-    });
-    _scrollToBottom();
-    try {
-      final reply = await _ai.chat(text, conversationId: _conversationId);
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        if (reply.conversationId != null) {
-          _conversationId = reply.conversationId;
-        }
-        final body = reply.text.isNotEmpty
-            ? reply.text
-            : (reply.toolMessages.isNotEmpty
-                ? reply.toolMessages.join('\n')
-                : '已完成，请查看操作结果。');
-        _messages.add(_AiBubble.assistant(
-          body,
-          toolMessages: reply.toolMessages,
-          preview: reply.preview,
-          confirmationId: reply.confirmationId,
-        ));
-      });
-      _scrollToBottom();
-    } on ZxApiException catch (e) {
-      if (!mounted) return;
-      if (e.isUnauthorized) {
-        await _auth.expireSession();
-        if (!mounted) return;
-        widget.onSessionExpired?.call();
-        return;
-      }
-      setState(() {
-        _sending = false;
-        _sendError = e.userMessage;
-      });
-      _scrollToBottom();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _sendError = 'AI 暂时无法回答，请稍后重试';
-      });
-      _scrollToBottom();
-    }
-  }
-
-  Future<void> _confirm(_AiBubble message, {required bool confirm}) async {
-    final id = message.confirmationId;
-    if (id == null || _confirming) return;
-    setState(() => _confirming = true);
-    try {
-      final result = await _ai.confirm(id, confirm: confirm);
-      if (!mounted) return;
-      setState(() {
-        _confirming = false;
-        message.resolved = true;
-        message.toolMessages.add(result.message);
-      });
-    } on ZxApiException catch (e) {
-      if (!mounted) return;
-      if (e.isUnauthorized) {
-        await _auth.expireSession();
-        if (!mounted) return;
-        widget.onSessionExpired?.call();
-        return;
-      }
-      setState(() {
-        _confirming = false;
-        _sendError = e.userMessage;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _confirming = false;
-        _sendError = '操作失败，请稍后重试';
-      });
-    }
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
-    });
-  }
-}
-
-class _AiAvatar extends StatelessWidget {
-  const _AiAvatar();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF7C3AED), Color(0xFF2563EB)],
-        ),
-      ),
-      alignment: Alignment.center,
-      child: const Text(
-        'AI',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-class _AiTypingBubble extends StatelessWidget {
-  const _AiTypingBubble();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ZxColors.gray100),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          SizedBox(width: 8),
-          Text(
-            '正在思考…',
-            style: TextStyle(fontSize: 13, color: ZxColors.gray500),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AiBubble {
-  _AiBubble._({
-    required this.isUser,
-    required this.text,
-    this.toolMessages = const <String>[],
-    this.preview,
-    this.confirmationId,
-  });
-
-  factory _AiBubble.user(String text) => _AiBubble._(isUser: true, text: text);
-
-  factory _AiBubble.assistant(
-    String text, {
-    List<String> toolMessages = const <String>[],
-    ZxAiToolPreview? preview,
-    String? confirmationId,
-  }) =>
-      _AiBubble._(
-        isUser: false,
-        text: text,
-        toolMessages: List<String>.from(toolMessages),
-        preview: preview,
-        confirmationId: confirmationId,
-      );
-
-  final bool isUser;
-  final String text;
-  final List<String> toolMessages;
-  final ZxAiToolPreview? preview;
-  final String? confirmationId;
-  bool resolved = false;
 }
 
 class ZxProfilePage extends StatefulWidget {
