@@ -809,10 +809,13 @@ void main() {
       expect(src.contains("'功能'"), isTrue);
       expect(src.contains("'我的'"), isTrue);
       // 五大主页面必须具备真实接线：原生页面入口 + H5 长尾受控路由 + AI 真实服务。
-      expect(src.contains('_menuRoutes'), isTrue);
-      expect(src.contains('/pages-sub/product/stock-warning/stock-warning'),
+      final profile =
+          File('lib/src/render/zx_profile_page.dart').readAsStringSync();
+      expect(profile.contains('_menuRoutes'), isTrue);
+      expect(profile.contains('/pages-sub/product/stock-warning/stock-warning'),
           isTrue);
-      expect(src.contains('/pages-sub/finance/reconciliation/reconciliation'),
+      expect(
+          profile.contains('/pages-sub/finance/reconciliation/reconciliation'),
           isTrue);
       expect(src.contains("'/hybrid/route?route="), isTrue);
       expect(src.contains('ZxAiPage('), isTrue);

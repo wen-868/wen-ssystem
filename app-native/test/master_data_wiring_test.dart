@@ -279,7 +279,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  test('17 个 golden 基线逐项核对：既有基线零变更 + 功能/首页/商品/AI 页新基线', () {
+  test('18 个 golden 基线逐项核对：既有基线零变更 + 功能/首页/商品/AI/我的页新基线', () {
     const expected = <String, String>{
       'ai-page.png':
           '158ca8318c16b93e77761e05536e1d801288418cd6ccbe2a6e7899b2ef6eeca1',
@@ -297,6 +297,7 @@ void main() {
       'order-detail.png': '850be5f28d39f0d978af1a8584f395454ebb82d67e29b767971489e02b5a4241',
       'orders-manage.png': 'bf800dea50357a9da606951bf7f12f51a6c2631aaad97e3fb2cc0fecae551473',
       'products-page.png': '41911f00e0ac5a242ba5c91e5ae3750385025cf7c792a0d478a4454d5b9d462d',
+      'profile-page.png': '9ba761c48c1c8255d3c885c699c68cc2b820a4899adf900795cad74a70382a31',
       'supplier-detail-new.png': '7b0e88d1ee1c38c9dc087fdb94d4c8cc4873b5ac438fc368c37099b1e3e61efc',
       'supplier-detail-view.png': '2d9f0910ba18c4ffb41e520daa99d64a468c91b1f534d26ee5cbc8d724a2d11d',
     };
