@@ -202,7 +202,7 @@ flutter build apk --release
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码为 Android 原生 Camera 预览 + ZXing 实时连续解码（`ZxScannerActivity`，无需拍照确认）；图片上传、蓝牙打印等硬件能力已接真实平台通道（见 §八）；其他平台尚未实测。
-- 发布候选版本已统一为 `1.0.7 / 107`、正式包名 `com.zhixiang.app`（APP 备案包名）；内部 namespace/源码包名/MethodChannel 前缀保留 `com.zhixiang.zxform_engine`。正式签名只接受业主授权 keystore（环境变量注入，缺失则 release 任务 fail-closed 报 `BLOCKED_RELEASE_SIGNING`），绝不回退 debug 签名。
+- 发布候选版本已统一为 `1.0.7 / 107`、正式包名 `com.zhixiang.app`（沿 1.0.4–1.0.6 历史发布口径；APP 备案/网安备案尚未办理，不构成备案完成证明）；内部 namespace/源码包名/MethodChannel 前缀保留 `com.zhixiang.zxform_engine`。正式签名只接受业主授权 keystore（环境变量注入，缺失则 release 任务 fail-closed 报 `BLOCKED_RELEASE_SIGNING`），绝不回退 debug 签名。
 
 ## 七、技术约束
 
@@ -227,8 +227,8 @@ flutter build apk --release
 
 ## 九、发布候选与正式签名（MS-MOB-HYBRID-RELEASE-01）
 
-- 目标版本：Flutter/H5 统一 `1.0.7 / 107`；`pubspec.yaml` 的 `version: 1.0.7+107` 是 Android versionName/versionCode 的来源，H5 四处版本见 `app-mobile/package.json`、`manifest.json`、`src/manifest.json`、`src/config/version.ts`。正式 `applicationId`/APK manifest packageName 固定为 APP 备案包名 `com.zhixiang.app`；内部 `namespace`、Kotlin 源码包与 MethodChannel 前缀仍为 `com.zhixiang.zxform_engine`，不得随正式包名改动。
-- 正式签名证书目标：业主 APP 备案 keystore 的证书 SHA-256 必须与 1.0.6 既有 `com.zhixiang.app` 生产证书 `9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c` 一致（`9C:C5:B4:…:2D:2C`）；不一致必须停止并回报，不得同包名不同签名覆盖升级或伪造一致性。
+- 目标版本：Flutter/H5 统一 `1.0.7 / 107`；`pubspec.yaml` 的 `version: 1.0.7+107` 是 Android versionName/versionCode 的来源，H5 四处版本见 `app-mobile/package.json`、`manifest.json`、`src/manifest.json`、`src/config/version.ts`。正式 `applicationId`/APK manifest packageName 固定为 `com.zhixiang.app`（沿 1.0.4–1.0.6 历史产品发布口径）；内部 `namespace`、Kotlin 源码包与 MethodChannel 前缀仍为 `com.zhixiang.zxform_engine`，不得随正式包名改动。
+- 正式签名证书目标：使用的正式 keystore 证书 SHA-256 必须与 1.0.6 既有 `com.zhixiang.app` 生产证书 `9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c` 一致（`9C:C5:B4:…:2D:2C`）；不一致必须停止并回报，不得同包名不同签名覆盖升级或伪造一致性。
 - 正式签名仅从本机环境变量读取，keystore/别名/口令均不进入代码仓、日志或证据：
   - `ZX_ANDROID_RELEASE_STORE_FILE`：业主授权 keystore 的受控本机路径（必须存在）
   - `ZX_ANDROID_RELEASE_STORE_PASSWORD`

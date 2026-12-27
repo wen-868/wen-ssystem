@@ -56,7 +56,7 @@ describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
     expect(r.found.pubspec).toBe('1.0.7+107')
   })
 
-  it('正式包名锁定 APP 备案 com.zhixiang.app，内部 namespace 保留', () => {
+  it('正式包名锁定 com.zhixiang.app（历史发布口径），内部 namespace 保留', () => {
     expect(PROFILE.packageName).toBe('com.zhixiang.app')
     expect(PROFILE.namespace).toBe('com.zhixiang.zxform_engine')
     expect(PROFILE.releaseCertSha256).toBe('9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c')
