@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { sysConfigApi } from '@/api/modules/sys-config'
+import { hybridCall, isHybridActive } from './hybrid-runtime'
 
 /** 业务规则配置 key（与系统设置页一一对应） */
 export const BUSINESS_SETTING_KEYS = {
@@ -12,6 +13,20 @@ export const BUSINESS_SETTING_KEYS = {
 let cache: Record<string, string> | null = null
 let loading: Promise<Record<string, string>> | null = null
 const STORAGE_KEY = ['zx', 'business', 'settings', 'v1'].join('_')
+const NATIVE_DECIMAL_CACHE_KEY = 'zx.native.business.settings.v1'
+
+/** 混合容器内把生效的小数位设置同步给原生页面（app-private KV，不含凭据）。 */
+function syncDecimalSettingsToNative(values: Record<string, string>) {
+  if (!isHybridActive()) return
+  const payload: Record<string, string> = {}
+  if (values.price_decimal_places != null) payload.price_decimal_places = String(values.price_decimal_places)
+  if (values.quantity_decimal_places != null) payload.quantity_decimal_places = String(values.quantity_decimal_places)
+  if (Object.keys(payload).length === 0) return
+  void hybridCall('cache', 'put', {
+    key: NATIVE_DECIMAL_CACHE_KEY,
+    value: JSON.stringify(payload),
+  }).catch(() => { /* 原生桥不可用时保留 H5 自身缓存 */ })
+}
 
 /** 全站共享的响应式业务配置（设置页修改后各页面立即按新规则重算） */
 export const businessSettingsState = reactive<Record<string, string>>({})
@@ -58,6 +73,7 @@ export async function loadBusinessSettings(force = false): Promise<Record<string
       cache = merged
       syncBusinessSettingsState(merged)
       writeLocalCache(merged)
+      syncDecimalSettingsToNative(merged)
       return merged
     })
     .catch(() => {
@@ -83,6 +99,7 @@ export function mergeBusinessSettingsCache(values: Record<string, string>) {
   cache = { ...(cache || readLocalCache()), ...readLocalCache(), ...businessSettingsState, ...values }
   syncBusinessSettingsState(cache)
   writeLocalCache(cache)
+  syncDecimalSettingsToNative(cache)
 }
 
 export function isSettingOn(

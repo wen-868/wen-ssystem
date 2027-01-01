@@ -84,7 +84,8 @@ export function memberLevelName(m: MemberRow, levels: MemberLevel[]): string {
 
 export function buildMemberCard(m: MemberRow, levels: MemberLevel[] = []): ZxRecordCard {
     const wholesale = memberIsWholesale(m)
-    const tags: ZxRecordCard['tags'] = [{ text: wholesale ? '批发客户' : '零售客户' }]
+    // 客户类型已由标题右侧等级/类型徽标（badge）展示，卡片底部不再重复同一标签。
+    const tags: ZxRecordCard['tags'] = []
     if ((m.balance || 0) > 0) tags.push({ text: `余额 ¥${zxMoney(m.balance)}`, tone: 'warning' })
     if (m.status === 0) tags.push({ text: '已冻结', tone: 'danger' })
     const badge: ZxRecordBadge = { text: memberLevelName(m, levels), tone: wholesale ? 'primary' : 'success' }

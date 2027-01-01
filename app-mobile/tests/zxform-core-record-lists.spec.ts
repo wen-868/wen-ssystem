@@ -106,6 +106,9 @@ describe('三张核心列表·统一原生渲染复用守卫', () => {
         expect(shell).toContain('class="zrl-empty empty-state"')
         expect(shell).toContain('<zx-skeleton')
         expect(shell).toContain('数据来源：{{ dataBoundary }}')
+        expect(shell).toContain('v-if="showDataBoundary"')
+        expect(shell).toContain("isHybridRequested")
+        expect(shell).toContain('const showDataBoundary')
         expect(shell).toContain('@scrolltolower="onLoadMore"')
         expect(shell).toContain('@tap="retryLoadList"')
         // 共享壳层只有一份状态机实现，三页不各带一份
@@ -170,12 +173,14 @@ describe('三张核心列表·领域适配器与真实 API 参数', () => {
         ] as any
         const card = buildMemberCard(first, levels)
         expect(card.badge?.text).toBe('批发客户')
+        expect(card.tags?.some((t) => t.text === '批发客户' || t.text === '零售客户')).toBe(false)
         expect(card.tags?.some((t) => t.text === '余额 ¥50.00' && t.tone === 'warning')).toBe(true)
         expect(card.metrics?.map((m) => `${m.label}:${m.value}`)).toEqual(['积分:120', '储值余额:¥50.00', '累计消费:¥200.50'])
         const retail = res.records[1]
         expect(retail.status).toBe(0)
         const retailCard = buildMemberCard(retail, levels)
         expect(retailCard.badge?.text).toBe('普通会员')
+        expect(retailCard.tags?.some((t) => t.text === '批发客户' || t.text === '零售客户')).toBe(false)
         expect(retailCard.tags?.some((t) => t.text === '已冻结' && t.tone === 'danger')).toBe(true)
         memberListAdapter.onCardTap?.(first)
         expect(h.nav[h.nav.length - 1]?.url).toBe('/pages-sub/marketing/member/member-detail?id=1')
@@ -628,5 +633,11 @@ describe('统一格式化与无 mock 边界', () => {
             expect(read(rel)).toContain('data-boundary="真实在线数据"')
         }
         expect(read(SHELL)).toContain('数据来源：{{ dataBoundary }}')
+    })
+
+    it('会员详情批发客户不重复渲染同名等级徽标与客户类型徽标', () => {
+        const detail = read('src/pages-sub/marketing/member/member-detail.vue')
+        expect(detail).toContain('v-if="currentLevelName !== typeLabel"')
+        expect(detail).toContain('class="ty-badge"')
     })
 })

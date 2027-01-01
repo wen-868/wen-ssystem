@@ -231,7 +231,9 @@ export class ZxNativeBridge {
               : key === 'path'
                 ? 512
                 : 4096
-          : 4096
+          : service === 'cache' && method === 'put' && key === 'value'
+            ? 700000
+            : 4096
       if (String(v).length > maxChars) {
         throw new ZxBridgeError('INVALID_ARGUMENT', `参数过长：${key}`)
       }

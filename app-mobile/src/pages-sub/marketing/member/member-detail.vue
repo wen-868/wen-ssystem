@@ -31,7 +31,8 @@
                     <view class="ov-info">
                         <view class="ov-name">
                             <text class="ov-name-text">{{ member.name || '会员' }}</text>
-                            <text class="lv-badge">{{ currentLevelName }}</text>
+                            <!-- 批发客户等级名与客户类型同为「批发客户」时只保留下方类型徽标，避免重复标签 -->
+                            <text v-if="currentLevelName !== typeLabel" class="lv-badge">{{ currentLevelName }}</text>
                         </view>
                         <view class="ov-meta">
                             <text class="ty-badge" :class="isWholesale ? 'ty-wholesale' : 'ty-retail'">{{ typeLabel }}</text>

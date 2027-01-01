@@ -41,8 +41,8 @@
       </view>
     </view>
 
-    <!-- 数据边界标识（真实在线数据 / 本地缓存或离线数据） -->
-    <view class="zrl-boundary">
+    <!-- 数据边界标识仅在普通 H5 浏览器展示；App 混合容器内静默同步，不暴露在线/本地/云端字样。 -->
+    <view class="zrl-boundary" v-if="showDataBoundary">
       <text class="zrl-boundary-text">数据来源：{{ dataBoundary }}</text>
     </view>
 
@@ -160,11 +160,12 @@
  * 页面只做薄壳：传入 adapter（真实 API 取数、记录→卡片字段映射、真实汇总）与可选的右上角动作。
  * 不允许任何页面再复制一套列表模板或大段页面专属 SCSS。
  */
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import PageHeader from '@/components/page-header/page-header.vue'
 import ZxSkeleton from '@/components/zx-skeleton/zx-skeleton.vue'
 import { loadBusinessSettings } from '@/utils/business-settings'
+import { isHybridRequested } from '@/utils/hybrid-runtime'
 import { useZxRecordList } from './useZxRecordList'
 import type { ZxRecordListAdapter, ZxRecordListTab } from './types'
 
@@ -203,6 +204,8 @@ const {
   onLoadMore,
   refreshOnShow,
 } = useZxRecordList(props.adapter, { pageSize: props.pageSize })
+
+const showDataBoundary = computed(() => !!props.dataBoundary && !isHybridRequested())
 
 function goBack() { uni.navigateBack({ delta: 1 }) }
 function onSearch() { void reload() }
@@ -243,21 +246,33 @@ onShow(() => { void refreshOnShow() })
 
 .zrl-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12rpx;
   padding: 4rpx 24rpx 14rpx;
   background: $uni-bg-color;
 }
 .zrl-tab {
-  padding: 10rpx 24rpx;
-  border-radius: $uni-border-radius-pill;
-  background: $uni-bg-color-page;
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  box-sizing: border-box;
+  padding: 0 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 32rpx;
+  background: $uni-gray-100;
   color: $uni-gray-500;
   font-size: $zx-font-caption;
+  font-weight: 500;
+  transition: transform var(--zx-motion-micro), background-color var(--zx-motion-micro), color var(--zx-motion-micro);
+}
+.zrl-tab:active {
+  transform: scale(0.96);
 }
 .zrl-tab--on {
-  background: $uni-color-primary-soft;
-  color: $uni-color-primary;
+  background: $uni-color-primary;
+  color: $uni-text-color-inverse;
   font-weight: 600;
 }
 .zrl-tab-text { white-space: nowrap; }

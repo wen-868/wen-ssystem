@@ -78,6 +78,31 @@
           <input v-if="coEdit" class="f-inp" v-model="payAccounts.alipay" placeholder="请输入支付宝收款账号" placeholder-class="f-ph" />
           <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.alipay }">{{ payAccounts.alipay || '未填写' }}</text>
         </view>
+        <view class="f-row pay-qr-row">
+          <text class="f-label">微信收款码</text>
+          <view class="qr-preview" @tap="onPayQrClick('wechat')">
+            <image v-if="payQrCodes.wechat" class="qr-img" :src="payQrCodes.wechat" mode="aspectFit" />
+            <text v-else class="qr-empty">{{ coEdit ? '点击上传' : '未上传' }}</text>
+          </view>
+          <view class="qr-actions" v-if="coEdit">
+            <text class="qr-action" @tap="onPayQrClick('wechat')">{{ payQrCodes.wechat ? '替换' : '上传' }}</text>
+            <text class="qr-action qr-action--danger" v-if="payQrCodes.wechat" @tap="clearPayQr('wechat')">删除</text>
+          </view>
+        </view>
+        <view class="f-row pay-qr-row">
+          <text class="f-label">支付宝收款码</text>
+          <view class="qr-preview" @tap="onPayQrClick('alipay')">
+            <image v-if="payQrCodes.alipay" class="qr-img" :src="payQrCodes.alipay" mode="aspectFit" />
+            <text v-else class="qr-empty">{{ coEdit ? '点击上传' : '未上传' }}</text>
+          </view>
+          <view class="qr-actions" v-if="coEdit">
+            <text class="qr-action" @tap="onPayQrClick('alipay')">{{ payQrCodes.alipay ? '替换' : '上传' }}</text>
+            <text class="qr-action qr-action--danger" v-if="payQrCodes.alipay" @tap="clearPayQr('alipay')">删除</text>
+          </view>
+        </view>
+        <view class="pay-qr-tip" v-if="coEdit">
+          <text>上传商户收款码后，收银台选择微信 / 支付宝收款时直接展示。当前为人工确认到账，不伪造支付回调。</text>
+        </view>
 
         <!-- 收款银行卡（对齐原稿：编辑态可增加/删除，操作走真实接口） -->
         <view class="pd-gtitle pd-gtitle--sub">
@@ -203,6 +228,7 @@ import { usePermissionGate } from '@/composables/usePermissionGate'
 
 const { canEntry } = usePermissionGate()
 import { sysConfigApi, type TenantInfo } from '@/api/modules/sys-config'
+import { ensureHybridRuntime, hybridCall, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
 
 function goBack() {
   const pages = getCurrentPages()
@@ -250,6 +276,129 @@ function savePayAccounts(value: PayAccounts) {
 }
 const payAccounts = reactive<PayAccounts>(loadPayAccounts())
 const payAccountsSnap = ref<PayAccounts>({ ...payAccounts })
+
+// 固定个人收款码：普通 H5 存本机；App 混合容器内经受控 Bridge 同步到原生
+// app-private KV，原生收银台直接读取同一份数据。
+const PAY_QR_STORAGE_KEY = '{{SECRET_u5m2hs8n}}-pay-qr-codes'
+const PAY_QR_CACHE_KEY = 'pay.qr.codes.v1'
+interface PayQrCodes { wechat: string; alipay: string }
+function normalizePayQrCodes(value: any): PayQrCodes {
+  return {
+    wechat: typeof value?.wechat === 'string' ? value.wechat : '',
+    alipay: typeof value?.alipay === 'string' ? value.alipay : '',
+  }
+}
+function loadPayQrCodes(): PayQrCodes {
+  try {
+    return normalizePayQrCodes(uni.getStorageSync(PAY_QR_STORAGE_KEY))
+  } catch {
+    return { wechat: '', alipay: '' }
+  }
+}
+function savePayQrCodesLocal(value: PayQrCodes) {
+  try { uni.setStorageSync(PAY_QR_STORAGE_KEY, value) } catch { /* 本机保存失败不阻断编辑 */ }
+}
+const payQrCodes = reactive<PayQrCodes>(loadPayQrCodes())
+const payQrSnap = ref<PayQrCodes>({ ...payQrCodes })
+
+async function bootstrapPayQrSync() {
+  if (isHybridRequested() && !isHybridActive()) {
+    try { await ensureHybridRuntime() } catch { /* 握手失败时按普通 H5 本机数据展示 */ }
+  }
+  if (!isHybridActive()) return
+  try {
+    const res = await hybridCall('cache', 'get', { key: PAY_QR_CACHE_KEY })
+    if (res?.found === true && typeof res.value === 'string' && res.value.trim()) {
+      const parsed = normalizePayQrCodes(JSON.parse(res.value))
+      Object.assign(payQrCodes, parsed)
+      payQrSnap.value = { ...parsed }
+      savePayQrCodesLocal({ ...parsed })
+    }
+  } catch {
+    /* 原生缓存暂不可读时保留本机缓存，不伪造收款码 */
+  }
+}
+
+async function persistPayQrCodes(value: PayQrCodes): Promise<boolean> {
+  savePayQrCodesLocal(value)
+  if (!isHybridActive()) return true
+  try {
+    await hybridCall('cache', 'put', {
+      key: PAY_QR_CACHE_KEY,
+      value: JSON.stringify(value),
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function compressPayQrImage(path: string): Promise<string> {
+  // #ifdef H5
+  const blob = await fetch(path).then((r) => r.blob())
+  const source = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || path))
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    img.src = source
+  })
+  const maxSide = 512
+  const ratio = Math.min(1, maxSide / Math.max(image.width, image.height))
+  const width = Math.max(1, Math.round(image.width * ratio))
+  const height = Math.max(1, Math.round(image.height * ratio))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return source
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(image, 0, 0, width, height)
+  const png = canvas.toDataURL('image/png')
+  return png.length <= 300000 ? png : canvas.toDataURL('image/jpeg', 0.9)
+  // #endif
+  // #ifndef H5
+  return path
+  // #endif
+}
+
+function onPayQrClick(kind: 'wechat' | 'alipay') {
+  if (!coEdit.value) return
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: async (res) => {
+      const path = res.tempFilePaths?.[0]
+      if (!path) return
+      try {
+        const dataUrl = await compressPayQrImage(path)
+        if (dataUrl.length > 340000) {
+          uni.showToast({ title: '图片过大，请裁剪后重新上传', icon: 'none' })
+          return
+        }
+        payQrCodes[kind] = dataUrl
+        coDirty.value = true
+      } catch {
+        uni.showToast({ title: '收款码图片读取失败，请重试', icon: 'none' })
+      }
+    },
+  })
+}
+
+function clearPayQr(kind: 'wechat' | 'alipay') {
+  if (!coEdit.value) return
+  payQrCodes[kind] = ''
+  coDirty.value = true
+}
+
+void bootstrapPayQrSync()
 
 function onLogoClick() {
   if (!coEdit.value) return
@@ -376,11 +525,13 @@ const savingCompany = ref(false)
 
 watch(company, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
 watch(payAccounts, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
+watch(payQrCodes, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
 
 function startCoEdit() {
   coSnap.value = { ...company.value }
   logoSnap = companyLogo.value
   payAccountsSnap.value = { ...payAccounts }
+  payQrSnap.value = { ...payQrCodes }
   coEdit.value = true
   coDirty.value = false
 }
@@ -389,6 +540,7 @@ function cancelCoEdit() {
   if (coSnap.value) company.value = { ...coSnap.value }
   companyLogo.value = logoSnap
   Object.assign(payAccounts, payAccountsSnap.value)
+  Object.assign(payQrCodes, payQrSnap.value)
   coEdit.value = false
   coDirty.value = false
 }
@@ -411,10 +563,16 @@ async function saveCompany() {
       contactEmail: (c.contactEmail || '').trim(),
       address: (c.address || '').trim(),
     })
+    const qrSaved = await persistPayQrCodes({ ...payQrCodes })
+    if (!qrSaved) {
+      uni.showToast({ title: '收款码保存失败，请重试', icon: 'none' })
+      return
+    }
     coEdit.value = false
     coDirty.value = false
     saveCompanyLogo(companyLogo.value)
     savePayAccounts({ ...payAccounts })
+    payQrSnap.value = { ...payQrCodes }
     await loadCompany()
     uni.showToast({ title: '公司信息已保存', icon: 'success' })
   } catch (err: any) {
@@ -601,6 +759,53 @@ onShow(() => {
   padding: 0 20rpx;
 }
 .f-ph { color: $uni-gray-300; }
+
+/* 固定个人收款码（企业信息 → 收款账号） */
+.pay-qr-row { align-items: center; }
+.qr-preview {
+  width: 104rpx;
+  height: 104rpx;
+  flex-shrink: 0;
+  border-radius: 12rpx;
+  border: 1rpx solid $uni-border-color-light;
+  background: $uni-bg-color-page;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.qr-img { width: 100%; height: 100%; }
+.qr-empty {
+  font-size: 22rpx;
+  color: $uni-gray-300;
+  text-align: center;
+  padding: 0 8rpx;
+}
+.qr-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+}
+.qr-action {
+  font-size: $zx-font-caption;
+  font-weight: 600;
+  color: $uni-color-primary;
+  padding: 8rpx 16rpx;
+  border-radius: $uni-border-radius-pill;
+  background: $uni-color-primary-soft;
+}
+.qr-action--danger {
+  color: $uni-color-error;
+  background: rgba(196, 80, 80, 0.10);
+}
+.pay-qr-tip {
+  padding: 8rpx 32rpx 20rpx;
+  font-size: 22rpx;
+  line-height: 1.55;
+  color: $uni-gray-400;
+}
 
 /* 收款银行卡 */
 .bank-row {
