@@ -74,11 +74,22 @@ class ZxTradeFixtureSender implements ZxHttpSender {
   String inboundStatus = 'PENDING';
   final Map<String, String> inboundOrderNos = <String, String>{};
 
+  /// 采购订单真实状态机（创建 → 提交 → 验收 → 同一操作人直接入库）。
+  final Map<String, Map<String, dynamic>> purchaseOrderStates =
+      <String, Map<String, dynamic>>{};
+
   /// 测试侧服务端幂等账本（仅用于验移动端解析/冲突处理；真实服务端证据见证据目录与真实隔离环境报告）：
   /// 作用域与真实后端一致 `(tenant, endpoint, key)`；同键同载荷重放首次响应并带
   /// `X-Idempotency-Replayed: true`；同键异载荷返回 409 `PAYLOAD_MISMATCH`；失败响应不落账。
   final Map<String, _FixtureIdempotencyRecord> idempotencyLedger =
       <String, _FixtureIdempotencyRecord>{};
+
+  /// 新建销售单的履约/收款状态（用于到店自提直入收银台和线下收款回读）。
+  final Map<String, Map<String, dynamic>> saleBillStates =
+      <String, Map<String, dynamic>>{};
+
+  /// 测试时可模拟服务端按单位链/优惠重算后的应收金额与客户端估算不同。
+  double? nextSaleCreateReceivableOverride;
 
   static const Set<String> idempotentCreatePaths = <String>{
     '/api/store/sale-bills',
@@ -128,7 +139,8 @@ class ZxTradeFixtureSender implements ZxHttpSender {
 
   List<Map<String, dynamic>> _saleBills() {
     final out = <Map<String, dynamic>>[];
-    for (final it in zxDemoOrderManageItems.where((e) => e.billType == 'sale_bill')) {
+    for (final it
+        in zxDemoOrderManageItems.where((e) => e.billType == 'sale_bill')) {
       // 真实 GET /api/admin/sale-bills 列表字段（无 customerId、无 totalAmount）：
       out.add(<String, dynamic>{
         'storeId': 1001,
@@ -151,7 +163,8 @@ class ZxTradeFixtureSender implements ZxHttpSender {
   List<Map<String, dynamic>> _purchaseOrders() {
     final out = <Map<String, dynamic>>[];
     var id = 5000;
-    for (final it in zxDemoOrderManageItems.where((e) => e.billType == 'purchase_order')) {
+    for (final it in zxDemoOrderManageItems
+        .where((e) => e.billType == 'purchase_order')) {
       id++;
       // 真实 GET /api/admin/purchase-orders 列表字段：status、createdDate（无 supplierId/createdAt/orderStatus）。
       out.add(<String, dynamic>{
@@ -361,8 +374,8 @@ class ZxTradeFixtureSender implements ZxHttpSender {
     return res;
   }
 
-  Future<ZxHttpExchangeResponse> respond(
-    ZxHttpExchangeRequest request, [Map<String, dynamic>? decodedBody]) async {
+  Future<ZxHttpExchangeResponse> respond(ZxHttpExchangeRequest request,
+      [Map<String, dynamic>? decodedBody]) async {
     final body = decodedBody ?? <String, dynamic>{};
     final p = request.uri.path;
     final m = request.method;
@@ -464,7 +477,8 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         });
       }
       if (p.startsWith('/api/admin/products/')) {
-        final id = int.tryParse(p.substring('/api/admin/products/'.length)) ?? 0;
+        final id =
+            int.tryParse(p.substring('/api/admin/products/'.length)) ?? 0;
         ZxProduct? hit;
         for (final prod in zxDemoProducts) {
           if (prod.spuId == id) {
@@ -476,7 +490,23 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         return _ok(_productDetail(hit));
       }
       if (p.startsWith('/api/store/sale-bills/')) {
-        final no = Uri.decodeComponent(p.substring('/api/store/sale-bills/'.length));
+        final rawNo =
+            Uri.decodeComponent(p.substring('/api/store/sale-bills/'.length));
+        final fulfillment = rawNo.endsWith('/fulfillment');
+        final no = fulfillment
+            ? rawNo.substring(0, rawNo.length - '/fulfillment'.length)
+            : rawNo;
+        final createdState = saleBillStates[no];
+        if (createdState != null) {
+          if (fulfillment) {
+            return _ok(<String, dynamic>{
+              'bill': createdState,
+              'items': createdState['items'] ?? const <dynamic>[],
+              'events': const <dynamic>[],
+            });
+          }
+          return _ok(createdState);
+        }
         ZxOrderManageItem? hit;
         for (final it in zxDemoOrderManageItems) {
           if (it.billType == 'sale_bill' && it.billNo == no) {
@@ -497,8 +527,26 @@ class ZxTradeFixtureSender implements ZxHttpSender {
           'items': <dynamic>[_detailItem(hit)],
         });
       }
+      if (p == '/api/admin/staff') {
+        return _ok(<String, dynamic>{
+          'records': <dynamic>[
+            <String, dynamic>{
+              'staffId': 5001,
+              'realName': '配送员甲',
+              'status': 1,
+              'storeId': 1001,
+            },
+          ],
+          'total': 1,
+        });
+      }
       if (p.startsWith('/api/admin/purchase-orders/')) {
-        final no = Uri.decodeComponent(p.substring('/api/admin/purchase-orders/'.length));
+        final no = Uri.decodeComponent(
+            p.substring('/api/admin/purchase-orders/'.length));
+        final created = purchaseOrderStates[no];
+        if (created != null) {
+          return _ok(<String, dynamic>{...created, 'orderNo': no});
+        }
         ZxOrderManageItem? hit;
         for (final it in zxDemoOrderManageItems) {
           if (it.billType == 'purchase_order' && it.billNo == no) {
@@ -520,7 +568,8 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         });
       }
       if (p.startsWith('/api/admin/purchase-in-stocks/')) {
-        final no = Uri.decodeComponent(p.substring('/api/admin/purchase-in-stocks/'.length));
+        final no = Uri.decodeComponent(
+            p.substring('/api/admin/purchase-in-stocks/'.length));
         return _ok(<String, dynamic>{
           'id': 1,
           'inStockNo': no,
@@ -538,19 +587,152 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         final no = 'XS20261225${_seq.toString().padLeft(4, '0')}';
         created.add(no);
         final items = (body['items'] as List?) ?? const <dynamic>[];
+        // 真实销售单履约详情会返回商品能力（trace_required / shelf_life_on / batch_on）；
+        // fixture 依据同源商品库补齐，避免流转回读后追溯码/有效期能力丢失。
+        final stateItems = <Map<String, dynamic>>[];
+        for (final raw in items) {
+          final item =
+              raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+          final skuId = (item['skuId'] as num?)?.toInt() ?? 0;
+          ZxProduct? product;
+          for (final prod in zxDemoProducts) {
+            if (prod.skuId == skuId) {
+              product = prod;
+              break;
+            }
+          }
+          if (product != null) {
+            item['traceEnabled'] = product.traceEnabled ? 1 : 0;
+            item['traceRequired'] = product.traceEnabled ? 1 : 0;
+            item['shelfLifeOn'] = product.shelfLifeOn ? 1 : 0;
+            item['batchOn'] = product.batchOn ? 1 : 0;
+          }
+          stateItems.add(item);
+        }
         double total = 0;
-        for (final it in items) {
-          if (it is Map) total += (it['subtotalAmount'] as num?)?.toDouble() ?? 0;
+        for (final it in stateItems) {
+          total += (it['subtotalAmount'] as num?)?.toDouble() ?? 0;
+        }
+        final goodsAmount = total;
+        final discountAmount =
+            (body['discountAmount'] as num?)?.toDouble() ?? 0;
+        final roundingAmount =
+            (body['roundingAmount'] as num?)?.toDouble() ?? 0;
+        total = (goodsAmount - discountAmount - roundingAmount)
+            .clamp(0, double.infinity)
+            .toDouble();
+        total = double.parse(total.toStringAsFixed(2));
+        if (nextSaleCreateReceivableOverride != null) {
+          total = nextSaleCreateReceivableOverride!;
+          nextSaleCreateReceivableOverride = null;
+        }
+        final pickup = body['fulfillmentType'] == 'PICKUP';
+        final state = <String, dynamic>{
+          'billNo': no,
+          'storeId': body['storeId'] ?? 1001,
+          'customerName': body['customerName'] ?? '散客',
+          'saleType': body['saleType'] ?? 'CASH',
+          'businessStatus': 'CREATED',
+          'collectionStatus': 'UNPAID',
+          'fulfillmentStatus':
+              pickup ? 'COLLECTION_PENDING' : 'WAREHOUSE_PENDING',
+          'goodsAmount': goodsAmount,
+          'discountAmount': discountAmount,
+          'roundingAmount': roundingAmount,
+          'receivableAmount': total,
+          'receivedAmount': 0,
+          'unreceivedAmount': total,
+          'items': stateItems,
+        };
+        saleBillStates[no] = state;
+        return _ok(state);
+      }
+      if (p.startsWith('/api/store/sale-bills/') &&
+          p.endsWith('/offline-payment')) {
+        final no = Uri.decodeComponent(p.substring(
+            '/api/store/sale-bills/'.length,
+            p.length - '/offline-payment'.length));
+        final state = saleBillStates[no];
+        if (state == null) return _notFound('销售单不存在');
+        final amount = (body['amount'] as num?)?.toDouble() ?? 0;
+        final receivable = (state['receivableAmount'] as num?)?.toDouble() ?? 0;
+        final received = (state['receivedAmount'] as num?)?.toDouble() ?? 0;
+        final next = received + amount;
+        final paid = next >= receivable;
+        state['receivedAmount'] = next;
+        state['unreceivedAmount'] =
+            (receivable - next).clamp(0, double.infinity);
+        state['collectionStatus'] = paid ? 'PAID' : 'PARTIAL';
+        if (paid && state['fulfillmentStatus'] == 'COLLECTION_PENDING') {
+          state['fulfillmentStatus'] = 'COMPLETED';
+          state['businessStatus'] = 'COMPLETED';
         }
         return _ok(<String, dynamic>{
           'billNo': no,
-          'storeId': body['storeId'] ?? 1001,
-          'businessStatus': 'CREATED',
-          'collectionStatus': 'UNPAID',
-          'receivableAmount': total,
-          'receivedAmount': 0,
-          'items': items,
+          'receivedAmount': next,
+          'collectionStatus': paid ? 'PAID' : 'PARTIAL',
+          'fulfillmentStatus': state['fulfillmentStatus'],
         });
+      }
+      // 销售单统一履约动作（与真实后端 `/fulfillment/*` 路径一致）：
+      // 让开单页与订单管理共用同一服务端状态机时可在 fixture 上完整流转。
+      if (p.startsWith('/api/store/sale-bills/') &&
+          p.contains('/fulfillment/')) {
+        final tail = p.substring('/api/store/sale-bills/'.length);
+        final parts = tail.split('/');
+        if (parts.length == 3 && parts[1] == 'fulfillment') {
+          final no = Uri.decodeComponent(parts[0]);
+          final state = saleBillStates[no];
+          if (state == null) return _notFound('销售单不存在');
+          const transitions = <String, String>{
+            'receive': 'PICKING',
+            'picking-complete': 'DELIVERY_PENDING',
+            'assign-delivery': 'DELIVERY_ASSIGNED',
+            'start-delivery': 'DELIVERING',
+            'complete-delivery': 'COLLECTION_PENDING',
+          };
+          final next = transitions[parts[2]];
+          if (next == null) return _notFound('未知履约动作');
+          if (parts[2] == 'assign-delivery' &&
+              ((body['deliveryPersonId'] as num?)?.toInt() ?? 0) <= 0) {
+            return envelopeResponse(400, code: '400', msg: '请选择配送员');
+          }
+          if (parts[2] == 'picking-complete') {
+            final groups = body['traceCodes'];
+            if (groups is List) {
+              final items = state['items'];
+              if (items is List) {
+                final stored = items
+                    .map((e) => e is Map
+                        ? Map<String, dynamic>.from(e)
+                        : <String, dynamic>{})
+                    .toList();
+                for (final group in groups) {
+                  if (group is! Map) continue;
+                  final gm = Map<String, dynamic>.from(group);
+                  final itemId = (gm['itemId'] as num?)?.toInt() ?? 0;
+                  final skuId = (gm['skuId'] as num?)?.toInt() ?? 0;
+                  final codes = gm['codes'];
+                  if (codes is! List) continue;
+                  for (final item in stored) {
+                    final match = (itemId > 0 &&
+                            (item['itemId'] as num?)?.toInt() == itemId) ||
+                        (skuId > 0 &&
+                            (item['skuId'] as num?)?.toInt() == skuId);
+                    if (!match) continue;
+                    item['traceCodes'] =
+                        codes.map((e) => e.toString()).toList();
+                    item['traceRequired'] = 1;
+                    break;
+                  }
+                }
+                state['items'] = stored;
+              }
+            }
+          }
+          state['fulfillmentStatus'] = next;
+          return _ok(<String, dynamic>{...state, 'billNo': no});
+        }
       }
       if (p == '/api/store/hold-orders') {
         _seq++;
@@ -562,13 +744,101 @@ class ZxTradeFixtureSender implements ZxHttpSender {
         _seq++;
         final no = 'CG20261225${_seq.toString().padLeft(4, '0')}';
         created.add(no);
+        final rawItems =
+            body['items'] is List ? body['items'] as List : const <dynamic>[];
+        var payable = 0.0;
+        final stateItems = <Map<String, dynamic>>[];
+        for (final raw in rawItems) {
+          if (raw is! Map) continue;
+          final item = Map<String, dynamic>.from(raw);
+          final qty = (item['inputQty'] as num?)?.toDouble() ??
+              (item['bottleQty'] as num?)?.toDouble() ??
+              0;
+          final unitPrice = (item['unitPrice'] as num?)?.toDouble() ?? 0;
+          payable += qty * unitPrice;
+          stateItems.add(<String, dynamic>{
+            ...item,
+            'skuId': item['skuId'],
+            'skuName': item['skuName'] ?? '',
+            'totalBottleQty': qty,
+            'inStockedQty': 0,
+            'unitPrice': unitPrice,
+          });
+        }
+        purchaseOrderStates[no] = <String, dynamic>{
+          'supplierId': body['supplierId'],
+          'supplierName': body['supplierName'] ?? '',
+          'storeId': body['storeId'] ?? 1001,
+          'status': 'DRAFT',
+          'warehouseStatus': '',
+          'payableAmount': payable,
+          'paidAmount': 0,
+          'unpaidAmount': payable,
+          'remark': body['remark'] ?? '',
+          'items': stateItems,
+        };
         // 真实后端 POST /api/admin/purchase-orders 返回 { purchaseNo }（无 orderNo）。
         return _ok(<String, dynamic>{'purchaseNo': no});
       }
-      if (p.startsWith('/api/admin/purchase-orders/') && p.endsWith('/submit')) {
+      if (p.startsWith('/api/admin/purchase-orders/') &&
+          p.endsWith('/submit')) {
         final no = Uri.decodeComponent(p.substring(
             '/api/admin/purchase-orders/'.length, p.length - '/submit'.length));
+        purchaseOrderStates.putIfAbsent(
+          no,
+          () => <String, dynamic>{
+            'orderStatus': 'PENDING',
+            'items': const <dynamic>[],
+          },
+        )['status'] = 'PENDING';
         return _ok(<String, dynamic>{'orderNo': no, 'orderStatus': 'PENDING'});
+      }
+      if (p.startsWith('/api/admin/purchase-orders/') &&
+          p.endsWith('/approve')) {
+        final no = Uri.decodeComponent(p.substring(
+            '/api/admin/purchase-orders/'.length,
+            p.length - '/approve'.length));
+        final state = purchaseOrderStates[no];
+        if (state == null || state['status'] != 'PENDING') {
+          return envelopeResponse(400, code: '400', msg: '只有待审核状态的订单可以审核');
+        }
+        state['status'] = 'APPROVED';
+        return _ok(<String, dynamic>{'purchaseNo': no});
+      }
+      if (p.startsWith('/api/admin/purchase-orders/') &&
+          p.endsWith('/in-stock')) {
+        final no = Uri.decodeComponent(p.substring(
+            '/api/admin/purchase-orders/'.length,
+            p.length - '/in-stock'.length));
+        final state = purchaseOrderStates[no];
+        if (state == null || state['status'] != 'APPROVED') {
+          return envelopeResponse(400, code: '400', msg: '只有已审核的订单可以入库');
+        }
+        final submitted =
+            body['items'] is List ? body['items'] as List : const <dynamic>[];
+        final bySku = <int, num>{};
+        for (final raw in submitted) {
+          if (raw is! Map) continue;
+          final skuId = (raw['skuId'] as num?)?.toInt() ?? 0;
+          final qty =
+              (raw['bottleQty'] as num?) ?? (raw['inputQty'] as num?) ?? 0;
+          if (skuId > 0 && qty > 0) bySku[skuId] = qty;
+        }
+        var allStocked = true;
+        final items =
+            state['items'] is List ? state['items'] as List : const <dynamic>[];
+        for (final raw in items) {
+          if (raw is! Map) continue;
+          final item = raw;
+          final skuId = (item['skuId'] as num?)?.toInt() ?? 0;
+          final current = (item['inStockedQty'] as num?)?.toDouble() ?? 0;
+          final total = (item['totalBottleQty'] as num?)?.toDouble() ?? 0;
+          final next = current + (bySku[skuId]?.toDouble() ?? 0);
+          item['inStockedQty'] = next;
+          if (next < total) allStocked = false;
+        }
+        state['warehouseStatus'] = allStocked ? 'FULL' : 'PARTIAL';
+        return _ok(<String, dynamic>{'purchaseNo': no});
       }
       if (p == '/api/admin/purchase-in-stocks') {
         _seq++;
@@ -686,8 +956,8 @@ class ZxTradeHarness {
       final net = MemoryNetworkStatusPort();
       final life = MemoryAppLifecyclePort();
       final kv = MemoryKeyValueStorePort();
-      final sess =
-          MemorySessionStorePort(initial: testSession(tenantId: tenantId ?? 't-1'));
+      final sess = MemorySessionStorePort(
+          initial: testSession(tenantId: tenantId ?? 't-1'));
       final tenant = ZxTenantRuntime();
       final client = ZxApiClient(
         config: const ZxApiConfig(baseUrl: 'https://fixture.example.test'),

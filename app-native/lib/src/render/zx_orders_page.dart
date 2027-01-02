@@ -9,13 +9,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
+import '../api/zx_trade_api.dart';
 import '../api/zx_order_api.dart';
 import '../form/doc_flow_stage_store.dart';
 import '../form/form_controller.dart';
 import '../form/order_manage_data.dart';
+import '../form/sale_fulfillment_state.dart';
 import '../sync/sync_service.dart';
 import 'zx_doc_page.dart';
 import 'zx_form_primitives.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 class _OrderCatDef {
@@ -140,6 +143,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   late final ZxOrderApi _api =
       widget.api ?? ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient);
   late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
+  late final ZxTradeApi _tradeApi = ZxTradeApi(client: _api.client);
 
   _OrderCatDef get _activeCatDef =>
       _cats.firstWhere((c) => c.key == _activeCat);
@@ -156,7 +160,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     super.initState();
     _filterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: ZxThemeCenter.tokens.motion.enter,
     );
     _scrollCtrl.addListener(_onScroll);
     _loading = true;
@@ -340,7 +344,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   void _onSearchInput(String value) {
     setState(() => _keyword = value);
     _searchTimer?.cancel();
-    _searchTimer = Timer(const Duration(milliseconds: 300), _reload);
+    _searchTimer = Timer(ZxThemeCenter.tokens.motion.searchDebounce, _reload);
   }
 
   void _clearSearch() {
@@ -516,6 +520,14 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     }
     if (item.billType == 'sale_bill') {
       const steps = ['开单', '拣货录入', '配送', '收款'];
+      final fulfillment = item.fulfillmentStatus.trim().toUpperCase();
+      if (fulfillment.isNotEmpty && fulfillment != 'NOT_TRACKED') {
+        final card = resolveZxSaleCardFlow(
+          fulfillmentStatus: fulfillment,
+          displayStatus: s,
+        );
+        return ZxOrderFlowInfo(steps, card.stage, card.label);
+      }
       if (s == 'PAID' || s == 'COMPLETED') {
         return const ZxOrderFlowInfo(steps, 4, '已完成');
       }
@@ -561,6 +573,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     if (item.billType == 'purchase_order' ||
         item.billType == 'purchase_in_stock') {
       const steps = ['采购单', '验收', '入库', '付款'];
+      final warehouse = item.warehouseStatus.trim().toUpperCase();
       if (s == 'COMPLETED' || s == 'PAID') {
         return const ZxOrderFlowInfo(steps, 4, '已完成');
       }
@@ -568,15 +581,21 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
       if (s == 'CANCELLED' || s == 'VOIDED') {
         return const ZxOrderFlowInfo(steps, 0, '已取消');
       }
+      if (s == 'PENDING') return const ZxOrderFlowInfo(steps, 1, '待验收');
+      if (['APPROVED', 'CONFIRMED', 'ACCEPTED'].contains(s)) {
+        if (warehouse == 'FULL') {
+          return const ZxOrderFlowInfo(steps, 3, '待付款');
+        }
+        if (warehouse == 'PARTIAL') {
+          return const ZxOrderFlowInfo(steps, 2, '部分入库');
+        }
+        return const ZxOrderFlowInfo(steps, 2, '待入库');
+      }
       final local = _localStageOf(item);
       if (local != null && local < 4) {
         if (local == 1) return const ZxOrderFlowInfo(steps, 1, '待验收');
         if (local == 2) return const ZxOrderFlowInfo(steps, 2, '待入库');
         return const ZxOrderFlowInfo(steps, 3, '待付款');
-      }
-      if (s == 'PENDING') return const ZxOrderFlowInfo(steps, 1, '待验收');
-      if (['APPROVED', 'CONFIRMED', 'ACCEPTED'].contains(s)) {
-        return const ZxOrderFlowInfo(steps, 2, '待入库');
       }
       if (s == 'PARTIAL') return const ZxOrderFlowInfo(steps, 3, '部分入库');
       return ZxOrderFlowInfo(steps, 1, _statusText(s));
@@ -730,7 +749,8 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     }
     final detailType = _docDetailType[item.billType];
     final detailKey = _docDetailKey[item.billType];
-    if (item.billType != 'sale_bill' && (detailType == null || detailKey == null)) {
+    if (item.billType != 'sale_bill' &&
+        (detailType == null || detailKey == null)) {
       showZxToast(context, '该单据类型详情页即将开放');
       return;
     }
@@ -738,14 +758,17 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
         ? '/pages-sub/order/sales/sale-detail?billNo=${Uri.encodeComponent(item.billNo)}'
         : '/pages-sub/order/document-detail?type=$detailType&billNo=${Uri.encodeComponent(item.billNo)}';
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      ZxPageRoute<void>(
         settings: RouteSettings(name: routeName),
         builder: (_) => ZxDocPage(
           docKey: item.billType == 'sale_bill' ? 'sale_ticket' : detailKey!,
           detailMode: true,
+          continueFlow:
+              item.billType == 'sale_bill' || item.billType == 'purchase_order',
           billNo: item.billNo,
           api: _api,
           authService: _auth,
+          tradeApi: _tradeApi,
           onSessionExpired: widget.onSessionExpired,
         ),
       ),
@@ -767,13 +790,17 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     final bottom = MediaQuery.of(context).padding.bottom;
     final displayed = _displayedOrders;
     final groups = _groupByDate(displayed);
+    final theme = ZxTheme.of(context);
+    final card = theme.card;
+    final motion = theme.motion;
     return Scaffold(
-      backgroundColor: ZxColors.surface,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: SafeArea(
+        top: false,
         bottom: false,
         child: _OrdersEnter(
           motionKey: 'page',
-          duration: const Duration(milliseconds: 280),
+          duration: motion.enter,
           fromOpacity: 0.35,
           fromTranslateY: 0,
           child: Column(
@@ -786,7 +813,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
               Expanded(
                 child: RefreshIndicator(
                   color: ZxColors.primary,
-                  backgroundColor: ZxColors.surface,
+                  backgroundColor: card.background,
                   onRefresh: _onPullDownRefresh,
                   child: ListView(
                     controller: _scrollCtrl,
@@ -801,7 +828,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
                       else if (displayed.isEmpty)
                         _OrdersEnter(
                           motionKey: 'empty',
-                          duration: const Duration(milliseconds: 280),
+                          duration: motion.enter,
                           fromOpacity: 0.35,
                           fromTranslateY: 8,
                           child: _buildEmpty(),
@@ -810,7 +837,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
                         for (final group in groups) ...[
                           _OrdersEnter(
                             motionKey: 'section-${group.$1}',
-                            duration: const Duration(milliseconds: 280),
+                            duration: motion.enter,
                             fromOpacity: 0.35,
                             fromTranslateY: 8,
                             child: Container(
@@ -831,8 +858,8 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
                             _OrdersEnter(
                               motionKey: 'card-${group.$2[i].billNo}',
                               delay:
-                                  Duration(milliseconds: i < 12 ? i * 30 : 0),
-                              duration: const Duration(milliseconds: 280),
+                                  i < 12 ? motion.stagger * i : Duration.zero,
+                              duration: motion.enter,
                               fromOpacity: 0.35,
                               fromTranslateY: 8,
                               child: _buildCard(group.$2[i]),
@@ -856,128 +883,94 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   Widget _buildHeader() {
     final active = _filterOpen || _activeFilterCount > 0;
     final fg = active ? ZxColors.primary : ZxColors.gray600;
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.only(right: 16.64),
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        boxShadow: [
-          BoxShadow(
-              color: ZxColors.black04, blurRadius: 4, offset: Offset(0, 1)),
-        ],
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 2.08),
-          ZxPressable(
-            pressedScale: 0.88,
-            onTap: _goBack,
-            child: const SizedBox(
-              width: 45.76,
-              height: 45.76,
-              child: Center(
-                child:
-                    Icon(Icons.chevron_left, size: 22, color: ZxColors.gray700),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12.48),
-          const Expanded(
-            child: Text(
-              '订单管理',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: ZxColors.textPrimary,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12.48),
-          TapRegion(
-            groupId: _filterTapGroup,
-            onTapOutside: (_) => _closeFilterIfOpen(),
-            child: ZxPressable(
-              key: const ValueKey('orders-filter-button'),
-              pressedScale: 0.96,
-              onTap: _toggleFilter,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 13.52, vertical: 7.28),
-                    decoration: BoxDecoration(
-                      color: active ? ZxColors.primarySoft : ZxColors.gray50,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color:
-                            active ? const Color(0x382563EB) : ZxColors.gray100,
-                        width: 0.5,
+    return ZxPageHeader(
+      key: const ValueKey('orders-header'),
+      title: '订单管理',
+      showBack: true,
+      backKey: const ValueKey('orders-back'),
+      onBack: _goBack,
+      trailing: TapRegion(
+        groupId: _filterTapGroup,
+        onTapOutside: (_) => _closeFilterIfOpen(),
+        child: ZxPressable(
+          key: const ValueKey('orders-filter-button'),
+          pressedScale: ZxTheme.of(context).motion.pressChip,
+          onTap: _toggleFilter,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 13.52, vertical: 7.28),
+                decoration: BoxDecoration(
+                  color: active ? ZxColors.primarySoft : ZxColors.gray50,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: active ? const Color(0x382563EB) : ZxColors.gray100,
+                    width: 0.5,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.filter_alt_outlined, size: 15.6, color: fg),
+                    const SizedBox(width: 5.2),
+                    Text(
+                      '筛选',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: fg,
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.filter_alt_outlined, size: 15.6, color: fg),
-                        const SizedBox(width: 5.2),
-                        Text(
-                          '筛选',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: fg,
-                          ),
+                  ],
+                ),
+              ),
+              if (_activeFilterCount > 0)
+                Positioned(
+                  top: -4.16,
+                  right: -4.16,
+                  child: _OrdersEnter(
+                    motionKey: 'filter-badge',
+                    duration: ZxTheme.of(context).motion.base,
+                    fromOpacity: 0.5,
+                    fromScale: 0.6,
+                    fromTranslateY: 0,
+                    child: Container(
+                      key: const ValueKey('orders-filter-badge'),
+                      constraints:
+                          const BoxConstraints(minWidth: 15.6, minHeight: 15.6),
+                      padding: const EdgeInsets.symmetric(horizontal: 4.16),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: ZxColors.danger,
+                        borderRadius: BorderRadius.circular(8.32),
+                      ),
+                      child: Text(
+                        '$_activeFilterCount',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          height: 1,
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                  if (_activeFilterCount > 0)
-                    Positioned(
-                      top: -4.16,
-                      right: -4.16,
-                      child: _OrdersEnter(
-                        motionKey: 'filter-badge',
-                        duration: const Duration(milliseconds: 200),
-                        fromOpacity: 0.5,
-                        fromScale: 0.6,
-                        fromTranslateY: 0,
-                        child: Container(
-                          key: const ValueKey('orders-filter-badge'),
-                          constraints: const BoxConstraints(
-                              minWidth: 15.6, minHeight: 15.6),
-                          padding: const EdgeInsets.symmetric(horizontal: 4.16),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: ZxColors.danger,
-                            borderRadius: BorderRadius.circular(8.32),
-                          ),
-                          child: Text(
-                            '$_activeFilterCount',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              height: 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildTopTabs() {
+    final card = ZxTheme.of(context).card;
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
+      decoration: BoxDecoration(
+        color: card.background,
         border: Border(
           bottom: BorderSide(color: ZxColors.black04, width: 0.5),
         ),
@@ -997,7 +990,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
                 if (i > 0) const SizedBox(width: gap),
                 ZxPressable(
                   key: ValueKey('orders-cat-${_cats[i].key}'),
-                  pressedScale: 0.96,
+                  pressedScale: ZxTheme.of(context).motion.pressChip,
                   onTap: () => _switchCat(_cats[i].key),
                   child: Container(
                     width: itemWidth,
@@ -1051,10 +1044,11 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   Widget _buildSubTabs() {
     final types = _activeCatTypes;
     final current = _activeCatDef.mode == 'doc' ? _activeType : _activeChannel;
+    final card = ZxTheme.of(context).card;
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
+      decoration: BoxDecoration(
+        color: card.background,
         border: Border(
           bottom: BorderSide(color: Color(0x0D000000), width: 0.5),
         ),
@@ -1067,7 +1061,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
             Expanded(
               child: ZxPressable(
                 key: ValueKey('orders-sub-${types[i].$1}'),
-                pressedScale: 0.96,
+                pressedScale: ZxTheme.of(context).motion.pressChip,
                 onTap: () => _switchType(types[i].$1),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -1109,8 +1103,9 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   }
 
   Widget _buildSearchBar() {
+    final card = ZxTheme.of(context).card;
     return Container(
-      color: ZxColors.surface,
+      color: card.background,
       padding: const EdgeInsets.fromLTRB(16.64, 10.4, 16.64, 4.16),
       child: Container(
         height: 39.52,
@@ -1176,12 +1171,13 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
       builder: (context, child) {
         // 对齐 H5：max-height 0→640rpx(332.8) 0.3s ease；实际高度为
         // min(内容高度, max-height)，opacity 0.22s ease 同步推进。
-        final maxHeight = Curves.ease.transform(_filterCtrl.value) * 332.8;
+        final ease = ZxTheme.of(context).motion.easeCss;
+        final maxHeight = ease.transform(_filterCtrl.value) * 332.8;
         final heightFactor = _filterContentHeight > 0
             ? (maxHeight / _filterContentHeight).clamp(0.0, 1.0)
-            : Curves.ease.transform(_filterCtrl.value);
-        final opacityT = Interval(0.0, 0.733, curve: Curves.ease)
-            .transform(_filterCtrl.value);
+            : ease.transform(_filterCtrl.value);
+        final opacityT =
+            Interval(0.0, 0.733, curve: ease).transform(_filterCtrl.value);
         return ClipRect(
           child: Align(
             key: const ValueKey('orders-filter-size'),
@@ -1203,15 +1199,9 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
         onTapOutside: (_) => _closeFilterIfOpen(),
         child: Container(
           key: _filterContentKey,
-          decoration: const BoxDecoration(
-            color: ZxColors.surface,
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x0D000000),
-                blurRadius: 14,
-                offset: Offset(0, 6),
-              ),
-            ],
+          decoration: BoxDecoration(
+            color: ZxTheme.of(context).surface.popoverBackground,
+            boxShadow: ZxTheme.of(context).card.compactShadow,
           ),
           child: Container(
             padding: const EdgeInsets.fromLTRB(16.64, 14.56, 16.64, 16.64),
@@ -1303,7 +1293,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     final active = _activeStatusTags.contains(tag.$1);
     return ZxPressable(
       key: ValueKey('orders-status-${tag.$1}'),
-      pressedScale: 0.96,
+      pressedScale: ZxTheme.of(context).motion.pressChip,
       onTap: () => _toggleStatus(tag.$1),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 8.32),
@@ -1355,7 +1345,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
     final active = _activeAttrTags.contains(key);
     return ZxPressable(
       key: ValueKey('orders-attr-$key'),
-      pressedScale: 0.96,
+      pressedScale: ZxTheme.of(context).motion.pressChip,
       onTap: () => _toggleAttr(key),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 15.6, vertical: 8.32),
@@ -1449,6 +1439,7 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
   }
 
   Widget _buildCard(ZxOrderManageItem item) {
+    final card = ZxTheme.of(context).card;
     final flow = _flowInfo(item);
     final badgeClass = _displayStatusClass(item);
     final hint = _recoveryHint(item);
@@ -1462,21 +1453,16 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
             : const Color(0xFFD97706);
     return ZxPressable(
       key: ValueKey('orders-card-${item.billNo}'),
-      pressedScale: 0.985,
+      pressedScale: ZxTheme.of(context).motion.pressCard,
       onTap: () => _openDetail(item),
       child: Container(
         margin: const EdgeInsets.only(bottom: 8.32),
         padding: const EdgeInsets.fromLTRB(12.48, 11.44, 12.48, 10.4),
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(12.48),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0D000000),
-              blurRadius: 5,
-              offset: Offset(0, 1),
-            ),
-          ],
+        decoration: zxCardDecoration(
+          context,
+          radius: card.compactRadius,
+          bordered: false,
+          shadow: card.compactShadow,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1649,8 +1635,9 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
 
   Widget _buildLoadMore() {
     if (_loadingMore) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12.48),
+      final theme = ZxTheme.of(context);
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12.48),
         child: Column(
           children: [
             SizedBox(
@@ -1659,11 +1646,11 @@ class _ZxOrdersPageState extends State<ZxOrdersPage>
               child: CircularProgressIndicator(
                 strokeWidth: 1.56,
                 color: ZxColors.primary,
-                backgroundColor: ZxColors.gray100,
+                backgroundColor: theme.surface.trackBackground,
               ),
             ),
-            SizedBox(height: 4.16),
-            Text(
+            const SizedBox(height: 4.16),
+            const Text(
               '加载中...',
               style: TextStyle(fontSize: 13, color: ZxColors.gray300),
             ),
@@ -1738,6 +1725,7 @@ class _FlowChain extends StatelessWidget {
                   final done = i < stage;
                   final current = i == stage;
                   return Stack(
+                    alignment: Alignment.topCenter,
                     clipBehavior: Clip.none,
                     children: [
                       if (i < steps.length - 1)
@@ -1747,6 +1735,7 @@ class _FlowChain extends StatelessWidget {
                           width: constraints.maxWidth,
                           height: 1.04,
                           child: Container(
+                            key: ValueKey('order-flow-line-$i'),
                             color: done
                                 ? const Color(0xFF16A34A)
                                 : ZxColors.gray200,
@@ -1756,6 +1745,7 @@ class _FlowChain extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
+                            key: ValueKey('order-flow-node-$i'),
                             width: 10.4,
                             height: 10.4,
                             alignment: Alignment.center,
@@ -1819,7 +1809,7 @@ class _OrdersEnter extends StatefulWidget {
   _OrdersEnter({
     Key? key,
     required this.child,
-    this.duration = const Duration(milliseconds: 280),
+    this.duration = const Duration(milliseconds: ZxMotion.enter),
     this.delay = Duration.zero,
     this.fromOpacity = 0.35,
     this.fromTranslateY = 8,
@@ -1856,7 +1846,7 @@ class _OrdersEnterState extends State<_OrdersEnter>
 
   @override
   Widget build(BuildContext context) {
-    const curve = Cubic(0.22, 1, 0.36, 1);
+    final curve = ZxTheme.of(context).motion.easeSpringSoft;
     final total = (widget.delay + widget.duration).inMilliseconds;
     final delayFraction =
         total == 0 ? 0.0 : widget.delay.inMilliseconds / total;

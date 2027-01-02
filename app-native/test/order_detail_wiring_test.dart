@@ -25,7 +25,10 @@ void _setView(WidgetTester tester) {
 }
 
 class _DetailEnv {
-  _DetailEnv({Map<String, Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>? overrides})
+  _DetailEnv(
+      {Map<String,
+              Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>?
+          overrides})
       : sender = ZxOrderFixtureSender(overrides: overrides) {
     store = MemorySessionStorePort(initial: testSession());
     client = ZxApiClient(
@@ -90,7 +93,8 @@ void main() {
     testWidgets('销售单详情：真实主表/商品行/单位链/金额，复用只读壳层', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'sale_ticket', billNo: 'XS202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'sale_ticket', billNo: 'XS202612230001');
 
       expect(env.sender.seen.last, 'GET /api/store/sale-bills/XS202612230001');
       expect(find.text('销售单详情'), findsOneWidget);
@@ -111,7 +115,8 @@ void main() {
     testWidgets('只读详情：所有底部动作不发写请求、不写本地草稿，仅提示只读', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'sale_ticket', billNo: 'XS202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'sale_ticket', billNo: 'XS202612230001');
       final before = env.sender.seen.length;
       expect(before, greaterThan(0));
       expect(env.sender.seen.every((s) => s.startsWith('GET ')), isTrue);
@@ -133,35 +138,120 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('收款单详情：客户/收款方式/金额/核销关联源单均来自真实接口', (tester) async {
+    testWidgets('收款单详情：按来源销售单完整展示商品明细', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'sale_receipt', billNo: 'SK202612230001');
-      expect(env.sender.seen.last, 'GET /api/admin/receipts/SK202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'sale_receipt', billNo: 'SK202612230001');
+      expect(
+          env.sender.seen, contains('GET /api/admin/receipts/SK202612230001'));
+      expect(env.sender.seen,
+          contains('GET /api/store/sale-bills/XS202612230001'));
       expect(find.text('收款单详情'), findsOneWidget);
       expect(find.text('兴盛超市'), findsWidgets);
       expect(find.text('现金'), findsWidgets);
       expect(find.text('¥75'), findsWidgets);
-      expect(find.text('销售单 XS202612230001'), findsOneWidget);
+      expect(find.text('商品明细'), findsOneWidget);
+      expect(find.text('来源单据 XS202612230001'), findsOneWidget);
+      expect(find.text('飞天茅台 53度 2026年 原箱'), findsWidgets);
+      expect(find.text('关联单据'), findsNothing);
+      expect(find.text('未结款单据'), findsNothing);
+      expect(find.text('核销关联单据'), findsNothing);
+      expect(find.text('单据编号'), findsOneWidget);
+      expect(find.text('SK202612230001'), findsWidgets);
+      expect(find.text('单据状态'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settlement-detail-status-text')),
+        findsOneWidget,
+      );
+      expect(find.text('订单已完成'), findsWidgets);
+      expect(
+          find.byKey(const ValueKey('settlement-amount-input')), findsNothing);
+      expect(find.byKey(const ValueKey('verify-input-XS202612230001')),
+          findsNothing);
+      expect(find.text('修改'), findsNothing);
+      expect(find.text('完成开单'), findsNothing);
     });
 
-    testWidgets('付款单详情：供应商/金额/核销关联采购单均来自真实接口', (tester) async {
+    testWidgets('付款单详情：按来源采购单完整展示商品明细', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'pur_payment', billNo: 'FK202612230001');
-      expect(env.sender.seen.last, 'GET /api/admin/payments-new/FK202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'pur_payment', billNo: 'FK202612230001');
+      expect(env.sender.seen,
+          contains('GET /api/admin/payments-new/FK202612230001'));
+      expect(env.sender.seen,
+          contains('GET /api/admin/purchase-orders/CG202612230001'));
       expect(find.text('付款单详情'), findsOneWidget);
       expect(find.text('杭州华商供应链有限公司'), findsWidgets);
       expect(find.text('现金'), findsWidgets);
       expect(find.text('¥180'), findsWidgets);
-      expect(find.text('采购订单 CG202612230001'), findsOneWidget);
+      expect(find.text('商品明细'), findsOneWidget);
+      expect(find.text('来源单据 CG202612230001'), findsOneWidget);
+      expect(find.text('飞天茅台 53度 2026年 原箱'), findsWidgets);
+      expect(find.text('关联单据'), findsNothing);
+      expect(find.text('未结款单据'), findsNothing);
+      expect(find.text('核销关联单据'), findsNothing);
+      expect(find.text('单据编号'), findsOneWidget);
+      expect(find.text('FK202612230001'), findsWidgets);
+      expect(find.text('订单已完成'), findsWidgets);
+      expect(find.byKey(const ValueKey('settlement-detail-status-bar')),
+          findsOneWidget);
+      expect(find.text('修改'), findsNothing);
+      expect(find.text('完成开单'), findsNothing);
+    });
+
+    testWidgets('付款单详情未关来源单时显示商品明细空态并冻结底部状态', (tester) async {
+      _setView(tester);
+      final env = _DetailEnv(overrides: {
+        'GET /api/admin/payments-new/FK202612230001': (req) async =>
+            envelopeResponse(200, data: <String, dynamic>{
+              'paymentNo': 'FK202612230001',
+              'supplierId': 1,
+              'supplierName': '杭州华商供应链有限公司',
+              'paymentType': 'PURCHASE',
+              'amount': 180,
+              'paymentMethod': 'CASH',
+              'paidDate': '2026-12-23 00:00:00',
+              'status': 'CONFIRMED',
+              'remark': '货款月结',
+              'writeoffs': <Map<String, dynamic>>[],
+            }),
+      });
+      await _pumpDoc(tester, env,
+          docKey: 'pur_payment', billNo: 'FK202612230001');
+
+      expect(find.text('付款单详情'), findsOneWidget);
+      expect(find.text('FK202612230001'), findsWidgets);
+      expect(find.text('杭州华商供应链有限公司'), findsWidgets);
+      expect(find.text('现金'), findsWidgets);
+      expect(find.text('¥180'), findsWidgets);
+      expect(find.text('商品明细'), findsOneWidget);
+      expect(find.text('该凭证未关联来源单据，暂无商品明细'), findsOneWidget);
+      expect(find.text('关联单据'), findsNothing);
+      expect(find.text('未结款单据'), findsNothing);
+      expect(find.text('核销关联单据'), findsNothing);
+      expect(find.text('货款月结'), findsOneWidget);
+      expect(find.byKey(const ValueKey('settlement-remark-readonly')),
+          findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settlement-detail-status-text')),
+        findsOneWidget,
+      );
+      expect(find.text('订单已完成'), findsWidgets);
+      expect(find.text('修改'), findsNothing);
+      expect(find.text('完成开单'), findsNothing);
+      expect(find.text('分享'), findsNothing);
+      expect(env.sender.seen.every((s) => s.startsWith('GET ')), isTrue);
     });
 
     testWidgets('销售退货详情：客户/关联销售单/退货商品行来自真实接口', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'sale_return', billNo: 'XT202612230001');
-      expect(env.sender.seen.last, 'GET /api/store/sale-returns/XT202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'sale_return', billNo: 'XT202612230001');
+      expect(
+          env.sender.seen.last, 'GET /api/store/sale-returns/XT202612230001');
       expect(find.text('销售退货详情'), findsOneWidget);
       expect(find.text('张先生'), findsWidgets);
       expect(find.text('XS202612220002'), findsWidgets);
@@ -172,8 +262,10 @@ void main() {
     testWidgets('采购退货详情：供应商/关联采购单/退货商品行来自真实接口', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'pur_return', billNo: 'CT202612230001');
-      expect(env.sender.seen.last, 'GET /api/admin/purchase-returns/CT202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'pur_return', billNo: 'CT202612230001');
+      expect(env.sender.seen.last,
+          'GET /api/admin/purchase-returns/CT202612230001');
       expect(find.text('采购退货详情'), findsOneWidget);
       expect(find.text('杭州华商供应链有限公司'), findsWidgets);
       expect(find.text('CG202612230001'), findsWidgets);
@@ -184,8 +276,10 @@ void main() {
     testWidgets('采购单详情：供应商/到货日期/商品行/金额来自真实接口', (tester) async {
       _setView(tester);
       final env = _DetailEnv();
-      await _pumpDoc(tester, env, docKey: 'pur_order', billNo: 'CG202612230001');
-      expect(env.sender.seen.last, 'GET /api/admin/purchase-orders/CG202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'pur_order', billNo: 'CG202612230001');
+      expect(env.sender.seen.last,
+          'GET /api/admin/purchase-orders/CG202612230001');
       expect(find.text('采购开单详情'), findsOneWidget);
       expect(find.text('杭州华商供应链有限公司'), findsWidgets);
       expect(find.text('2026-12-25'), findsWidgets);
@@ -194,7 +288,9 @@ void main() {
       expect(find.text('添加商品'), findsNothing);
     });
 
-    testWidgets('销售订单详情（/pages/orders/order-detail）：读取 /api/admin/orders/:orderNo 真实字段', (tester) async {
+    testWidgets(
+        '销售订单详情（/pages/orders/order-detail）：读取 /api/admin/orders/:orderNo 真实字段',
+        (tester) async {
       _setView(tester);
       final env = _DetailEnv();
       await _pumpOrderDetail(tester, env, orderNo: 'ORD202612230001');
@@ -279,7 +375,8 @@ void main() {
           return env.sender.respond(req);
         },
       });
-      await _pumpDoc(tester, env, docKey: 'sale_ticket', billNo: 'XS202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'sale_ticket', billNo: 'XS202612230001');
       expect(find.text('无权限查看该单据'), findsOneWidget);
       expect((await env.store.read()).isSignedIn, isTrue);
 
@@ -353,7 +450,8 @@ void main() {
           return env.sender.respond(req);
         },
       });
-      await _pumpDoc(tester, env, docKey: 'sale_receipt', billNo: 'SK202612230001');
+      await _pumpDoc(tester, env,
+          docKey: 'sale_receipt', billNo: 'SK202612230001');
       expect(find.text('请求超时，请检查网络后重试'), findsOneWidget);
       expect((await env.store.read()).isSignedIn, isTrue);
 

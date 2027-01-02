@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/form/form_controller.dart';
 import 'package:zxform_engine/src/form/form_expr.dart';
 import 'package:zxform_engine/src/form/form_templates.dart';
+import 'package:zxform_engine/src/foundation/business_settings.dart';
 import 'package:zxform_engine/src/render/zx_form_view.dart';
 
 void _setTestView(WidgetTester tester) {
@@ -115,6 +116,49 @@ void main() {
       expect(model.rowById('items', row.id)!.isGift, isTrue);
     });
 
+    test('扫码选商品：重复条码累加同一行数量，不重复建行', () {
+      final model = ZxFormModel(definition: saleCreateDefinition);
+      final product = zxDemoProducts.first;
+
+      final first = model.addScannedProduct(
+        product,
+        scannedCode: product.barcode,
+      );
+      expect(model.rows('items'), hasLength(1));
+      expect(first.inputQty, 1);
+
+      final second = model.addScannedProduct(
+        product,
+        scannedCode: product.barcode,
+      );
+      expect(model.rows('items'), hasLength(1),
+          reason: '同一 SKU 重复扫码应累加数量，而不是生成重复商品行');
+      expect(second.id, first.id);
+      expect(second.inputQty, 2);
+      expect(second.baseQty, 2);
+      expect(second.amount, closeTo(product.retailPrice * 2, 0.0001));
+    });
+
+    test('扫码选商品：扫描辅单位条码按换算率累加当前行数量', () {
+      final model = ZxFormModel(definition: saleCreateDefinition);
+      final product = zxDemoProducts.first;
+      final first = model.addScannedProduct(
+        product,
+        scannedCode: product.barcode,
+      );
+      model.updateRow('items', first.id, (r) {
+        r.inputUnit = '箱';
+        r.inputQty = 1;
+      });
+      final boxUnit = product.units.firstWhere((u) => u.name == '箱');
+
+      model.addScannedProduct(product, scannedCode: boxUnit.barcode);
+      final updated = model.rowById('items', first.id)!;
+      expect(updated.inputUnit, '箱');
+      expect(updated.inputQty, 2);
+      expect(updated.baseQty, 12);
+    });
+
     test('客户切换只重定价未手填行', () {
       final model = ZxFormModel(definition: saleCreateDefinition);
       final row = model.addProduct(zxDemoProducts.first);
@@ -191,7 +235,7 @@ void main() {
       expect(find.text('转销售单'), findsOneWidget);
     });
 
-    testWidgets('收款单展示收款方式 chips 与确认收款按钮', (tester) async {
+    testWidgets('收银台展示收款方式 chips 与确认收款按钮', (tester) async {
       _setTestView(tester);
       await tester.pumpWidget(
         const MaterialApp(home: ZxFormView(formKey: 'finance.receipt')),
@@ -230,6 +274,30 @@ void main() {
       expect(zxFormatEditable(5.50), '5.5');
       expect(zxFormatAdaptive(-0.0), '0');
       expect(zxFormatAdaptive(1.2345678), '1.234568');
+    });
+
+    test('全局业务设置固定位数 / auto 立即生效', () {
+      addTearDown(ZxBusinessSettings.resetForTest);
+      ZxBusinessSettings.applyValues(<String, dynamic>{
+        'price_decimal_places': '2',
+        'quantity_decimal_places': '0',
+      });
+      expect(zxFormatMoney(12.3), '12.30');
+      expect(zxFormatQty(2), '2');
+
+      ZxBusinessSettings.applyValues(<String, dynamic>{
+        'price_decimal_places': '0',
+        'quantity_decimal_places': '2',
+      });
+      expect(zxFormatMoney(12.3), '12');
+      expect(zxFormatQty(2), '2.00');
+
+      ZxBusinessSettings.applyValues(<String, dynamic>{
+        'price_decimal_places': 'auto',
+        'quantity_decimal_places': 'auto',
+      });
+      expect(zxFormatMoney(12.3), '12.3');
+      expect(zxFormatQty(2.5), '2.5');
     });
   });
 }

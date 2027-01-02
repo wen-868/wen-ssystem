@@ -279,6 +279,7 @@ export async function createSaleBill(params: {
   storeId: number; customerId: number | null; customerName?: string;
   customerMobile?: string; discountAmount: number; roundingAmount: number;
   remark?: string; internalRemark?: string; saleType: "CASH" | "CREDIT";
+  fulfillmentType?: "DELIVERY" | "PICKUP";
   dueDate?: string; items: Array<{
     skuId: number; boxQty: number; bottleQty: number;
     totalBottleQty: number; unitPrice?: number; priceType?: string;
@@ -295,6 +296,8 @@ export async function createSaleBill(params: {
   const { tenantId, userId, storeId, customerId, customerName, customerMobile,
     discountAmount, roundingAmount, remark, internalRemark, saleType, dueDate, items,
     operatorId, operatorName, auditorId, auditorName, salesmanId, salesmanName } = params;
+  const isPickup = params.fulfillmentType === "PICKUP";
+  const initialFulfillmentStage = isPickup ? "COLLECTION_PENDING" : "WAREHOUSE_PENDING";
   // 服务端按数据库完整单位链独立重算数量与金额，前端因子/快照仅作展示参考
   const unitContexts = await loadSkuUnitContexts(items.map((it) => it.skuId), tenantId);
   const out = await transaction(async (conn) => {
@@ -367,13 +370,13 @@ export async function createSaleBill(params: {
                               receivable_amount, received_amount, unreceived_amount, due_date, operator_id, operator_name,
                               auditor_id, auditor_name, salesman_id, salesman_name, remark, internal_remark, tenant_id,
                               fulfillment_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'CREATED', 'UNPAID', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'WAREHOUSE_PENDING')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'CREATED', 'UNPAID', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         billNo, storeId, customerId ?? null, member?.name ?? customerName ?? null, member?.mobile ?? customerMobile ?? null,
         member?.customer_type ?? "RETAIL", saleType, goodsAmount, discountAmount, roundingAmount, receivableAmount, receivableAmount,
         saleType === "CREDIT" ? dueDate ?? null : null, operatorId ?? userId, operatorName ?? null,
         auditorId ?? null, auditorName ?? null, salesmanId ?? null, salesmanName ?? null,
-        remark ?? null, internalRemark ?? null, tenantId
+        remark ?? null, internalRemark ?? null, tenantId, initialFulfillmentStage
       ]
     );
     const billInsert = (Array.isArray(billInsertRaw) ? billInsertRaw[0] : billInsertRaw) as ResultSetHeader | undefined;
@@ -446,22 +449,26 @@ export async function createSaleBill(params: {
 
     // MS-TOTAL-SALE-FULFILLMENT-FLOW-01：开单自动进入 WAREHOUSE_PENDING，生成仓库站内通知（同事务幂等），
     // 并写履约阶段事件（同事务）。外部推送在事务提交后执行，失败不回滚销售单。
-    const tasks: SaleNotificationTask[] = await queueWarehouseNotificationOnConn(conn, {
-      tenantId,
-      billId,
-      billNo,
-      storeId,
-      operatorId: operatorId ?? userId,
-      receivableAmount,
-    });
+    // 到店自提无需仓库收单、拣货与配送：不生成仓库通知，直接进入收银台待收款；
+    // 收银台完成收款时 offlinePayment 会结清销售单、扣减库存并置 COMPLETED。
+    const tasks: SaleNotificationTask[] = isPickup
+      ? []
+      : await queueWarehouseNotificationOnConn(conn, {
+          tenantId,
+          billId,
+          billNo,
+          storeId,
+          operatorId: operatorId ?? userId,
+          receivableAmount,
+        });
     await appendOrderProgressEvent(conn, saleBillEvent({
       tenantId, storeId, billNo,
-      businessStage: "WAREHOUSE_PENDING",
+      businessStage: initialFulfillmentStage,
       businessStatus: "CREATED",
       actorType: userId ? "user" : "system",
       actorId: userId ?? operatorId ?? "sale-bill-create",
-      upstreamBizKey: `${billNo}:WAREHOUSE_PENDING`,
-      statusReason: "销售单创建后自动进入待仓库收单",
+      upstreamBizKey: `${billNo}:${initialFulfillmentStage}`,
+      statusReason: isPickup ? "销售单到店自提，直接进入收银台收款" : "销售单创建后自动进入待仓库收单",
       at: new Date(),
     }));
 
@@ -483,7 +490,7 @@ export async function createSaleBill(params: {
     return {
       result: {
         billNo, storeId, billId, businessStatus: "CREATED", collectionStatus: "UNPAID",
-        fulfillmentStatus: "WAREHOUSE_PENDING", receivableAmount, receivedAmount: 0, unreceivedAmount: receivableAmount,
+        fulfillmentStatus: initialFulfillmentStage, receivableAmount, receivedAmount: 0, unreceivedAmount: receivableAmount,
         items: itemSnapshots,
         notifications: tasks.map((t) => ({ stage: t.stage, recipientId: t.recipientId, notificationId: t.id })),
       },

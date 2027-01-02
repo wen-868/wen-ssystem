@@ -12,11 +12,14 @@ import 'package:material_ui/material_ui.dart';
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
 import '../api/zx_master_api.dart';
+import '../foundation/business_settings.dart';
 import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField;
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
+import 'zx_global_chip.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 class ZxMemberLevel {
@@ -283,13 +286,14 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   @override
   void initState() {
     super.initState();
+    final motion = ZxThemeCenter.tokens.motion;
     _enterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: motion.enter,
     );
     _enterAnim = CurvedAnimation(
       parent: _enterCtrl,
-      curve: const Cubic(0.22, 0.61, 0.36, 1.0),
+      curve: motion.easeEnter,
     );
     _enterCtrl.forward();
     _initMember();
@@ -562,17 +566,11 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   }
 
   String _fmtMoney(num n) {
-    final v = n.isFinite ? n : 0;
-    final neg = v < 0;
-    final raw = v.abs().toStringAsFixed(2);
-    final parts = raw.split('.');
-    final intPart = parts.first;
-    final buf = StringBuffer();
-    for (var i = 0; i < intPart.length; i++) {
-      if (i > 0 && (intPart.length - i) % 3 == 0) buf.write(',');
-      buf.write(intPart[i]);
-    }
-    return '${neg ? '-' : ''}$buf.${parts.last}';
+    return ZxBusinessSettings.formatMoney(
+      n,
+      grouping: true,
+      unsetMode: '2',
+    );
   }
 
   String _formatDate(String? d) {
@@ -652,7 +650,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
 
   void _cancelEdit() {
     if (_isNew) {
-      Future<void>.delayed(const Duration(milliseconds: 120), () {
+      Future<void>.delayed(ZxThemeCenter.tokens.motion.micro, () {
         if (!mounted) return;
         _goBack();
       });
@@ -715,7 +713,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       if (_isNew) {
         // 对齐 H5 saveEdit(new)：成功后面板仍保持新增编辑态，600ms 后返回；
         // 无上一页（无可返回路由）时保持新增编辑态不回退为详情。
-        Future<void>.delayed(const Duration(milliseconds: 600), () {
+        Future<void>.delayed(ZxThemeCenter.tokens.motion.hold, () {
           if (!mounted) return;
           _goBack();
         });
@@ -925,7 +923,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: Stack(
         children: [
           Column(
@@ -978,54 +976,10 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
 
   Widget _buildHeader() {
     final title = _isNew ? '新增客户' : '客户详情';
-    return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(
-          bottom: BorderSide(color: Color(0x0F000000), width: 0.57),
-        ),
-      ),
-      child: SafeArea(
-        top: true,
-        bottom: false,
-        child: SizedBox(
-          height: 45.76,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 2.08),
-                  child: ZxPressable(
-                    key: const ValueKey('member-back'),
-                    pressedScale: 0.88,
-                    onTap: _goBack,
-                    child: const SizedBox(
-                      width: 45,
-                      height: 45,
-                      child: Center(
-                        child: Icon(Icons.arrow_back_ios_new,
-                            size: 18, color: ZxColors.gray700),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF1A1A1A),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ZxPageHeader(
+      title: title,
+      backKey: const ValueKey('member-back'),
+      onBack: _goBack,
     );
   }
 
@@ -1091,12 +1045,13 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
     String? suffix,
     required Widget child,
   }) {
+    final surface = ZxTheme.of(context).surface;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16.64, 12.48, 16.64, 0),
       child: Container(
         key: ValueKey('member-group-${title.isEmpty ? 'overview' : title}'),
         decoration: BoxDecoration(
-          color: ZxColors.surface,
+          color: surface.sheetBackground,
           borderRadius: BorderRadius.circular(16.64),
           boxShadow: const [
             BoxShadow(
@@ -1177,11 +1132,15 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
 
   Widget _buildOverview() {
     final m = _member!;
+    final surface = ZxTheme.of(context).surface;
     final avatar = _avatarText;
     final name = m.name.isEmpty ? '会员' : m.name;
     final statusOn = m.status == 1;
     final editSaved = _editStatusText == '已保存';
     final levelName = _currentLevelName;
+    // 批发客户的等级名与客户类型同为「批发客户」：概览只保留下方客户类型徽标，
+    // 避免同一含义在姓名右侧和下方重复出现两个标签。
+    final showLevelBadge = levelName.trim() != _typeLabel.trim();
     return _group(
       title: '',
       child: Column(
@@ -1227,8 +1186,10 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6.24),
-                          _badge(levelName, ZxColors.primary, Colors.white),
+                          if (showLevelBadge) ...[
+                            const SizedBox(width: 6.24),
+                            _badge(levelName, ZxColors.primary, Colors.white),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 4.16),
@@ -1278,10 +1239,13 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
             ),
           ),
           Container(
-            decoration: const BoxDecoration(
-              color: Color(0xFFF0F0F0),
+            decoration: BoxDecoration(
+              color: surface.fieldStrongBackground,
               border: Border(
-                top: BorderSide(color: ZxColors.borderLight, width: 0.57),
+                top: BorderSide(
+                  color: ZxTheme.of(context).pageChrome.headerBorderColor,
+                  width: 0.57,
+                ),
               ),
             ),
             child: Row(
@@ -1306,10 +1270,13 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
           Container(
             padding:
                 const EdgeInsets.symmetric(horizontal: 16.64, vertical: 8.32),
-            decoration: const BoxDecoration(
-              color: ZxColors.surface,
+            decoration: BoxDecoration(
+              color: surface.sheetBackground,
               border: Border(
-                top: BorderSide(color: ZxColors.borderLight, width: 0.57),
+                top: BorderSide(
+                  color: ZxTheme.of(context).pageChrome.headerBorderColor,
+                  width: 0.57,
+                ),
               ),
             ),
             child: Column(
@@ -1359,15 +1326,22 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
             style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
           ),
           const SizedBox(height: 2.08),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              fontFamily: 'monospace',
-              color: valueColor,
+          SizedBox(
+            height: 20,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'monospace',
+                  color: valueColor,
+                ),
+              ),
             ),
           ),
         ],
@@ -1518,30 +1492,14 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
   }
 
   Widget _typeChip(String value, String label) {
-    final active = _efCustomerType == value;
-    return ZxPressable(
+    return ZxGlobalChip(
       key: ValueKey('member-type-${value.toLowerCase()}'),
-      pressedScale: 0.96,
+      label: label,
+      selected: _efCustomerType == value,
       onTap: () => setState(() {
         _efCustomerType = value;
         _markDirty();
       }),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9.36, vertical: 4.16),
-        decoration: BoxDecoration(
-          color: active ? ZxColors.primary : const Color(0xFFF0F0F0),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.2,
-            fontWeight: FontWeight.w600,
-            color: active ? Colors.white : ZxColors.gray500,
-          ),
-        ),
-      ),
     );
   }
 
@@ -1636,7 +1594,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
               padding: const EdgeInsets.symmetric(horizontal: 10.4),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFF5F5F7),
+                color: ZxTheme.of(context).surface.fieldBackground,
                 borderRadius: BorderRadius.circular(12.48),
                 border: invalid
                     ? Border.all(color: const Color(0xFFDC2626), width: 1.4)
@@ -1700,7 +1658,8 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                             padding:
                                 const EdgeInsets.symmetric(horizontal: 10.4),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF5F5F7),
+                              color:
+                                  ZxTheme.of(context).surface.fieldBackground,
                               borderRadius: BorderRadius.circular(12.48),
                             ),
                             child: Row(
@@ -1758,7 +1717,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                           padding: const EdgeInsets.symmetric(horizontal: 10.4),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF5F5F7),
+                            color: ZxTheme.of(context).surface.fieldBackground,
                             borderRadius: BorderRadius.circular(12.48),
                           ),
                           child: ZxBoundTextField(
@@ -1839,7 +1798,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
       children.add(Container(
         height: 6.24,
         decoration: BoxDecoration(
-          color: const Color(0xFFF0F0F0),
+          color: ZxTheme.of(context).surface.trackBackground,
           borderRadius: BorderRadius.circular(999),
         ),
         clipBehavior: Clip.hardEdge,
@@ -1981,7 +1940,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
         height: 33.28,
         padding: const EdgeInsets.only(left: 10.4, right: 4.16),
         decoration: BoxDecoration(
-          color: const Color(0xFFF5F5F7),
+          color: ZxTheme.of(context).surface.fieldBackground,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: ZxColors.border, width: 0.57),
         ),
@@ -2111,7 +2070,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                     padding: const EdgeInsets.symmetric(
                         horizontal: 9.36, vertical: 7.28),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF5F5F7),
+                      color: ZxTheme.of(context).surface.fieldBackground,
                       borderRadius: BorderRadius.circular(16.64),
                       border: Border.all(color: ZxColors.border, width: 0.57),
                     ),
@@ -2190,7 +2149,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleStatus,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: ZxTheme.of(context).motion.base,
                   width: 45.76,
                   height: 27.04,
                   padding: const EdgeInsets.all(3.12),
@@ -2199,7 +2158,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: AnimatedAlign(
-                    duration: const Duration(milliseconds: 200),
+                    duration: ZxTheme.of(context).motion.base,
                     alignment:
                         on ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
@@ -2373,22 +2332,12 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
               onTap: _startEdit,
             ),
           ];
-    return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(
-          top: BorderSide(color: ZxColors.border, width: 0.57),
-        ),
-      ),
-      padding: EdgeInsets.fromLTRB(16.64, 8.32, 16.64, 8.32 + bottom),
-      child: Row(
-        children: [
-          for (var i = 0; i < buttons.length; i++) ...[
-            if (i > 0) const SizedBox(width: 9.36),
-            Expanded(child: _actionButton(buttons[i])),
-          ],
-        ],
-      ),
+    return ZxFloatingActionBar(
+      barKey: const ValueKey('member-action-bar'),
+      bottomInset: bottom,
+      children: <Widget>[
+        for (final button in buttons) _actionButton(button),
+      ],
     );
   }
 
@@ -2408,7 +2357,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
         border = null;
         break;
       case _MemberActionKind.ghost:
-        bg = ZxColors.surface;
+        bg = ZxTheme.of(context).surface.controlBackground;
         fg = ZxColors.gray600;
         border = Border.all(color: ZxColors.border, width: 0.57);
         break;
@@ -2424,6 +2373,15 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
           color: bg,
           borderRadius: BorderRadius.circular(12.48),
           border: border,
+          boxShadow: spec.kind == _MemberActionKind.primary
+              ? const [
+                  BoxShadow(
+                    color: ZxColors.primary250,
+                    blurRadius: 12.48,
+                    offset: Offset(0, 4.16),
+                  ),
+                ]
+              : null,
         ),
         child: Text(
           spec.label,
@@ -2462,7 +2420,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
               width: double.infinity,
               padding: const EdgeInsets.all(16.64),
               decoration: BoxDecoration(
-                color: ZxColors.surface,
+                color: ZxTheme.of(context).surface.sheetBackground,
                 borderRadius: BorderRadius.circular(20.8),
               ),
               child: Column(
@@ -2491,7 +2449,7 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                     padding: const EdgeInsets.symmetric(horizontal: 12.48),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF0F0F0),
+                      color: ZxTheme.of(context).surface.fieldStrongBackground,
                       borderRadius: BorderRadius.circular(12.48),
                     ),
                     child: ZxBoundTextField(
@@ -2532,7 +2490,9 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                         child: _dialogButton(
                           key: 'member-dialog-cancel',
                           label: '取消',
-                          bg: const Color(0xFFF0F0F0),
+                          bg: ZxTheme.of(context)
+                              .surface
+                              .fieldStrongBackground,
                           fg: ZxColors.gray600,
                           onTap: _closeDialog,
                         ),
@@ -2605,8 +2565,8 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
             child: Container(
               key: const ValueKey('member-doc-sheet'),
               height: MediaQuery.of(context).size.height * 0.86,
-              decoration: const BoxDecoration(
-                color: ZxColors.surface,
+              decoration: BoxDecoration(
+                color: ZxTheme.of(context).surface.sheetBackground,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(20.8)),
               ),
               padding: EdgeInsets.only(bottom: bottom),
@@ -2660,8 +2620,10 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                             width: 29.12,
                             height: 29.12,
                             alignment: Alignment.center,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFF0F0F0),
+                            decoration: BoxDecoration(
+                              color: ZxTheme.of(context)
+                                  .surface
+                                  .fieldStrongBackground,
                               shape: BoxShape.circle,
                             ),
                             child: const Text(
@@ -2755,7 +2717,9 @@ class _ZxMemberDetailPageState extends State<ZxMemberDetailPage>
                                           ? const Color(0xFFECFDF5)
                                           : docs[i].statusType == 'warning'
                                               ? ZxColors.warningSoft
-                                              : const Color(0xFFF0F0F0),
+                                              : ZxTheme.of(context)
+                                                  .surface
+                                                  .fieldStrongBackground,
                                       docs[i].statusType == 'success'
                                           ? const Color(0xFF059669)
                                           : docs[i].statusType == 'warning'

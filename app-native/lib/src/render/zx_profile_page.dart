@@ -7,6 +7,7 @@ import '../api/zx_api_client.dart';
 import '../api/zx_shell_api.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_primitives.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 /// 与 H5 profile.vue 同源：营业时间只有在服务端成功返回后才展示，
@@ -34,25 +35,16 @@ String zxBusinessStatusLabel({
   return open ? '营业中' : '休息中';
 }
 
-const List<BoxShadow> _profileCardShadow = <BoxShadow>[
-  BoxShadow(
-    color: Color(0x0A000000),
-    blurRadius: 12.48,
-    offset: Offset(0, 4.16),
-  ),
-  BoxShadow(
-    color: Color(0x08000000),
-    blurRadius: 3.12,
-    offset: Offset(0, 1.04),
-  ),
-];
-
-const BoxDecoration _profileCardDecoration = BoxDecoration(
-  color: Colors.white,
-  border: Border.fromBorderSide(
-      BorderSide(color: ZxColors.cardBorder, width: 0.52)),
-  boxShadow: _profileCardShadow,
-);
+BoxDecoration _profileCardDecoration(
+  BuildContext context, {
+  double? radius,
+}) {
+  return zxCardDecoration(
+    context,
+    radius: radius,
+    shadow: ZxTheme.of(context).card.raisedShadow,
+  );
+}
 
 class ZxProfilePage extends StatefulWidget {
   final void Function(String path) onNavigate;
@@ -247,10 +239,11 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
   Widget build(BuildContext context) {
     return _ProfilePageIn(
       child: SafeArea(
+        top: false,
         bottom: false,
         child: ColoredBox(
           key: const ValueKey('profile-page'),
-          color: Colors.white,
+          color: ZxTheme.of(context).pageChrome.pageBackground,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -296,25 +289,10 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
   }
 
   Widget _header() {
-    return Container(
+    return const ZxPageHeader(
       key: const ValueKey('profile-header'),
-      height: 45.76,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0x0F000000), width: 0.52),
-        ),
-      ),
-      child: const Text(
-        '我的',
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
-          color: ZxColors.gray900,
-          height: 1.25,
-        ),
-      ),
+      title: '我的',
+      showBack: false,
     );
   }
 
@@ -323,11 +301,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       key: const ValueKey('profile-config-notice'),
       margin: const EdgeInsets.fromLTRB(12.48, 0, 12.48, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 8.32),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.64),
-        border: Border.all(color: ZxColors.cardBorder, width: 0.52),
-      ),
+      decoration: zxCardDecoration(context, radius: 16.64, shadowed: false),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -367,11 +341,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
     return Container(
       margin: const EdgeInsets.fromLTRB(12.48, 0, 12.48, 8.32),
       padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 12.48),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.64),
-        border: Border.all(color: ZxColors.cardBorder, width: 0.52),
-      ),
+      decoration: zxCardDecoration(context, radius: 16.64, shadowed: false),
       child: Text(
         label,
         style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
@@ -384,11 +354,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       key: const ValueKey('profile-account-error'),
       margin: const EdgeInsets.fromLTRB(12.48, 0, 12.48, 8.32),
       padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 8.32),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.64),
-        border: Border.all(color: ZxColors.cardBorder, width: 0.52),
-      ),
+      decoration: zxCardDecoration(context, radius: 16.64, shadowed: false),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -488,13 +454,14 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
         delayMillis: 60,
         child: ZxPressable(
           key: const ValueKey('profile-account-card'),
-          pressedScale: 0.985,
+          pressedScale: ZxTheme.of(context).motion.pressCard,
           onTap: () => widget.onNavigate('/pages/profile/edit'),
           child: Container(
             padding:
                 const EdgeInsets.symmetric(horizontal: 18.72, vertical: 16.64),
-            decoration: _profileCardDecoration.copyWith(
-              borderRadius: BorderRadius.circular(24.96),
+            decoration: _profileCardDecoration(
+              context,
+              radius: ZxTheme.of(context).card.heroRadius,
             ),
             child: Row(
               children: [
@@ -562,8 +529,9 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 12.48, vertical: 4.16),
                   decoration: BoxDecoration(
-                    color:
-                        isOpen ? const Color(0xFFECFDF5) : ZxColors.background,
+                    color: isOpen
+                        ? const Color(0xFFECFDF5)
+                        : ZxTheme.of(context).surface.fieldBackground,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
                       color:
@@ -639,7 +607,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       return Expanded(
         child: ZxPressable(
           key: ValueKey('profile-shortcut-${item.label}'),
-          pressedScale: 0.94,
+          pressedScale: ZxTheme.of(context).motion.pressCompact,
           onTap: () => widget.onNavigate(item.route),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -681,8 +649,9 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       child: Container(
         key: const ValueKey('profile-shortcuts'),
         padding: const EdgeInsets.symmetric(horizontal: 8.32, vertical: 18.72),
-        decoration: _profileCardDecoration.copyWith(
-          borderRadius: BorderRadius.circular(20.8),
+        decoration: _profileCardDecoration(
+          context,
+          radius: ZxTheme.of(context).card.featureRadius,
         ),
         child: Row(children: slots),
       ),
@@ -764,8 +733,9 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
             ),
             Container(
               key: ValueKey('profile-section-$title'),
-              decoration: _profileCardDecoration.copyWith(
-                borderRadius: BorderRadius.circular(20.8),
+              decoration: _profileCardDecoration(
+                context,
+                radius: ZxTheme.of(context).card.featureRadius,
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(children: rows),
@@ -805,22 +775,23 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
     late String icon;
     late Color iconColor;
     late Color background;
+    final fieldBackground = ZxTheme.of(context).surface.fieldBackground;
     switch (label) {
       case '企业信息':
         icon = 'prf-store';
         iconColor = ZxColors.primary;
-        background = ZxColors.background;
+        background = fieldBackground;
         break;
       case '员工管理':
       case '岗位管理':
         icon = 'prf-staff';
         iconColor = ZxColors.primary;
-        background = ZxColors.background;
+        background = fieldBackground;
         break;
       case '营业时间':
         icon = 'prf-clock';
         iconColor = ZxColors.gray500;
-        background = ZxColors.background;
+        background = fieldBackground;
         break;
       case '系统设置':
         icon = 'prf-setting';
@@ -830,7 +801,7 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       case '消息推送':
         icon = 'prf-consume';
         iconColor = ZxColors.primary;
-        background = ZxColors.background;
+        background = fieldBackground;
         break;
       case '客服帮助':
         icon = 'prf-service';
@@ -840,12 +811,12 @@ class _ZxProfilePageState extends State<ZxProfilePage> {
       case '关于':
         icon = 'prf-close';
         iconColor = ZxColors.primary;
-        background = ZxColors.background;
+        background = fieldBackground;
         break;
       default:
         icon = 'prf-capital';
         iconColor = ZxColors.gray500;
-        background = ZxColors.background;
+        background = fieldBackground;
     }
     return Container(
       width: 37.44,
@@ -1283,7 +1254,7 @@ class _ProfilePageInState extends State<_ProfilePageIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: ZxMotion.enter),
+    duration: ZxThemeCenter.tokens.motion.enter,
   )..forward();
 
   @override
@@ -1294,8 +1265,9 @@ class _ProfilePageInState extends State<_ProfilePageIn>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     final opacity = Tween<double>(begin: 0.35, end: 1).animate(
-      CurvedAnimation(parent: _ctrl, curve: ZxMotion.easeEnter),
+      CurvedAnimation(parent: _ctrl, curve: motion.easeEnter),
     );
     return FadeTransition(opacity: opacity, child: widget.child);
   }
@@ -1317,7 +1289,8 @@ class _ProfileEnterIn extends StatefulWidget {
 
 class _ProfileEnterInState extends State<_ProfileEnterIn>
     with SingleTickerProviderStateMixin {
-  late final int _totalMillis = ZxMotion.enter + widget.delayMillis;
+  late final int _totalMillis =
+      ZxThemeCenter.tokens.motion.enter.inMilliseconds + widget.delayMillis;
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: Duration(milliseconds: _totalMillis),
@@ -1327,7 +1300,7 @@ class _ProfileEnterInState extends State<_ProfileEnterIn>
     curve: Interval(
       widget.delayMillis / _totalMillis,
       1,
-      curve: ZxMotion.easeEnter,
+      curve: ZxThemeCenter.tokens.motion.easeEnter,
     ),
   );
 
@@ -1437,6 +1410,7 @@ class _ProfilePressRowState extends State<_ProfilePressRow> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
@@ -1444,15 +1418,17 @@ class _ProfilePressRowState extends State<_ProfilePressRow> {
       onTapUp: (_) => _setPressed(false),
       onTapCancel: () => _setPressed(false),
       child: AnimatedScale(
-        scale: _pressed ? 0.985 : 1,
-        duration: const Duration(milliseconds: ZxMotion.micro),
-        curve: ZxMotion.easeOut,
+        scale: _pressed ? theme.motion.pressCard : 1,
+        duration: theme.motion.micro,
+        curve: theme.motion.easeOut,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: ZxMotion.fast),
-          curve: ZxMotion.easeOut,
+          duration: theme.motion.fast,
+          curve: theme.motion.easeOut,
           padding: const EdgeInsets.all(12.48),
           decoration: BoxDecoration(
-            color: _pressed ? ZxColors.background : Colors.transparent,
+            color: _pressed
+                ? theme.surface.fieldBackground
+                : Colors.transparent,
             border: widget.showDivider
                 ? const Border(
                     bottom: BorderSide(color: ZxColors.black04, width: 0.52),
@@ -1492,6 +1468,7 @@ class _ProfileLogoutButtonState extends State<_ProfileLogoutButton> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.enabled ? widget.onTap : null,
@@ -1499,15 +1476,15 @@ class _ProfileLogoutButtonState extends State<_ProfileLogoutButton> {
       onTapUp: widget.enabled ? (_) => _setPressed(false) : null,
       onTapCancel: widget.enabled ? () => _setPressed(false) : null,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: ZxMotion.micro),
-        curve: ZxMotion.easeOut,
+        duration: theme.motion.micro,
+        curve: theme.motion.easeOut,
         height: 45.76,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: _pressed ? ZxColors.dangerSoft : Colors.white,
+          color: _pressed ? ZxColors.dangerSoft : theme.card.background,
           borderRadius: BorderRadius.circular(22.88),
           border: Border.all(color: ZxColors.dangerSoft, width: 1.04),
-          boxShadow: _profileCardShadow,
+          boxShadow: theme.card.shadow,
         ),
         child: Text(
           widget.label,

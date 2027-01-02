@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +15,7 @@ import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
 import 'zx_form_primitives.dart';
 import 'zx_h5_svg_icon.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 /// 原生 AI 实时对话页：对齐 H5 1.0.6 `pages/ai-chat/ai-chat.vue`。
@@ -31,6 +31,7 @@ class ZxAiPage extends StatefulWidget {
   final ZxPlatformCapabilityPort? capabilities;
   final ClockPort? clock;
   final bool serviceMode;
+  final bool active;
   final int Function()? idSeed;
 
   const ZxAiPage({
@@ -43,6 +44,7 @@ class ZxAiPage extends StatefulWidget {
     this.capabilities,
     this.clock,
     this.serviceMode = false,
+    this.active = true,
     this.idSeed,
   }) : super(key: key);
 
@@ -66,6 +68,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
   late final FocusNode _inputFocus = FocusNode();
   final ScrollController _scroll = ScrollController();
   final LayerLink _inputBoxLink = LayerLink();
+  final GlobalKey _inputFieldAnchor = GlobalKey(debugLabel: 'ai-input-anchor');
 
   final List<_AiMessage> _messages = <_AiMessage>[];
   final List<_AiConversation> _conversations = <_AiConversation>[];
@@ -86,6 +89,8 @@ class _ZxAiPageState extends State<ZxAiPage> {
   bool _stoppedByUser = false;
   bool _persistWarned = false;
   bool _serviceMode = false;
+  bool _pinToLatest = true;
+  bool _pinScrollScheduled = false;
   int _recordingSeconds = 0;
   Timer? _recordingTimer;
   ZxApiCancelToken? _activeCancel;
@@ -105,6 +110,9 @@ class _ZxAiPageState extends State<ZxAiPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.serviceMode != widget.serviceMode) {
       setState(() => _serviceMode = widget.serviceMode);
+    }
+    if (!oldWidget.active && widget.active) {
+      _scrollToBottom(immediate: true);
     }
   }
 
@@ -160,6 +168,36 @@ class _ZxAiPageState extends State<ZxAiPage> {
   void _onInputChanged() {
     if (!mounted) return;
     setState(() {});
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      _pinToLatest =
+          notification.metrics.maxScrollExtent - notification.metrics.pixels <=
+              24;
+    }
+    return false;
+  }
+
+  bool _onScrollMetricsChanged(ScrollMetricsNotification notification) {
+    if (_pinToLatest && notification.metrics.axis == Axis.vertical) {
+      _schedulePinToLatest();
+    }
+    return false;
+  }
+
+  void _schedulePinToLatest() {
+    if (_pinScrollScheduled) return;
+    _pinScrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pinScrollScheduled = false;
+      if (!mounted || !_scroll.hasClients || !_pinToLatest) return;
+      final target = _scroll.position.maxScrollExtent;
+      if ((_scroll.position.pixels - target).abs() > 0.5) {
+        _scroll.jumpTo(target);
+      }
+    });
   }
 
   Future<void> _loadConversations() async {
@@ -672,17 +710,30 @@ class _ZxAiPageState extends State<ZxAiPage> {
   }
 
   void _scrollToBottom({bool immediate = false}) {
+    _pinToLatest = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       final target = _scroll.position.maxScrollExtent;
       if (immediate) {
         _scroll.jumpTo(target);
       } else {
-        unawaited(_scroll.animateTo(
-          target,
-          duration: const Duration(milliseconds: 220),
-          curve: ZxMotion.easeOut,
-        ));
+        unawaited(
+          _scroll
+              .animateTo(
+            target,
+            duration: ZxThemeCenter.tokens.motion.scroll,
+            curve: ZxThemeCenter.tokens.motion.easeOut,
+          )
+              .then((_) {
+            if (!mounted || !_scroll.hasClients || !_pinToLatest) return;
+            // 回复内容/输入栏高度可能在动画期间继续变化，动画结束后再校正一次，
+            // 防止停在动画开始时的旧 maxScrollExtent。
+            final latest = _scroll.position.maxScrollExtent;
+            if ((_scroll.position.pixels - latest).abs() > 0.5) {
+              _scroll.jumpTo(latest);
+            }
+          }),
+        );
       }
     });
   }
@@ -694,14 +745,19 @@ class _ZxAiPageState extends State<ZxAiPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Scaffold.extendBody=true 时，MediaQuery.padding.bottom 会带上悬浮底栏高度；
+    // 主壳以稳定 viewPadding 计算底栏高度，因此键盘展开/收起期间该值与 body
+    // 高度联动保持连续，输入栏只跟随键盘上移，不再反复弹跳。
+    final bottomInset = MediaQuery.of(context).padding.bottom;
     return _AiPageIn(
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onHorizontalDragEnd: _onHorizontalDragEnd,
         onTap: _handlePageTap,
         child: ColoredBox(
-          color: const Color(0xFFF8F9FC),
+          color: ZxTheme.of(context).pageChrome.pageBackground,
           child: SafeArea(
+            top: false,
             bottom: false,
             child: Stack(
               children: <Widget>[
@@ -709,7 +765,10 @@ class _ZxAiPageState extends State<ZxAiPage> {
                   children: <Widget>[
                     _buildTopBar(),
                     Expanded(child: _buildMessageList()),
-                    _buildFooter(),
+                    Padding(
+                      padding: EdgeInsets.only(bottom: bottomInset),
+                      child: _buildFooter(),
+                    ),
                   ],
                 ),
                 if (_showAttachMenu)
@@ -740,95 +799,65 @@ class _ZxAiPageState extends State<ZxAiPage> {
   }
 
   Widget _buildTopBar() {
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 6.24, sigmaY: 6.24),
-        child: Container(
-          key: const ValueKey('ai-top-bar'),
-          height: 57.14,
-          padding:
-              const EdgeInsets.symmetric(horizontal: 14.56, vertical: 11.44),
-          decoration: const BoxDecoration(
-            color: Color(0x8CF7F8FA),
-            border: Border(
-              bottom: BorderSide(color: Color(0x0D000000), width: 0.52),
-            ),
+    final theme = ZxTheme.of(context);
+    return ZxPageHeader(
+      key: const ValueKey('ai-top-bar'),
+      showBack: false,
+      leading: ZxHeaderIconButton(
+        key: const ValueKey('ai-menu-btn'),
+        size: 33.28,
+        pressedScale: theme.motion.pressNav,
+        onTap: _openConversationPanel,
+        icon: const Text(
+          '☰',
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+            color: ZxColors.textPrimary,
+            height: 1,
           ),
-          child: Row(
-            children: <Widget>[
-              ZxPressable(
-                key: const ValueKey('ai-menu-btn'),
-                pressedScale: 0.88,
-                onTap: _openConversationPanel,
-                child: const SizedBox(
-                  width: 33.28,
-                  height: 33.28,
-                  child: Center(
-                    child: Text(
-                      '☰',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        color: ZxColors.textPrimary,
-                        height: 1,
-                      ),
-                    ),
-                  ),
-                ),
+        ),
+      ),
+      titleWidget: RichText(
+        key: const ValueKey('ai-title'),
+        textAlign: TextAlign.center,
+        text: TextSpan(
+          style: theme.typography.headerTitle,
+          children: <InlineSpan>[
+            const TextSpan(text: 'AI'),
+            const TextSpan(
+              text: '·',
+              style: TextStyle(
+                color: ZxColors.primary,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0,
               ),
-              const SizedBox(width: 10.4),
-              Expanded(
-                child: RichText(
-                  key: const ValueKey('ai-title'),
-                  text: TextSpan(
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: ZxColors.textPrimary,
-                      letterSpacing: -0.3,
-                    ),
-                    children: <InlineSpan>[
-                      const TextSpan(text: 'AI'),
-                      const TextSpan(
-                        text: '·',
-                        style: TextStyle(
-                          color: ZxColors.primary,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                      TextSpan(
-                        text: _serviceMode ? '客服助手' : '实时对话',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6.24),
-              ZxPressable(
-                key: const ValueKey('ai-close-btn'),
-                pressedScale: 0.88,
-                onTap: _closeAi,
-                child: Container(
-                  width: 33.28,
-                  height: 33.28,
-                  decoration: const BoxDecoration(
-                    color: Color(0x0F000000),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    '✕',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: ZxColors.gray600,
-                      height: 1,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
+            TextSpan(text: _serviceMode ? '客服助手' : '实时对话'),
+          ],
+        ),
+      ),
+      trailing: ZxHeaderIconButton(
+        key: const ValueKey('ai-close-btn'),
+        size: 33.28,
+        pressedScale: theme.motion.pressNav,
+        onTap: _closeAi,
+        icon: Container(
+          width: 33.28,
+          height: 33.28,
+          decoration: const BoxDecoration(
+            color: Color(0x0F000000),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: const Text(
+            '✕',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: ZxColors.gray600,
+              height: 1,
+            ),
           ),
         ),
       ),
@@ -839,23 +868,30 @@ class _ZxAiPageState extends State<ZxAiPage> {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: _handlePageTap,
-      child: ListView(
-        key: const ValueKey('ai-chat-list'),
-        controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(12.48, 18.72, 12.48, 18.72),
-        children: <Widget>[
-          if (_messages.isEmpty) _buildWelcome(),
-          for (final message in _messages)
-            KeyedSubtree(
-              key: ValueKey('ai-message-${message.id}'),
-              child: _messageRow(message),
-            ),
-        ],
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onScrollMetricsChanged,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScrollNotification,
+          child: ListView(
+            key: const ValueKey('ai-chat-list'),
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(12.48, 18.72, 12.48, 18.72),
+            children: <Widget>[
+              if (_messages.isEmpty) _buildWelcome(),
+              for (final message in _messages)
+                KeyedSubtree(
+                  key: ValueKey('ai-message-${message.id}'),
+                  child: _messageRow(message),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildWelcome() {
+    final card = ZxTheme.of(context).card;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14.56),
       child: Row(
@@ -875,7 +911,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                     vertical: 12.48,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: card.background,
                     borderRadius: const BorderRadius.only(
                       topLeft: Radius.circular(18.72),
                       topRight: Radius.circular(18.72),
@@ -886,13 +922,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                       color: const Color(0x08000000),
                       width: 0.52,
                     ),
-                    boxShadow: const <BoxShadow>[
-                      BoxShadow(
-                        color: Color(0x08000000),
-                        blurRadius: 4.16,
-                        offset: Offset(0, 1.04),
-                      ),
-                    ],
+                    boxShadow: card.compactShadow,
                   ),
                   child: Text(
                     _welcomeText,
@@ -912,7 +942,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                     for (var i = 0; i < _welcomeTips.length; i++)
                       ZxPressable(
                         key: ValueKey('ai-tip-$i'),
-                        pressedScale: 0.985,
+                        pressedScale: ZxTheme.of(context).motion.pressCard,
                         onTap:
                             _sending ? null : () => _quickSend(_welcomeTips[i]),
                         child: Container(
@@ -921,7 +951,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                             vertical: 6.24,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: card.background,
                             borderRadius: BorderRadius.circular(16.64),
                             border: Border.all(
                               color: ZxColors.gray200,
@@ -1014,7 +1044,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                     vertical: 12.48,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: ZxTheme.of(context).card.background,
                     borderRadius: const BorderRadius.only(
                       topLeft: Radius.circular(18.72),
                       topRight: Radius.circular(18.72),
@@ -1025,13 +1055,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                       color: const Color(0x08000000),
                       width: 0.52,
                     ),
-                    boxShadow: const <BoxShadow>[
-                      BoxShadow(
-                        color: Color(0x08000000),
-                        blurRadius: 4.16,
-                        offset: Offset(0, 1.04),
-                      ),
-                    ],
+                    boxShadow: ZxTheme.of(context).card.compactShadow,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1056,7 +1080,8 @@ class _ZxAiPageState extends State<ZxAiPage> {
                           padding: const EdgeInsets.only(top: 6.24),
                           child: ZxPressable(
                             key: ValueKey('ai-stop-${message.id}'),
-                            pressedScale: 0.97,
+                            pressedScale:
+                                ZxTheme.of(context).motion.pressButton,
                             onTap: _stopGeneration,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -1084,7 +1109,8 @@ class _ZxAiPageState extends State<ZxAiPage> {
                           padding: const EdgeInsets.only(top: 6.24),
                           child: ZxPressable(
                             key: ValueKey('ai-speak-${message.id}'),
-                            pressedScale: 0.97,
+                            pressedScale:
+                                ZxTheme.of(context).motion.pressButton,
                             onTap: () => unawaited(_speak(message.content)),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -1115,7 +1141,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                     padding: const EdgeInsets.only(top: 3.64),
                     child: ZxPressable(
                       key: ValueKey('ai-retry-${message.id}'),
-                      pressedScale: 0.97,
+                      pressedScale: ZxTheme.of(context).motion.pressButton,
                       onTap: _sending ? null : () => unawaited(_retry(message)),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -1123,7 +1149,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                           vertical: 4.16,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: ZxTheme.of(context).surface.controlBackground,
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: const Color(0x4D000000),
@@ -1151,7 +1177,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                         vertical: 6.24,
                       ),
                       decoration: BoxDecoration(
-                        color: ZxColors.background,
+                        color: ZxTheme.of(context).surface.fieldBackground,
                         borderRadius: BorderRadius.circular(6.24),
                       ),
                       child: Row(
@@ -1210,6 +1236,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
   }
 
   Widget _buildPreviewCard(_AiMessage message) {
+    final card = ZxTheme.of(context).card;
     final preview = message.preview!;
     final details = preview.details;
     return Container(
@@ -1217,7 +1244,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(12.48),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: card.background,
         borderRadius: BorderRadius.circular(10.4),
         border: Border.all(color: ZxColors.gray200, width: 1.04),
       ),
@@ -1265,7 +1292,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                 vertical: 8.32,
               ),
               decoration: BoxDecoration(
-                color: ZxColors.background,
+                color: ZxTheme.of(context).surface.fieldBackground,
                 borderRadius: BorderRadius.circular(6.24),
               ),
               child: Text(
@@ -1292,7 +1319,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
               Expanded(
                 child: ZxPressable(
                   key: const ValueKey('ai-preview-cancel'),
-                  pressedScale: 0.97,
+                  pressedScale: ZxTheme.of(context).motion.pressButton,
                   enabled: !message.pending,
                   onTap: message.pending
                       ? null
@@ -1301,7 +1328,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
                     height: 37.44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: ZxColors.background,
+                      color: ZxTheme.of(context).surface.fieldBackground,
                       borderRadius: BorderRadius.circular(8.32),
                     ),
                     child: const Text(
@@ -1318,7 +1345,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
               Expanded(
                 child: ZxPressable(
                   key: const ValueKey('ai-preview-confirm'),
-                  pressedScale: 0.97,
+                  pressedScale: ZxTheme.of(context).motion.pressButton,
                   enabled: !message.pending,
                   onTap: message.pending
                       ? null
@@ -1426,63 +1453,60 @@ class _ZxAiPageState extends State<ZxAiPage> {
 
   Widget _buildFooter() {
     final hasText = _input.text.trim().isNotEmpty;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(8.32, 0, 8.32, 8.32),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20.8),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 24.96, sigmaY: 24.96),
-          child: Container(
-            key: const ValueKey('ai-footer'),
-            margin: EdgeInsets.zero,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 9.36,
-              vertical: 8.32,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8.32, 0, 8.32, 8.32),
+      child: Container(
+        key: const ValueKey('ai-footer'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 9.36,
+          vertical: 8.32,
+        ),
+        decoration: BoxDecoration(
+          // 实体不透明底，避免白底页面下输入栏看起来消失；不使用透明/毛玻璃。
+          color: ZxTheme.of(context).surface.controlBackground,
+          borderRadius: BorderRadius.circular(20.8),
+          boxShadow: const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x14000000),
+              blurRadius: 10.4,
+              offset: Offset(0, 2.08),
             ),
-            decoration: BoxDecoration(
-              color: const Color(0xEBFFFFFF),
-              borderRadius: BorderRadius.circular(20.8),
-              boxShadow: const <BoxShadow>[
-                BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 10.4,
-                  offset: Offset(0, 2.08),
-                ),
-              ],
+          ],
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20.8),
+          border: Border.all(color: ZxColors.gray200, width: 0.57),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (_attachmentImage.isNotEmpty) _buildAttachmentPreview(),
+            CompositedTransformTarget(
+              link: _inputBoxLink,
+              child: Padding(
+                key: const ValueKey('ai-input-box'),
+                padding: const EdgeInsets.only(top: 4.16, bottom: 3.12),
+                child: _buildInputBox(hasText),
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (_attachmentImage.isNotEmpty) _buildAttachmentPreview(),
-                CompositedTransformTarget(
-                  link: _inputBoxLink,
-                  child: Padding(
-                    key: const ValueKey('ai-input-box'),
-                    padding:
-                        const EdgeInsets.only(top: 4.16, bottom: 3.12),
-                    child: _buildInputBox(hasText),
-                  ),
-                ),
-                if (_recording)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 7.28, left: 4.16),
-                    child: Row(
-                      children: <Widget>[
-                        const _AiRecordingDot(),
-                        const SizedBox(width: 5.2),
-                        Text(
-                          '录音中 ${_recordingSeconds}s，再点一次结束',
-                          style: const TextStyle(
-                            fontSize: 13.52,
-                            color: Color(0xFFC45050),
-                          ),
-                        ),
-                      ],
+            if (_recording)
+              Padding(
+                padding: const EdgeInsets.only(top: 7.28, left: 4.16),
+                child: Row(
+                  children: <Widget>[
+                    const _AiRecordingDot(),
+                    const SizedBox(width: 5.2),
+                    Text(
+                      '录音中 ${_recordingSeconds}s，再点一次结束',
+                      style: const TextStyle(
+                        fontSize: 13.52,
+                        color: Color(0xFFC45050),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ),
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -1520,14 +1544,16 @@ class _ZxAiPageState extends State<ZxAiPage> {
   }
 
   Widget _buildAnimatedTextField() {
+    final motion = ZxTheme.of(context).motion;
     return LayoutBuilder(
+      key: _inputFieldAnchor,
       builder: (context, constraints) {
         final width = math.max(0.0, constraints.maxWidth);
         final height = _inputHeightForWidth(width);
         return AnimatedContainer(
           key: const ValueKey('ai-input-size'),
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.ease,
+          duration: motion.fade,
+          curve: motion.easeOut,
           height: height,
           alignment: Alignment.topCenter,
           child: _buildTextField(),
@@ -1593,7 +1619,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
               top: 3.12,
               child: ZxPressable(
                 key: const ValueKey('ai-attachment-remove'),
-                pressedScale: 0.88,
+                pressedScale: ZxTheme.of(context).motion.pressNav,
                 onTap: _removeAttachment,
                 child: Container(
                   width: 20.8,
@@ -1634,7 +1660,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
   Widget _buildAttachButton() {
     return ZxPressable(
       key: const ValueKey('ai-attach-btn'),
-      pressedScale: 0.88,
+      pressedScale: ZxTheme.of(context).motion.pressNav,
       enabled: !_sending,
       onTap: _sending ? null : _toggleAttachMenu,
       child: const SizedBox(
@@ -1670,6 +1696,8 @@ class _ZxAiPageState extends State<ZxAiPage> {
       ),
       decoration: InputDecoration(
         isDense: true,
+        filled: false,
+        fillColor: Colors.transparent,
         counterText: '',
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
@@ -1707,14 +1735,14 @@ class _ZxAiPageState extends State<ZxAiPage> {
                 ),
               ]
             : hasText
-            ? const <BoxShadow>[
-                BoxShadow(
-                  color: Color(0x332563EB),
-                  blurRadius: 12.48,
-                  offset: Offset(0, 3.12),
-                ),
-              ]
-            : null,
+                ? const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x332563EB),
+                      blurRadius: 12.48,
+                      offset: Offset(0, 3.12),
+                    ),
+                  ]
+                : null,
       ),
       alignment: Alignment.center,
       child: ZxH5SvgIcon(
@@ -1731,7 +1759,7 @@ class _ZxAiPageState extends State<ZxAiPage> {
       opacity: disabled ? 0.5 : 1,
       child: ZxPressable(
         key: const ValueKey('ai-voice-send-btn'),
-        pressedScale: 0.9,
+        pressedScale: ZxTheme.of(context).motion.pressIcon,
         enabled: !disabled,
         onTap: disabled ? null : () => unawaited(_voiceOrSend()),
         child: button,
@@ -1740,20 +1768,15 @@ class _ZxAiPageState extends State<ZxAiPage> {
   }
 
   Widget _buildAttachMenu() {
+    final card = ZxTheme.of(context).card;
     return Container(
       key: const ValueKey('ai-attach-menu'),
       padding: const EdgeInsets.all(4.16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: card.background,
         borderRadius: BorderRadius.circular(10.4),
         border: Border.all(color: const Color(0xFFE2E8F0), width: 0.52),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x1F000000),
-            blurRadius: 16.64,
-            offset: Offset(0, 6.24),
-          ),
-        ],
+        boxShadow: ZxTheme.of(context).surface.popoverShadow,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1842,7 +1865,7 @@ class _AiConversationDrawerState extends State<_AiConversationDrawer>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 260),
+    duration: ZxThemeCenter.tokens.motion.panel,
   )..forward();
 
   @override
@@ -1853,11 +1876,12 @@ class _AiConversationDrawerState extends State<_AiConversationDrawer>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     final width = MediaQuery.of(context).size.width;
     final panelWidth = width * 0.78 > 322.4 ? 322.4 : width * 0.78;
     final curved = CurvedAnimation(
       parent: _ctrl,
-      curve: const Cubic(0.22, 1, 0.36, 1),
+      curve: motion.easeSpringSoft,
     );
     return Positioned.fill(
       child: GestureDetector(
@@ -1936,7 +1960,7 @@ class _AiConversationDrawerState extends State<_AiConversationDrawer>
                         const SizedBox(height: 12.48),
                         ZxPressable(
                           key: const ValueKey('ai-conversation-new'),
-                          pressedScale: 0.98,
+                          pressedScale: ZxTheme.of(context).motion.pressSoft,
                           onTap: widget.onNew,
                           child: Container(
                             height: 45.76,
@@ -2005,7 +2029,8 @@ class _AiConversationDrawerState extends State<_AiConversationDrawer>
                                 padding: const EdgeInsets.only(bottom: 6.24),
                                 child: ZxPressable(
                                   key: ValueKey('ai-conversation-${item.id}'),
-                                  pressedScale: 0.985,
+                                  pressedScale:
+                                      ZxTheme.of(context).motion.pressCard,
                                   onTap: () => widget.onSelect(item.id),
                                   child: Container(
                                     padding: const EdgeInsets.fromLTRB(
@@ -2017,7 +2042,7 @@ class _AiConversationDrawerState extends State<_AiConversationDrawer>
                                     decoration: BoxDecoration(
                                       color: active
                                           ? const Color(0xFFF1F5FF)
-                                          : Colors.white,
+                                          : ZxTheme.of(context).card.background,
                                       borderRadius:
                                           BorderRadius.circular(12.48),
                                       border: Border.all(
@@ -2028,13 +2053,9 @@ class _AiConversationDrawerState extends State<_AiConversationDrawer>
                                       ),
                                       boxShadow: active
                                           ? null
-                                          : const <BoxShadow>[
-                                              BoxShadow(
-                                                color: Color(0x08000000),
-                                                blurRadius: 5.2,
-                                                offset: Offset(0, 1.04),
-                                              ),
-                                            ],
+                                          : ZxTheme.of(context)
+                                              .card
+                                              .compactShadow,
                                     ),
                                     child: Row(
                                       children: <Widget>[
@@ -2170,7 +2191,7 @@ class _AiPageInState extends State<_AiPageIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: ZxMotion.enter),
+    duration: ZxThemeCenter.tokens.motion.enter,
   )..forward();
 
   @override
@@ -2182,7 +2203,10 @@ class _AiPageInState extends State<_AiPageIn>
   @override
   Widget build(BuildContext context) {
     final opacity = Tween<double>(begin: 0.35, end: 1).animate(
-      CurvedAnimation(parent: _ctrl, curve: ZxMotion.easeEnter),
+      CurvedAnimation(
+        parent: _ctrl,
+        curve: ZxThemeCenter.tokens.motion.easeEnter,
+      ),
     );
     return FadeTransition(opacity: opacity, child: widget.child);
   }
@@ -2228,7 +2252,7 @@ class _AiTypingDotsState extends State<_AiTypingDots>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: ZxThemeCenter.tokens.motion.typing,
   )..repeat();
 
   @override
@@ -2291,7 +2315,7 @@ class _AiSpinnerState extends State<_AiSpinner>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 800),
+    duration: ZxThemeCenter.tokens.motion.spinner,
   )..repeat();
 
   @override
@@ -2302,15 +2326,16 @@ class _AiSpinnerState extends State<_AiSpinner>
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return RotationTransition(
       turns: _ctrl,
       child: SizedBox(
         width: widget.size,
         height: widget.size,
-        child: const CircularProgressIndicator(
+        child: CircularProgressIndicator(
           strokeWidth: 1.8,
           color: ZxColors.primary,
-          backgroundColor: ZxColors.gray300,
+          backgroundColor: theme.surface.trackBackground,
         ),
       ),
     );
@@ -2343,6 +2368,7 @@ class _AiAttachMenuButtonState extends State<_AiAttachMenuButton> {
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => _setPressed(true),
@@ -2350,7 +2376,7 @@ class _AiAttachMenuButtonState extends State<_AiAttachMenuButton> {
       onTapCancel: () => _setPressed(false),
       onTap: widget.onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 80),
+        duration: motion.blink,
         padding: const EdgeInsets.symmetric(horizontal: 11.44, vertical: 6.24),
         decoration: BoxDecoration(
           color: _pressed ? const Color(0xFFEFF6FF) : Colors.transparent,
@@ -2388,7 +2414,7 @@ class _AiRecordingPulseState extends State<_AiRecordingPulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: ZxThemeCenter.tokens.motion.typing,
   )..repeat(reverse: true);
 
   @override
@@ -2399,9 +2425,10 @@ class _AiRecordingPulseState extends State<_AiRecordingPulse>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     return ScaleTransition(
       scale: Tween<double>(begin: 1, end: 1.08).animate(
-        CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
+        CurvedAnimation(parent: _ctrl, curve: motion.easeInOut),
       ),
       child: widget.child,
     );

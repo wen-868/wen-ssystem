@@ -45,6 +45,63 @@ class ZxMasterFixtureSender implements ZxHttpSender {
 
     if (path.startsWith('/api/store/members/')) {
       final rest = path.substring('/api/store/members/'.length);
+      if (rest == 'manage' && request.method == 'GET') {
+        final keyword = (query['keyword'] ?? '').trim().toLowerCase();
+        final page = int.tryParse(query['page'] ?? '') ?? 1;
+        final pageSize = int.tryParse(query['pageSize'] ?? '') ?? 20;
+        final all = zxMemberStore
+            .where((m) =>
+                keyword.isEmpty ||
+                m.name.toLowerCase().contains(keyword) ||
+                m.mobile.toLowerCase().contains(keyword) ||
+                m.contact.toLowerCase().contains(keyword))
+            .toList()
+          ..sort((a, b) => b.id.compareTo(a.id));
+        final start = ((page - 1) * pageSize).clamp(0, all.length);
+        final end = (start + pageSize).clamp(0, all.length);
+        final balanceSum = zxMemberStore.fold<double>(
+          0,
+          (sum, m) => sum + (m.balance > 0 ? m.balance : 0),
+        );
+        return envelopeResponse(200, data: <String, dynamic>{
+          'records': all
+              .skip(start)
+              .take(end - start)
+              .map((m) => <String, dynamic>{
+                    'id': m.id,
+                    'name': m.name,
+                    'mobile': m.mobile,
+                    'customerType': m.customerType,
+                    'levelName': m.levelName,
+                    'points': m.availablePoints,
+                    'status': m.status,
+                    'contact': m.contact,
+                    'balance': m.balance,
+                    'lastOrderAt': m.lastConsumeAt,
+                    'createdAt': m.createdAt,
+                    'totalConsume': m.totalSpent,
+                    'province': m.province,
+                    'city': m.city,
+                    'district': m.district,
+                    'address': m.address,
+                  })
+              .toList(),
+          'total': all.length,
+          'page': page,
+          'pageSize': pageSize,
+          'stats': <String, dynamic>{
+            'totalMembers': zxMemberStore.length,
+            'activeRate': 0,
+            'wholesaleCount': zxMemberStore
+                .where((m) => m.customerType.toUpperCase() == 'WHOLESALE')
+                .length,
+            'retailCount': zxMemberStore
+                .where((m) => m.customerType.toUpperCase() != 'WHOLESALE')
+                .length,
+            'balanceSum': balanceSum,
+          },
+        });
+      }
       if (rest == 'manage' && request.method == 'POST') {
         final id = zxMemberStore.fold<int>(
                 0, (mx, e) => e.id > mx ? e.id : mx) +

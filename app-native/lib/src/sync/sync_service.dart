@@ -78,7 +78,8 @@ class SyncService {
     );
   }
 
-  Future<void> flush({String reason = 'manual'}) => engine.flushPending(reason: reason);
+  Future<void> flush({String reason = 'manual'}) =>
+      engine.flushPending(reason: reason);
 
   Future<void> dispose() async {
     for (final s in _subs) {
@@ -152,6 +153,7 @@ class ZxAppRuntime {
       api: client,
       sessionStore: sess,
       tenantRuntime: tenant,
+      keyValueStore: kv,
     );
     final service = SyncService(
       outbox: OutboxStore(storage: kv),
@@ -159,7 +161,10 @@ class ZxAppRuntime {
       sessionStore: sess,
       lifecycle: life,
       transport: transport ??
-            HttpSyncTransport(client: client, logger: log, resolver: const ZxTradeEndpointResolver()),
+          HttpSyncTransport(
+              client: client,
+              logger: log,
+              resolver: const ZxTradeEndpointResolver()),
       clock: clock,
       logger: log,
     );
@@ -212,6 +217,7 @@ class ZxAppRuntime {
       api: client,
       sessionStore: sess,
       tenantRuntime: tenant,
+      keyValueStore: kv,
     );
     final service = SyncService(
       outbox: OutboxStore(storage: kv),
@@ -283,8 +289,8 @@ class ZxSyncBootstrap {
     ZxAppRuntime? runtimeOverride,
   }) async {
     _override = null;
-    _runtime =
-        runtimeOverride ?? await ZxAppRuntime.openAppPrivate(dataDirOverride: dataDirOverride);
+    _runtime = runtimeOverride ??
+        await ZxAppRuntime.openAppPrivate(dataDirOverride: dataDirOverride);
   }
 
   static void setRuntimeForTest(ZxAppRuntime next) {

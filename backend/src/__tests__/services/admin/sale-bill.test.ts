@@ -246,6 +246,39 @@ describe("sale-bill.service - offlinePayment", () => {
     expect(res).toEqual({ billNo: "XS1", receivedAmount: 100, collectionStatus: "PAID" });
   });
 
+  it("到店自提 COLLECTION_PENDING 全额收款后直接闭环 COMPLETED", async () => {
+    mocks.queryOneWithTenant.mockResolvedValue(null);
+    mockConn.query.mockImplementation((sql: string) => {
+      if (sql.includes("FOR UPDATE") && sql.includes("t_sale_bill")) {
+        return Promise.resolve([[{
+          bill_no: "XS_PICKUP",
+          store_id: 1,
+          received_amount: 0,
+          receivable_amount: 100,
+          collection_status: "UNPAID",
+          fulfillment_status: "COLLECTION_PENDING",
+        }], undefined]);
+      }
+      if (sql.includes("inventory_ledger")) return Promise.resolve([[{ id: 1 }], undefined]);
+      return Promise.resolve([[], undefined]);
+    });
+    mockConn.execute.mockResolvedValue([]);
+    const res = await offlinePayment({
+      billNo: "XS_PICKUP",
+      amount: 100,
+      paymentMethod: "CASH",
+      userId: 1,
+      username: "admin",
+      tenantId: "t1",
+    });
+    expect(res.collectionStatus).toBe("PAID");
+    const update = mockConn.execute.mock.calls.find((call: any[]) =>
+      String(call[0]).includes("UPDATE t_sale_bill SET received_amount"));
+    expect(update).toBeDefined();
+    expect(String(update![0])).toContain("fulfillment_status = 'COMPLETED'");
+    expect(String(update![0])).toContain("business_status = 'COMPLETED'");
+  });
+
   it("alreadyDeducted false + PAID + 库存充足 + inventory/quantity/store_id/userId/remark 全有值", async () => {
     mockConn.query.mockImplementation((sql: string) => {
       if (sql.includes("FOR UPDATE") && sql.includes("t_sale_bill")) return Promise.resolve([[{ bill_no: "XS2", store_id: 1, received_amount: 0, receivable_amount: 100 }], undefined]);

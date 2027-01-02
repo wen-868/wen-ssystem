@@ -111,7 +111,7 @@ void main() {
     expect(runtime.tenantRuntime.tenantId, isNull);
   });
 
-  testWidgets('启动恢复：服务端暂时不可用不清有效会话，回登录页并提示', (tester) async {
+  testWidgets('启动恢复：服务端暂时不可用时用本地会话直接进入工作台', (tester) async {
     _setView(tester);
     final sender = ScriptedHttpSender(
       (_) async => throw const SocketException('connection refused'),
@@ -122,15 +122,21 @@ void main() {
     );
     addTearDown(runtime.dispose);
     await runtime.sessionStore.save(testSession(accessToken: 'tok-valid'));
-    ZxSyncBootstrap.setRuntimeForTest(runtime);
+    await runtime.kv.write(
+      ZxAuthService.cachedUserKey,
+      '{"id":"u-1","username":"admin","realName":"管理员",'
+      '"tenantId":"t-1","storeId":"s-1","roles":["ADMIN"],'
+      '"permissions":["sale:create"]}',
+    );
 
-    await tester.pumpWidget(const ZxFormApp());
-    await _advanceStartup(tester);
-
-    expect(find.byType(ZxMainShell), findsNothing);
-    expect(find.byType(LoginPage), findsOneWidget);
-    expect(find.text('暂时无法校验登录状态，请稍后重试'), findsOneWidget);
+    final outcome = await runtime.auth.restoreSession();
+    expect(outcome, ZxAuthRestoreOutcome.signedIn);
+    expect(destinationForRestore(outcome), ZxStartupDestination.workbench);
     expect((await runtime.sessionStore.read()).isSignedIn, isTrue);
-    expect(runtime.auth.state.phase, ZxAuthPhase.restoreUnavailable);
+    expect(runtime.auth.state.phase, ZxAuthPhase.signedIn);
+    expect(runtime.auth.state.user?.realName, '管理员');
+    expect(runtime.tenantRuntime.tenantId, 't-1');
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(find.byType(LoginPage), findsNothing);
   });
 }

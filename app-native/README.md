@@ -133,6 +133,15 @@ App 启动导航链：**启动页 → 登录页 → 销售单工作台**。启�
   - G2-R2：`ZxApiResponse.headers` 透传、`SyncPushResponse` / `SyncDispatchResult` / `OutboxRecord` 记录 `replayed` 与 `serverReplayed`，`SyncEngine` 修复 pending→succeeded 返回 `serverId`；`OutboxStore.findByIdempotencyKeyForTenant` 按 `(tenant, key)` 隔离本地幂等；409 `PAYLOAD_MISMATCH` 不换键、UI 显示冲突不称成功，409 `IDEMPOTENCY_IN_PROGRESS` 同键退避重试；
   - 联调证据：`test/real_backend_chain_test.dart`（无环境时跳过）+ 证据目录 `scripts/run-real-chain.mjs` 在真实隔离 MariaDB/Redis/backend 上按移动端真实请求头/载荷验证 7 类端点串行重放、并发同键只落一单、异载荷 409、跨租户同键、401/403 不占键与采购入库真实 `PENDING` 状态回读；口令/令牌不入证据，临时目录在 `ZXQL-WORK/tmp` 并已清理。
 
+## 二·补五、主题中心统一管理（ZxThemeCenter）
+
+- **唯一真源**：`lib/src/render/zx_theme.dart` 的 `ZxThemeCenter` 是所有原生页面视觉与动效的唯一真源；`ZxFormApp` 通过 `ValueListenableBuilder` 在运行时整体重建主题。可用 `ZxThemeCenter.apply(...)` 整套切换，或用 `ZxThemeCenter.update(...)` 单项调整后全站同步生效。
+- **统一页头**：全部主要页面使用 `lib/src/render/zx_page_header.dart` 的 `ZxPageHeader` 通栏页头；背景、底边、安全区、返回热区、图标尺寸与标题样式均由 `pageChrome` / `typography` 控制。无右侧操作时标题保持整栏居中；有右侧状态/按钮时按真实槽位避让，标题在剩余空间居中，绝不与状态胶囊或右侧按钮重叠。
+- **底布、卡片与表面**：`ZxPageChromeTheme` 控制页面底布、页头底布与底部导航；`ZxCardThemeTokens` 控制卡片背景、描边、语义圆角与阴影组；`ZxSurfaceThemeTokens` 控制弹层、底部操作栏、悬浮栏、输入/控件底、开关滑块、遮罩与浮层阴影。页面不得直接写死 `ZxColors.surface`、白色卡片底或中性表面灰。
+- **字号与间距**：`ZxTypographyTokens` 提供 7 档字号、页头/卡片语义样式与全局 `textScale`；`ZxSpacingTokens` 提供间距档位、页面边距、卡片间距以及输入/面板/弹层/按钮/胶囊圆角；卡片语义圆角由 `ZxCardThemeTokens` 单独管理。H5 精确几何值集中定义在令牌中，页面只按语义引用。
+- **动效与交互**：`ZxMotionTokens` 统一管理全部时长、缓动曲线、按压缩放比例、启动/登录转场、AI 环与图表脉冲、卡片/列表错峰、弹层/面板、搜索防抖、骨架与页面路由；页面不得再出现裸 `Duration(milliseconds: 数字)`、`Curves.*` 或 `Cubic(...)`。
+- **治理守卫**：`test/theme_center_governance_test.dart` 扫描 `lib/src/render`、`lib/src/pages`、`lib/src/splash`，阻止重新引入硬编码表面色、动效时长/曲线或绕过统一页头的页面；`test/theme_center_test.dart` 验证运行时切换主题可同步改变底布、页头、卡片、弹层表面、输入底、字号、按压缩放与页面转场。
+
 ## 三、目录结构
 
 ```
@@ -156,7 +165,8 @@ lib/
     │   ├── zx_profile_page.dart       # 我的主页面（profile.vue 真源）
     │   ├── zx_ai_page.dart            # AI 实时对话（ai-chat.vue 真源）
     │   ├── zx_form_primitives.dart    # 按压/开关/Toast
-    │   └── zx_theme.dart              # 主题令牌
+    │   ├── zx_page_header.dart        # 统一通栏页头/标准卡片/页面转场
+    │   └── zx_theme.dart              # 主题中心（底布/表面/卡片/字号/间距/动效）
     ├── pages/
     │   └── zx_main_shell.dart         # 经营/商品/AI/功能/我的五页 + 胶囊底栏
     └── splash/                        # 启动页/登录页（原生 Hero morph）
@@ -179,12 +189,13 @@ lib/
 ```bash
 cd app-native
 flutter analyze          # No issues found
-flutter test             # 523 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
+flutter test             # 568 passed / 1 skipped（真实隔离后端联调需环境变量，默认跳过）
 flutter build apk --release
 ```
 
 - `test/form_layout_test.dart`：模板字段/分区顺序、11 类模板注册、变体隐藏、规则表达式、单位换算、0 元赠送、客户重定价、显隐切换、校验、页面渲染结构。
 - `test/startup_transition_test.dart`：morph-flight 飞行中表单不可见、640ms 揭示、无整页 scale。
+- `test/login_session_widget_test.dart`、`test/auth_service_test.dart`、`test/startup_restore_widget_test.dart`、`test/legal_document_test.dart`：注册页精简字段与协议勾选门禁、本地协议页加载、登录账号记忆、离线会话与用户缓存恢复。
 - `test/form_golden_test.dart` + `test/goldens/`：销售/采购/采购入库/收款/付款/退货页 390×844 视觉基线。
 - `test/purchase_create_test.dart`：采购开单四步流转/验收锁定/采购入库阶段切换/批次能力联动/共享壳层尺寸与按压反馈/校验与创建入库后 PENDING 待审核口径。
 - `test/settlement_test.dart` + `goldens/form-receipt.png` / `form-payment.png`：收付款开单分组切换、客户/供应商联动待核销单据与不可核销状态过滤、核销金额联动、预付款抵扣、付款方式内联下拉、source 路由流转与空态纯立方体图标。
@@ -193,7 +204,8 @@ flutter build apk --release
 - `test/supplier_detail_test.dart` + `goldens/supplier-detail-view.png` / `supplier-detail-new.png`：供应商表单查看/编辑/id=new 新增、概览/基本信息/结算信息与银行卡/备注/状态/历史单据、系统拨号、单据明细浮层。
 - `test/page_level_test.dart`：8 类开单页按钮/字段/门店卡/汇总与状态流转、商品列表/选择商品页、商品详情九段分区/单位链/价格矩阵/派生/底栏、无本地文案断言。
 - `test/products_page_parity_test.dart` + `goldens/products-page.png`：商品主页面 390×844 几何/父子分类树/右侧操作行/商品卡规格与库存三态/加载延迟/空错重试/搜索清除/扫码命中与未命中/按压与错峰入场/选择商品模式回归。
-- `test/ai_page_parity_test.dart` + `goldens/ai-page.png`：AI 页 390×844 顶部栏/欢迎气泡/快捷胶囊/底部输入栏（聚焦展开两行、1–6 行自适应、180ms 高度过渡、附件菜单锚点与点击外部收起、H5 SVG 图标）、模型与作用域请求、停止生成、错误重试、多会话持久化、图片附件、工具预览确认/取消、语音识别/播报、客服模式与抽屉/按压动效。
+- `test/ai_page_parity_test.dart` + `goldens/ai-page.png`：AI 页 390×844 顶部栏/欢迎气泡/快捷胶囊/底部输入栏（聚焦展开两行、1–6 行自适应、180ms 高度过渡、输入区无内层填充文本框、附件菜单锚点与点击外部收起、H5 SVG 图标）、模型与作用域请求、停止生成、错误重试、多会话持久化、图片附件、工具预览确认/取消、语音识别/播报、客服模式与抽屉/按压动效。
+- `test/functions_page_parity_test.dart` + `goldens/functions-page.png`：功能页 390×844 分组/几何/权限门/搜索无内层填充/入场与按压动效，H5 SVG 紧凑弧线标志位逐项解析、全部功能图标不截断不越界。
 - `test/orders_manage_test.dart` + `test/goldens/orders-manage.png`：订单管理真实读取（页头/三分类/子标签/搜索 300ms 防抖/筛选组内 OR 组间 AND/日期分节卡片/统一流转链/首载加载更多空态下拉刷新/详情返回保留筛选/入场动效与按压缩放/403/5xx/超时/401/真实命名路由 401 回登录页）。
 - `test/profile_page_parity_test.dart` + `goldens/profile-page.png`：我的页 390×844 页头/账号卡/营业状态/快捷入口/门店管理与系统分区、配置读取失败非阻断提示与重试、权限门与路由接线、角色文案、按压缩放与状态点呼吸动效、两段确认退出。
 - `test/order_wiring_api_test.dart`：订单列表多来源端点/映射契约与 7 类单据只读详情真实读取、404/空单号/未知类型。
@@ -208,7 +220,7 @@ flutter build apk --release
 - 完整隔离后端链路仍未实测（`BLOCKED/UNVERIFIED`）；页面数据在接口失败/未登录时不回退示例数据，展示真实错误/空态并可重试。
 - 表单模板与校验以 H5 真源为目标，但真实服务端字段库、权限码、幂等提交、同步队列仍需后端对接。
 - 相机扫码为 Android 原生 Camera 预览 + ZXing 实时连续解码（`ZxScannerActivity`，无需拍照确认）；图片上传、蓝牙打印等硬件能力已接真实平台通道（见 §八）；其他平台尚未实测。
-- 发布候选版本已统一为 `1.0.7 / 107`、正式包名 `com.zhixiang.app`（沿 1.0.4–1.0.6 历史发布口径；APP 备案/网安备案尚未办理，不构成备案完成证明）；内部 namespace/源码包名/MethodChannel 前缀保留 `com.zhixiang.zxform_engine`。正式签名只接受业主授权 keystore（环境变量注入，缺失则 release 任务 fail-closed 报 `BLOCKED_RELEASE_SIGNING`），绝不回退 debug 签名。
+- 发布候选版本已统一为 `1.0.8 / 108`、正式包名 `com.zhixiang.app`（沿 1.0.4–1.0.6 历史发布口径；APP 备案/网安备案尚未办理，不构成备案完成证明）；内部 namespace/源码包名/MethodChannel 前缀保留 `com.zhixiang.zxform_engine`。正式签名只接受业主授权 keystore（环境变量注入，缺失则 release 任务 fail-closed 报 `BLOCKED_RELEASE_SIGNING`），绝不回退 debug 签名。
 
 ## 七、技术约束
 
@@ -233,7 +245,7 @@ flutter build apk --release
 
 ## 九、发布候选与正式签名（MS-MOB-HYBRID-RELEASE-01）
 
-- 目标版本：Flutter/H5 统一 `1.0.7 / 107`；`pubspec.yaml` 的 `version: 1.0.7+107` 是 Android versionName/versionCode 的来源，H5 四处版本见 `app-mobile/package.json`、`manifest.json`、`src/manifest.json`、`src/config/version.ts`。正式 `applicationId`/APK manifest packageName 固定为 `com.zhixiang.app`（沿 1.0.4–1.0.6 历史产品发布口径）；内部 `namespace`、Kotlin 源码包与 MethodChannel 前缀仍为 `com.zhixiang.zxform_engine`，不得随正式包名改动。
+- 目标版本：Flutter/H5 统一 `1.0.8 / 108`；`pubspec.yaml` 的 `version: 1.0.8+108` 是 Android versionName/versionCode 的来源，H5 四处版本见 `app-mobile/package.json`、`manifest.json`、`src/manifest.json`、`src/config/version.ts`。正式 `applicationId`/APK manifest packageName 固定为 `com.zhixiang.app`（沿 1.0.4–1.0.6 历史产品发布口径）；内部 `namespace`、Kotlin 源码包与 MethodChannel 前缀仍为 `com.zhixiang.zxform_engine`，不得随正式包名改动。
 - 正式签名证书目标：使用的正式 keystore 证书 SHA-256 必须与 1.0.6 既有 `com.zhixiang.app` 生产证书 `9cc5b46ea41685d008e66d300485dac6110826b0ee3136cda6ea487bf6742d2c` 一致（`9C:C5:B4:…:2D:2C`）；不一致必须停止并回报，不得同包名不同签名覆盖升级或伪造一致性。
 - 正式签名仅从本机环境变量读取，keystore/别名/口令均不进入代码仓、日志或证据：
   - `ZX_ANDROID_RELEASE_STORE_FILE`：业主授权 keystore 的受控本机路径（必须存在）
@@ -241,7 +253,7 @@ flutter build apk --release
   - `ZX_ANDROID_RELEASE_KEY_ALIAS`
   - `ZX_ANDROID_RELEASE_KEY_PASSWORD`
 - 缺少上述任一正式签名输入时，任何含 `Release` 的 Gradle 任务在配置期抛 `BLOCKED_RELEASE_SIGNING`，不会回退 debug 签名，也不会产出可冒充正式包的 APK。
-- release APK 必须使用受控生产编译参数（不含 debug loopback）：`ZX_API_BASE_URL=https://api.onepan.cn/api`、`ZX_H5_BASE_URL=https://m.onepan.cn`；H5 生产构建使用同源 `VITE_API_BASE=/api`，不得包含 localhost/loopback/开发端口/source map。
+- release APK 必须使用受控生产编译参数（不含 debug loopback）：`ZX_API_BASE_URL=https://api.onepan.cn`、`ZX_H5_BASE_URL=https://m.onepan.cn`、`ZX_AI_BASE_URL=https://m.onepan.cn/ai-api`；原生端点自带 `/api` 前缀，API 根不能再带 `/api`，否则会拼成 `/api/api/...`。H5 生产构建使用同源 `VITE_API_BASE=/api`，不得包含 localhost/loopback/开发端口/source map。
 - 发布候选工具（`app-mobile/scripts/release-candidate.mjs`）：
   - `node scripts/release-candidate.mjs check`：版本单一来源、正式签名 fail-closed、明文/debug 配置、生产地址与原生权限静态检查；
   - `node scripts/release-candidate.mjs generate --release-dir <dir> --h5-build-exit <n> --apk-attempt-exit <n>`：仅从真实最终提交/真实产物生成 `release-manifest.json`；无正式签名时如实写 `BLOCKED_RELEASE_SIGNING`；

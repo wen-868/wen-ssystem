@@ -200,6 +200,37 @@ ScriptedHttpSender _shellSender() {
         return _todosOk();
       case '/api/admin/dashboard/sales-trend-daily':
         return _trendOk();
+      case '/api/admin/inventory-alerts':
+        return envelopeResponse(200, data: <dynamic>[
+          <String, dynamic>{
+            'skuId': '101',
+            'skuName': '酒水A',
+            'currentStock': 1,
+            'minQty': 5,
+            'warningLevel': 'WARNING',
+            'stockType': 'STORE',
+          },
+          <String, dynamic>{
+            'skuId': '102',
+            'skuName': '酒水B',
+            'currentStock': 2,
+            'minQty': 5,
+            'warningLevel': 'LOW',
+            'stockType': 'STORE',
+          },
+        ]);
+      case '/api/admin/notifications':
+        return envelopeResponse(200, data: <String, dynamic>{
+          'list': <dynamic>[
+            <String, dynamic>{
+              'id': 1,
+              'type': 'MARKETING',
+              'title': '会员营销活动待发布',
+              'summary': '双旦活动草稿',
+            },
+          ],
+          'total': 1,
+        });
       case '/api/store/products':
         return envelopeResponse(200, data: <String, dynamic>{
           'records': <dynamic>[_storeRow(101, 201, '真实商品甲', 1)],
@@ -252,10 +283,37 @@ void main() {
         switch (req.uri.path) {
           case '/api/store/dashboard':
             return gate.future;
-          case '/api/admin/dashboard/todos':
-            return _todosOk();
           case '/api/admin/dashboard/sales-trend-daily':
             return _trendOk();
+          case '/api/admin/inventory-alerts':
+            return envelopeResponse(200, data: <dynamic>[
+              <String, dynamic>{
+                'skuId': '101',
+                'skuName': '酒水A',
+                'currentStock': 1,
+                'minQty': 5,
+                'warningLevel': 'WARNING',
+              },
+              <String, dynamic>{
+                'skuId': '102',
+                'skuName': '酒水B',
+                'currentStock': 2,
+                'minQty': 5,
+                'warningLevel': 'LOW',
+              },
+            ]);
+          case '/api/admin/notifications':
+            return envelopeResponse(200, data: <String, dynamic>{
+              'list': <dynamic>[
+                <String, dynamic>{
+                  'id': 1,
+                  'type': 'MARKETING',
+                  'title': '会员营销活动待发布',
+                  'summary': '双旦活动草稿',
+                },
+              ],
+              'total': 1,
+            });
           default:
             return envelopeResponse(404, code: '404', msg: 'not found');
         }
@@ -271,13 +329,14 @@ void main() {
       await tester.pump();
 
       expect(find.text('¥3,456.78'), findsOneWidget);
-      expect(find.text('¥98,765'), findsOneWidget);
+      expect(find.text('¥98,765.4'), findsOneWidget);
       expect(find.text('120'), findsOneWidget);
       expect(find.text('¥1,234'), findsOneWidget);
-      expect(find.text('3笔订单待付款'), findsOneWidget);
-      expect(find.text('最早: 2026-12-24 08:00'), findsOneWidget);
-      expect(find.text('2项库存预警'), findsOneWidget);
-      expect(find.text('2项需处理'), findsOneWidget);
+      expect(find.text('酒水A'), findsOneWidget);
+      expect(find.text('酒水B'), findsOneWidget);
+      expect(find.text('会员营销活动待发布'), findsOneWidget);
+      expect(find.text('今日待办'), findsOneWidget);
+      expect(find.text('3项需处理'), findsOneWidget);
       expect(find.text('日均 ¥400.00'), findsOneWidget);
       for (final legacy in <String>[
         '¥8,640.00',
@@ -382,7 +441,7 @@ void main() {
       expect(find.text('今日暂无待办事项'), findsOneWidget);
       expect(find.text('暂无趋势数据'), findsOneWidget);
       expect(find.text('0项需处理'), findsOneWidget);
-      expect(find.text('¥0.00'), findsWidgets);
+      expect(find.text('¥0'), findsWidgets);
       expect(find.text('¥186,420'), findsNothing);
     });
 

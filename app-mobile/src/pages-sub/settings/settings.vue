@@ -14,35 +14,6 @@
     </view>
 
     <view class="page-body">
-      <!-- 公司信息 -->
-      <view v-if="activeTab === 'company'" class="section">
-        <view class="section-title">
-          <text class="title-text">公司信息</text>
-          <text class="title-tip">注册时自动填充，如需修改请联系总台</text>
-        </view>
-        <view class="info-card" v-if="companyInfo">
-          <view class="info-row">
-            <text class="info-label">公司名称</text>
-            <text class="info-value">{{ companyInfo.companyName || '—' }}</text>
-          </view>
-          <view class="info-row">
-            <text class="info-label">负责人</text>
-            <text class="info-value">{{ companyInfo.contactPerson || '—' }}</text>
-          </view>
-          <view class="info-row">
-            <text class="info-label">联系电话</text>
-            <text class="info-value">{{ companyInfo.contactMobile || '—' }}</text>
-          </view>
-          <view class="info-row">
-            <text class="info-label">营业执照</text>
-            <text class="info-value">{{ companyInfo.businessLicense || '—' }}</text>
-          </view>
-        </view>
-        <view class="empty-state" v-else>
-          <text class="empty-text">加载中...</text>
-        </view>
-      </view>
-
       <!-- 基本设置 / 通知设置：预警阈值配置 -->
       <view v-if="activeTab === 'basic' || activeTab === 'notification'" class="section">
         <view class="section-title">
@@ -153,15 +124,13 @@ import { API_BASE_H5, API_BASE_NATIVE } from '@/config/env'
 import { checkAppUpdate, getCurrentVersion } from '@/utils/update'
 
 const tabs = [
-  { label: '公司信息', value: 'company' },
   { label: '基本设置', value: 'basic' },
   { label: '通知设置', value: 'notification' },
   { label: '账号安全', value: 'security' },
   { label: '关于系统', value: 'about' },
 ]
 
-const activeTab = ref('company')
-const companyInfo = ref<any>(null)
+const activeTab = ref('basic')
 const configFields = [
   { key: 'low_stock_threshold', label: '低库存预警阈值', placeholder: '库存低于该值触发预警', unit: '件' },
   { key: 'low_stock_critical', label: '低库存紧急阈值', placeholder: '库存低于该值触发紧急提醒', unit: '件' },
@@ -197,15 +166,6 @@ async function checkUpdate() {
   if (result.state === 'latest') versionNote.value = '已是最新版本'
   else if (result.state === 'update') versionNote.value = `发现新版本 v${result.versionName}`
   else versionNote.value = result.message || '检查更新失败，请稍后重试'
-}
-
-async function loadCompanyInfo() {
-  try {
-    const res: any = await sysConfigApi.getTenantInfo()
-    companyInfo.value = res ?? null
-  } catch (err) {
-    console.error('加载公司信息失败:', err)
-  }
 }
 
 async function loadConfigs() {
@@ -307,10 +267,14 @@ onMounted(() => {
   const pages = getCurrentPages()
   const current = pages[pages.length - 1] as any
   const tab = current?.options?.tab
+  // 兼容历史深链：公司信息统一使用「公司信息与门店/仓库」原表单，避免出现两套公司信息表单。
+  if (tab === 'company') {
+    uni.redirectTo({ url: '/pages-sub/admin/stores/stores' })
+    return
+  }
   if (tab && tabs.some((t) => t.value === tab)) {
     activeTab.value = tab
   }
-  loadCompanyInfo()
   loadConfigs()
   loadMfaStatus()
 })

@@ -100,6 +100,7 @@ abstract final class ZxHybridPageRegistry {
     '/pages/orders/orders',
     '/pages/orders/order-detail',
     '/pages/products/product-detail',
+    '/pages-sub/marketing/member/member-list',
     '/pages-sub/marketing/member/member-detail',
     '/pages-sub/product/suppliers/suppliers',
     '/pages-sub/product/suppliers/detail',

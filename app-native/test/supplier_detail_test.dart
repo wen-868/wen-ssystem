@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zxform_engine/src/render/zx_supplier_detail_page.dart';
+import 'package:zxform_engine/src/render/zx_theme.dart';
 
 import 'support/zx_master_fixture.dart';
 
@@ -28,12 +29,14 @@ Future<void> _pumpSupplier(
   int supplierId = 1,
   bool isNew = false,
   VoidCallback? onBack,
+  VoidCallback? onQueryPurchase,
 }) async {
   await tester.pumpWidget(MaterialApp(
     home: ZxSupplierDetailPage(
       supplierId: supplierId,
       isNew: isNew,
       onBack: onBack,
+      onQueryPurchase: onQueryPurchase,
       api: fixtureMasterApi(),
     ),
   ));
@@ -78,10 +81,12 @@ void main() {
       expect(find.text('¥83,332.98'), findsWidgets);
       expect(find.text('应付账款'), findsOneWidget);
       expect(find.text('最近采购'), findsOneWidget);
-      expect(find.text('2026-09-02 23:34'), findsWidgets);
+      expect(find.text('2026-09-02'), findsOneWidget,
+          reason: '概览最近采购只显示日期，不显示时分');
       // 基本信息
       expect(find.text('基本信息'), findsOneWidget);
-      expect(find.text('供应商编码'), findsOneWidget);
+      expect(find.text('商户ID'), findsOneWidget);
+      expect(find.text('供应商编码'), findsNothing);
       expect(find.text('供应商名称'), findsOneWidget);
       expect(find.text('简称'), findsOneWidget);
       expect(find.text('茅台电商'), findsOneWidget);
@@ -119,10 +124,13 @@ void main() {
       expect(find.text('暂存'), findsNWidgets(2));
       expect(find.text('¥60,979.32'), findsOneWidget);
       expect(find.text('¥22,353.66'), findsOneWidget);
-      // 底栏：仅修改
+      // 底栏：修改 / 查价进货
       expect(
           find.byKey(const ValueKey('supplier-action-edit')), findsOneWidget);
       expect(find.text('修改'), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('supplier-action-query')), findsOneWidget);
+      expect(find.text('查价/进货'), findsOneWidget);
       expect(find.byKey(const ValueKey('supplier-action-save')), findsNothing);
       // 几何
       expect(
@@ -135,6 +143,55 @@ void main() {
               .getSize(find.byKey(const ValueKey('supplier-action-edit')))
               .height,
           closeTo(45.76, 0.05));
+      expect(
+          tester
+              .getSize(find.byKey(const ValueKey('supplier-action-query')))
+              .width,
+          moreOrLessEquals(
+            tester
+                .getSize(find.byKey(const ValueKey('supplier-action-edit')))
+                .width,
+            epsilon: 0.2,
+          ));
+      final actionBar = find.byKey(const ValueKey('supplier-action-bar'));
+      expect(actionBar, findsOneWidget);
+      final barRect = tester.getRect(actionBar);
+      expect(barRect.left, closeTo(12.48, 0.2));
+      expect(barRect.right, closeTo(390 - 12.48, 0.2));
+      expect(barRect.bottom, closeTo(844 - 12.48, 0.2));
+      expect(barRect.height, closeTo(45.76, 0.2));
+      expect(
+        find.descendant(of: actionBar, matching: find.byType(Container)),
+        findsNWidgets(2),
+        reason: '只剩两个独立悬浮按钮，不允许外层底栏背景容器',
+      );
+      expect(
+        (tester
+                .widget<Container>(find.descendant(
+                  of: find.byKey(const ValueKey('supplier-action-edit')),
+                  matching: find.byType(Container),
+                ))
+                .decoration! as BoxDecoration)
+            .borderRadius,
+        BorderRadius.circular(ZxThemeCenter.tokens.spacing.buttonRadius),
+      );
+    });
+
+    testWidgets('底栏“查价/进货”带当前供应商触发采购开单入口', (tester) async {
+      _setView(tester);
+      var called = false;
+      await _pumpSupplier(
+        tester,
+        onQueryPurchase: () => called = true,
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('supplier-action-query')),
+      );
+      await tester.tap(find.byKey(const ValueKey('supplier-action-query')));
+      await tester.pump();
+
+      expect(called, isTrue);
     });
 
     testWidgets('完整供应商：可选联系方式/合并地址/现结/历史单据明细浮层与系统拨号', (tester) async {

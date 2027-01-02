@@ -248,7 +248,6 @@ defineExpose({ templateKey: PRODUCT_ARCHIVE_FORM_KEY })
 
 .price-tag--rt {
   color: $uni-gray-400;
-  text-decoration: line-through;
 }
 
 .product-stock {

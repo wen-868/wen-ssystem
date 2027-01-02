@@ -23,6 +23,7 @@ import 'zx_form_field.dart';
 import 'zx_form_line_items.dart';
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 class ZxFormView extends StatefulWidget {
@@ -55,7 +56,8 @@ class _ZxFormViewState extends State<ZxFormView> {
   bool _submitting = false;
   int _tick = 0;
 
-  SyncService get _syncService => widget.syncService ?? ZxSyncBootstrap.instance;
+  SyncService get _syncService =>
+      widget.syncService ?? ZxSyncBootstrap.instance;
 
   String get _title => widget.titleOverride ?? _definition.title;
 
@@ -76,7 +78,8 @@ class _ZxFormViewState extends State<ZxFormView> {
   }
 
   void _initForm() {
-    _definition = resolveFormDefinition(widget.formKey, variant: widget.variant);
+    _definition =
+        resolveFormDefinition(widget.formKey, variant: widget.variant);
     _model = ZxFormModel(
       definition: _definition,
       tenantId: 'T001',
@@ -131,7 +134,7 @@ class _ZxFormViewState extends State<ZxFormView> {
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: Column(
         children: [
           _buildHeader(context),
@@ -156,55 +159,23 @@ class _ZxFormViewState extends State<ZxFormView> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return SafeArea(
-      top: true,
-      bottom: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: const BoxDecoration(
-          color: ZxColors.surface,
-          border: Border(bottom: BorderSide(color: ZxColors.border, width: 1)),
-        ),
-        child: Row(
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                if (widget.onBack != null) {
-                  widget.onBack!();
-                } else if (Navigator.of(context).canPop()) {
-                  Navigator.of(context).pop();
-                }
-              },
-              child: const SizedBox(
-                width: 32,
-                height: 32,
-                child: Icon(Icons.arrow_back_ios_new, size: 18, color: ZxColors.gray700),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                _title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: ZxColors.textPrimary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            _buildStatusPill(),
-          ],
-        ),
-      ),
+    return ZxPageHeader(
+      key: const ValueKey('form-header'),
+      title: _title,
+      backKey: const ValueKey('form-back'),
+      onBack: () {
+        if (widget.onBack != null) {
+          widget.onBack!();
+        } else if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      },
+      trailing: _buildStatusPill(),
     );
   }
 
   Widget _buildStatusPill() {
-    Color bg = ZxColors.background;
+    Color bg = ZxTheme.of(context).surface.fieldBackground;
     String text = '草稿';
     if (_syncState == 'submitted' || _syncState == 'synced') {
       bg = ZxColors.primarySoft;
@@ -234,21 +205,16 @@ class _ZxFormViewState extends State<ZxFormView> {
   }
 
   Widget _buildStoreCard() {
+    final theme = ZxTheme.of(context);
     final name = (_model.value('storeName') ?? '').toString();
     if (name.isEmpty) return const SizedBox.shrink();
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(ZxRadius.md),
-        boxShadow: [
-          BoxShadow(
-            color: ZxColors.black06.withValues(alpha: 0.6),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: theme.card.background,
+        borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
+        boxShadow: theme.card.compactShadow,
       ),
       child: Row(
         children: [
@@ -341,29 +307,33 @@ class _ZxFormViewState extends State<ZxFormView> {
   }
 
   Widget _buildBottomBar(BuildContext context, double bottomInset) {
+    final theme = ZxTheme.of(context);
     final label = _submitting
         ? '提交中...'
         : submitLabelFor(_definition, titleOverride: widget.titleOverride);
     final canTap = !_submitting;
     return Container(
       padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + bottomInset),
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(top: BorderSide(color: ZxColors.border, width: 1)),
+      decoration: BoxDecoration(
+        color: theme.surface.barBackground,
+        border: const Border(
+          top: BorderSide(color: ZxColors.border, width: 1),
+        ),
       ),
       child: Row(
         children: [
           Expanded(
             child: ZxPressable(
-              pressedScale: 0.97,
+              pressedScale: ZxTheme.of(context).motion.pressButton,
               enabled: canTap,
               onTap: canTap ? _saveDraft : null,
               child: Container(
                 height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: ZxColors.surface,
-                  borderRadius: BorderRadius.circular(20),
+                  color: theme.surface.controlBackground,
+                  borderRadius:
+                      BorderRadius.circular(theme.spacing.buttonRadius),
                   border: Border.all(color: ZxColors.border),
                 ),
                 child: const Text(
@@ -380,7 +350,7 @@ class _ZxFormViewState extends State<ZxFormView> {
           const SizedBox(width: 8),
           Expanded(
             child: ZxPressable(
-              pressedScale: 0.97,
+              pressedScale: ZxTheme.of(context).motion.pressButton,
               enabled: canTap,
               onTap: canTap ? _submit : null,
               child: Opacity(
@@ -427,7 +397,8 @@ class _ZxFormViewState extends State<ZxFormView> {
             subtitle: [p.spec, p.mainUnit.isNotEmpty ? '主单位 ${p.mainUnit}' : '']
                 .where((e) => e.isNotEmpty)
                 .join(' '),
-            meta: '¥${zxFormatMoney(p.retailPrice)} · 库${zxFormatQty(p.availableQty)}',
+            meta:
+                '¥${zxFormatMoney(p.retailPrice)} · 库${zxFormatQty(p.availableQty)}',
             value: p,
           ),
       ],
@@ -436,15 +407,20 @@ class _ZxFormViewState extends State<ZxFormView> {
       final row = _model.addProduct(picked);
       setState(() {
         _syncState = 'draft';
-          _billNo = '';
+        _billNo = '';
       });
-      _toast('已添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}', success: true);
+      _toast('已添加 ${row.skuName.isEmpty ? row.skuId : row.skuName}',
+          success: true);
     }
   }
 
   Future<void> _openScanAdd() async {
     // 库存调整/盘点等通用表单：相机预览连续录码；优先用真实 by-barcode 数据，查不到再退回本地商品表。
-    final scan = await zxCameraScan(hint: '连续扫码添加商品', continuous: true);
+    final scan = await zxCameraScan(
+      hint: '连续扫码添加商品',
+      continuous: true,
+      dedupe: false,
+    );
     if (!mounted) return;
     var codes = List<String>.from(scan.codes);
     if (codes.isEmpty) {
@@ -471,7 +447,7 @@ class _ZxFormViewState extends State<ZxFormView> {
         errors.add('未找到条码 $code 对应商品');
         continue;
       }
-      final row = _model.addProduct(product);
+      final row = _model.addScannedProduct(product, scannedCode: code);
       setState(() {
         _syncState = 'draft';
         _billNo = '';
@@ -481,7 +457,9 @@ class _ZxFormViewState extends State<ZxFormView> {
     if (!mounted) return;
     if (added.isNotEmpty && errors.isEmpty) {
       _toast(
-        added.length == 1 ? '扫码添加 ${added.first}' : '连续扫码添加 ${added.length} 项：${added.join('、')}',
+        added.length == 1
+            ? '扫码添加 ${added.first}'
+            : '连续扫码添加 ${added.length} 项：${added.join('、')}',
         success: true,
       );
     } else if (added.isNotEmpty) {
@@ -623,7 +601,8 @@ class _ZxFormViewState extends State<ZxFormView> {
 
     try {
       final dispatch = await _syncService.submit(
-        recordId: 'outbox-${_definition.formKey}-${_localId}-${DateTime.now().millisecondsSinceEpoch}',
+        recordId:
+            'outbox-${_definition.formKey}-${_localId}-${DateTime.now().millisecondsSinceEpoch}',
         idempotencyKey: idem,
         formKey: _definition.formKey,
         operation: 'submit',
@@ -697,15 +676,16 @@ class _ZxSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final card = ZxTheme.of(context).card;
     return _ZxCardIn(
       index: index,
       child: Container(
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: ZxColors.border),
+        decoration: zxCardDecoration(
+          context,
+          radius: card.formRadius,
+          shadowed: false,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -750,10 +730,11 @@ class _ZxCardInState extends State<_ZxCardIn>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: ZxMotion.enter),
+      duration: ZxThemeCenter.tokens.motion.enter,
     );
-    final delay = math.min(widget.index, 8) * ZxMotion.stagger;
-    Future<void>.delayed(Duration(milliseconds: delay), () {
+    final delay =
+        ZxThemeCenter.tokens.motion.stagger * math.min(widget.index, 8);
+    Future<void>.delayed(delay, () {
       if (mounted) _ctrl.forward();
     });
   }
@@ -766,7 +747,10 @@ class _ZxCardInState extends State<_ZxCardIn>
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _ctrl, curve: ZxMotion.easeEnter);
+    final curved = CurvedAnimation(
+      parent: _ctrl,
+      curve: ZxTheme.of(context).motion.easeEnter,
+    );
     return AnimatedBuilder(
       animation: curved,
       child: widget.child,

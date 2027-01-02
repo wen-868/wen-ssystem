@@ -50,11 +50,11 @@ function fixture() {
 }
 
 describe('MS-MOB-HYBRID-RELEASE-01 发布候选门禁', () => {
-  it('版本单一来源：真实仓 1.0.7 / 107 一致', () => {
+  it('版本单一来源：真实仓 1.0.8 / 108 一致', () => {
     const r = checkVersionSingleSource(repoRoot, PROFILE)
     expect(r.problems).toEqual([])
     expect(r.ok).toBe(true)
-    expect(r.found.pubspec).toBe('1.0.7+107')
+    expect(r.found.pubspec).toBe('1.0.8+108')
   })
 
   it('发布清单必须记录实际来源分支（合并后 main，不得写死候选分支）', () => {

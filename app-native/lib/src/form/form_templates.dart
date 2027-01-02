@@ -8,10 +8,13 @@
 import 'form_definition.dart';
 import 'product_archive_template.dart';
 
-const ZxFieldDef _hiddenClientId =
-    ZxFieldDef(key: 'clientId', label: '单号', type: ZxFieldType.readonly, hidden: true);
-const ZxFieldDef _hiddenIdempotency =
-    ZxFieldDef(key: 'idempotencyKey', label: '幂等键', type: ZxFieldType.readonly, hidden: true);
+const ZxFieldDef _hiddenClientId = ZxFieldDef(
+    key: 'clientId', label: '单号', type: ZxFieldType.readonly, hidden: true);
+const ZxFieldDef _hiddenIdempotency = ZxFieldDef(
+    key: 'idempotencyKey',
+    label: '幂等键',
+    type: ZxFieldType.readonly,
+    hidden: true);
 
 const List<ZxFieldDef> _metaFields = [_hiddenClientId, _hiddenIdempotency];
 
@@ -143,15 +146,9 @@ const List<ZxFieldDef> _orderSummary = [
       type: ZxFieldType.derived,
       widget: {'display': 'taxAmount'}),
   ZxFieldDef(
-      key: 'deposit',
-      label: '定金金额',
-      type: ZxFieldType.amount,
-      defaultValue: 0),
+      key: 'deposit', label: '定金金额', type: ZxFieldType.amount, defaultValue: 0),
   ZxFieldDef(
-      key: 'shipping',
-      label: '配送费',
-      type: ZxFieldType.amount,
-      defaultValue: 0),
+      key: 'shipping', label: '配送费', type: ZxFieldType.amount, defaultValue: 0),
   ZxFieldDef(
       key: 'logisticsNo',
       label: '物流单号',
@@ -371,9 +368,7 @@ final ZxFormDefinition purchaseCreateDefinition = ZxFormDefinition(
           type: ZxFieldType.date,
           placeholder: '请选择'),
       const ZxFieldDef(
-          key: 'taxIncluded',
-          label: '是否含税',
-          type: ZxFieldType.toggle),
+          key: 'taxIncluded', label: '是否含税', type: ZxFieldType.toggle),
       const ZxFieldDef(
         key: 'taxRate',
         label: '税率',
@@ -498,7 +493,7 @@ final ZxFormDefinition purchaseReturnDefinition = ZxFormDefinition(
 );
 
 // ─────────────────────────────────────────────────────────────
-// 收款单
+// 收款单（内部单据键仍为 finance.receipt，兼容既有接口与路由）
 // ─────────────────────────────────────────────────────────────
 const List<ZxOption> _paymentMethodOptions = [
   ZxOption('现金', 'CASH'),
@@ -528,7 +523,8 @@ final ZxFormDefinition financeReceiptDefinition = ZxFormDefinition(
         options: _paymentMethodOptions,
         widget: {'labelText': '收款方式'},
       ),
-      const ZxFieldDef(key: 'receivedDate', label: '收款日期', type: ZxFieldType.date),
+      const ZxFieldDef(
+          key: 'receivedDate', label: '收款日期', type: ZxFieldType.date),
       const ZxFieldDef(
           key: 'amount',
           label: '收款金额',
@@ -868,7 +864,10 @@ final ZxFormDefinition partyMasterDefinition = ZxFormDefinition(
       fieldOverrides: [
         ..._customerHiddenPatches,
         ZxFieldPatch(
-            key: 'mobile', hidden: false, required: true, placeholder: '11 位手机号'),
+            key: 'mobile',
+            hidden: false,
+            required: true,
+            placeholder: '11 位手机号'),
         ZxFieldPatch(key: 'contact', label: '联系人'),
       ],
     ),

@@ -4,6 +4,8 @@
 /// 不同业务入口自行决定：
 /// - `continuous: true`（开单连续录码、追溯码等）：原生相机不关闭，累计多个条码后点「完成」一次性回传；
 /// - `continuous: false`（商品查询、物流单号、商品条码字段等）：识别到第一个确认条码后自动回传并关闭相机；
+/// - `dedupe: true`（追溯码）：同一扫码会话内同码只接收一次；
+/// - `dedupe: false`（扫码选商品）：同一条码移开取景框后再次扫描会再次回传，由业务累加数量；
 /// - 取消返回 `errorCode == 'CANCELLED'`；失败返回真实错误码/文案，由页面决定是否给出提示或回退手动录入。
 library;
 
@@ -33,10 +35,15 @@ class ZxCameraScanResult {
 Future<ZxCameraScanResult> zxCameraScan({
   required String hint,
   required bool continuous,
+  bool dedupe = true,
 }) async {
   final scan = await zxPlatformCapabilities.invoke(
     'scanner.scan',
-    <String, dynamic>{'hint': hint, 'continuous': continuous},
+    <String, dynamic>{
+      'hint': hint,
+      'continuous': continuous,
+      'dedupe': dedupe,
+    },
   );
   if (scan['available'] == true) {
     final codes = <String>[];

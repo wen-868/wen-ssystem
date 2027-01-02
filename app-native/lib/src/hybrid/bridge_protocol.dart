@@ -348,7 +348,8 @@ abstract final class ZxBridgeMethodRegistry {
       version: 1,
       args: <ZxArgSpec>[
         ZxArgSpec('key', ZxArgType.string),
-        ZxArgSpec('value', ZxArgType.string),
+        // 固定收款码图片以 data URL 保存，需大于普通表单字段上限。
+        ZxArgSpec('value', ZxArgType.string, maxLength: 700000),
       ],
       timeoutMs: 5000,
       requiresCapability: 'cache',
@@ -688,6 +689,12 @@ class ZxBridgeDispatcher {
         'capabilities': matrix.map((k, v) => MapEntry(k, v.name)),
       };
     }
+    // 语义化业务方法（如库存预警、对账、受控缓存）：只走登记的原生处理器，
+    // 不做任意 URL/方法转发。业务处理器已明确登记，不依赖平台能力开关。
+    final business = _businessHandlers[spec.uri];
+    if (business != null) {
+      return business(envelope.args);
+    }
     if (spec.requiresCapability != null) {
       final matrix = await _matrix();
       final status =
@@ -709,11 +716,6 @@ class ZxBridgeDispatcher {
       final filtered = <String, dynamic>{}..addAll(ctx);
       filtered['shortTicket'] = ticket.value;
       return filtered;
-    }
-    // 语义化业务方法（如库存预警）：只走登记的原生处理器，不做任意 URL/方法转发。
-    final business = _businessHandlers[spec.uri];
-    if (business != null) {
-      return business(envelope.args);
     }
     if (spec.uri == ZxBridgeMethodRegistry.navigationBack) {
       final handled =

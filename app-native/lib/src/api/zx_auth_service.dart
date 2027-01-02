@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../foundation/platform_ports.dart';
 import 'zx_api_client.dart';
@@ -214,7 +215,7 @@ class ZxSmsCodeOutcome {
 
 /// 原生认证/注册/会话恢复服务。
 ///
-/// 状态机：idle → restoring → signedIn / signedOut / restoreUnavailable；
+/// 状态机：idle → restoring → signedIn / signedOut（离线由本地会话恢复 signedIn）；
 /// idle → signingIn → signedIn / mfaRequired → verifyingMfa → signedIn；
 /// signedIn → signedOut（logout）。
 /// 失败时不清除有效会话，只有服务端明确 401/失效才清会话。
@@ -223,13 +224,21 @@ class ZxAuthService {
     required ZxApiClient api,
     required SessionStorePort sessionStore,
     ZxTenantRuntime? tenantRuntime,
+    KeyValueStorePort? keyValueStore,
   })  : _api = api,
         _sessionStore = sessionStore,
-        _tenantRuntime = tenantRuntime ?? ZxTenantRuntime();
+        _tenantRuntime = tenantRuntime ?? ZxTenantRuntime(),
+        _kv = keyValueStore;
+
+  /// 本地账户记忆与用户资料缓存键（应用私有存储；不保存密码）。
+  static const String rememberedAccountKey = 'zx.auth.rememberedAccount.v1';
+  static const String cachedUserKey = 'zx.auth.cachedUser.v1';
+  static const Duration _restoreProbeTimeout = Duration(seconds: 4);
 
   final ZxApiClient _api;
   final SessionStorePort _sessionStore;
   final ZxTenantRuntime _tenantRuntime;
+  final KeyValueStorePort? _kv;
   final StreamController<ZxAuthState> _controller =
       StreamController<ZxAuthState>.broadcast();
 
@@ -238,6 +247,73 @@ class ZxAuthService {
   ZxAuthState get state => _state;
   Stream<ZxAuthState> get changes => _controller.stream;
   ZxTenantRuntime get tenantRuntime => _tenantRuntime;
+
+  /// 最近一次成功登录/注册的账号（本地长期保存，退出登录不删除）。
+  Future<String?> readRememberedAccount() async {
+    final kv = _kv;
+    if (kv == null) return null;
+    try {
+      return _nonEmpty(await kv.read(rememberedAccountKey));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _rememberAccount(String? rawAccount) async {
+    final kv = _kv;
+    final account = (rawAccount ?? '').trim();
+    if (kv == null || account.isEmpty) return;
+    try {
+      await kv.write(rememberedAccountKey, account);
+    } catch (_) {
+      // 本地记忆失败不影响登录成功。
+    }
+  }
+
+  Future<void> _cacheSignedInUser(ZxAuthUser user) async {
+    final kv = _kv;
+    if (kv == null) return;
+    try {
+      await kv.write(
+        cachedUserKey,
+        jsonEncode(<String, dynamic>{
+          'id': user.id,
+          'username': user.username,
+          'realName': user.realName,
+          'tenantId': user.tenantId,
+          'storeId': user.storeId,
+          'roles': user.roles,
+          'permissions': user.permissions,
+        }),
+      );
+    } catch (_) {
+      // 资料缓存失败不阻断认证。
+    }
+  }
+
+  Future<ZxAuthUser?> _readCachedUser() async {
+    final kv = _kv;
+    if (kv == null) return null;
+    try {
+      final raw = await kv.read(cachedUserKey);
+      if (raw == null || raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return ZxAuthUser.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _clearCachedUser() async {
+    final kv = _kv;
+    if (kv == null) return;
+    try {
+      await kv.delete(cachedUserKey);
+    } catch (_) {
+      // 清除失败交给系统存储策略兜底，不阻断退出登录。
+    }
+  }
 
   void _set(ZxAuthState next) {
     _state = next;
@@ -294,10 +370,18 @@ class ZxAuthService {
         if (mfaToken == null) {
           return _loginFailure('LOGIN_RESPONSE_INVALID', '登录校验未完成，请重试');
         }
+        await _rememberAccount(username);
         _set(ZxAuthState(phase: ZxAuthPhase.mfaRequired, mfaToken: mfaToken));
         return ZxAuthOutcome.mfaRequired(mfaToken);
       }
-      return await _completeLogin(data);
+      final outcome = await _completeLogin(data);
+      if (outcome.isSuccess) {
+        await _rememberAccount(_nonEmpty(data['user'] is Map
+                ? (data['user'] as Map)['username']
+                : null) ??
+            username);
+      }
+      return outcome;
     } on ZxApiException catch (e) {
       return _loginFailure(
         e.code,
@@ -371,6 +455,8 @@ class ZxAuthService {
       userId: _nonEmpty(userJson['id']),
     );
     await _sessionStore.save(session);
+    await _cacheSignedInUser(user);
+    await _rememberAccount(user.username);
     _tenantRuntime.activate(
       tenantId: session.tenantId ?? 'default',
       userId: session.userId,
@@ -381,7 +467,7 @@ class ZxAuthService {
   }
 
   /// 启动时校验已持久化会话：有效 → signedIn；明确 401/失效 → 清会话并 signedOut；
-  /// 网络/超时/5xx → 保留会话并返回 unavailable（不误清有效登录态）。
+  /// 网络/超时/5xx → 使用已持久化会话与本地用户缓存恢复工作台，不误清登录态。
   Future<ZxAuthRestoreOutcome> restoreSession() async {
     SessionContext stored;
     try {
@@ -396,7 +482,9 @@ class ZxAuthService {
     }
     _set(const ZxAuthState(phase: ZxAuthPhase.restoring));
     try {
-      final res = await _api.request('GET', '/api/admin/auth/me', auth: true);
+      final res = await _api
+          .request('GET', '/api/admin/auth/me', auth: true)
+          .timeout(_restoreProbeTimeout);
       final data = res.dataAsMap;
       final refreshed = stored.copyWith(
         userId: _nonEmpty(data['id']) ?? stored.userId,
@@ -406,6 +494,8 @@ class ZxAuthService {
       );
       await _sessionStore.save(refreshed);
       final user = ZxAuthUser.fromJson(data);
+      await _cacheSignedInUser(user);
+      await _rememberAccount(user.username);
       _tenantRuntime.activate(
         tenantId: refreshed.tenantId ?? 'default',
         userId: refreshed.userId,
@@ -416,29 +506,48 @@ class ZxAuthService {
     } on ZxApiException catch (e) {
       if (e.isUnauthorized) {
         await _sessionStore.clear();
+        await _clearCachedUser();
         _tenantRuntime.clear();
         _set(const ZxAuthState(phase: ZxAuthPhase.signedOut));
         return ZxAuthRestoreOutcome.signedOut;
       }
-      _set(ZxAuthState(
-        phase: ZxAuthPhase.restoreUnavailable,
-        errorCode: e.code,
-        errorMessage: e.userMessage,
-      ));
-      return ZxAuthRestoreOutcome.unavailable;
+      return _restoreFromLocalSession(stored);
     } catch (_) {
-      _set(const ZxAuthState(
-        phase: ZxAuthPhase.restoreUnavailable,
-        errorCode: 'RESTORE_FAILED',
-        errorMessage: '暂时无法校验登录状态，请稍后重试',
-      ));
-      return ZxAuthRestoreOutcome.unavailable;
+      return _restoreFromLocalSession(stored);
     }
+  }
+
+  Future<ZxAuthRestoreOutcome> _restoreFromLocalSession(
+      SessionContext stored) async {
+    final cached = await _readCachedUser();
+    final matchesSession = cached != null &&
+        (cached.id == null ||
+            stored.userId == null ||
+            cached.id == stored.userId) &&
+        (cached.tenantId == null ||
+            stored.tenantId == null ||
+            cached.tenantId == stored.tenantId);
+    final user = matchesSession
+        ? cached
+        : ZxAuthUser(
+            id: stored.userId,
+            username: await readRememberedAccount(),
+            tenantId: stored.tenantId,
+            storeId: stored.storeId,
+          );
+    _tenantRuntime.activate(
+      tenantId: stored.tenantId ?? 'default',
+      userId: stored.userId,
+      profile: user,
+    );
+    _set(ZxAuthState(phase: ZxAuthPhase.signedIn, user: user));
+    return ZxAuthRestoreOutcome.signedIn;
   }
 
   /// 退出登录：清空持久化会话与租户运行态；租户队列记录带租户归属，不会串租户发送。
   Future<void> logout() async {
     await _sessionStore.clear();
+    await _clearCachedUser();
     _tenantRuntime.clear();
     _set(const ZxAuthState(phase: ZxAuthPhase.signedOut));
   }
@@ -448,6 +557,7 @@ class ZxAuthService {
   Future<void> expireSession() async {
     try {
       await _sessionStore.clear();
+      await _clearCachedUser();
     } catch (_) {
       // 存储清理失败不阻断会话失效流程。
     }
@@ -546,6 +656,7 @@ class ZxAuthService {
       );
       final data = res.dataAsMap;
       final message = _nonEmpty(data['message']) ?? '申请已提交，请等待审核';
+      await _rememberAccount(adminUsername);
       _set(ZxAuthState(phase: ZxAuthPhase.signedOut));
       return ZxRegisterOutcome(
         success: true,

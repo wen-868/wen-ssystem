@@ -44,14 +44,14 @@ class ZxPointerTracker extends StatelessWidget {
 class ZxPressable extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
-  final double pressedScale;
+  final double? pressedScale;
   final bool enabled;
 
   const ZxPressable({
     Key? key,
     required this.child,
     this.onTap,
-    this.pressedScale = 0.97,
+    this.pressedScale,
     this.enabled = true,
   }) : super(key: key);
 
@@ -70,6 +70,7 @@ class _ZxPressableState extends State<ZxPressable> {
   @override
   Widget build(BuildContext context) {
     final canTap = widget.enabled && widget.onTap != null;
+    final motion = ZxTheme.of(context).motion;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: canTap ? widget.onTap : null,
@@ -77,10 +78,51 @@ class _ZxPressableState extends State<ZxPressable> {
       onTapUp: canTap ? (_) => _setPressed(false) : null,
       onTapCancel: canTap ? () => _setPressed(false) : null,
       child: AnimatedScale(
-        scale: _pressed ? widget.pressedScale : 1.0,
-        duration: const Duration(milliseconds: ZxMotion.micro),
-        curve: ZxMotion.easeOut,
+        scale: _pressed ? (widget.pressedScale ?? motion.pressButton) : 1.0,
+        duration: motion.micro,
+        curve: motion.easeOut,
         child: widget.child,
+      ),
+    );
+  }
+}
+
+/// 全局悬浮操作底栏。
+///
+/// 与开单页 / 详情页的全局操作栏一致：按钮各自悬浮，不再在按钮下面叠加
+/// 一条整行背景条；左右与底部安全区统一使用 `pageChrome` 令牌。
+class ZxFloatingActionBar extends StatelessWidget {
+  final Key? barKey;
+  final List<Widget> children;
+  final double bottomInset;
+
+  const ZxFloatingActionBar({
+    Key? key,
+    this.barKey,
+    required this.children,
+    this.bottomInset = 0,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
+    final chrome = theme.pageChrome;
+    final gap = theme.spacing.sectionGap;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        chrome.navigationMarginHorizontal,
+        0,
+        chrome.navigationMarginHorizontal,
+        theme.spacing.cardGap + bottomInset,
+      ),
+      child: Row(
+        key: barKey,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) SizedBox(width: gap),
+            Expanded(child: children[i]),
+          ],
+        ],
       ),
     );
   }
@@ -101,11 +143,12 @@ class ZxChevron extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     final c = color ?? (open ? ZxColors.primary : ZxColors.gray300);
     return AnimatedRotation(
       turns: open ? 0.25 : 0.0,
-      duration: const Duration(milliseconds: ZxMotion.base),
-      curve: const Cubic(0.22, 0.61, 0.36, 1.0),
+      duration: motion.base,
+      curve: motion.easeEnter,
       child: Icon(Icons.chevron_right, size: size, color: c),
     );
   }
@@ -122,12 +165,14 @@ class ZxToggleSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onChanged != null;
+    final theme = ZxTheme.of(context);
+    final motion = theme.motion;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: enabled ? () => onChanged!(!value) : null,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: ZxMotion.base),
-        curve: Curves.easeOut,
+        duration: motion.base,
+        curve: motion.easeOut,
         width: 44,
         height: 26,
         padding: const EdgeInsets.all(2),
@@ -136,22 +181,16 @@ class ZxToggleSwitch extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
         child: AnimatedAlign(
-          duration: const Duration(milliseconds: ZxMotion.base),
-          curve: Curves.easeOut,
+          duration: motion.base,
+          curve: motion.easeOut,
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             width: 22,
             height: 22,
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: theme.surface.knobBackground,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 3,
-                  offset: Offset(0, 1),
-                ),
-              ],
+              boxShadow: theme.surface.controlShadow,
             ),
           ),
         ),
@@ -176,7 +215,7 @@ void showZxToast(BuildContext context, String message, {bool success = false}) {
   );
   _activeToast = entry;
   overlay.insert(entry);
-  Timer(const Duration(milliseconds: 1800), () {
+  Timer(ZxThemeCenter.tokens.motion.toast, () {
     if (!identical(_activeToast, entry)) return;
     _activeToast = null;
     if (entry.mounted) entry.remove();
@@ -202,7 +241,7 @@ class _ZxToastViewState extends State<_ZxToastView>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 160),
+      duration: ZxThemeCenter.tokens.motion.fade,
     )..forward();
   }
 
@@ -214,7 +253,8 @@ class _ZxToastViewState extends State<_ZxToastView>
 
   @override
   Widget build(BuildContext context) {
-    final fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+    final theme = ZxTheme.of(context);
+    final fade = CurvedAnimation(parent: _ctrl, curve: theme.motion.easeOut);
     final topInset = MediaQuery.of(context).padding.top;
     final fg = widget.success ? const Color(0xFF059669) : ZxColors.textPrimary;
     return IgnorePointer(
@@ -266,9 +306,8 @@ class _ZxToastViewState extends State<_ZxToastView>
                           widget.message,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: theme.typography.label.copyWith(
                             color: fg,
-                            fontSize: 13,
                             fontWeight: FontWeight.w600,
                             height: 1.3,
                           ),
@@ -303,6 +342,188 @@ class ZxEsBoxIcon extends StatelessWidget {
       width: size,
       height: size,
       child: CustomPaint(painter: _ZxEsBoxPainter(color)),
+    );
+  }
+}
+
+/// 全局统一追溯码录入框（对齐 H5 create-sale.vue 的 `.trace-input`）。
+///
+/// 销售拣货、采购验收/入库以及供应商「查价/进货」进入的采购开单共用此组件，
+/// 避免不同入口各自拼 TextField 造成高度、字体、边框不一致。
+BoxDecoration zxScanInputDecoration(
+  BuildContext context, {
+  double radius = 6,
+}) {
+  return BoxDecoration(
+    color: ZxTheme.of(context).surface.controlBackground,
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(color: const Color(0xFFE5E5E5), width: 1),
+  );
+}
+
+/// 全局统一扫码/录码输入框。
+///
+/// 所有扫码入口统一使用同一套边框、圆角、浅底、等宽字体和占位样式；
+/// 需要适配底部弹层或紧凑行时，只调整高度和字号，不改设计语言。
+class ZxScanInput extends StatelessWidget {
+  final Key? fieldKey;
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
+  final TapRegionCallback? onTapOutside;
+  final String hintText;
+  final bool enabled;
+  final bool autofocus;
+  final TextInputType keyboardType;
+  final TextInputAction textInputAction;
+  final double height;
+  final double radius;
+  final double fontSize;
+  final double horizontalPadding;
+  final Widget? leading;
+
+  const ZxScanInput({
+    Key? key,
+    this.fieldKey,
+    this.controller,
+    this.focusNode,
+    this.onSubmitted,
+    this.onChanged,
+    this.onTapOutside,
+    this.hintText = '录入 / 扫描追溯码，回车确认',
+    this.enabled = true,
+    this.autofocus = false,
+    this.keyboardType = TextInputType.text,
+    this.textInputAction = TextInputAction.done,
+    this.height = 28,
+    this.radius = 6,
+    this.fontSize = 12,
+    this.horizontalPadding = 8,
+    this.leading,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      decoration: zxScanInputDecoration(context, radius: radius),
+      child: Row(
+        children: [
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextField(
+                key: fieldKey,
+                controller: controller,
+                focusNode: focusNode,
+                enabled: enabled,
+                autofocus: autofocus,
+                maxLines: 1,
+                textAlignVertical: TextAlignVertical.center,
+                keyboardType: keyboardType,
+                textInputAction: textInputAction,
+                onChanged: onChanged,
+                onSubmitted: onSubmitted,
+                onTapOutside: onTapOutside,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  height: 1.2,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                  color: enabled ? ZxColors.gray700 : ZxColors.gray400,
+                ),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: hintText,
+                  hintStyle: TextStyle(
+                    fontSize: fontSize,
+                    height: 1.2,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w400,
+                    color: ZxColors.gray300,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ZxTraceInput extends StatelessWidget {
+  final Key? fieldKey;
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
+  final TapRegionCallback? onTapOutside;
+  final String hintText;
+  final bool enabled;
+
+  const ZxTraceInput({
+    Key? key,
+    this.fieldKey,
+    this.controller,
+    this.focusNode,
+    this.onSubmitted,
+    this.onChanged,
+    this.onTapOutside,
+    this.hintText = '录入 / 扫描追溯码',
+    this.enabled = true,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled,
+      maxLines: 1,
+      textAlignVertical: TextAlignVertical.center,
+      keyboardType: TextInputType.text,
+      textInputAction: TextInputAction.done,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      onTapOutside: onTapOutside,
+      style: TextStyle(
+        fontSize: 12,
+        height: 1.2,
+        fontFamily: 'monospace',
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.3,
+        color: enabled ? ZxColors.gray600 : ZxColors.gray400,
+      ),
+      decoration: InputDecoration(
+        isCollapsed: true,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+        hintText: hintText,
+        hintStyle: const TextStyle(
+          fontSize: 12,
+          height: 1.2,
+          fontFamily: 'monospace',
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          color: Color(0xFFC4C4C4),
+        ),
+      ),
     );
   }
 }

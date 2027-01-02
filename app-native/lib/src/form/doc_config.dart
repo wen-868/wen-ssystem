@@ -12,12 +12,14 @@ class ZxDocAction {
   final String label;
   final bool primary;
   final bool share;
+  final bool soft;
   final bool needsSaved;
 
   const ZxDocAction({
     required this.label,
     this.primary = false,
     this.share = false,
+    this.soft = false,
     this.needsSaved = false,
   });
 }
@@ -25,6 +27,10 @@ class ZxDocAction {
 class ZxDocConfig {
   final String formKey;
   final String title;
+
+  /// 只读单据详情页标题；为空时使用 `${title}详情`。
+  /// 收银台是功能页名称，单据本身仍叫「收款单」。
+  final String? detailTitle;
   final String docMain; // sale | purchase
   final bool showStore;
   final bool showSourceBill;
@@ -59,6 +65,7 @@ class ZxDocConfig {
   const ZxDocConfig({
     required this.formKey,
     required this.title,
+    this.detailTitle,
     this.docMain = 'sale',
     required this.showStore,
     required this.showSourceBill,
@@ -165,7 +172,7 @@ const Map<String, ZxDocConfig> kDocConfigs = {
     summaryMode: 'sale_ticket',
     actions: [
       ZxDocAction(label: '保存'),
-      ZxDocAction(label: '转收款单', primary: true, needsSaved: true),
+      ZxDocAction(label: '去收银台', primary: true, needsSaved: true),
       ZxDocAction(label: '分享', share: true),
     ],
   ),
@@ -247,7 +254,8 @@ const Map<String, ZxDocConfig> kDocConfigs = {
   ),
   'sale_receipt': ZxDocConfig(
     formKey: 'finance.receipt',
-    title: '收款单',
+    title: '收银台',
+    detailTitle: '收款单详情',
     docMain: 'sale',
     showStore: true,
     showSourceBill: false,

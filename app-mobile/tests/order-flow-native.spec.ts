@@ -209,6 +209,12 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     expect(createSale).toContain('purchaseApi.submitOrder(')
     expect(createSale).toContain('purchaseApi.approveOrder(')
     expect(createSale).toContain('purchaseApi.inStockOrder(')
+    // 完成验收由同一登录操作人直接接续入库，不切角色、不停在可编辑入库表单。
+    expect(createSale).toContain('async function remainingPurchaseInStockItems')
+    expect(createSale).toMatch(
+      /key === 'approveOrder'[\s\S]*?await purchaseApi\.approveOrder\(orderNo\)[\s\S]*?purchaseApi\.inStockOrder\(/,
+    )
+    expect(createSale).toContain('gatePurchaseAcceptAndStock')
     expect(createSale).toContain('buildPickingTraceGroups(')
     // 阶段不能靠点击流转卡片伪造
     expect(createSale).toContain('当前阶段由真实单据状态驱动')
@@ -282,7 +288,9 @@ describe('原生开单流程容器（MS-MOB-NATIVE-ORDER-FLOW-01）', () => {
     // 页面内直接使用 remainingBottleQty 计算/过滤（helper 的返回字段由 ⑫ 覆盖）
     expect(createSale).toContain('remainingBottleQty > 0')
     // 仅提交 remaining：不得再按 saleItems 汇总整单瓶数提交入库
-    expect(createSale).toMatch(/key === 'inStock'.*?purchaseApi\.inStockOrder\([^)]*items[\s\S]*?Array\.from\(map\.values\(\)\)/s)
+    expect(createSale).toMatch(
+      /key === 'inStock'.*?remainingPurchaseInStockItems\(orderNo\)[\s\S]*?purchaseApi\.inStockOrder\([^)]*items:\s*stockItems\s*\}\)/s,
+    )
     expect(createSale).not.toContain('cur.boxQty += Number(item.boxQty || 0)')
     expect(createSale).toContain('remaining<=0')
   })

@@ -4,15 +4,16 @@
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
-
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_auth_service.dart';
 import '../api/zx_api_client.dart';
 import '../api/zx_master_api.dart';
+import '../api/zx_order_api.dart';
 import '../api/zx_shell_api.dart';
+import '../form/sale_fulfillment_state.dart';
+import '../foundation/business_settings.dart';
 import '../foundation/platform_ports.dart';
 import '../render/zx_ai_page.dart';
 import '../render/zx_doc_page.dart';
@@ -21,6 +22,7 @@ import '../render/zx_form_entry.dart';
 import '../render/zx_form_field.dart';
 import '../render/zx_form_primitives.dart';
 import '../render/zx_h5_svg_icon.dart';
+import '../render/zx_page_header.dart';
 import '../render/zx_product_detail_page.dart';
 import '../render/zx_products_page.dart';
 import '../render/zx_profile_page.dart';
@@ -59,13 +61,42 @@ class _ZxMainShellState extends State<ZxMainShell> {
   void initState() {
     super.initState();
     _tab = widget.initialTab;
+    ZxBusinessSettings.revision.addListener(_onBusinessSettingsChanged);
+    unawaited(_refreshBusinessSettings());
+  }
+
+  @override
+  void dispose() {
+    ZxBusinessSettings.revision.removeListener(_onBusinessSettingsChanged);
+    super.dispose();
+  }
+
+  void _onBusinessSettingsChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _refreshBusinessSettings() async {
+    try {
+      await ZxBusinessSettings.refresh(
+        ZxSyncBootstrap.runtime.apiClient,
+        store: ZxSyncBootstrap.defaultKv,
+      );
+    } catch (_) {
+      // 业务设置刷新失败不阻断主壳，保留上次生效值。
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).padding.bottom;
+    // 底栏高度必须取稳定的系统安全区：padding.bottom 会在键盘升起时被扣除，
+    // 导致底栏与 extendBody 的 body 高度联动抖动（AI 输入栏随之上下弹跳）。
+    final bottom = MediaQuery.of(context).viewPadding.bottom;
+    final pageBackground = ZxTheme.of(context).pageChrome.pageBackground;
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: pageBackground,
+      // 底栏为悬浮胶囊：页面内容可延伸到胶囊下方，胶囊本身保持不透明。
+      extendBody: true,
       body: IndexedStack(
         index: _tab.index,
         children: [
@@ -82,6 +113,7 @@ class _ZxMainShellState extends State<ZxMainShell> {
             onSessionExpired: _handleSessionExpired,
           ),
           ZxAiPage(
+            active: _tab == ZxTab.ai,
             onNavigate: _open,
             serviceMode: _aiServiceMode,
             authService: widget.authService,
@@ -105,70 +137,72 @@ class _ZxMainShellState extends State<ZxMainShell> {
   }
 
   Widget _buildTabBar(double bottomInset) {
+    final theme = ZxTheme.of(context);
+    final chrome = theme.pageChrome;
     return Padding(
-      padding: EdgeInsets.fromLTRB(12.48, 0, 12.48, 10.4 + bottomInset),
+      padding: EdgeInsets.fromLTRB(
+        chrome.navigationMarginHorizontal,
+        0,
+        chrome.navigationMarginHorizontal,
+        chrome.navigationMarginBottom + bottomInset,
+      ),
       child: Container(
         key: const ValueKey('native-tabbar'),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.88),
-          borderRadius: BorderRadius.circular(24.96),
-          border: Border.all(color: const Color(0x0D000000), width: 1.04),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x24000000),
-              blurRadius: 12.48,
-              offset: Offset(0, 4.16),
-            ),
-          ],
+          color: chrome.navigationBackground,
+          borderRadius: BorderRadius.circular(chrome.navigationRadius),
+          border: Border.all(
+            color: chrome.navigationBorderColor,
+            width: chrome.navigationBorderWidth,
+          ),
+          boxShadow: chrome.navigationShadow,
         ),
         clipBehavior: Clip.antiAlias,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 24.96, sigmaY: 24.96),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3.12),
-            child: SizedBox(
-              height: 58.24,
-              child: Row(
-                children: [
-                  _tabItem(
-                    ZxTab.home,
-                    '经营',
-                    activeAsset: 'assets/h5/tabbar/home-active.svg',
-                    inactiveAsset: 'assets/h5/tabbar/home.svg',
-                  ),
-                  _tabItem(
-                    ZxTab.products,
-                    '商品',
-                    activeAsset: 'assets/h5/tabbar/product-active.svg',
-                    inactiveAsset: 'assets/h5/tabbar/product.svg',
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: _ZxAiTabButton(
-                        active: _tab == ZxTab.ai,
-                        onTap: () => setState(() {
-                          _tab = ZxTab.ai;
-                          _aiServiceMode = false;
-                        }),
-                      ),
+        child: Padding(
+          padding:
+              EdgeInsets.symmetric(vertical: chrome.navigationPaddingVertical),
+          child: SizedBox(
+            height: chrome.navigationContentHeight,
+            child: Row(
+              children: [
+                _tabItem(
+                  ZxTab.home,
+                  '经营',
+                  activeAsset: 'assets/h5/tabbar/home-active.svg',
+                  inactiveAsset: 'assets/h5/tabbar/home.svg',
+                ),
+                _tabItem(
+                  ZxTab.products,
+                  '商品',
+                  activeAsset: 'assets/h5/tabbar/product-active.svg',
+                  inactiveAsset: 'assets/h5/tabbar/product.svg',
+                ),
+                Expanded(
+                  child: Center(
+                    child: _ZxAiTabButton(
+                      active: _tab == ZxTab.ai,
+                      onTap: () => setState(() {
+                        _tab = ZxTab.ai;
+                        _aiServiceMode = false;
+                      }),
                     ),
                   ),
-                  _tabItem(
-                    ZxTab.functions,
-                    '功能',
-                    activeAsset: 'assets/h5/tabbar/functions-active.png',
-                    inactiveAsset: 'assets/h5/tabbar/functions.png',
-                    raster: true,
-                  ),
-                  _tabItem(
-                    ZxTab.profile,
-                    '我的',
-                    activeAsset: 'assets/h5/tabbar/user-active.png',
-                    inactiveAsset: 'assets/h5/tabbar/user.png',
-                    raster: true,
-                  ),
-                ],
-              ),
+                ),
+                _tabItem(
+                  ZxTab.functions,
+                  '功能',
+                  activeAsset: 'assets/h5/tabbar/functions-active.png',
+                  inactiveAsset: 'assets/h5/tabbar/functions.png',
+                  raster: true,
+                ),
+                _tabItem(
+                  ZxTab.profile,
+                  '我的',
+                  activeAsset: 'assets/h5/tabbar/user-active.png',
+                  inactiveAsset: 'assets/h5/tabbar/user.png',
+                  raster: true,
+                ),
+              ],
             ),
           ),
         ),
@@ -223,12 +257,69 @@ class _ZxMainShellState extends State<ZxMainShell> {
     }
     final resolvedDocKey = docKey;
     if (resolvedDocKey != null) {
+      final source = (query['source'] ?? '').trim();
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ZxDocPage(docKey: resolvedDocKey),
+        ZxPageRoute<void>(
+          builder: (_) => ZxDocPage(
+            docKey: resolvedDocKey,
+            sourceBill: source,
+            sourceCashier: zxShouldOpenCashierFromRoute(
+              doc: query['doc'] ?? resolvedDocKey,
+              source: source,
+              cashier: query['cashier'],
+            ),
+          ),
         ),
       );
       return;
+    }
+    if (cleanPath == '/pages-sub/order/sales/sale-detail') {
+      final billNo = (query['billNo'] ?? query['orderNo'] ?? '').trim();
+      if (billNo.isNotEmpty) {
+        Navigator.of(context).push(
+          ZxPageRoute<void>(
+            settings: RouteSettings(name: path),
+            builder: (_) => ZxDocPage(
+              docKey: 'sale_ticket',
+              detailMode: true,
+              continueFlow: true,
+              billNo: billNo,
+              api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
+              authService: ZxSyncBootstrap.auth,
+              onSessionExpired: _handleSessionExpired,
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    if (cleanPath == '/pages-sub/order/document-detail') {
+      const detailKeys = <String, String>{
+        'sale_return': 'sale_return',
+        'sale_receipt': 'sale_receipt',
+        'purchase_order': 'pur_order',
+        'purchase_return': 'pur_return',
+        'purchase_payment': 'pur_payment',
+      };
+      final detailKey = detailKeys[(query['type'] ?? '').trim()];
+      final billNo = (query['billNo'] ?? '').trim();
+      if (detailKey != null && billNo.isNotEmpty) {
+        Navigator.of(context).push(
+          ZxPageRoute<void>(
+            settings: RouteSettings(name: path),
+            builder: (_) => ZxDocPage(
+              docKey: detailKey,
+              detailMode: true,
+              continueFlow: detailKey == 'pur_order',
+              billNo: billNo,
+              api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
+              authService: ZxSyncBootstrap.auth,
+              onSessionExpired: _handleSessionExpired,
+            ),
+          ),
+        );
+        return;
+      }
     }
     if (cleanPath == '/pages/orders/orders' ||
         cleanPath == '/pages/orders/order-detail') {
@@ -239,11 +330,15 @@ class _ZxMainShellState extends State<ZxMainShell> {
       Navigator.of(context).pushNamed(path);
       return;
     }
+    if (cleanPath == '/pages-sub/marketing/member/member-list') {
+      Navigator.of(context).pushNamed(path);
+      return;
+    }
     if (cleanPath.contains('product-detail') &&
         (query['id'] ?? '').trim().isNotEmpty) {
       final id = query['id'] ?? '';
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        ZxPageRoute<void>(
           builder: (_) => ZxProductDetailPage(
             productId: id,
             api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
@@ -278,21 +373,26 @@ class _ZxMainShellState extends State<ZxMainShell> {
       return;
     }
     final route = path.startsWith('/') ? path.substring(1) : path;
-    Navigator.of(context).pushNamed(
+    Navigator.of(context)
+        .pushNamed(
       '/hybrid/route?route=${Uri.encodeQueryComponent(route)}',
-    );
+    )
+        .then((_) {
+      if (!mounted) return;
+      unawaited(_refreshBusinessSettings());
+    });
   }
 
   /// 退出成功后回到登录页；重新登录后进入新的主壳。
   void _openLoginAfterLogout() {
     final navigator = Navigator.of(context);
     navigator.pushAndRemoveUntil(
-      MaterialPageRoute<void>(
+      ZxPageRoute<void>(
         builder: (loginContext) => LoginPage(
           onLoginSuccess: () {
             ZxSyncBootstrap.defaultLifecycle.emit(AppLifecycleSignal.resumed);
             Navigator.of(loginContext).pushReplacement(
-              MaterialPageRoute<void>(
+              ZxPageRoute<void>(
                 builder: (_) => const ZxMainShell(),
               ),
             );
@@ -337,9 +437,15 @@ class _ZxTabButtonState extends State<_ZxTabButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _tabOn = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: ZxMotion.enter),
+    duration: ZxThemeCenter.tokens.motion.enter,
   );
   bool _pressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _tabOn.value = 1;
+  }
 
   @override
   void didUpdateWidget(covariant _ZxTabButton oldWidget) {
@@ -357,6 +463,7 @@ class _ZxTabButtonState extends State<_ZxTabButton>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     final color = widget.active ? ZxColors.primary : ZxColors.gray500;
     final icon = widget.raster
         ? Image.asset(
@@ -378,7 +485,7 @@ class _ZxTabButtonState extends State<_ZxTabButton>
       child: AnimatedBuilder(
         animation: _tabOn,
         builder: (context, child) {
-          final enter = ZxMotion.easeSpringSoft
+          final enter = motion.easeSpringSoft
               .transform(widget.active ? _tabOn.value : 1.0);
           return Opacity(
             opacity: widget.active ? 0.7 + 0.3 * enter : 1,
@@ -393,39 +500,29 @@ class _ZxTabButtonState extends State<_ZxTabButton>
         },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const SizedBox(height: 4.16),
             AnimatedScale(
-              scale: _pressed ? 0.88 : (widget.active ? 1.04 : 1),
-              duration: const Duration(milliseconds: ZxMotion.enter),
-              curve: ZxMotion.easeSpringSoft,
-              child: Transform.translate(
-                offset: Offset(0, widget.active ? -1.04 : 0),
-                child: SizedBox(
-                  width: 22.88,
-                  height: 22.88,
-                  child: Center(child: icon),
-                ),
+              scale: _pressed ? motion.pressNav : (widget.active ? 1.04 : 1),
+              duration: motion.enter,
+              curve: motion.easeSpringSoft,
+              child: SizedBox(
+                key: ValueKey('native-tab-icon-${widget.label}'),
+                width: 22.88,
+                height: 22.88,
+                child: Center(child: icon),
               ),
             ),
             const SizedBox(height: 2.08),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: ZxMotion.base),
-              curve: ZxMotion.easeOut,
-              transform: Matrix4.translationValues(
-                0,
-                widget.active ? -0.52 : 0,
-                0,
-              ),
-              child: Text(
-                widget.label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 13.52,
-                  height: 1,
-                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w400,
-                  color: color,
-                ),
+            Text(
+              widget.label,
+              key: ValueKey('native-tab-label-${widget.label}'),
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 13.52,
+                height: 1,
+                fontWeight: widget.active ? FontWeight.w600 : FontWeight.w400,
+                color: color,
               ),
             ),
           ],
@@ -453,12 +550,18 @@ class _ZxAiTabButtonState extends State<_ZxAiTabButton>
     with TickerProviderStateMixin {
   late final AnimationController _breathe = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2600),
+    duration: ZxThemeCenter.tokens.motion.aiRing,
   )..repeat();
   late final AnimationController _tabOn = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: ZxMotion.enter),
+    duration: ZxThemeCenter.tokens.motion.enter,
   );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _tabOn.value = 1;
+  }
 
   @override
   void didUpdateWidget(covariant _ZxAiTabButton oldWidget) {
@@ -477,6 +580,7 @@ class _ZxAiTabButtonState extends State<_ZxAiTabButton>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     return GestureDetector(
       key: const ValueKey('native-tab-ai'),
       behavior: HitTestBehavior.opaque,
@@ -490,10 +594,10 @@ class _ZxAiTabButtonState extends State<_ZxAiTabButton>
             final phase = 2 * math.pi * _breathe.value;
             final pulse = 0.5 * (1 - math.cos(phase));
             final ringProgress = (_breathe.value / 0.7).clamp(0.0, 1.0);
-            final easedRing = Curves.easeOut.transform(ringProgress);
+            final easedRing = motion.easeOut.transform(ringProgress);
             final ringScale = 0.88 + 0.5 * easedRing;
             final ringOpacity = 0.85 * (1 - easedRing);
-            final enter = ZxMotion.easeSpringSoft
+            final enter = motion.easeSpringSoft
                 .transform(widget.active ? _tabOn.value : 1.0);
             final activeScale = widget.active ? 1.05 : 1.0;
             final breatheAlpha = 0.32 + 0.28 * pulse;
@@ -503,8 +607,8 @@ class _ZxAiTabButtonState extends State<_ZxAiTabButton>
               child: Transform.translate(
                 offset: Offset(0, widget.active ? 1 * (1 - enter) : 0),
                 child: Transform.scale(
-                  scale: (widget.active ? 0.96 + 0.04 * enter : 1.0) *
-                      activeScale,
+                  scale:
+                      (widget.active ? 0.96 + 0.04 * enter : 1.0) * activeScale,
                   child: Stack(
                     alignment: Alignment.center,
                     clipBehavior: Clip.none,
@@ -619,7 +723,8 @@ class _ZxHomePageState extends State<ZxHomePage> {
   bool _loading = true;
   String? _error;
   ZxShellDashboard? _dashboard;
-  List<ZxShellTodo> _todos = const <ZxShellTodo>[];
+  List<ZxHomeAlert> _alerts = const <ZxHomeAlert>[];
+  List<ZxHomeNotice> _notices = const <ZxHomeNotice>[];
   List<ZxShellTrendPoint> _trend = const <ZxShellTrendPoint>[];
   List<ZxHomeOrder> _recentOrders = const <ZxHomeOrder>[];
 
@@ -638,17 +743,19 @@ class _ZxHomePageState extends State<ZxHomePage> {
     try {
       final results = await Future.wait<Object>([
         _api.fetchDashboard(),
-        _api.fetchTodos(),
         _api.fetchSalesTrend(days: 7),
         _api.fetchHomeOrders(),
+        _api.fetchHomeAlerts(),
+        _api.fetchHomeNotifications(),
       ]);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _dashboard = results[0] as ZxShellDashboard;
-        _todos = results[1] as List<ZxShellTodo>;
-        _trend = results[2] as List<ZxShellTrendPoint>;
-        _recentOrders = results[3] as List<ZxHomeOrder>;
+        _trend = results[1] as List<ZxShellTrendPoint>;
+        _recentOrders = results[2] as List<ZxHomeOrder>;
+        _alerts = results[3] as List<ZxHomeAlert>;
+        _notices = results[4] as List<ZxHomeNotice>;
       });
     } on ZxApiException catch (e) {
       if (!mounted) return;
@@ -673,6 +780,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      top: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -694,6 +802,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                         onRetry: () => _load(),
                       ),
                     _searchBar(
+                      context,
                       '搜索商品/订单/客户',
                       onTap: () =>
                           widget.onNavigate('/pages/products/products'),
@@ -724,25 +833,10 @@ class _ZxHomePageState extends State<ZxHomePage> {
   }
 
   Widget _homePageHeader() {
-    return Container(
-      key: const ValueKey('home-page-header'),
-      height: 45.76,
-      padding: const EdgeInsets.symmetric(horizontal: 16.64),
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border:
-            Border(bottom: BorderSide(color: Color(0x0F000000), width: 0.52)),
-      ),
-      child: const Text(
-        '首页',
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
-          height: 1.25,
-          color: Color(0xFF1A1A1A),
-        ),
-      ),
+    return const ZxPageHeader(
+      key: ValueKey('home-page-header'),
+      title: '首页',
+      showBack: false,
     );
   }
 
@@ -751,11 +845,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
       key: const ValueKey('home-state-bar'),
       margin: const EdgeInsets.fromLTRB(12.48, 0, 12.48, 8.32),
       padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 8.32),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(16.64),
-        border: Border.all(color: const Color(0x08000000), width: 0.52),
-      ),
+      decoration: zxCardDecoration(context, radius: 16.64, shadowed: false),
       child: Row(
         children: [
           Expanded(
@@ -788,14 +878,16 @@ class _ZxHomePageState extends State<ZxHomePage> {
 
   List<Widget> _content() {
     final d = _dashboard!;
-    final todoCount = _todos.length;
-    final visibleTodos = _todos.take(10).toList(growable: false);
+    final todos = _homeTodos();
+    final todoCount = todos.length;
+    final visibleTodos = todos.take(10).toList(growable: false);
     final avg = _trend.isEmpty
         ? 0.0
         : _trend.fold<double>(0, (sum, p) => sum + p.amount) / _trend.length;
     return <Widget>[
       _HomeCardIn(index: 0, child: _dataCard(d)),
       _sectionCard(
+        context,
         key: const ValueKey('home-progress-card'),
         animationIndex: 1,
         title: '订单进度',
@@ -811,12 +903,13 @@ class _ZxHomePageState extends State<ZxHomePage> {
         ),
       ),
       _sectionCard(
+        context,
         key: const ValueKey('home-todos-card'),
         animationIndex: 2,
         title: '今日待办',
         right: '$todoCount项需处理',
         rightColor: ZxColors.gray500,
-        child: _todos.isEmpty
+        child: todos.isEmpty
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(0, 22.88, 0, 14.56),
                 child: Text(
@@ -833,12 +926,13 @@ class _ZxHomePageState extends State<ZxHomePage> {
                       index: i,
                       divider: i < visibleTodos.length - 1,
                     ),
-                  if (_todos.length > visibleTodos.length)
-                    _todoMore(_todos.length - visibleTodos.length),
+                  if (todos.length > visibleTodos.length)
+                    _todoMore(todos.length - visibleTodos.length),
                 ],
               ),
       ),
       _sectionCard(
+        context,
         key: const ValueKey('home-chart-card'),
         animationIndex: 3,
         title: '7日趋势',
@@ -860,25 +954,18 @@ class _ZxHomePageState extends State<ZxHomePage> {
   }
 
   Widget _dataCard(ZxShellDashboard d) {
+    final card = ZxTheme.of(context).card;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12.48, 16.64, 12.48, 0),
       child: Container(
         key: const ValueKey('home-data-card'),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF0F5FF),
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: const Color(0x142563EB), width: 0.52),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x0F2563EB),
-                blurRadius: 16.64,
-                offset: Offset(0, 4.16)),
-            BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 3.12,
-                offset: Offset(0, 1.04)),
-          ],
+        padding: EdgeInsets.all(card.homePadding),
+        decoration: zxCardDecoration(
+          context,
+          color: card.homeDataBackground,
+          borderColor: card.homeDataBorderColor,
+          radius: card.homeRadius,
+          shadow: card.homeDataShadow,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -888,7 +975,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                 Expanded(
                   child: _metric(
                     '今日营业额',
-                    _formatMoney(d.todaySales),
+                    _formatAdaptiveMoney(d.todaySales),
                     d.todaySales > 0 ? '实时' : '—',
                     ZxColors.success,
                   ),
@@ -913,7 +1000,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                 Expanded(
                   child: _smallMetric(
                     '本月营业额',
-                    _formatMoney(d.monthSales, decimals: 0),
+                    _formatAdaptiveMoney(d.monthSales),
                   ),
                 ),
                 _smallMetricDivider(),
@@ -922,7 +1009,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                 Expanded(
                   child: _smallMetric(
                     '本月毛利',
-                    _formatMoney(d.monthProfit, decimals: 0),
+                    _formatAdaptiveMoney(d.monthProfit),
                   ),
                 ),
               ],
@@ -938,17 +1025,9 @@ class _ZxHomePageState extends State<ZxHomePage> {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Row(
+          key: ValueKey('home-metric-label-$label'),
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 14.56,
-              height: 1.04,
-              decoration: BoxDecoration(
-                color: const Color(0x332563EB),
-                borderRadius: BorderRadius.circular(1.04),
-              ),
-            ),
-            const SizedBox(width: 8.32),
             Text(
               label,
               style: const TextStyle(
@@ -1079,7 +1158,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
           Expanded(
             child: ZxPressable(
               key: ValueKey('home-progress-tile-${tiles[i].$1}'),
-              pressedScale: 0.95,
+              pressedScale: ZxTheme.of(context).motion.pressSubtle,
               onTap: () => widget.onNavigate('/pages/orders/orders'),
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -1183,6 +1262,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
   }
 
   Widget _buildHomeOrderCard(ZxHomeOrder order) {
+    final theme = ZxTheme.of(context);
     final steps = order.isSaleBill
         ? const <String>['开单', '拣货录入', '配送', '收款']
         : const <String>['付款', '接单', '配送', '完成'];
@@ -1192,17 +1272,10 @@ class _ZxHomePageState extends State<ZxHomePage> {
       onTap: () => widget.onNavigate(order.actionPath),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9.36, vertical: 8.32),
-        decoration: BoxDecoration(
-          color: ZxColors.background,
-          borderRadius: BorderRadius.circular(16.64),
-          border: Border.all(color: const Color(0x08000000), width: 0.52),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 12,
-              offset: Offset(0, 2),
-            ),
-          ],
+        decoration: zxCardDecoration(
+          context,
+          color: ZxTheme.of(context).surface.fieldBackground,
+          radius: ZxTheme.of(context).card.radius,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1232,10 +1305,12 @@ class _ZxHomePageState extends State<ZxHomePage> {
                             ),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 3.12, vertical: 0.52),
+                                  horizontal: 6.24, vertical: 1.04),
                               decoration: BoxDecoration(
-                                color: ZxColors.background,
-                                borderRadius: BorderRadius.circular(3.12),
+                                // H5 `.ho-channel` 使用页面灰底标签，白卡上必须可见；
+                                // 颜色统一消费主题中心表面令牌，不在此硬编码。
+                                color: theme.surface.fieldMutedBackground,
+                                borderRadius: BorderRadius.circular(6.24),
                               ),
                               child: Text(
                                 order.channel,
@@ -1277,14 +1352,18 @@ class _ZxHomePageState extends State<ZxHomePage> {
                         color: ZxColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 5.2),
-                    Text(
-                      '货 ${order.goodsText}',
-                      style: const TextStyle(
-                        fontSize: 13.52,
-                        color: ZxColors.gray500,
+                    if (order.goodsText.trim().isNotEmpty &&
+                        order.goodsText.trim() != '—' &&
+                        order.goodsText.trim() != '-') ...[
+                      const SizedBox(width: 5.2),
+                      Text(
+                        '货 ${order.goodsText.trim()}',
+                        style: const TextStyle(
+                          fontSize: 13.52,
+                          color: ZxColors.gray500,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],
@@ -1414,6 +1493,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                     child: Text(
                       label,
                       maxLines: 1,
+                      softWrap: false,
                       overflow: TextOverflow.visible,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -1427,6 +1507,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
                 : Text(
                     label,
                     maxLines: 1,
+                    softWrap: false,
                     overflow: TextOverflow.visible,
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -1443,7 +1524,19 @@ class _ZxHomePageState extends State<ZxHomePage> {
   }
 
   int _homeOrderStage(ZxHomeOrder order) {
-    if (order.isSaleBill) return 3;
+    if (order.isSaleBill) {
+      final f = order.fulfillmentStatus.trim().toUpperCase();
+      if (f.isNotEmpty && f != 'NOT_TRACKED') {
+        return resolveZxSaleCardFlow(
+          fulfillmentStatus: f,
+          displayStatus: order.status,
+        ).stage;
+      }
+      final s = order.status.toUpperCase();
+      if (s == 'PAID' || s == 'COMPLETED') return 4;
+      if (s == 'PARTIAL' || s == 'OVERDUE' || s == 'SHARED') return 3;
+      return 3;
+    }
     final status = order.status.toUpperCase();
     if (status == 'PENDING_PAYMENT' || status == 'UNPAID') return 0;
     if (status == 'PENDING' || status == 'ACCEPTED') return 1;
@@ -1503,28 +1596,151 @@ class _ZxHomePageState extends State<ZxHomePage> {
     }
   }
 
+  /// 与 H5 `buildTodoRows` 同口径：订单逐单、库存逐 SKU、业务消息逐条。
+  List<_HomeTodoItem> _homeTodos() {
+    final rows = <_HomeTodoItem>[];
+    final seenOrders = <String>{};
+    for (final order in _recentOrders) {
+      if (order.orderNo.isEmpty || !seenOrders.add(order.orderNo)) continue;
+      _HomeTodoMeta meta;
+      if (order.isSaleBill) {
+        final f = order.fulfillmentStatus.trim().toUpperCase();
+        if (f.isNotEmpty && f != 'NOT_TRACKED') {
+          final flow = resolveZxSaleCardFlow(
+            fulfillmentStatus: f,
+            displayStatus: order.status,
+          );
+          if (flow.stage >= 4 || flow.label == '已作废') continue;
+          meta = _HomeTodoMeta(
+            flow.label,
+            flow.stage >= 3 ? ZxColors.primary : ZxColors.warning,
+            flow.stage >= 3 ? const Color(0x1A2563EB) : const Color(0x1AD97706),
+          );
+        } else {
+          meta =
+              const _HomeTodoMeta('待收款', ZxColors.primary, Color(0x1A2563EB));
+        }
+      } else {
+        final status = order.status.trim().toUpperCase();
+        if (status == 'PENDING_PAYMENT' || status == 'UNPAID') {
+          meta =
+              const _HomeTodoMeta('待付款', ZxColors.warning, Color(0x1AD97706));
+        } else if (status == 'PENDING' ||
+            status == 'ACCEPTED' ||
+            status == 'WAIT_DELIVERY') {
+          meta =
+              const _HomeTodoMeta('待配送', ZxColors.warning, Color(0x1AD97706));
+        } else if (status == 'DELIVERING') {
+          meta =
+              const _HomeTodoMeta('配送中', ZxColors.primary, Color(0x1A2563EB));
+        } else {
+          continue;
+        }
+      }
+      final goods = order.goodsText.trim();
+      final desc = <String>[
+        order.orderNo,
+        if (goods.isNotEmpty && goods != '—' && goods != '-') goods,
+        _formatMoney(order.amount),
+      ].join(' · ');
+      rows.add(_HomeTodoItem(
+        key: 'order-${order.orderNo}',
+        title: '${order.customerName} · ${meta.label}',
+        desc: desc,
+        meta: meta,
+        path: order.actionPath,
+      ));
+    }
+
+    // 同 SKU 线上线下库存合并一条，优先门店实库；非预警库存不入列。
+    final stockBySku = <String, ZxHomeAlert>{};
+    for (final item in _alerts) {
+      final level = item.warningLevel.trim().toUpperCase();
+      final isWarning = level == 'LOW' ||
+          level == 'HIGH' ||
+          item.shortage > 0 ||
+          (item.safetyStock > 0 && item.stock <= item.safetyStock) ||
+          item.stock <= 5;
+      if (!isWarning) continue;
+      final key = item.skuId.isNotEmpty
+          ? item.skuId
+          : (item.productId > 0 ? '${item.productId}' : item.productName);
+      if (key.isEmpty) continue;
+      final prev = stockBySku[key];
+      if (prev == null ||
+          (prev.stockType.toUpperCase() == 'ONLINE' &&
+              item.stockType.toUpperCase() != 'ONLINE')) {
+        stockBySku[key] = item;
+      }
+    }
+    for (final entry in stockBySku.entries) {
+      final item = entry.value;
+      final short =
+          item.shortage > 0 ? '缺 ${_formatTodoNumber(item.shortage)}' : '低库存';
+      final stockScope = item.stockType.toUpperCase() == 'ONLINE' ? '线上' : '门店';
+      final targetId =
+          item.productId > 0 ? '${item.productId}' : '${item.skuId}';
+      rows.add(_HomeTodoItem(
+        key: 'stock-${entry.key}',
+        title: item.productName.isEmpty ? '库存预警商品' : item.productName,
+        desc: '当前库存 ${_formatTodoNumber(item.stock)} · '
+            '${item.storeName.isEmpty ? stockScope : item.storeName}',
+        meta: _HomeTodoMeta(
+          short,
+          ZxColors.danger,
+          const Color(0x1AC45050),
+        ),
+        path: targetId.trim().isEmpty || targetId.trim() == '0'
+            ? '/pages-sub/product/stock-warning/stock-warning'
+            : '/pages/products/product-detail?id=${Uri.encodeQueryComponent(targetId.trim())}',
+      ));
+    }
+
+    for (final notice in _notices) {
+      _HomeTodoMeta meta;
+      String path;
+      switch (notice.type) {
+        case 'order':
+          meta = const _HomeTodoMeta('订单', ZxColors.primary, Color(0x1A2563EB));
+          path = '/pages/orders/orders';
+          break;
+        case 'inventory':
+          meta = const _HomeTodoMeta('库存', ZxColors.danger, Color(0x1AC45050));
+          path = '/pages-sub/product/stock-warning/stock-warning';
+          break;
+        case 'marketing':
+          meta = const _HomeTodoMeta('营销', ZxColors.warning, Color(0x1AD97706));
+          path = '/pages-sub/marketing/marketing/activities';
+          break;
+        default:
+          continue;
+      }
+      rows.add(_HomeTodoItem(
+        key: 'notice-${notice.id}',
+        title: notice.title.isEmpty ? meta.label : notice.title,
+        desc: notice.summary.isEmpty ? '待处理' : notice.summary,
+        meta: meta,
+        path: path,
+      ));
+    }
+    return rows;
+  }
+
+  String _formatTodoNumber(double value) {
+    if (!value.isFinite) return '0';
+    return value == value.roundToDouble()
+        ? value.round().toString()
+        : value.toString();
+  }
+
   Widget _todoRow(
-    ZxShellTodo todo, {
+    _HomeTodoItem todo, {
     required int index,
     required bool divider,
   }) {
-    final meta = _todoBadgeMeta(todo);
-    final desc = todo.subtitle.isNotEmpty ? todo.subtitle : '${todo.count} 项';
-    final path = switch (todo.type.toLowerCase()) {
-      'stock_warning' ||
-      'inventory' =>
-        '/pages-sub/product/stock-warning/stock-warning',
-      'finance' ||
-      'receivable' =>
-        '/pages-sub/finance/reconciliation/reconciliation',
-      'pending_payment' ||
-      'pending_delivery' ||
-      'delivering' ||
-      'order' ||
-      'order_pending' =>
-        '/pages/orders/orders',
-      _ => '/pages/todos/todos',
-    };
+    final meta = todo.meta;
+    final desc = todo.desc;
+    final path = todo.path;
     return Column(
       key: ValueKey('home-todo-row-$index'),
       mainAxisSize: MainAxisSize.min,
@@ -1622,11 +1838,7 @@ class _ZxHomePageState extends State<ZxHomePage> {
         margin: const EdgeInsets.only(top: 8.32),
         padding: const EdgeInsets.all(9.36),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(16.64),
-          border: Border.all(color: const Color(0x08000000), width: 0.52),
-        ),
+        decoration: zxCardDecoration(context, radius: 16.64, shadowed: false),
         child: Text(
           '查看剩余 $remaining 项待办 ›',
           style: const TextStyle(
@@ -1636,35 +1848,6 @@ class _ZxHomePageState extends State<ZxHomePage> {
         ),
       ),
     );
-  }
-
-  _HomeTodoMeta _todoBadgeMeta(ZxShellTodo todo) {
-    switch (todo.type.toLowerCase()) {
-      case 'pending_payment':
-        return const _HomeTodoMeta('待付款', ZxColors.warning, Color(0x1AD97706));
-      case 'pending_delivery':
-        return const _HomeTodoMeta('待配送', ZxColors.warning, Color(0x1AD97706));
-      case 'delivering':
-        return const _HomeTodoMeta('配送中', ZxColors.primary, Color(0x1A2563EB));
-      case 'stock_warning':
-      case 'inventory':
-        return const _HomeTodoMeta('低库存', ZxColors.danger, Color(0x1AC45050));
-      case 'finance':
-      case 'receivable':
-        return const _HomeTodoMeta('待收款', ZxColors.primary, Color(0x1A2563EB));
-      case 'marketing':
-        return const _HomeTodoMeta('营销', ZxColors.warning, Color(0x1AD97706));
-      default:
-        return switch (todo.priority.toLowerCase()) {
-          'urgent' =>
-            const _HomeTodoMeta('紧急', ZxColors.danger, Color(0x1AC45050)),
-          'warning' =>
-            const _HomeTodoMeta('待处理', ZxColors.warning, Color(0x1AD97706)),
-          'finance' =>
-            const _HomeTodoMeta('待收款', ZxColors.primary, Color(0x1A2563EB)),
-          _ => const _HomeTodoMeta('待处理', ZxColors.primary, Color(0x1A2563EB)),
-        };
-    }
   }
 
   Widget _trendChart(List<ZxShellTrendPoint> points) {
@@ -1715,11 +1898,13 @@ String _formatTrendDate(String raw) {
 }
 
 Widget _searchBar(
+  BuildContext context,
   String hint, {
   VoidCallback? onTap,
   VoidCallback? onScan,
   VoidCallback? onNotifications,
 }) {
+  final card = ZxTheme.of(context).card;
   return Padding(
     padding: const EdgeInsets.fromLTRB(14.56, 10.4, 14.56, 0),
     child: GestureDetector(
@@ -1730,16 +1915,10 @@ Widget _searchBar(
         height: 43.68,
         padding: const EdgeInsets.symmetric(horizontal: 16.64),
         decoration: BoxDecoration(
-          color: ZxColors.surface,
+          color: card.background,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: const Color(0x0F000000), width: 0.52),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x08000000),
-              blurRadius: 4.16,
-              offset: Offset(0, 1.04),
-            ),
-          ],
+          border: Border.all(color: card.borderColor, width: card.borderWidth),
+          boxShadow: card.compactShadow,
         ),
         child: Row(
           children: [
@@ -1759,7 +1938,7 @@ Widget _searchBar(
             if (onScan != null)
               ZxPressable(
                 key: const ValueKey('home-search-scan'),
-                pressedScale: 0.88,
+                pressedScale: ZxTheme.of(context).motion.pressNav,
                 onTap: onScan,
                 child: const SizedBox(
                   width: 41.59,
@@ -1774,7 +1953,7 @@ Widget _searchBar(
             if (onNotifications != null)
               ZxPressable(
                 key: const ValueKey('home-search-notifications'),
-                pressedScale: 0.88,
+                pressedScale: ZxTheme.of(context).motion.pressNav,
                 onTap: onNotifications,
                 child: const SizedBox(
                   width: 41.59,
@@ -1795,19 +1974,19 @@ Widget _searchBar(
   );
 }
 
-String _formatMoney(double value, {int decimals = 2}) {
-  final negative = value < 0;
-  final fixed = value.abs().toStringAsFixed(decimals);
-  final parts = fixed.split('.');
-  final intPart = parts.first;
-  final buffer = StringBuffer();
-  for (var i = 0; i < intPart.length; i++) {
-    if (i > 0 && (intPart.length - i) % 3 == 0) buffer.write(',');
-    buffer.write(intPart[i]);
-  }
-  final dec = parts.length > 1 ? '.${parts[1]}' : '';
-  return '${negative ? '-' : ''}¥$buffer$dec';
-}
+String _formatMoney(double value) => ZxBusinessSettings.formatMoneyWithSymbol(
+      value,
+      grouping: true,
+      unsetMode: '2',
+    );
+
+/// 经营看板金额统一遵循全局小数位设置（auto 时自动去尾零）。
+String _formatAdaptiveMoney(double value) =>
+    ZxBusinessSettings.formatMoneyWithSymbol(
+      value,
+      grouping: true,
+      unsetMode: 'auto',
+    );
 
 class _TrendChart extends StatefulWidget {
   const _TrendChart({required this.points, required this.average});
@@ -1823,7 +2002,7 @@ class _TrendChartState extends State<_TrendChart>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2500),
+    duration: ZxThemeCenter.tokens.motion.chartPulse,
   )..repeat();
 
   @override
@@ -1837,7 +2016,8 @@ class _TrendChartState extends State<_TrendChart>
     return AnimatedBuilder(
       animation: _pulse,
       builder: (_, __) {
-        final eased = Curves.easeInOut.transform(_pulse.value);
+        final eased =
+            ZxTheme.of(context).motion.easeInOut.transform(_pulse.value);
         final wave = 1 - (2 * eased - 1).abs();
         return CustomPaint(
           painter: _TrendPainter(
@@ -2081,7 +2261,8 @@ String _trendCompactMoney(double amount) {
   return text;
 }
 
-Widget _sectionCard({
+Widget _sectionCard(
+  BuildContext context, {
   Key? key,
   int animationIndex = 0,
   required String title,
@@ -2097,23 +2278,12 @@ Widget _sectionCard({
       child: Container(
         key: key,
         constraints: const BoxConstraints(minHeight: 145.6),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: const Color(0x090F172A), width: 0.52),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0D0F172A),
-              blurRadius: 10.4,
-              offset: Offset(0, 3.12),
-            ),
-            BoxShadow(
-              color: Color(0x060F172A),
-              blurRadius: 2.08,
-              offset: Offset(0, 0.52),
-            ),
-          ],
+        padding: EdgeInsets.all(ZxTheme.of(context).card.homePadding),
+        decoration: zxCardDecoration(
+          context,
+          radius: ZxTheme.of(context).card.homeRadius,
+          borderColor: ZxTheme.of(context).card.homeSectionBorderColor,
+          shadow: ZxTheme.of(context).card.homeShadow,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2190,10 +2360,10 @@ class _HomeCardInState extends State<_HomeCardIn>
         : widget.index > 8
             ? 8
             : widget.index;
-    final delay = delayIndex * ZxMotion.stagger;
+    final delay = ZxThemeCenter.tokens.motion.stagger * delayIndex;
     _ctrl = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: delay + ZxMotion.enter),
+      duration: delay + ZxThemeCenter.tokens.motion.enter,
     )..forward();
   }
 
@@ -2205,17 +2375,23 @@ class _HomeCardInState extends State<_HomeCardIn>
 
   @override
   Widget build(BuildContext context) {
-    final total = _ctrl.duration?.inMilliseconds ?? ZxMotion.enter;
+    final total = _ctrl.duration?.inMilliseconds ??
+        ZxThemeCenter.tokens.motion.enter.inMilliseconds;
     final delayIndex = widget.index < 0
         ? 0
         : widget.index > 8
             ? 8
             : widget.index;
-    final delay = delayIndex * ZxMotion.stagger;
+    final delay =
+        delayIndex * ZxTheme.of(context).motion.stagger.inMilliseconds;
     final start = total <= 0 ? 0.0 : delay / total;
     final curved = CurvedAnimation(
       parent: _ctrl,
-      curve: Interval(start, 1, curve: ZxMotion.easeEnter),
+      curve: Interval(
+        start,
+        1,
+        curve: ZxTheme.of(context).motion.easeEnter,
+      ),
     );
     return AnimatedBuilder(
       animation: curved,
@@ -2266,8 +2442,8 @@ class _HomeOrderPressState extends State<_HomeOrderPress> {
       onTapCancel: () => _setPressed(false),
       child: AnimatedOpacity(
         opacity: _pressed ? 0.8 : 1,
-        duration: const Duration(milliseconds: ZxMotion.micro),
-        curve: ZxMotion.easeOut,
+        duration: ZxTheme.of(context).motion.micro,
+        curve: ZxTheme.of(context).motion.easeOut,
         child: widget.child,
       ),
     );
@@ -2287,7 +2463,7 @@ class _HomeBreatheDotState extends State<_HomeBreatheDot>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 800),
+    duration: ZxThemeCenter.tokens.motion.progress,
   )..repeat(reverse: true);
 
   @override
@@ -2298,7 +2474,10 @@ class _HomeBreatheDotState extends State<_HomeBreatheDot>
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+    final curved = CurvedAnimation(
+      parent: _ctrl,
+      curve: ZxTheme.of(context).motion.easeInOut,
+    );
     return AnimatedBuilder(
       animation: curved,
       child: widget.child,
@@ -2344,7 +2523,7 @@ class _HomeBreatheLabelState extends State<_HomeBreatheLabel>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 800),
+    duration: ZxThemeCenter.tokens.motion.progress,
   )..repeat(reverse: true);
 
   @override
@@ -2355,7 +2534,10 @@ class _HomeBreatheLabelState extends State<_HomeBreatheLabel>
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+    final curved = CurvedAnimation(
+      parent: _ctrl,
+      curve: ZxTheme.of(context).motion.easeInOut,
+    );
     return FadeTransition(
       opacity: Tween<double>(begin: 1, end: 0.62).animate(curved),
       child: widget.child,
@@ -2452,4 +2634,20 @@ class _HomeTodoMeta {
   final Color soft;
 
   const _HomeTodoMeta(this.label, this.color, this.soft);
+}
+
+class _HomeTodoItem {
+  final String key;
+  final String title;
+  final String desc;
+  final _HomeTodoMeta meta;
+  final String path;
+
+  const _HomeTodoItem({
+    required this.key,
+    required this.title,
+    required this.desc,
+    required this.meta,
+    required this.path,
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../form/form_controller.dart';
 import '../form/order_manage_data.dart';
+import '../form/purchase_fulfillment_state.dart';
 import 'zx_api_client.dart';
 
 double _num(dynamic value) {
@@ -24,6 +25,11 @@ bool _bool(dynamic value) {
   return s == '1' || s == 'true';
 }
 
+int? _positiveIntOrNull(dynamic value) {
+  final n = int.tryParse('${value ?? ''}');
+  return n != null && n > 0 ? n : null;
+}
+
 Map<String, dynamic> _asMap(dynamic data) {
   if (data is Map) {
     final map = Map<String, dynamic>.from(data);
@@ -37,7 +43,8 @@ Map<String, dynamic> _asMap(dynamic data) {
 List<dynamic> _records(dynamic data) {
   if (data is List) return data;
   if (data is Map) {
-    final raw = data['records'] ?? data['list'] ?? data['items'] ?? data['data'];
+    final raw =
+        data['records'] ?? data['list'] ?? data['items'] ?? data['data'];
     if (raw is List) return raw;
   }
   return const <dynamic>[];
@@ -79,7 +86,8 @@ String _pickDisplayStatus(Map<String, dynamic> r, String billType) {
   }
   if (billType == 'sale_bill') return _firstNonEmpty([coll, biz, order, raw]);
   if (billType == 'sale_order') return _firstNonEmpty([order, deliv, biz, raw]);
-  if (billType == 'purchase_in_stock') return _firstNonEmpty([stock, order, raw]);
+  if (billType == 'purchase_in_stock')
+    return _firstNonEmpty([stock, order, raw]);
   return _firstNonEmpty([order, stock, biz, raw]);
 }
 
@@ -96,6 +104,12 @@ ZxOrderManageItem _mapHistoryRow(Map<String, dynamic> r) {
     deliveryStatus: _strOrNull(r['deliveryStatus'] ?? r['delivery_status']),
     statusReason: _strOrNull(r['statusReason'] ?? r['status_reason']),
     retryEntry: _strOrNull(r['retryEntry'] ?? r['retry_entry']),
+    fulfillmentStatus: _str(
+      r['fulfillmentStatus'] ?? r['fulfillment_status'],
+    ),
+    warehouseStatus: _str(
+      r['warehouseStatus'] ?? r['warehouse_status'],
+    ),
   );
 }
 
@@ -190,6 +204,7 @@ class ZxOrderDocDetail {
   final String billNo;
   final String customerName;
   final String supplierName;
+
   /// 详情响应里的真实往来单位 id（销售单详情含 customerId、采购订单详情含 supplierId）。
   final int customerId;
   final int supplierId;
@@ -212,6 +227,21 @@ class ZxOrderDocDetail {
 
   /// 已完成阶段（供只读流转条展示）；为空时沿用页面既有状态。
   final int? flowStage;
+
+  /// 销售单统一履约状态（`/api/store/sale-bills/:billNo/fulfillment` 真实返回）。
+  final String fulfillmentStatus;
+  final String businessStatus;
+  final String collectionStatus;
+  final String deliveryPersonName;
+  final double receivableAmount;
+  final double unreceivedAmount;
+
+  /// 采购订单入库进度（FULL/PARTIAL；详情接口不直接返回时按明细 inStockedQty 推导）。
+  final String warehouseStatus;
+
+  /// 采购订单付款进度（元）。
+  final double paidAmount;
+  final double unpaidAmount;
 
   const ZxOrderDocDetail({
     required this.docKey,
@@ -237,6 +267,15 @@ class ZxOrderDocDetail {
     this.items = const <ZxLineItem>[],
     this.writeoffs = const <ZxOrderDocWriteoff>[],
     this.flowStage,
+    this.fulfillmentStatus = '',
+    this.businessStatus = '',
+    this.collectionStatus = '',
+    this.deliveryPersonName = '',
+    this.receivableAmount = 0,
+    this.unreceivedAmount = 0,
+    this.warehouseStatus = '',
+    this.paidAmount = 0,
+    this.unpaidAmount = 0,
   });
 }
 
@@ -253,7 +292,8 @@ List<ZxUnit> _parseUnits(dynamic raw) {
     final m = Map<String, dynamic>.from(e);
     final name = _str(m['name'] ?? m['unitName'] ?? m['unit_name']).trim();
     if (name.isEmpty) continue;
-    final factor = _num(m['baseFactor'] ?? m['base_factor'] ?? m['factor'] ?? m['ratio']);
+    final factor =
+        _num(m['baseFactor'] ?? m['base_factor'] ?? m['factor'] ?? m['ratio']);
     out.add(ZxUnit(
       name: name,
       baseFactor: factor > 0 ? factor : 1,
@@ -274,11 +314,18 @@ List<String> _parseTraceCodes(dynamic raw) {
       try {
         final decoded = jsonDecode(t);
         if (decoded is List) {
-          return decoded.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+          return decoded
+              .map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList();
         }
       } catch (_) {}
     }
-    return t.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    return t
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
   }
   return const <String>[];
 }
@@ -286,7 +333,8 @@ List<String> _parseTraceCodes(dynamic raw) {
 ZxLineItem _mapLineItem(Map<String, dynamic> it) {
   final skuName = _str(it['skuName'] ?? it['sku_name']);
   final productName = _str(it['productName'] ?? it['product_name']);
-  final skuId = _str(it['skuId'] ?? it['sku_id'] ?? it['productId'] ?? it['product_id']);
+  final skuId =
+      _str(it['skuId'] ?? it['sku_id'] ?? it['productId'] ?? it['product_id']);
   final unitPrice = _num(it['unitPrice'] ?? it['unit_price'] ?? it['price']);
   final baseQty = _num(it['baseQty'] ??
       it['base_qty'] ??
@@ -306,18 +354,24 @@ ZxLineItem _mapLineItem(Map<String, dynamic> it) {
   final inputQtyRaw = it['inputQty'] ?? it['input_qty'];
   final inputQty = inputQtyRaw != null && inputQtyRaw != ''
       ? _num(inputQtyRaw)
-      : (unitPrice > 0 && subtotal > 0 ? _roundQty(subtotal / unitPrice) : baseQty);
-  final inputUnit = _str(it['inputUnit'] ?? it['input_unit'] ?? it['unit'] ?? '');
+      : (unitPrice > 0 && subtotal > 0
+          ? _roundQty(subtotal / unitPrice)
+          : baseQty);
+  final inputUnit =
+      _str(it['inputUnit'] ?? it['input_unit'] ?? it['unit'] ?? '');
   final mainUnit = _str(it['mainUnit'] ?? it['main_unit'] ?? it['unit'] ?? '');
   final traceCodes = _parseTraceCodes(it['traceCodes'] ?? it['trace_codes']);
   final units = _parseUnits(it['units'] ?? it['unitChain'] ?? it['unit_chain']);
   final factorRaw = it['factorSnapshot'] ?? it['factor_snapshot'];
   final mainFactorRaw = it['mainFactor'] ?? it['main_factor'];
-  final factor = factorRaw != null ? _num(factorRaw) : (mainUnit == inputUnit ? 1.0 : 0.0);
+  final factor =
+      factorRaw != null ? _num(factorRaw) : (mainUnit == inputUnit ? 1.0 : 0.0);
   final mainFactor = mainFactorRaw != null ? _num(mainFactorRaw) : 0.0;
   final hasTrace = it['traceEnabled'] ?? it['trace_enabled'];
+  final traceRequired = _bool(it['traceRequired'] ?? it['trace_required']);
   return ZxLineItem(
     id: '',
+    backendId: _positiveIntOrNull(it['id'] ?? it['itemId'] ?? it['item_id']),
     skuId: skuId,
     skuName: skuName,
     productName: productName.isNotEmpty ? productName : skuName,
@@ -330,7 +384,8 @@ ZxLineItem _mapLineItem(Map<String, dynamic> it) {
     units: units,
     isGift: unitPrice == 0,
     priceType: 'RETAIL',
-    traceEnabled: hasTrace == null ? traceCodes.isNotEmpty : _bool(hasTrace),
+    traceEnabled: traceRequired ||
+        (hasTrace == null ? traceCodes.isNotEmpty : _bool(hasTrace)),
     traceCodes: traceCodes,
     shelfLifeOn: _bool(it['shelfLifeOn'] ?? it['shelf_life_on']),
     batchOn: _bool(it['batchOn'] ?? it['batch_on']),
@@ -351,6 +406,9 @@ List<ZxLineItem> _mapLineItems(dynamic raw) {
   }
   return out;
 }
+
+/// 供销售履约明细复用同一套明细映射（含 `trace_required` / 明细 id）。
+List<ZxLineItem> mapZxOrderLineItems(dynamic raw) => _mapLineItems(raw);
 
 List<ZxOrderDocWriteoff> _mapWriteoffs(dynamic raw) {
   if (raw is! List) return const <ZxOrderDocWriteoff>[];
@@ -395,6 +453,8 @@ class ZxOrderApi {
 
   final ZxApiClient _client;
 
+  ZxApiClient get client => _client;
+
   // ── 订单管理列表 ──
 
   /// 对齐 H5 `orders.vue` 的 `loadPage(pageNo)`。
@@ -411,7 +471,8 @@ class ZxOrderApi {
     int pageSize = 20,
   }) async {
     if (category == 'instant') {
-      final res = await _client.request('GET', '/api/admin/instant-retail/orders', query: {
+      final res = await _client
+          .request('GET', '/api/admin/instant-retail/orders', query: {
         'page': '$page',
         'pageSize': '$pageSize',
         if (platform.isNotEmpty) 'platform': platform,
@@ -422,10 +483,15 @@ class ZxOrderApi {
           .toList();
     }
     if (billType.isNotEmpty) {
-      return _fetchTypePage(billType, page, pageSize, keyword);
+      return _enrichOrderFlow(
+        await _fetchTypePage(billType, page, pageSize, keyword),
+        category: category,
+        billType: billType,
+      );
     }
     // 全部（未选类型）：统一单据历史 + 当前分类下退货/收付款单合并，按时间倒序。
-    final mainRes = await _client.request('GET', '/api/admin/bills/history', query: {
+    final mainRes =
+        await _client.request('GET', '/api/admin/bills/history', query: {
       if (keyword.isNotEmpty) 'keyword': keyword,
       'page': '$page',
       'pageSize': '$pageSize',
@@ -439,7 +505,8 @@ class ZxOrderApi {
     // 统一历史里的销售单不含 customerType，用门店销售单接口按单号补齐。
     if (main.any((i) => i.billType == 'sale_bill')) {
       try {
-        final sbRes = await _client.request('GET', '/api/store/sale-bills', query: {
+        final sbRes =
+            await _client.request('GET', '/api/store/sale-bills', query: {
           'page': '1',
           'pageSize': '100',
           if (keyword.isNotEmpty) 'keyword': keyword,
@@ -469,8 +536,99 @@ class ZxOrderApi {
     for (final type in extraTypes) {
       extraRows.addAll(await _fetchTypePage(type, 1, pageSize, ''));
     }
-    return <ZxOrderManageItem>[...main, ...extraRows]
+    final merged = <ZxOrderManageItem>[...main, ...extraRows]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return _enrichOrderFlow(merged, category: category);
+  }
+
+  /// 订单卡片真实进度补齐（优先使用真实接口，不伪造阶段）：
+  /// - 销售单：`GET /api/store/sale-bills/fulfillment/queue` 返回同一租户纳入履约的单据真实状态；
+  /// - 采购单：详情接口不含 warehouseStatus 字段时按真实明细 inStockedQty 推导 FULL/PARTIAL。
+  Future<List<ZxOrderManageItem>> _enrichOrderFlow(
+    List<ZxOrderManageItem> items, {
+    required String category,
+    String billType = '',
+  }) async {
+    if (items.isEmpty) return items;
+    final out = List<ZxOrderManageItem>.of(items);
+    if (category != 'purchase' &&
+        out.any(
+            (i) => i.billType == 'sale_bill' && i.fulfillmentStatus.isEmpty)) {
+      final saleFlow = await _fetchSaleFulfillmentMap();
+      if (saleFlow.isNotEmpty) {
+        for (var i = 0; i < out.length; i++) {
+          final it = out[i];
+          if (it.billType != 'sale_bill' || it.fulfillmentStatus.isNotEmpty) {
+            continue;
+          }
+          final f = saleFlow[it.billNo] ?? '';
+          if (f.isNotEmpty) out[i] = it.copyWith(fulfillmentStatus: f);
+        }
+      }
+    }
+    final purchaseNos =
+        (category == 'purchase' || billType.startsWith('purchase'))
+            ? out
+                .where((i) =>
+                    i.billType == 'purchase_order' &&
+                    i.warehouseStatus.isEmpty &&
+                    i.status.toUpperCase() == 'APPROVED')
+                .map((i) => i.billNo)
+                .take(20)
+                .toList()
+            : const <String>[];
+    if (purchaseNos.isNotEmpty) {
+      final entries = await Future.wait(purchaseNos.map((no) async {
+        try {
+          final detail = await fetchOrderDetail('pur_order', no);
+          return MapEntry<String, String>(no, detail.warehouseStatus);
+        } on ZxApiException catch (e) {
+          if (e.isUnauthorized) rethrow;
+          return MapEntry<String, String>(no, '');
+        } catch (_) {
+          return MapEntry<String, String>(no, '');
+        }
+      }));
+      final whMap = <String, String>{
+        for (final e in entries)
+          if (e.value.isNotEmpty) e.key: e.value,
+      };
+      if (whMap.isNotEmpty) {
+        for (var i = 0; i < out.length; i++) {
+          final it = out[i];
+          if (it.billType != 'purchase_order' ||
+              it.warehouseStatus.isNotEmpty) {
+            continue;
+          }
+          final w = whMap[it.billNo] ?? '';
+          if (w.isNotEmpty) out[i] = it.copyWith(warehouseStatus: w);
+        }
+      }
+    }
+    return out;
+  }
+
+  Future<Map<String, String>> _fetchSaleFulfillmentMap() async {
+    try {
+      final res = await _client.request(
+        'GET',
+        '/api/store/sale-bills/fulfillment/queue',
+        query: const <String, String>{'page': '1', 'pageSize': '100'},
+      );
+      final map = <String, String>{};
+      for (final raw in _records(res.data).whereType<Map>()) {
+        final m = Map<String, dynamic>.from(raw);
+        final no = _str(m['billNo'] ?? m['bill_no']);
+        final f = _str(m['fulfillmentStatus'] ?? m['fulfillment_status']);
+        if (no.isNotEmpty && f.isNotEmpty) map[no] = f;
+      }
+      return map;
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) rethrow;
+      return const <String, String>{};
+    } catch (_) {
+      return const <String, String>{};
+    }
   }
 
   Future<List<ZxOrderManageItem>> _fetchTypePage(
@@ -483,7 +641,8 @@ class ZxOrderApi {
     final ps = '$pageSize';
     switch (type) {
       case 'sale_return':
-        final res = await _client.request('GET', '/api/store/sale-returns', query: {
+        final res =
+            await _client.request('GET', '/api/store/sale-returns', query: {
           'page': p,
           'pageSize': ps,
         });
@@ -501,7 +660,8 @@ class ZxOrderApi {
             .map((e) => _mapReceiptRow(Map<String, dynamic>.from(e)))
             .toList();
       case 'sale_bill':
-        final res = await _client.request('GET', '/api/store/sale-bills', query: {
+        final res =
+            await _client.request('GET', '/api/store/sale-bills', query: {
           'page': p,
           'pageSize': ps,
           if (keyword.isNotEmpty) 'keyword': keyword,
@@ -511,7 +671,8 @@ class ZxOrderApi {
             .map((e) => _mapStoreSaleBillRow(Map<String, dynamic>.from(e)))
             .toList();
       case 'purchase_return':
-        final res = await _client.request('GET', '/api/admin/purchase-returns', query: {
+        final res =
+            await _client.request('GET', '/api/admin/purchase-returns', query: {
           'page': p,
           'pageSize': ps,
         });
@@ -520,7 +681,8 @@ class ZxOrderApi {
             .map((e) => _mapPurchaseReturnRow(Map<String, dynamic>.from(e)))
             .toList();
       case 'purchase_payment':
-        final res = await _client.request('GET', '/api/admin/payments-new', query: {
+        final res =
+            await _client.request('GET', '/api/admin/payments-new', query: {
           'page': p,
           'pageSize': ps,
         });
@@ -530,7 +692,8 @@ class ZxOrderApi {
             .toList();
       default:
         // 主单据（销售单/采购单/等）走统一单据历史。
-        final res = await _client.request('GET', '/api/admin/bills/history', query: {
+        final res =
+            await _client.request('GET', '/api/admin/bills/history', query: {
           if (keyword.isNotEmpty) 'keyword': keyword,
           'billType': type,
           'page': p,
@@ -546,7 +709,8 @@ class ZxOrderApi {
   // ── 只读详情 ──
 
   /// 按单据类型与真实单号读取详情；端点与 H5 `loadDocumentDetail` 同源。
-  Future<ZxOrderDocDetail> fetchOrderDetail(String docKey, String billNo) async {
+  Future<ZxOrderDocDetail> fetchOrderDetail(
+      String docKey, String billNo) async {
     final no = billNo.trim();
     if (no.isEmpty) {
       throw const ZxApiException(
@@ -571,16 +735,19 @@ class ZxOrderApi {
         res = await _client.request('GET', '/api/admin/receipts/$encoded');
         break;
       case 'pur_order':
-        res = await _client.request('GET', '/api/admin/purchase-orders/$encoded');
+        res =
+            await _client.request('GET', '/api/admin/purchase-orders/$encoded');
         break;
       case 'pur_return':
-        res = await _client.request('GET', '/api/admin/purchase-returns/$encoded');
+        res = await _client.request(
+            'GET', '/api/admin/purchase-returns/$encoded');
         break;
       case 'pur_payment':
         res = await _client.request('GET', '/api/admin/payments-new/$encoded');
         break;
       case 'pur_inbound':
-        res = await _client.request('GET', '/api/admin/purchase-in-stocks/$encoded');
+        res = await _client.request(
+            'GET', '/api/admin/purchase-in-stocks/$encoded');
         break;
       default:
         throw ZxApiException(
@@ -623,7 +790,8 @@ class ZxOrderApi {
     );
   }
 
-  ZxOrderDocDetail _mapSaleOrderDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapSaleOrderDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     final status = _str(d['orderStatus'] ?? d['order_status'] ?? d['status']);
     final upper = status.toUpperCase();
     return ZxOrderDocDetail(
@@ -634,10 +802,12 @@ class ZxOrderApi {
           d['customer_name'] ??
           d['receiverName'] ??
           d['receiver_name']),
-      orderDate: _dateOnly(d['createdAt'] ?? d['created_at'] ?? d['createTime']),
+      orderDate:
+          _dateOnly(d['createdAt'] ?? d['created_at'] ?? d['createTime']),
       remark: _str(d['remark']),
       status: status,
-      confirmed: upper == 'APPROVED' || upper == 'CONFIRMED' || upper == 'COMPLETED',
+      confirmed:
+          upper == 'APPROVED' || upper == 'CONFIRMED' || upper == 'COMPLETED',
       amount: _num(d['payableAmount'] ??
           d['payable_amount'] ??
           d['totalAmount'] ??
@@ -646,9 +816,11 @@ class ZxOrderApi {
     );
   }
 
-  ZxOrderDocDetail _mapSaleBillDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapSaleBillDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     final biz = _str(d['businessStatus'] ?? d['business_status']);
     final coll = _str(d['collectionStatus'] ?? d['collection_status']);
+    final fulfill = _str(d['fulfillmentStatus'] ?? d['fulfillment_status']);
     final upperBiz = biz.toUpperCase();
     final upperColl = coll.toUpperCase();
     final displayStatus = _pickDisplayStatus(d, 'sale_bill');
@@ -661,14 +833,23 @@ class ZxOrderApi {
       orderDate: _dateOnly(d['createdAt'] ?? d['created_at']),
       remark: _str(d['remark']),
       status: displayStatus,
-      confirmed: upperBiz == 'COMPLETED' || upperBiz == 'PAID' || upperColl == 'PAID',
+      confirmed:
+          upperBiz == 'COMPLETED' || upperBiz == 'PAID' || upperColl == 'PAID',
       amount: _num(d['receivableAmount'] ?? d['receivable_amount']),
       items: _mapLineItems(d['items']),
-      flowStage: _saleTicketFlowStage(biz, coll),
+      flowStage: fulfill.isNotEmpty ? null : _saleTicketFlowStage(biz, coll),
+      fulfillmentStatus: fulfill,
+      businessStatus: biz,
+      collectionStatus: coll,
+      deliveryPersonName:
+          _str(d['deliveryPersonName'] ?? d['delivery_person_name']),
+      receivableAmount: _num(d['receivableAmount'] ?? d['receivable_amount']),
+      unreceivedAmount: _num(d['unreceivedAmount'] ?? d['unreceived_amount']),
     );
   }
 
-  ZxOrderDocDetail _mapSaleReturnDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapSaleReturnDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     return ZxOrderDocDetail(
       docKey: 'sale_return',
       billNo: _str(d['return_no'] ?? d['returnNo'] ?? fallbackNo),
@@ -684,14 +865,18 @@ class ZxOrderApi {
     );
   }
 
-  ZxOrderDocDetail _mapReceiptDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapReceiptDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     return ZxOrderDocDetail(
       docKey: 'sale_receipt',
       billNo: _str(d['receiptNo'] ?? d['receipt_no'] ?? fallbackNo),
       customerId: _num(d['customerId'] ?? d['customer_id']).toInt(),
       customerName: _str(d['customerName'] ?? d['customer_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
-      orderDate: _dateOnly(d['receivedDate'] ?? d['received_date'] ?? d['createdAt'] ?? d['created_at']),
+      orderDate: _dateOnly(d['receivedDate'] ??
+          d['received_date'] ??
+          d['createdAt'] ??
+          d['created_at']),
       remark: _str(d['remark']),
       paymentMethod: _str(d['paymentMethod'] ?? d['payment_method']),
       status: _str(d['status']),
@@ -700,10 +885,17 @@ class ZxOrderApi {
     );
   }
 
-  ZxOrderDocDetail _mapPurchaseOrderDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapPurchaseOrderDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     final status = _str(d['orderStatus'] ?? d['status']);
     final upper = status.toUpperCase();
     final taxAmount = _num(d['taxAmount'] ?? d['tax_amount']);
+    final rawItems =
+        d['items'] is List ? d['items'] as List : const <dynamic>[];
+    final warehouseStatus = derivePurchaseWarehouseStatus(
+      rawItems,
+      explicit: _str(d['warehouseStatus'] ?? d['warehouse_status']),
+    );
     return ZxOrderDocDetail(
       docKey: 'pur_order',
       billNo: _str(d['orderNo'] ?? d['order_no'] ?? fallbackNo),
@@ -717,15 +909,20 @@ class ZxOrderApi {
       deliveryDate: _dateOnly(d['expectedDate'] ?? d['expected_date']),
       remark: _str(d['remark']),
       status: status,
-      confirmed: upper == 'APPROVED' || upper == 'COMPLETED' || upper == 'CONFIRMED',
+      confirmed:
+          upper == 'APPROVED' || upper == 'COMPLETED' || upper == 'CONFIRMED',
       amount: _num(d['payableAmount'] ?? d['payable_amount']),
       taxIncluded: taxAmount > 0,
       items: _mapLineItems(d['items']),
       flowStage: _purchaseOrderFlowStage(status),
+      warehouseStatus: warehouseStatus,
+      paidAmount: _num(d['paidAmount'] ?? d['paid_amount']),
+      unpaidAmount: _num(d['unpaidAmount'] ?? d['unpaid_amount']),
     );
   }
 
-  ZxOrderDocDetail _mapPurchaseReturnDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapPurchaseReturnDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     final taxAmount = _num(d['tax_amount'] ?? d['taxAmount']);
     return ZxOrderDocDetail(
       docKey: 'pur_return',
@@ -744,14 +941,16 @@ class ZxOrderApi {
     );
   }
 
-  ZxOrderDocDetail _mapPaymentDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapPaymentDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     return ZxOrderDocDetail(
       docKey: 'pur_payment',
       billNo: _str(d['paymentNo'] ?? d['payment_no'] ?? fallbackNo),
       supplierId: _num(d['supplierId'] ?? d['supplier_id']).toInt(),
       supplierName: _str(d['supplierName'] ?? d['supplier_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
-      orderDate: _dateOnly(d['paidDate'] ?? d['paid_date'] ?? d['createdAt'] ?? d['created_at']),
+      orderDate: _dateOnly(
+          d['paidDate'] ?? d['paid_date'] ?? d['createdAt'] ?? d['created_at']),
       remark: _str(d['remark']),
       paymentMethod: _str(d['paymentMethod'] ?? d['payment_method']),
       status: _str(d['status']),
@@ -760,17 +959,25 @@ class ZxOrderApi {
     );
   }
 
-  ZxOrderDocDetail _mapPurchaseInboundDetail(Map<String, dynamic> d, String fallbackNo) {
+  ZxOrderDocDetail _mapPurchaseInboundDetail(
+      Map<String, dynamic> d, String fallbackNo) {
     final taxAmount = _num(d['taxAmount'] ?? d['tax_amount']);
     return ZxOrderDocDetail(
       docKey: 'pur_inbound',
-      billNo: _str(d['inStockNo'] ?? d['stockNo'] ?? d['stock_no'] ?? fallbackNo),
+      billNo:
+          _str(d['inStockNo'] ?? d['stockNo'] ?? d['stock_no'] ?? fallbackNo),
       supplierId: _num(d['supplierId'] ?? d['supplier_id']).toInt(),
       supplierName: _str(d['supplierName'] ?? d['supplier_name']),
       storeName: _str(d['storeName'] ?? d['store_name']),
-      orderDate: _dateOnly(d['inStockDate'] ?? d['stockDate'] ?? d['createdAt'] ?? d['created_at']),
+      orderDate: _dateOnly(d['inStockDate'] ??
+          d['stockDate'] ??
+          d['createdAt'] ??
+          d['created_at']),
       remark: _str(d['remark']),
-      sourceBillNo: _str(d['orderNo'] ?? d['order_no'] ?? d['purchaseOrderNo'] ?? d['purchase_order_no']),
+      sourceBillNo: _str(d['orderNo'] ??
+          d['order_no'] ??
+          d['purchaseOrderNo'] ??
+          d['purchase_order_no']),
       status: _str(d['status']),
       amount: _num(d['totalAmount'] ?? d['total_amount']),
       taxIncluded: taxAmount > 0,

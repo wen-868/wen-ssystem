@@ -37,7 +37,7 @@ Future<T?> showZxAnchoredPanel<T>({
     barrierDismissible: barrierDismissible,
     barrierLabel: 'popup',
     barrierColor: Colors.black.withValues(alpha: barrierOpacity),
-    transitionDuration: const Duration(milliseconds: 180),
+    transitionDuration: ZxThemeCenter.tokens.motion.fade,
     pageBuilder: (ctx, _, __) {
       final media = MediaQuery.of(ctx);
       final screenW = media.size.width;
@@ -46,14 +46,16 @@ Future<T?> showZxAnchoredPanel<T>({
       final bottomLimit = screenH - media.viewInsets.bottom - 12;
       final desiredWidth = anchorRect != null ? anchorRect.width : panelWidth;
       final width = math.min(desiredWidth, screenW - 24);
-      final rawLeft = anchorRect != null ? anchorRect.left : pointer.dx - width / 2;
+      final rawLeft =
+          anchorRect != null ? anchorRect.left : pointer.dx - width / 2;
       final left = rawLeft.clamp(12.0, screenW - 12 - width);
       var top = anchorRect != null ? anchorRect.bottom + 4 : pointer.dy + 8;
       final desiredMax = math.min(maxHeight, screenH * 0.55);
       if (top + 120 > bottomLimit) {
         top = math.max(12.0, bottomLimit - desiredMax);
       }
-      final availableHeight = math.max(120.0, math.min(desiredMax, bottomLimit - top));
+      final availableHeight =
+          math.max(120.0, math.min(desiredMax, bottomLimit - top));
       return Stack(
         children: [
           Positioned(
@@ -74,8 +76,8 @@ Future<T?> showZxAnchoredPanel<T>({
     transitionBuilder: (_, anim, __, child) {
       final curved = CurvedAnimation(
         parent: anim,
-        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-        reverseCurve: Curves.easeIn,
+        curve: ZxThemeCenter.tokens.motion.easeSpringSoft,
+        reverseCurve: ZxThemeCenter.tokens.motion.easeIn,
       );
       return FadeTransition(
         opacity: curved,
@@ -140,23 +142,19 @@ class _ZxPickerSheetBodyState<T> extends State<_ZxPickerSheetBody<T>> {
     final kw = _keyword.trim().toLowerCase();
     if (kw.isEmpty) return widget.options;
     return widget.options.where((o) {
-      return [o.title, o.subtitle, o.meta]
-          .join(' ')
-          .toLowerCase()
-          .contains(kw);
+      return [o.title, o.subtitle, o.meta].join(' ').toLowerCase().contains(kw);
     }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(12),
+        color: theme.surface.popoverBackground,
+        borderRadius: BorderRadius.circular(theme.spacing.inputRadius),
         border: Border.all(color: ZxColors.black06),
-        boxShadow: const [
-          BoxShadow(color: Color(0x1F000000), blurRadius: 16, offset: Offset(0, 6)),
-        ],
+        boxShadow: theme.surface.popoverShadow,
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -164,149 +162,149 @@ class _ZxPickerSheetBodyState<T> extends State<_ZxPickerSheetBody<T>> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: ZxColors.textPrimary,
-                      ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: ZxColors.textPrimary,
                     ),
                   ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.of(context).pop(),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Icon(Icons.close, size: 18, color: ZxColors.gray500),
-                    ),
+                ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).pop(),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Icon(Icons.close, size: 18, color: ZxColors.gray500),
                   ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              if (widget.searchable)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: SizedBox(
-                    height: 36,
-                    child: TextField(
-                      onChanged: (v) => setState(() => _keyword = v),
-                      style: const TextStyle(
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (widget.searchable)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: SizedBox(
+                  height: 36,
+                  child: TextField(
+                    onChanged: (v) => setState(() => _keyword = v),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      color: ZxColors.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: ZxTheme.of(context).surface.controlBackground,
+                      hintText: widget.searchPlaceholder,
+                      hintStyle: const TextStyle(
                         fontSize: 15,
-                        color: ZxColors.textPrimary,
+                        color: ZxColors.gray300,
                       ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        filled: true,
-                        fillColor: ZxColors.surface,
-                        hintText: widget.searchPlaceholder,
-                        hintStyle: const TextStyle(
-                          fontSize: 15,
-                          color: ZxColors.gray300,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(ZxRadius.md),
-                          borderSide:
-                              const BorderSide(color: ZxColors.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(ZxRadius.md),
-                          borderSide: const BorderSide(
-                            color: ZxColors.primary,
-                            width: 1.5,
-                          ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(ZxRadius.md),
+                        borderSide: const BorderSide(color: ZxColors.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(ZxRadius.md),
+                        borderSide: const BorderSide(
+                          color: ZxColors.primary,
+                          width: 1.5,
                         ),
                       ),
                     ),
                   ),
                 ),
-              Flexible(
-                child: _filtered.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: Text(
-                            widget.emptyText,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: ZxColors.gray400,
-                            ),
+              ),
+            Flexible(
+              child: _filtered.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Text(
+                          widget.emptyText,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: ZxColors.gray400,
                           ),
                         ),
-                      )
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        itemCount: _filtered.length,
-                        separatorBuilder: (_, __) => const Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: ZxColors.gray50,
-                        ),
-                        itemBuilder: (_, index) {
-                          final opt = _filtered[index];
-                          return InkWell(
-                            onTap: () => Navigator.of(context).pop(opt.value),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          opt.title,
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            color: ZxColors.textPrimary,
-                                          ),
-                                        ),
-                                        if (opt.subtitle.isNotEmpty)
-                                          Padding(
-                                            padding: const EdgeInsets.only(top: 2),
-                                            child: Text(
-                                              opt.subtitle,
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                                color: ZxColors.gray500,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (opt.meta.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 6),
-                                      child: Text(
-                                        opt.meta,
+                      ),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      itemCount: _filtered.length,
+                      separatorBuilder: (_, __) => const Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: ZxColors.gray50,
+                      ),
+                      itemBuilder: (_, index) {
+                        final opt = _filtered[index];
+                        return InkWell(
+                          onTap: () => Navigator.of(context).pop(opt.value),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        opt.title,
                                         style: const TextStyle(
-                                          fontSize: 13,
-                                          color: ZxColors.primary,
+                                          fontSize: 15,
+                                          color: ZxColors.textPrimary,
                                         ),
                                       ),
+                                      if (opt.subtitle.isNotEmpty)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 2),
+                                          child: Text(
+                                            opt.subtitle,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              color: ZxColors.gray500,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                if (opt.meta.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Text(
+                                      opt.meta,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: ZxColors.primary,
+                                      ),
                                     ),
-                                ],
-                              ),
+                                  ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
+      ),
     );
   }
 }
@@ -348,10 +346,13 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      decoration: BoxDecoration(
+        color: theme.surface.sheetBackground,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(theme.spacing.sheetRadius),
+        ),
       ),
       child: SafeArea(
         top: false,
@@ -404,7 +405,8 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
                         SizedBox(height: 2),
                         Text(
                           '扫码未识别或相机不可用时，可在此手动输入条码',
-                          style: TextStyle(fontSize: 13, color: ZxColors.gray500),
+                          style:
+                              TextStyle(fontSize: 13, color: ZxColors.gray500),
                         ),
                       ],
                     ),
@@ -414,42 +416,28 @@ class _ZxScanSheetBodyState extends State<_ZxScanSheetBody> {
                     onTap: () => Navigator.of(context).pop(),
                     child: const Padding(
                       padding: EdgeInsets.all(6),
-                      child: Icon(Icons.close, size: 20, color: ZxColors.gray400),
+                      child:
+                          Icon(Icons.close, size: 20, color: ZxColors.gray400),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              TextField(
+              ZxScanInput(
                 controller: _ctrl,
                 autofocus: true,
-                keyboardType: TextInputType.number,
+                keyboardType: TextInputType.text,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
-                style: const TextStyle(fontSize: 16, color: ZxColors.textPrimary),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: ZxColors.gray50,
-                  hintText: '录入 / 扫描条码',
-                  hintStyle: const TextStyle(fontSize: 15, color: ZxColors.gray400),
-                  prefixIcon: const Icon(
-                    Icons.qr_code_2,
-                    size: 21,
-                    color: ZxColors.gray400,
-                  ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(ZxRadius.md),
-                    borderSide: const BorderSide(color: ZxColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(ZxRadius.md),
-                    borderSide: const BorderSide(
-                      color: ZxColors.primary,
-                      width: 1.5,
-                    ),
-                  ),
+                hintText: '录入 / 扫描条码',
+                height: 48,
+                radius: 12,
+                fontSize: 15,
+                horizontalPadding: 12,
+                leading: const Icon(
+                  Icons.qr_code_2,
+                  size: 21,
+                  color: ZxColors.gray400,
                 ),
               ),
               const SizedBox(height: 16),

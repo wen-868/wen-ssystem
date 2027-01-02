@@ -998,6 +998,15 @@ const gateFulfillPick = buttonGate(['sale:fulfillment-pick'])
 const gateFulfillDispatch = buttonGate(['sale:fulfillment-dispatch'])
 const gateFulfillDeliver = buttonGate(['sale:fulfillment-deliver'])
 const gatePurchaseApprove = buttonGate(['purchase:approve'])
+/// 验收会立即由同一操作人执行入库：两个真实权限必须同时具备，避免验收后卡在半程。
+const gatePurchaseAcceptAndStock = computed<ButtonGateResult>(() => {
+  const approve = gatePurchaseApprove.value
+  const stock = gatePurchaseOrder.value
+  if (approve.enabled && stock.enabled) {
+    return { ...approve, status: 'allowed', enabled: true, showHint: false, hint: '' }
+  }
+  return !approve.enabled ? approve : stock
+})
 
 // ===================================================================
 // 单据框架：四种单据各自独立字段 / 底部动作 / 提交接口
@@ -1596,20 +1605,37 @@ async function handlePurchaseOrderInStock() {
     return
   }
   try {
+    const orderResp: any = await purchaseApi.getOrderByNo(props.billNo)
+    const order: any = orderResp?.result ?? orderResp?.order ?? orderResp ?? {}
+    const status = String(order.status ?? order.orderStatus ?? order.order_status ?? '').toUpperCase()
+    let approvedNow = false
+    if (status === 'PENDING') {
+      if (!gatePurchaseApprove.value.enabled) {
+        uni.showToast({ title: gatePurchaseApprove.value.hint || '当前账号没有采购验收权限', icon: 'none' })
+        return
+      }
+      await purchaseApi.approveOrder(props.billNo)
+      approvedNow = true
+    } else if (status !== 'APPROVED') {
+      uni.showToast({ title: status === 'DRAFT' ? '请先提交验收' : '当前订单状态不可入库', icon: 'none' })
+      return
+    }
+    const stockItems = await remainingPurchaseInStockItems(props.billNo)
+    if (stockItems.length === 0) {
+      uni.showToast({ title: '该采购单无可入库明细（全部已入库）', icon: 'none' })
+      return
+    }
+    // 验收与入库使用同一登录操作人，不在中间切换角色。
     await purchaseApi.inStockOrder(props.billNo, {
       remark: remark.value || undefined,
-      items: saleItems.map(item => ({
-        skuId: Number(item.skuId ?? item.productId),
-        boxQty: Number(item.boxQty || 0),
-        bottleQty: Number(item.bottleQty || item.quantity || 0),
-        inputUnit: item.unit,
-        inputQty: Number(item.quantity || 0),
-      })),
+      items: stockItems,
     })
-    uni.showToast({ title: '已转入库单', icon: 'success' })
+    uni.showToast({ title: approvedNow ? '验收并入库成功' : '已入库', icon: 'success' })
+    await loadPurchaseFlowState(props.billNo, { silent: true }).catch(() => {})
     await loadDocumentDetail(props.billNo)
   } catch (err: any) {
-    uni.showToast({ title: err?.message || '转入库失败', icon: 'none' })
+    await loadPurchaseFlowState(props.billNo, { silent: true }).catch(() => {})
+    uni.showToast({ title: err?.message || '验收入库失败', icon: 'none' })
   }
 }
 
@@ -1679,7 +1705,7 @@ function saleActionGate(key: SaleFlowActionKey) {
 }
 
 function purchaseActionGate(key: PurchaseFlowActionKey) {
-  if (key === 'approveOrder') return gatePurchaseApprove
+  if (key === 'approveOrder') return gatePurchaseAcceptAndStock
   if (key === 'inStock' || key === 'submitOrder' || key === 'createOrder') return gatePurchaseOrder
   return null
 }
@@ -1692,12 +1718,6 @@ function saleFlowGateAllowed(key: SaleFlowActionKey): boolean {
   if (key === 'assignDelivery') return gateFulfillDispatch.value.enabled
   if (key === 'startDelivery' || key === 'completeDelivery') return gateFulfillDeliver.value.enabled
   if (key === 'confirmReceipt') return gateOfflinePayment.value.enabled
-  return true
-}
-
-function purchaseFlowGateAllowed(key: PurchaseFlowActionKey): boolean {
-  if (key === 'approveOrder') return gatePurchaseApprove.value.enabled
-  if (key === 'inStock' || key === 'submitOrder' || key === 'createOrder') return gatePurchaseOrder.value.enabled
   return true
 }
 
@@ -3627,7 +3647,32 @@ async function handoffPurchaseToReview(): Promise<void> {
   }
 }
 
-/** 采购真实动作：提交验收/确认验收/采购入库；付款跳转到真实收付款页（关联原采购订单） */
+/** 读取真实采购单并按剩余量生成入库明细；验收与入库共用同一口径。 */
+async function remainingPurchaseInStockItems(orderNo: string) {
+  const orderResp: any = await purchaseApi.getOrderByNo(orderNo)
+  const realOrder: any = orderResp?.result ?? orderResp?.order ?? orderResp ?? {}
+  const realItems = Array.isArray(realOrder?.items) ? realOrder.items : []
+  const remainingRows = purchaseInStockRemainingFromRealDetail(realItems, 1)
+  const map = new Map<number, { skuId: number; boxQty: number; bottleQty: number; inputQty: number; inputUnit?: string }>()
+  for (const row of remainingRows) {
+    const cur = map.get(row.skuId) || { skuId: row.skuId, boxQty: 0, bottleQty: 0, inputQty: 0, inputUnit: undefined }
+    cur.boxQty += row.boxQty
+    cur.bottleQty += row.bottleQty
+    cur.inputQty += row.inputQty
+    if (row.remainingBottleQty > 0) map.set(row.skuId, cur)
+  }
+  return Array.from(map.values())
+}
+
+function purchaseFlowGateAllowed(key: PurchaseFlowActionKey): boolean {
+  if (key === 'approveOrder') {
+    return gatePurchaseAcceptAndStock.value.enabled
+  }
+  if (key === 'inStock' || key === 'submitOrder' || key === 'createOrder') return gatePurchaseOrder.value.enabled
+  return true
+}
+
+/** 采购真实动作：提交验收/确认验收（直接入库）；付款跳转到真实收付款页（关联原采购订单） */
 async function runPurchaseFlowAction(key: PurchaseFlowActionKey): Promise<void> {
   if (submitting.value) return
   if (key === 'createOrder') {
@@ -3662,32 +3707,37 @@ async function runPurchaseFlowAction(key: PurchaseFlowActionKey): Promise<void> 
       await purchaseApi.submitOrder(orderNo)
     } else if (key === 'approveOrder') {
       await purchaseApi.approveOrder(orderNo)
+      // 验收和入库为同一操作人的连续动作：验收通过后立即按真实剩余量入库。
+      // 若入库失败，回读真实 APPROVED 状态，后续只重试入库，不重复验收。
+      try {
+        const stockItems = await remainingPurchaseInStockItems(orderNo)
+        if (stockItems.length === 0) {
+          await loadPurchaseFlowState(orderNo, { silent: true }).catch(() => {})
+          purchaseError.value = '该采购单无可入库明细（全部已入库），无需再次提交'
+          uni.showToast({ title: purchaseError.value, icon: 'none' })
+          return
+        }
+        await purchaseApi.inStockOrder(orderNo, { remark: remark.value || '', items: stockItems })
+      } catch (stockErr: any) {
+        await loadPurchaseFlowState(orderNo, { silent: true }).catch(() => {})
+        purchaseError.value = `验收已完成，但入库失败：${stockErr?.message || '请稍后重试'}`
+        uni.showToast({ title: purchaseError.value, icon: 'none' })
+        return
+      }
     } else if (key === 'inStock') {
       // R9：采购入库按真实明细计算 remaining = totalBottleQty - inStockedQty，仅提交 remaining；
       // remaining<=0 的 SKU 不提交，避免 PARTIAL 后再次入库造成重复入库/超收（门2复审新增硬阻断）。
-      const orderResp: any = await purchaseApi.getOrderByNo(orderNo)
-      const realOrder: any = orderResp?.result ?? orderResp?.order ?? orderResp ?? {}
-      const realItems = Array.isArray(realOrder?.items) ? realOrder.items : []
-      const remainingRows = purchaseInStockRemainingFromRealDetail(realItems, 1)
-      if (remainingRows.length === 0) {
+      const stockItems = await remainingPurchaseInStockItems(orderNo)
+      if (stockItems.length === 0) {
         purchaseError.value = '该采购单无可入库明细（全部已入库），无需再次提交'
         uni.showToast({ title: purchaseError.value, icon: 'none' })
         submitting.value = false
         return
       }
-      // 仍按 SKU 汇总（真实明细按 SKU 已去重；本地 saleItems 若存在同 SKU 多行则先合并）
-      const map = new Map<number, { skuId: number; boxQty: number; bottleQty: number; inputQty: number; inputUnit?: string }>()
-      for (const row of remainingRows) {
-        const cur = map.get(row.skuId) || { skuId: row.skuId, boxQty: 0, bottleQty: 0, inputQty: 0, inputUnit: undefined }
-        cur.boxQty += row.boxQty
-        cur.bottleQty += row.bottleQty
-        cur.inputQty += row.inputQty
-        if (row.remainingBottleQty > 0) map.set(row.skuId, cur)
-      }
-      await purchaseApi.inStockOrder(orderNo, { remark: remark.value || '', items: Array.from(map.values()) })
+      await purchaseApi.inStockOrder(orderNo, { remark: remark.value || '', items: stockItems })
     }
     await loadPurchaseFlowState(orderNo)
-    uni.showToast({ title: `${def.label}成功`, icon: 'success' })
+    uni.showToast({ title: key === 'approveOrder' ? '验收并入库成功' : `${def.label}成功`, icon: 'success' })
   } catch (err: any) {
     purchaseError.value = err?.message || `${def.label}失败，请重试`
     uni.showToast({ title: purchaseError.value, icon: 'none' })

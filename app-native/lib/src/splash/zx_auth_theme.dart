@@ -231,4 +231,19 @@ class AuthText {
     letterSpacing: 0.44,
     height: 1.4,
   );
+
+  /// 注册合规同意文案：12px，与输入帮助文字同一阅读尺度。
+  static const agreement = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w400,
+    color: AuthColors.gray400,
+    height: 1.5,
+  );
+
+  static const agreementLink = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    color: AuthColors.brand600,
+    height: 1.5,
+  );
 }

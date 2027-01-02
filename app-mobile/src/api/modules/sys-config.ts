@@ -109,8 +109,15 @@ const sysConfigApi = {
    * 更新当前租户企业信息（企业信息维护）
    * PUT /api/admin/sys-config/tenant-info（后端 zod 各字段均可选，仅公司名称必填）
    */
-  async updateTenantInfo(data: Partial<TenantInfo> & { companyName: string }): Promise<TenantInfo | null> {
-    return put('/admin/sys-config/tenant-info', data)
+  async updateTenantInfo(
+    data: Partial<TenantInfo> & { companyName: string },
+    options: { silent?: boolean } = {},
+  ): Promise<TenantInfo | null> {
+    return put(
+      '/admin/sys-config/tenant-info',
+      data,
+      options.silent ? { silent: true } : undefined,
+    )
   },
 }
 

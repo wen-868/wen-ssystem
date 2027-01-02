@@ -1,222 +1,301 @@
 <template>
-  <view class="stores-page">
-    <page-header title="公司信息与门店/仓库" @back="goBack">
-      <template #right>
-        <view class="hd-status" :class="coEdit ? 'hd-status--draft' : 'hd-status--saved'">
-          <text>{{ coEdit ? (coDirty ? '未保存' : '编辑中') : '已保存' }}</text>
-        </view>
-      </template>
-    </page-header>
+    <view class="stores-page">
+        <page-header title="公司信息与门店/仓库" @back="goBack">
+            <template #right>
+                <view class="hd-status" :class="coEdit ? 'hd-status--draft' : 'hd-status--saved'">
+                    <text>{{ coEdit ? (coDirty ? '未保存' : '编辑中') : '已保存' }}</text>
+                </view>
+            </template>
+        </page-header>
 
-    <view class="content-inner">
-      <!-- 1. 公司信息（GET /admin/sys-config/tenant-info 真实数据；对齐原稿：只读展示，点「修改」进入行内编辑，无弹窗） -->
-      <view class="pd-group">
-        <view class="pd-gtitle">
-          <view class="gt-bar"></view>
-          <text>公司信息</text>
-          <view class="gt-act" v-if="!coEdit" @tap="startCoEdit"><text>修改</text></view>
-        </view>
+        <view class="content-inner">
+            <ZxFormAlert
+                v-if="formError"
+                id="company-form-alert"
+                type="error"
+                :title="formError.title"
+                :message="formError.message"
+                :items="formError.items"
+                @select="jumpToField"
+            />
+            <ZxFormAlert v-else-if="formNotice" type="success" :message="formNotice" />
 
-        <view class="co-identity">
-          <view class="co-logo" :class="{ 'co-logo--edit': coEdit }" @tap="onLogoClick">
-            <image class="co-logo-img" :src="companyLogo" mode="aspectFit" />
-            <view class="co-logo-mask" v-if="coEdit">
-              <text class="co-logo-plus">+</text>
+            <!-- 1. 公司信息（GET /admin/sys-config/tenant-info 真实数据；对齐原稿：只读展示，点「修改」进入行内编辑，无弹窗） -->
+            <view class="pd-group">
+                <view class="pd-gtitle">
+                    <view class="gt-bar"></view>
+                    <text>公司信息</text>
+                </view>
+
+                <view class="co-identity">
+                    <view class="co-logo" :class="{ 'co-logo--edit': coEdit }" @tap="onLogoClick">
+                        <image class="co-logo-img" :src="companyLogo" mode="aspectFit" />
+                        <view class="co-logo-mask" v-if="coEdit">
+                            <text class="co-logo-plus">+</text>
+                        </view>
+                    </view>
+                    <view class="co-identity-main">
+                        <view class="f-row">
+                            <text class="f-label">公司名称<text v-if="coEdit" class="f-req">*</text></text>
+                            <view id="co-field-companyName" class="f-field">
+                                <input
+                                    v-if="coEdit"
+                                    class="f-inp"
+                                    :class="{ 'f-inp--error': !!fieldErrors.companyName }"
+                                    v-model="company.companyName"
+                                    :focus="focusFieldKey === 'companyName'"
+                                    placeholder="请输入营业执照全称"
+                                    placeholder-class="f-ph"
+                                    @input="clearFieldError('companyName')"
+                                    @blur="onFieldBlur"
+                                />
+                                <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyName }">{{ company.companyName || '请输入营业执照全称' }}</text>
+                                <text v-if="coEdit && fieldErrors.companyName" class="field-error error-text">{{ fieldErrors.companyName }}</text>
+                            </view>
+                        </view>
+                        <view id="co-field-companyShortName" class="f-row">
+                            <text class="f-label">公司简称</text>
+                            <input v-if="coEdit" class="f-inp" v-model="company.companyShortName" placeholder="用于单据抬头" placeholder-class="f-ph" />
+                            <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyShortName }">{{ company.companyShortName || '用于单据抬头' }}</text>
+                        </view>
+                        <view id="co-field-taxNo" class="f-row">
+                            <text class="f-label">税号</text>
+                            <input v-if="coEdit" class="f-inp" v-model="company.taxNo" placeholder="统一社会信用代码" placeholder-class="f-ph" />
+                            <text v-else class="f-val" :class="{ 'f-val--ph': !taxNoView }">{{ taxNoView || '统一社会信用代码' }}</text>
+                        </view>
+                    </view>
+                </view>
+                <view id="co-field-contactPerson" class="f-row">
+                    <text class="f-label">联系人<text v-if="coEdit" class="f-req">*</text></text>
+                    <view class="f-field">
+                        <input
+                            v-if="coEdit"
+                            class="f-inp"
+                            :class="{ 'f-inp--error': !!fieldErrors.contactPerson }"
+                            v-model="company.contactPerson"
+                            :focus="focusFieldKey === 'contactPerson'"
+                            placeholder="请输入联系人"
+                            placeholder-class="f-ph"
+                            @input="clearFieldError('contactPerson')"
+                            @blur="onFieldBlur"
+                        />
+                        <text v-else class="f-val" :class="{ 'f-val--ph': !company.contactPerson }">{{ company.contactPerson || '请输入联系人' }}</text>
+                        <text v-if="coEdit && fieldErrors.contactPerson" class="field-error error-text">{{ fieldErrors.contactPerson }}</text>
+                    </view>
+                </view>
+                <view id="co-field-legalPerson" class="f-row">
+                    <text class="f-label">法人代表</text>
+                    <input v-if="coEdit" class="f-inp" v-model="company.legalPerson" placeholder="姓名" placeholder-class="f-ph" />
+                    <text v-else class="f-val" :class="{ 'f-val--ph': !company.legalPerson }">{{ company.legalPerson || '姓名' }}</text>
+                </view>
+                <view id="co-field-contactMobile" class="f-row">
+                    <text class="f-label">联系电话<text v-if="coEdit" class="f-req">*</text></text>
+                    <view class="f-field">
+                        <input
+                            v-if="coEdit"
+                            class="f-inp"
+                            :class="{ 'f-inp--error': !!fieldErrors.contactMobile }"
+                            v-model="company.contactMobile"
+                            :focus="focusFieldKey === 'contactMobile'"
+                            placeholder="如 020-8888 6666"
+                            placeholder-class="f-ph"
+                            @input="clearFieldError('contactMobile')"
+                            @blur="onFieldBlur"
+                        />
+                        <text v-else class="f-val" :class="{ 'f-val--ph': !company.contactMobile }">{{ company.contactMobile || '如 020-8888 6666' }}</text>
+                        <text v-if="coEdit && fieldErrors.contactMobile" class="field-error error-text">{{ fieldErrors.contactMobile }}</text>
+                    </view>
+                </view>
+                <view id="co-field-contactEmail" class="f-row">
+                    <text class="f-label">邮箱</text>
+                    <input v-if="coEdit" class="f-inp" v-model="company.contactEmail" placeholder="name@company.com" placeholder-class="f-ph" />
+                    <text v-else class="f-val" :class="{ 'f-val--ph': !company.contactEmail }">{{ company.contactEmail || 'name@company.com' }}</text>
+                </view>
+                <view id="co-field-address" class="f-row">
+                    <text class="f-label">注册地址</text>
+                    <input v-if="coEdit" class="f-inp" v-model="company.address" placeholder="营业执照登记地址" placeholder-class="f-ph" />
+                    <text v-else class="f-val" :class="{ 'f-val--ph': !company.address }">{{ company.address || '营业执照登记地址' }}</text>
+                </view>
+
+                <!-- 收款账号（企业微信/支付宝收款账号，编辑态可维护） -->
+                <view class="pd-gtitle pd-gtitle--sub">
+                    <view class="gt-bar"></view>
+                    <text>收款账号</text>
+                </view>
+                <view class="f-row">
+                    <text class="f-label">微信支付</text>
+                    <input v-if="coEdit" class="f-inp" v-model="payAccounts.wechat" placeholder="请输入微信支付收款账号" placeholder-class="f-ph" />
+                    <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.wechat }">{{ payAccounts.wechat || '未填写' }}</text>
+                </view>
+                <view class="f-row">
+                    <text class="f-label">支付宝支付</text>
+                    <input v-if="coEdit" class="f-inp" v-model="payAccounts.alipay" placeholder="请输入支付宝收款账号" placeholder-class="f-ph" />
+                    <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.alipay }">{{ payAccounts.alipay || '未填写' }}</text>
+                </view>
+                <view class="f-row pay-qr-row">
+                    <text class="f-label">微信收款码</text>
+                    <view class="qr-preview" @tap="onPayQrClick('wechat')">
+                        <image v-if="payQrCodes.wechat" class="qr-img" :src="payQrCodes.wechat" mode="aspectFit" />
+                        <text v-else class="qr-empty">{{ coEdit ? '点击上传' : '未上传' }}</text>
+                    </view>
+                    <view class="qr-actions" v-if="coEdit">
+                        <text class="qr-action" @tap="onPayQrClick('wechat')">{{ payQrCodes.wechat ? '替换' : '上传' }}</text>
+                        <text class="qr-action qr-action--danger" v-if="payQrCodes.wechat" @tap="clearPayQr('wechat')">删除</text>
+                    </view>
+                </view>
+                <view class="f-row pay-qr-row">
+                    <text class="f-label">支付宝收款码</text>
+                    <view class="qr-preview" @tap="onPayQrClick('alipay')">
+                        <image v-if="payQrCodes.alipay" class="qr-img" :src="payQrCodes.alipay" mode="aspectFit" />
+                        <text v-else class="qr-empty">{{ coEdit ? '点击上传' : '未上传' }}</text>
+                    </view>
+                    <view class="qr-actions" v-if="coEdit">
+                        <text class="qr-action" @tap="onPayQrClick('alipay')">{{ payQrCodes.alipay ? '替换' : '上传' }}</text>
+                        <text class="qr-action qr-action--danger" v-if="payQrCodes.alipay" @tap="clearPayQr('alipay')">删除</text>
+                    </view>
+                </view>
+                <view class="pay-qr-tip" v-if="coEdit">
+                    <text>上传商户收款码后，收银台选择微信 / 支付宝收款时直接展示。当前为人工确认到账，不伪造支付回调。</text>
+                </view>
+
+                <!-- 收款银行卡（对齐原稿：编辑态可增加/删除，操作走真实接口） -->
+                <view class="pd-gtitle pd-gtitle--sub">
+                    <view class="gt-bar"></view>
+                    <text>收款银行卡</text>
+                    <!-- S3-230 入口权限门：银行账户新增/关闭 → POST /api/admin/bank-accounts/(:id/close)（finance:create） -->
+                    <view class="gt-act" v-if="coEdit && !showBankAdd && canEntry('fin-bank-accounts')" @tap="showBankAdd = true"><text>+ 添加</text></view>
+                </view>
+                <view v-if="companyBanks.length">
+                    <view class="bank-row" v-for="(b, i) in companyBanks" :key="b.id ?? i">
+                        <view class="bank-line">
+                            <text class="bank-name">{{ b.bankName || '未命名账户' }}</text>
+                            <text class="bank-del" v-if="coEdit && canEntry('fin-bank-accounts')" @tap="removeBank(b)">删除</text>
+                        </view>
+                        <text class="bank-no">{{ b.accountNo || '—' }}</text>
+                        <text class="bank-owner" v-if="b.accountName">{{ b.accountName }}</text>
+                    </view>
+                </view>
+                <view v-else class="bank-empty">
+                    <text class="bank-empty-text">暂无收款银行卡</text>
+                </view>
+                <view v-if="coEdit && showBankAdd" class="bank-add">
+                    <view class="f-row">
+                        <text class="f-label">开户银行<text class="f-req">*</text></text>
+                        <view id="bank-field-bankName" class="f-field">
+                            <input
+                                class="f-inp"
+                                :class="{ 'f-inp--error': !!bankErrors.bankName }"
+                                v-model="newBank.bankName"
+                                :focus="focusFieldKey === 'bank-bankName'"
+                                placeholder="如 中国银行广州分行"
+                                placeholder-class="f-ph"
+                                @input="clearBankError('bankName')"
+                                @blur="onFieldBlur"
+                            />
+                            <text v-if="bankErrors.bankName" class="field-error error-text">{{ bankErrors.bankName }}</text>
+                        </view>
+                    </view>
+                    <view class="f-row">
+                        <text class="f-label">银行账号<text class="f-req">*</text></text>
+                        <view id="bank-field-accountNo" class="f-field">
+                            <input
+                                class="f-inp"
+                                :class="{ 'f-inp--error': !!bankErrors.accountNo }"
+                                v-model="newBank.accountNo"
+                                :focus="focusFieldKey === 'bank-accountNo'"
+                                placeholder="对公账号"
+                                placeholder-class="f-ph"
+                                @input="clearBankError('accountNo')"
+                                @blur="onFieldBlur"
+                            />
+                            <text v-if="bankErrors.accountNo" class="field-error error-text">{{ bankErrors.accountNo }}</text>
+                        </view>
+                    </view>
+                    <view class="bank-add-btns">
+                        <view class="ab-btn ab-btn--ghost" @tap="cancelBankAdd"><text>取消</text></view>
+                        <view class="ab-btn ab-btn--primary" v-if="canEntry('fin-bank-accounts')" @tap="confirmBankAdd"><text>确认添加</text></view>
+                    </view>
+                </view>
             </view>
-          </view>
-          <view class="co-identity-main">
-            <view class="f-row">
-              <text class="f-label">公司名称</text>
-              <input v-if="coEdit" class="f-inp" v-model="company.companyName" placeholder="请输入营业执照全称" placeholder-class="f-ph" />
-              <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyName }">{{ company.companyName || '请输入营业执照全称' }}</text>
+
+            <!-- 2. 统计（门店 / 仓库 / 合计，真实数据驱动） -->
+            <view class="sum-row">
+                <view class="sum-card">
+                    <text class="sum-lb">门店数量</text>
+                    <text class="sum-vl sum-vl--blue">{{ storeCnt }} 家</text>
+                </view>
+                <view class="sum-card">
+                    <text class="sum-lb">仓库数量</text>
+                    <text class="sum-vl sum-vl--teal">{{ whCnt }} 个</text>
+                </view>
+                <view class="sum-card">
+                    <text class="sum-lb">合计</text>
+                    <text class="sum-vl">{{ list.length }}</text>
+                </view>
             </view>
-            <view class="f-row">
-              <text class="f-label">公司简称</text>
-              <input v-if="coEdit" class="f-inp" v-model="company.companyShortName" placeholder="用于单据抬头" placeholder-class="f-ph" />
-              <text v-else class="f-val" :class="{ 'f-val--ph': !company.companyShortName }">{{ company.companyShortName || '用于单据抬头' }}</text>
+
+            <!-- 3. Tab（全部 / 门店 / 仓库） -->
+            <view class="sub-tabs">
+                <view
+                    class="sub-tab"
+                    v-for="t in tabs"
+                    :key="t.k"
+                    :class="activeTab === t.k ? 'sub-tab--on' : ''"
+                    @tap="activeTab = t.k"
+                >
+                    <text>{{ t.name }}</text>
+                </view>
             </view>
-            <view class="f-row">
-              <text class="f-label">税号</text>
-              <input v-if="coEdit" class="f-inp" v-model="company.taxNo" placeholder="统一社会信用代码" placeholder-class="f-ph" />
-              <text v-else class="f-val" :class="{ 'f-val--ph': !taxNoView }">{{ taxNoView || '统一社会信用代码' }}</text>
+
+            <!-- 4. 门店/仓库卡片 -->
+            <view v-if="filteredList.length">
+                <view class="st-card" v-for="store in filteredList" :key="store.id" @tap="goEdit(store.id)">
+                    <view class="stc-body">
+                        <view class="stc-ico" :class="store.type === 'warehouse' ? 'stc-ico--wh' : 'stc-ico--store'">
+                            <text class="stc-ico-text">{{ store.type === 'warehouse' ? '仓' : '店' }}</text>
+                        </view>
+                        <view class="stc-main">
+                            <view class="stc-t">
+                                <text class="stc-name">{{ store.name }}</text>
+                                <text class="ty-badge" :class="store.type === 'warehouse' ? 'ty-wh' : 'ty-store'">
+                                    {{ store.type === 'warehouse' ? '仓库' : '门店' }}
+                                </text>
+                            </view>
+                            <view class="stc-sub" v-if="store.contactName || store.phone">
+                                <text>{{ [store.contactName, store.phone].filter(Boolean).join(' · ') }}</text>
+                            </view>
+                            <view class="stc-sub stc-sub--addr" v-if="store.address">
+                                <text>{{ store.address }}</text>
+                            </view>
+                            <view class="stc-tags">
+                                <text class="stc-tag stc-tag--code" v-if="store.code">{{ store.code }}</text>
+                                <text class="stc-tag stc-tag--def" v-if="store.isDefault">默认</text>
+                                <text class="stc-tag stc-tag--off" v-if="store.status !== 1">已停用</text>
+                            </view>
+                        </view>
+                    </view>
+                </view>
             </view>
-          </view>
-        </view>
-        <view class="f-row">
-          <text class="f-label">法人代表</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.legalPerson" placeholder="姓名" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !company.legalPerson }">{{ company.legalPerson || '姓名' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">联系电话</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.contactMobile" placeholder="如 020-8888 6666" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !company.contactMobile }">{{ company.contactMobile || '如 020-8888 6666' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">邮箱</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.contactEmail" placeholder="name@company.com" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !company.contactEmail }">{{ company.contactEmail || 'name@company.com' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">注册地址</text>
-          <input v-if="coEdit" class="f-inp" v-model="company.address" placeholder="营业执照登记地址" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !company.address }">{{ company.address || '营业执照登记地址' }}</text>
-        </view>
 
-        <!-- 收款账号（企业微信/支付宝收款账号，编辑态可维护） -->
-        <view class="pd-gtitle pd-gtitle--sub">
-          <view class="gt-bar"></view>
-          <text>收款账号</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">微信支付</text>
-          <input v-if="coEdit" class="f-inp" v-model="payAccounts.wechat" placeholder="请输入微信支付收款账号" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.wechat }">{{ payAccounts.wechat || '未填写' }}</text>
-        </view>
-        <view class="f-row">
-          <text class="f-label">支付宝支付</text>
-          <input v-if="coEdit" class="f-inp" v-model="payAccounts.alipay" placeholder="请输入支付宝收款账号" placeholder-class="f-ph" />
-          <text v-else class="f-val" :class="{ 'f-val--ph': !payAccounts.alipay }">{{ payAccounts.alipay || '未填写' }}</text>
-        </view>
-        <view class="f-row pay-qr-row">
-          <text class="f-label">微信收款码</text>
-          <view class="qr-preview" @tap="onPayQrClick('wechat')">
-            <image v-if="payQrCodes.wechat" class="qr-img" :src="payQrCodes.wechat" mode="aspectFit" />
-            <text v-else class="qr-empty">{{ coEdit ? '点击上传' : '未上传' }}</text>
-          </view>
-          <view class="qr-actions" v-if="coEdit">
-            <text class="qr-action" @tap="onPayQrClick('wechat')">{{ payQrCodes.wechat ? '替换' : '上传' }}</text>
-            <text class="qr-action qr-action--danger" v-if="payQrCodes.wechat" @tap="clearPayQr('wechat')">删除</text>
-          </view>
-        </view>
-        <view class="f-row pay-qr-row">
-          <text class="f-label">支付宝收款码</text>
-          <view class="qr-preview" @tap="onPayQrClick('alipay')">
-            <image v-if="payQrCodes.alipay" class="qr-img" :src="payQrCodes.alipay" mode="aspectFit" />
-            <text v-else class="qr-empty">{{ coEdit ? '点击上传' : '未上传' }}</text>
-          </view>
-          <view class="qr-actions" v-if="coEdit">
-            <text class="qr-action" @tap="onPayQrClick('alipay')">{{ payQrCodes.alipay ? '替换' : '上传' }}</text>
-            <text class="qr-action qr-action--danger" v-if="payQrCodes.alipay" @tap="clearPayQr('alipay')">删除</text>
-          </view>
-        </view>
-        <view class="pay-qr-tip" v-if="coEdit">
-          <text>上传商户收款码后，收银台选择微信 / 支付宝收款时直接展示。当前为人工确认到账，不伪造支付回调。</text>
-        </view>
-
-        <!-- 收款银行卡（对齐原稿：编辑态可增加/删除，操作走真实接口） -->
-        <view class="pd-gtitle pd-gtitle--sub">
-          <view class="gt-bar"></view>
-          <text>收款银行卡</text>
-          <!-- S3-230 入口权限门：银行账户新增/关闭 → POST /api/admin/bank-accounts/(:id/close)（finance:create） -->
-          <view class="gt-act" v-if="coEdit && !showBankAdd && canEntry('fin-bank-accounts')" @tap="showBankAdd = true"><text>+ 添加</text></view>
-        </view>
-        <view v-if="companyBanks.length">
-          <view class="bank-row" v-for="(b, i) in companyBanks" :key="b.id ?? i">
-            <view class="bank-line">
-              <text class="bank-name">{{ b.bankName || '未命名账户' }}</text>
-              <text class="bank-del" v-if="coEdit && canEntry('fin-bank-accounts')" @tap="removeBank(b)">删除</text>
+            <view v-else class="empty">
+                <text class="empty-text">暂无{{ tabLabel }}</text>
             </view>
-            <text class="bank-no">{{ b.accountNo || '—' }}</text>
-            <text class="bank-owner" v-if="b.accountName">{{ b.accountName }}</text>
-          </view>
-        </view>
-        <view v-else class="bank-empty">
-          <text class="bank-empty-text">暂无收款银行卡</text>
-        </view>
-        <view v-if="coEdit && showBankAdd" class="bank-add">
-          <view class="f-row">
-            <text class="f-label">开户银行</text>
-            <input class="f-inp" v-model="newBank.bankName" placeholder="如 中国银行广州分行" placeholder-class="f-ph" />
-          </view>
-          <view class="f-row">
-            <text class="f-label">银行账号</text>
-            <input class="f-inp" v-model="newBank.accountNo" placeholder="对公账号" placeholder-class="f-ph" />
-          </view>
-          <view class="bank-add-btns">
-            <view class="ab-btn ab-btn--ghost" @tap="cancelBankAdd"><text>取消</text></view>
-            <view class="ab-btn ab-btn--primary" v-if="canEntry('fin-bank-accounts')" @tap="confirmBankAdd"><text>确认添加</text></view>
-          </view>
-        </view>
-      </view>
 
-      <!-- 2. 统计（门店 / 仓库 / 合计，真实数据驱动） -->
-      <view class="sum-row">
-        <view class="sum-card">
-          <text class="sum-lb">门店数量</text>
-          <text class="sum-vl sum-vl--blue">{{ storeCnt }} 家</text>
+            <view class="safe-bottom"></view>
         </view>
-        <view class="sum-card">
-          <text class="sum-lb">仓库数量</text>
-          <text class="sum-vl sum-vl--teal">{{ whCnt }} 个</text>
-        </view>
-        <view class="sum-card">
-          <text class="sum-lb">合计</text>
-          <text class="sum-vl">{{ list.length }}</text>
-        </view>
-      </view>
 
-      <!-- 3. Tab（全部 / 门店 / 仓库） -->
-      <view class="sub-tabs">
-        <view
-          class="sub-tab"
-          v-for="t in tabs"
-          :key="t.k"
-          :class="activeTab === t.k ? 'sub-tab--on' : ''"
-          @tap="activeTab = t.k"
-        >
-          <text>{{ t.name }}</text>
+        <!-- 底部操作栏（统一详情页 action-bar：常态=新增门店/仓库、修改；编辑态=取消、保存） -->
+        <view class="action-bar">
+            <block v-if="coEdit">
+                <view class="ab-btn ab-ghost" @tap="cancelCoEdit"><text>取消</text></view>
+                <view class="ab-btn ab-primary" @tap="saveCompany"><text>保存</text></view>
+            </block>
+            <block v-else>
+                <view class="ab-btn ab-ghost" @tap="goCreate"><text>新增门店 / 仓库</text></view>
+                <view class="ab-btn ab-primary" @tap="startCoEdit"><text>修改</text></view>
+            </block>
         </view>
-      </view>
-
-      <!-- 4. 门店/仓库卡片 -->
-      <view v-if="filteredList.length">
-        <view class="st-card" v-for="store in filteredList" :key="store.id" @tap="goEdit(store.id)">
-          <view class="stc-body">
-            <view class="stc-ico" :class="store.type === 'warehouse' ? 'stc-ico--wh' : 'stc-ico--store'">
-              <text class="stc-ico-text">{{ store.type === 'warehouse' ? '仓' : '店' }}</text>
-            </view>
-            <view class="stc-main">
-              <view class="stc-t">
-                <text class="stc-name">{{ store.name }}</text>
-                <text class="ty-badge" :class="store.type === 'warehouse' ? 'ty-wh' : 'ty-store'">
-                  {{ store.type === 'warehouse' ? '仓库' : '门店' }}
-                </text>
-              </view>
-              <view class="stc-sub" v-if="store.contactName || store.phone">
-                <text>{{ [store.contactName, store.phone].filter(Boolean).join(' · ') }}</text>
-              </view>
-              <view class="stc-sub stc-sub--addr" v-if="store.address">
-                <text>{{ store.address }}</text>
-              </view>
-              <view class="stc-tags">
-                <text class="stc-tag stc-tag--code" v-if="store.code">{{ store.code }}</text>
-                <text class="stc-tag stc-tag--def" v-if="store.isDefault">默认</text>
-                <text class="stc-tag stc-tag--off" v-if="store.status !== 1">已停用</text>
-              </view>
-            </view>
-          </view>
-        </view>
-      </view>
-
-      <view v-else class="empty">
-        <text class="empty-text">暂无{{ tabLabel }}</text>
-      </view>
-
-      <view class="safe-bottom"></view>
     </view>
-
-    <!-- 底部操作栏（对齐原稿 act-bar：编辑态=取消/保存公司信息，常态=新增门店/仓库） -->
-    <view class="act-bar">
-      <block v-if="coEdit">
-        <view class="ab-btn ab-btn--ghost" @tap="cancelCoEdit"><text>取消</text></view>
-        <view class="ab-btn ab-btn--primary" @tap="saveCompany"><text>保存公司信息</text></view>
-      </block>
-      <block v-else>
-        <view class="ab-btn ab-btn--primary" @tap="goCreate"><text>新增门店 / 仓库</text></view>
-      </block>
-    </view>
-  </view>
 </template>
 
 <script setup lang="ts">
@@ -229,6 +308,14 @@ import { usePermissionGate } from '@/composables/usePermissionGate'
 const { canEntry } = usePermissionGate()
 import { sysConfigApi, type TenantInfo } from '@/api/modules/sys-config'
 import { ensureHybridRuntime, hybridCall, isHybridActive, isHybridRequested } from '@/utils/hybrid-runtime'
+import { detectPaymentQrRect } from '@/utils/payment-qr-crop'
+import ZxFormAlert from '@/components/zx-form-alert/zx-form-alert.vue'
+import {
+  buildTenantInfoUpdatePayload,
+  mapTenantInfoErrorToIssue,
+  validateCompanyInfo,
+  type CompanyValidationIssue,
+} from '@/utils/company-info-validation'
 
 function goBack() {
   const pages = getCurrentPages()
@@ -333,39 +420,81 @@ async function persistPayQrCodes(value: PayQrCodes): Promise<boolean> {
   }
 }
 
+// #ifdef H5
+function cropQrFromImage(image: HTMLImageElement): string | null {
+  if (!image.width || !image.height) return null
+  const maxSide = 480
+  const scale = Math.max(1, Math.max(image.width, image.height) / maxSide)
+  const sw = Math.max(1, Math.floor(image.width / scale))
+  const sh = Math.max(1, Math.floor(image.height / scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = sw
+  canvas.height = sh
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, sw, sh)
+  ctx.drawImage(image, 0, 0, sw, sh)
+  const rect = detectPaymentQrRect(ctx.getImageData(0, 0, sw, sh).data, sw, sh)
+  if (!rect) return null
+  const sx = image.width / sw
+  const sy = image.height / sh
+  const sourceX = Math.max(0, Math.floor(rect.x * sx))
+  const sourceY = Math.max(0, Math.floor(rect.y * sy))
+  const sourceW = Math.max(1, Math.min(image.width - sourceX, Math.ceil(rect.width * sx)))
+  const sourceH = Math.max(1, Math.min(image.height - sourceY, Math.ceil(rect.height * sy)))
+  const outMax = 512
+  const outRatio = Math.min(1, outMax / Math.max(sourceW, sourceH))
+  const outW = Math.max(1, Math.round(sourceW * outRatio))
+  const outH = Math.max(1, Math.round(sourceH * outRatio))
+  const out = document.createElement('canvas')
+  out.width = outW
+  out.height = outH
+  const outCtx = out.getContext('2d')
+  if (!outCtx) return null
+  outCtx.fillStyle = 'white'
+  outCtx.fillRect(0, 0, outW, outH)
+  outCtx.drawImage(image, sourceX, sourceY, sourceW, sourceH, 0, 0, outW, outH)
+  const png = out.toDataURL('image/png')
+  return png.length <= 300000 ? png : out.toDataURL('image/jpeg', 0.9)
+}
+// #endif
+
 async function compressPayQrImage(path: string): Promise<string> {
   // #ifdef H5
-  const blob = await fetch(path).then((r) => r.blob())
-  const source = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || path))
-    reader.onerror = reject
-    reader.readAsDataURL(blob)
-  })
-  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = reject
-    img.src = source
-  })
-  const maxSide = 512
-  const ratio = Math.min(1, maxSide / Math.max(image.width, image.height))
-  const width = Math.max(1, Math.round(image.width * ratio))
-  const height = Math.max(1, Math.round(image.height * ratio))
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return source
-  ctx.fillStyle = 'white'
-  ctx.fillRect(0, 0, width, height)
-  ctx.drawImage(image, 0, 0, width, height)
-  const png = canvas.toDataURL('image/png')
-  return png.length <= 300000 ? png : canvas.toDataURL('image/jpeg', 0.9)
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const blob = await fetch(path).then((r) => r.blob())
+    const source = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || path))
+      reader.onerror = reject
+      reader.readAsDataURL(blob)
+    })
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = reject
+      img.src = source
+    })
+    const cropped = cropQrFromImage(image)
+    if (cropped) return cropped
+    const maxSide = 512
+    const ratio = Math.min(1, maxSide / Math.max(image.width, image.height))
+    const width = Math.max(1, Math.round(image.width * ratio))
+    const height = Math.max(1, Math.round(image.height * ratio))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return source
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(image, 0, 0, width, height)
+    const png = canvas.toDataURL('image/png')
+    return png.length <= 300000 ? png : canvas.toDataURL('image/jpeg', 0.9)
+  }
   // #endif
-  // #ifndef H5
   return path
-  // #endif
 }
 
 function onPayQrClick(kind: 'wechat' | 'alipay') {
@@ -380,13 +509,13 @@ function onPayQrClick(kind: 'wechat' | 'alipay') {
       try {
         const dataUrl = await compressPayQrImage(path)
         if (dataUrl.length > 340000) {
-          uni.showToast({ title: '图片过大，请裁剪后重新上传', icon: 'none' })
+          showFormError('收款码上传失败', '图片过大，请裁剪后重新上传')
           return
         }
         payQrCodes[kind] = dataUrl
         coDirty.value = true
       } catch {
-        uni.showToast({ title: '收款码图片读取失败，请重试', icon: 'none' })
+        showFormError('收款码上传失败', '收款码图片读取失败，请重试')
       }
     },
   })
@@ -437,6 +566,97 @@ const company = ref<TenantInfo>({
 })
 const companyBanks = ref<CompanyBankAccount[]>([])
 
+interface CompanyFormAlert {
+  title: string
+  message?: string
+  items: CompanyValidationIssue[]
+}
+const formError = ref<CompanyFormAlert | null>(null)
+const formNotice = ref('')
+const fieldErrors = ref<Record<string, string>>({})
+const bankErrors = ref<Record<string, string>>({})
+const focusFieldKey = ref('')
+
+function showFormError(title: string, message?: string, items: CompanyValidationIssue[] = []) {
+  formNotice.value = ''
+  formError.value = { title, message, items }
+  if (!items.some((item) => item.key)) {
+    nextTick(() => scrollToCompanyField('#company-form-alert'))
+  }
+}
+
+function showFormNotice(message: string) {
+  formError.value = null
+  formNotice.value = message
+}
+
+function clearFormFeedback() {
+  formError.value = null
+  formNotice.value = ''
+  fieldErrors.value = {}
+  bankErrors.value = {}
+  focusFieldKey.value = ''
+}
+
+function clearFieldError(key: string) {
+  if (fieldErrors.value[key]) {
+    const next = { ...fieldErrors.value }
+    delete next[key]
+    fieldErrors.value = next
+  }
+  if (formError.value?.items?.length) {
+    const remaining = formError.value.items.filter((item) => item.key !== key)
+    formError.value = remaining.length
+      ? { ...formError.value, items: remaining }
+      : null
+  }
+  formNotice.value = ''
+}
+
+function clearBankError(key: string) {
+  if (bankErrors.value[key]) {
+    const next = { ...bankErrors.value }
+    delete next[key]
+    bankErrors.value = next
+  }
+  const bankKey = `bank-${key}`
+  if (formError.value?.items?.length) {
+    const remaining = formError.value.items.filter((item) => item.key !== bankKey)
+    formError.value = remaining.length
+      ? { ...formError.value, items: remaining }
+      : null
+  }
+  formNotice.value = ''
+}
+
+function onFieldBlur() {
+  focusFieldKey.value = ''
+}
+
+function scrollToCompanyField(selector: string) {
+  // #ifdef H5
+  const el = document.querySelector(selector) as HTMLElement | null
+  if (el) {
+    const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - 72)
+    window.scrollTo({ top, behavior: 'smooth' })
+    return
+  }
+  // #endif
+  uni.pageScrollTo({ selector, duration: 240 })
+}
+
+function jumpToField(rawKey: string) {
+  if (!rawKey) return
+  const isBank = rawKey.startsWith('bank-')
+  const fieldKey = isBank ? rawKey.slice(5) : rawKey
+  const selector = isBank ? `#bank-field-${fieldKey}` : `#co-field-${fieldKey}`
+  scrollToCompanyField(selector)
+  focusFieldKey.value = ''
+  nextTick(() => {
+    focusFieldKey.value = rawKey
+  })
+}
+
 const tabs = [
   { k: 'all', name: '全部' },
   { k: 'store', name: '门店' },
@@ -483,14 +703,28 @@ const newBank = reactive({ bankName: '', accountNo: '' })
 function cancelBankAdd() {
   newBank.bankName = ''
   newBank.accountNo = ''
+  bankErrors.value = {}
   showBankAdd.value = false
 }
 
 async function confirmBankAdd() {
-  if (!newBank.bankName.trim() || !newBank.accountNo.trim()) {
-    uni.showToast({ title: '请填写开户银行和银行账号', icon: 'none' })
+  const issues: CompanyValidationIssue[] = []
+  if (!newBank.bankName.trim()) {
+    issues.push({ key: 'bank-bankName', label: '开户银行', message: '请填写开户银行' })
+  }
+  if (!newBank.accountNo.trim()) {
+    issues.push({ key: 'bank-accountNo', label: '银行账号', message: '请填写银行账号' })
+  }
+  if (issues.length) {
+    bankErrors.value = Object.fromEntries(
+      issues.map((issue) => [issue.key.replace(/^bank-/, ''), issue.message]),
+    )
+    showFormError('请完善收款银行卡信息', undefined, issues)
+    jumpToField(issues[0].key)
     return
   }
+  bankErrors.value = {}
+  formError.value = null
   try {
     await bankAccountsApi.create({
       bankName: newBank.bankName.trim(),
@@ -498,11 +732,11 @@ async function confirmBankAdd() {
       accountName: (company.value.companyName || '').trim(),
       accountType: 'COMPANY',
     })
-    uni.showToast({ title: '已添加', icon: 'success' })
+    showFormNotice('收款银行卡已添加')
     cancelBankAdd()
     loadCompanyBanks()
   } catch (err: any) {
-    uni.showToast({ title: err?.message || '添加失败', icon: 'none' })
+    showFormError('添加失败', err?.message || '请稍后重试')
   }
 }
 
@@ -510,10 +744,10 @@ async function removeBank(b: CompanyBankAccount) {
   if (!b.id) return
   try {
     await bankAccountsApi.close(b.id)
-    uni.showToast({ title: '已删除', icon: 'success' })
+    showFormNotice('收款银行卡已删除')
     loadCompanyBanks()
   } catch (err: any) {
-    uni.showToast({ title: err?.message || '删除失败', icon: 'none' })
+    showFormError('删除失败', err?.message || '请稍后重试')
   }
 }
 
@@ -523,11 +757,17 @@ const coDirty = ref(false)
 const coSnap = ref<TenantInfo | null>(null)
 const savingCompany = ref(false)
 
-watch(company, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
+watch(company, () => {
+  if (coEdit.value) {
+    coDirty.value = true
+    formNotice.value = ''
+  }
+}, { deep: true })
 watch(payAccounts, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
 watch(payQrCodes, () => { if (coEdit.value) coDirty.value = true }, { deep: true })
 
 function startCoEdit() {
+  clearFormFeedback()
   coSnap.value = { ...company.value }
   logoSnap = companyLogo.value
   payAccountsSnap.value = { ...payAccounts }
@@ -543,29 +783,31 @@ function cancelCoEdit() {
   Object.assign(payQrCodes, payQrSnap.value)
   coEdit.value = false
   coDirty.value = false
+  clearFormFeedback()
 }
 
 async function saveCompany() {
   if (savingCompany.value) return
-  const c = company.value
-  if (!(c.companyName || '').trim()) {
-    uni.showToast({ title: '请填写公司名称', icon: 'none' })
+  formError.value = null
+  formNotice.value = ''
+  fieldErrors.value = {}
+  const issues = validateCompanyInfo(company.value)
+  if (issues.length) {
+    fieldErrors.value = Object.fromEntries(
+      issues.filter((issue) => issue.key).map((issue) => [issue.key, issue.message]),
+    )
+    showFormError('请完善企业信息必填项', undefined, issues)
+    jumpToField(issues[0].key)
     return
   }
   savingCompany.value = true
   try {
-    await sysConfigApi.updateTenantInfo({
-      companyName: (c.companyName || '').trim(),
-      companyShortName: (c.companyShortName || '').trim(),
-      taxNo: (c.taxNo || '').trim(),
-      legalPerson: (c.legalPerson || '').trim(),
-      contactMobile: (c.contactMobile || '').trim(),
-      contactEmail: (c.contactEmail || '').trim(),
-      address: (c.address || '').trim(),
-    })
+    // 保留 contactPerson / businessLicense 等既有字段，避免后端未传值置 NULL 触发必填错误
+    const payload = buildTenantInfoUpdatePayload(company.value)
+    await sysConfigApi.updateTenantInfo(payload, { silent: true })
     const qrSaved = await persistPayQrCodes({ ...payQrCodes })
     if (!qrSaved) {
-      uni.showToast({ title: '收款码保存失败，请重试', icon: 'none' })
+      showFormError('收款码保存失败', '请重试')
       return
     }
     coEdit.value = false
@@ -574,9 +816,16 @@ async function saveCompany() {
     savePayAccounts({ ...payAccounts })
     payQrSnap.value = { ...payQrCodes }
     await loadCompany()
-    uni.showToast({ title: '公司信息已保存', icon: 'success' })
+    showFormNotice('公司信息已保存')
   } catch (err: any) {
-    uni.showToast({ title: err?.message || '保存失败', icon: 'none' })
+    const issue = mapTenantInfoErrorToIssue(err?.message)
+    if (issue.key) {
+      fieldErrors.value = { [issue.key]: issue.message }
+      showFormError('请完善企业信息必填项', undefined, [issue])
+      jumpToField(issue.key)
+    } else {
+      showFormError('保存失败', issue.message)
+    }
   } finally {
     savingCompany.value = false
   }
@@ -738,6 +987,18 @@ onShow(() => {
   color: $uni-gray-500;
   flex-shrink: 0;
 }
+.f-req {
+  margin-left: 4rpx;
+  color: $uni-color-error;
+  font-weight: 700;
+}
+.f-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
 .f-val {
   flex: 1;
   min-width: 0;
@@ -750,6 +1011,8 @@ onShow(() => {
 .f-inp {
   flex: 1;
   min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   height: 60rpx;
   font-size: $zx-font-body;
   color: $uni-text-color;
@@ -757,6 +1020,19 @@ onShow(() => {
   background: $uni-bg-color-page;
   border-radius: $uni-border-radius-sm;
   padding: 0 20rpx;
+}
+.f-inp--error {
+  background: rgba(196, 80, 80, 0.06);
+  box-shadow: inset 0 0 0 1rpx $uni-color-error;
+}
+.field-error {
+  margin-top: 6rpx;
+}
+.error-text {
+  font-size: $zx-font-caption;
+  line-height: 1.35;
+  color: $uni-color-error;
+  text-align: right;
 }
 .f-ph { color: $uni-gray-300; }
 
@@ -923,31 +1199,33 @@ onShow(() => {
 .empty { padding: 80rpx 40rpx; text-align: center; }
 .empty-text { font-size: $zx-font-body; color: $uni-gray-400; }
 
-/* 底部操作栏（对齐原稿 act-bar） */
-.act-bar {
+/* 底部操作栏（与会员/供应商详情统一 action-bar 样式） */
+.action-bar {
   position: fixed;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(24rpx + env(safe-area-inset-bottom));
-  background: $uni-bg-color;
-  border-radius: $uni-border-radius-base;
-  box-shadow: $uni-shadow-card-sm;
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 20rpx 24rpx;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 50;
+  display: flex;
+  gap: 18rpx;
+  padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: $uni-bg-color;
+  border-top: 1rpx solid $uni-border-color;
 }
 .ab-btn {
   flex: 1;
-  height: 80rpx;
-  border-radius: $uni-border-radius-base;
+  height: 88rpx;
+  border-radius: $uni-border-radius-sm;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: $zx-font-body;
+  font-size: $zx-font-subtitle;
   font-weight: 600;
 }
+.ab-primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
+.ab-ghost { background: $uni-bg-color; color: $uni-gray-600; border: 1rpx solid $uni-border-color; }
+
+/* 页内银行卡新增按钮沿用紧凑规格 */
 .ab-btn--primary { background: $uni-color-primary; color: $uni-text-color-inverse; }
 .ab-btn--ghost { background: $uni-bg-color-page; color: $uni-gray-600; flex: 0 0 auto; padding: 0 32rpx; }
 .safe-bottom { height: 40rpx; }

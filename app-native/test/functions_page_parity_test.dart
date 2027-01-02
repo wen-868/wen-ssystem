@@ -4,6 +4,7 @@ import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/api/zx_auth_service.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
 import 'package:zxform_engine/src/render/zx_form_entry.dart';
+import 'package:zxform_engine/src/render/zx_h5_svg_assets.dart';
 import 'package:zxform_engine/src/render/zx_h5_svg_icon.dart';
 import 'package:zxform_engine/src/render/zx_theme.dart';
 
@@ -57,12 +58,31 @@ Future<void> _pumpPage(
 }
 
 void main() {
+  test('H5 SVG 紧凑弧线标志位完整解析，全部功能图标不截断不越界', () {
+    expect(zxH5SvgAssets.length, greaterThan(100));
+    for (final entry in zxH5SvgAssets.entries) {
+      final bounds = ZxH5SvgIcon(asset: entry.key).debugAssetBounds();
+      expect(bounds, isNotNull, reason: entry.key);
+      expect(bounds!.width, greaterThan(2), reason: entry.key);
+      expect(bounds.height, greaterThan(2), reason: entry.key);
+      expect(bounds.left, greaterThanOrEqualTo(-2), reason: entry.key);
+      expect(bounds.top, greaterThanOrEqualTo(-2), reason: entry.key);
+      expect(bounds.right, lessThanOrEqualTo(26), reason: entry.key);
+      expect(bounds.bottom, lessThanOrEqualTo(26), reason: entry.key);
+    }
+
+    final cart =
+        ZxH5SvgIcon(asset: 'assets/h5/icons/fn-open.svg').debugAssetBounds()!;
+    expect(cart.right, greaterThan(22));
+    expect(cart.bottom, greaterThan(21));
+  });
+
   testWidgets('功能页结构与 H5 390×844 实测几何一致，后台管理组不展示', (tester) async {
     await _pumpPage(tester);
 
     expect(find.text('功能'), findsOneWidget);
-    expect(find.text('开单入口'), findsOneWidget);
-    expect(find.text('高频功能'), findsOneWidget);
+    expect(find.text('开单入口'), findsNothing);
+    expect(find.text('高频功能'), findsNothing);
     expect(find.text('数据 · 工具'), findsOneWidget);
     expect(find.text('商品库存'), findsOneWidget);
     expect(find.text('客户会员'), findsOneWidget);
@@ -71,6 +91,15 @@ void main() {
     expect(find.text('其它表单'), findsNothing);
     expect(find.text('供应商'), findsNothing);
     expect(find.text('采购订单'), findsNothing);
+    final searchDecorator = find.descendant(
+      of: find.byKey(const ValueKey('function-search-input')),
+      matching: find.byType(InputDecorator),
+    );
+    expect(searchDecorator, findsOneWidget);
+    expect(
+      tester.widget<InputDecorator>(searchDecorator).decoration.filled,
+      isFalse,
+    );
 
     for (final hidden in <String>[
       '门店组织',
@@ -85,23 +114,52 @@ void main() {
 
     final quick =
         tester.getRect(find.byKey(const ValueKey('function-entry-销售开单')));
-    expect(quick.left, moreOrLessEquals(30.09, epsilon: 3));
-    expect(quick.top, moreOrLessEquals(174.36, epsilon: 3));
-    expect(quick.width, moreOrLessEquals(79.33, epsilon: 3));
-    expect(quick.height, moreOrLessEquals(84.08, epsilon: 3));
+    expect(quick.left, moreOrLessEquals(23.45, epsilon: 0.5));
+    expect(quick.top, moreOrLessEquals(135.77, epsilon: 0.5));
+    expect(quick.width, moreOrLessEquals(85.775, epsilon: 0.5));
+    expect(quick.height, moreOrLessEquals(78.32, epsilon: 0.5));
 
     final hot =
         tester.getRect(find.byKey(const ValueKey('function-entry-单据管理')));
-    expect(hot.left, moreOrLessEquals(23.86, epsilon: 3));
-    expect(hot.top, moreOrLessEquals(326.42, epsilon: 4));
-    expect(hot.width, moreOrLessEquals(85.56, epsilon: 3));
-    expect(hot.height, moreOrLessEquals(98.63, epsilon: 3));
+    expect(hot.left, moreOrLessEquals(quick.left, epsilon: 0.05));
+    expect(hot.width, moreOrLessEquals(quick.width, epsilon: 0.05));
+    expect(hot.top, moreOrLessEquals(252.67, epsilon: 0.5));
+    expect(hot.height, moreOrLessEquals(99.12, epsilon: 0.5));
+    expect(
+      hot.center.dx,
+      moreOrLessEquals(quick.center.dx, epsilon: 0.05),
+      reason: '开单入口与高频功能四列必须使用同一列中心',
+    );
 
     final tool =
         tester.getRect(find.byKey(const ValueKey('function-entry-经营报表')));
-    expect(tool.width, moreOrLessEquals(85.56, epsilon: 3));
-    expect(tool.height, moreOrLessEquals(70.25, epsilon: 3));
+    expect(tool.left, moreOrLessEquals(quick.left, epsilon: 0.05));
+    expect(tool.width, moreOrLessEquals(quick.width, epsilon: 0.05));
+    expect(tool.height, moreOrLessEquals(70, epsilon: 0.5));
     expect(tool.top, greaterThan(hot.bottom + 40));
+  });
+
+  testWidgets('功能页标题为固定通栏，列表滚动时标题不随屏移动', (tester) async {
+    await _pumpPage(tester);
+    final header = find.byKey(const ValueKey('function-page-header'));
+    final quick = find.byKey(const ValueKey('function-entry-销售开单'));
+    expect(header, findsOneWidget);
+    final headerBefore = tester.getRect(header);
+    final quickBefore = tester.getRect(quick);
+
+    await tester.drag(
+      find.descendant(
+        of: find.byType(ZxFormEntryPage),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      const Offset(0, -420),
+    );
+    await tester.pumpAndSettle();
+
+    final headerAfter = tester.getRect(header);
+    expect(headerAfter.top, closeTo(headerBefore.top, 0.01));
+    expect(headerAfter.bottom, closeTo(headerBefore.bottom, 0.01));
+    expect(tester.getRect(quick).top, lessThan(quickBefore.top - 100));
   });
 
   testWidgets('供应商管理从功能页进入列表页，不再直达详情，且无“其它表单”', (tester) async {
@@ -183,7 +241,7 @@ void main() {
       tester,
       auth: _signedInWith(const <String>['*']),
     );
-    for (final visible in <String>['销售开单', '采购开单', '收付款', '退货单']) {
+    for (final visible in <String>['销售开单', '采购开单', '收银台', '退货单']) {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('function-quick-card')),

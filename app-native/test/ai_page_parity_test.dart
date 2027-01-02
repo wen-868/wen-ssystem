@@ -201,6 +201,8 @@ Future<void> _pumpPage(
   MemoryKeyValueStorePort? store,
   _FakeCapabilities? capabilities,
   bool serviceMode = false,
+  bool active = true,
+  double keyboardHeight = 0,
   void Function(String path)? onNavigate,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -210,13 +212,20 @@ Future<void> _pumpPage(
   await tester.pumpWidget(
     MaterialApp(
       theme: ZxTheme.light,
-      home: Scaffold(
-        body: ZxAiPage(
-          onNavigate: onNavigate ?? (_) {},
-          api: _client(sender),
-          conversationStore: store ?? MemoryKeyValueStorePort(),
-          capabilities: capabilities ?? _FakeCapabilities(),
-          serviceMode: serviceMode,
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: const Size(390, 844),
+          viewInsets: EdgeInsets.only(bottom: keyboardHeight),
+        ),
+        child: Scaffold(
+          body: ZxAiPage(
+            onNavigate: onNavigate ?? (_) {},
+            api: _client(sender),
+            conversationStore: store ?? MemoryKeyValueStorePort(),
+            capabilities: capabilities ?? _FakeCapabilities(),
+            serviceMode: serviceMode,
+            active: active,
+          ),
         ),
       ),
     ),
@@ -244,7 +253,7 @@ void main() {
     expect(top.left, 0);
     expect(top.top, 0);
     expect(top.width, 390);
-    expect(top.height, moreOrLessEquals(57.14, epsilon: 0.05));
+    expect(top.height, moreOrLessEquals(45.76, epsilon: 0.05));
 
     final menu = tester.getRect(find.byKey(const ValueKey('ai-menu-btn')));
     final close = tester.getRect(find.byKey(const ValueKey('ai-close-btn')));
@@ -258,7 +267,7 @@ void main() {
     expect(avatar.width, moreOrLessEquals(37.44, epsilon: 0.05));
     expect(avatar.height, moreOrLessEquals(37.44, epsilon: 0.05));
     expect(avatar.left, moreOrLessEquals(12.48, epsilon: 0.05));
-    expect(avatar.top, moreOrLessEquals(75.86, epsilon: 0.1));
+    expect(avatar.top, moreOrLessEquals(64.48, epsilon: 0.1));
 
     final bubble =
         tester.getRect(find.byKey(const ValueKey('ai-welcome-bubble')));
@@ -287,6 +296,24 @@ void main() {
     expect(footer.width, moreOrLessEquals(373.36, epsilon: 0.1));
     expect(footer.bottom, moreOrLessEquals(835.68, epsilon: 0.1));
     expect(footer.height, moreOrLessEquals(53, epsilon: 1.5));
+    final footerContainer = tester.widget<Container>(find.byKey(
+      const ValueKey('ai-footer'),
+    ));
+    final footerDecoration = footerContainer.decoration as BoxDecoration;
+    expect(
+      footerDecoration.color,
+      ZxThemeCenter.tokens.surface.controlBackground,
+    );
+    expect(footerDecoration.color!.a, 1.0);
+    final footerForeground =
+        footerContainer.foregroundDecoration as BoxDecoration;
+    expect(footerForeground.border, isNotNull);
+    expect(
+      find.ancestor(
+          of: find.byKey(const ValueKey('ai-footer')),
+          matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
 
     expect(find.text('AI·实时对话', findRichText: true), findsOneWidget);
     expect(find.textContaining('AI 经营助手'), findsOneWidget);
@@ -429,6 +456,93 @@ void main() {
     expect(persisted.contains('第二条会话问题'), isTrue);
   });
 
+  testWidgets('AI 对话始终定位最新内容：加载、键盘变化、重进与发送后', (tester) async {
+    final sender = _AiSender();
+    final store = MemoryKeyValueStorePort();
+    final messages = <Map<String, dynamic>>[
+      for (var i = 0; i < 18; i++)
+        <String, dynamic>{
+          'id': i + 1,
+          'isUser': i.isEven,
+          'content': '第 ${i + 1} 条消息：'
+              '这是一段用于验证会话加载后自动滚动到最新内容的较长文本。',
+        },
+    ];
+    await store.write(
+      'ai_conversations',
+      jsonEncode(<Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 7,
+          'title': '长会话',
+          'messages': messages,
+          'serverConversationId': 'conv-long',
+          'updatedAt': 1,
+        },
+      ]),
+    );
+    ScrollPosition position() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('ai-chat-list')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+
+    await _pumpPage(tester, sender: sender, store: store);
+    await tester.pump();
+    expect(position().maxScrollExtent, greaterThan(100));
+    expect(
+      position().pixels,
+      moreOrLessEquals(position().maxScrollExtent, epsilon: 0.5),
+    );
+
+    // 键盘/输入栏改变视口高度后仍保持在最新消息。
+    await _pumpPage(
+      tester,
+      sender: sender,
+      store: store,
+      keyboardHeight: 260,
+    );
+    await tester.pump();
+    expect(
+      position().pixels,
+      moreOrLessEquals(position().maxScrollExtent, epsilon: 0.5),
+    );
+
+    // 用户上滑查看历史后，切走再回到 AI 页应重新定位到最新。
+    await tester.drag(
+      find.byKey(const ValueKey('ai-chat-list')),
+      const Offset(0, 280),
+    );
+    await tester.pump();
+    expect(position().pixels, lessThan(position().maxScrollExtent - 20));
+    await _pumpPage(tester, sender: sender, store: store, active: false);
+    await _pumpPage(tester, sender: sender, store: store, active: true);
+    await tester.pump();
+    expect(
+      position().pixels,
+      moreOrLessEquals(position().maxScrollExtent, epsilon: 0.5),
+    );
+
+    // 上滑后主动发送消息，也必须回到最新消息。
+    await tester.drag(
+      find.byKey(const ValueKey('ai-chat-list')),
+      const Offset(0, 280),
+    );
+    await tester.pump();
+    await _sendText(tester, '发送后必须看到最新回复');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      position().pixels,
+      moreOrLessEquals(position().maxScrollExtent, epsilon: 0.5),
+    );
+  });
+
   testWidgets('输入聚焦展开两行，附件菜单真实读取图片并随消息发送', (tester) async {
     final sender = _AiSender();
     final capabilities = _FakeCapabilities();
@@ -503,13 +617,22 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('AI 输入框：H5 SVG 图标、180ms 高度过渡、多行上限与失焦收起',
-      (tester) async {
+  testWidgets('AI 输入框：H5 SVG 图标、180ms 高度过渡、多行上限与失焦收起', (tester) async {
     final sender = _AiSender();
     await _pumpPage(tester, sender: sender);
 
-    expect(find.byKey(const ValueKey('ai-input-box-collapsed')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('ai-input-box-collapsed')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-input-box-expanded')), findsNothing);
+    final inputDecorator = find.descendant(
+      of: find.byKey(const ValueKey('ai-input')),
+      matching: find.byType(InputDecorator),
+    );
+    expect(inputDecorator, findsOneWidget);
+    expect(
+      tester.widget<InputDecorator>(inputDecorator).decoration.filled,
+      isFalse,
+    );
     expect(
       tester
           .widget<ZxH5SvgIcon>(
@@ -539,7 +662,8 @@ void main() {
     expect(find.byKey(const ValueKey('ai-input-box-expanded')), findsOneWidget);
     final input = tester.getRect(find.byKey(const ValueKey('ai-input')));
     final plus = tester.getRect(find.byKey(const ValueKey('ai-attach-btn')));
-    final send = tester.getRect(find.byKey(const ValueKey('ai-voice-send-btn')));
+    final send =
+        tester.getRect(find.byKey(const ValueKey('ai-voice-send-btn')));
     expect(plus.top, greaterThan(input.bottom - 0.5));
     expect(send.top, moreOrLessEquals(plus.top, epsilon: 0.05));
     expect(input.width, moreOrLessEquals(354.6, epsilon: 0.2));
@@ -592,7 +716,8 @@ void main() {
     await tester.tapAt(const Offset(195, 260));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 220));
-    expect(find.byKey(const ValueKey('ai-input-box-collapsed')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('ai-input-box-collapsed')), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('ai-input-size'))).height,
       21,

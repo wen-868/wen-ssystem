@@ -48,15 +48,19 @@ describe("supplier.service", () => {
   it("create：创建供应商", async () => {
     const conn = { execute: vi.fn(), query: vi.fn() };
     conn.execute.mockResolvedValueOnce({ insertId: 9 }); // INSERT 供应商
+    conn.execute.mockResolvedValueOnce({ affectedRows: 1 }); // 固化永久供应商编码
     conn.execute.mockResolvedValueOnce({ affectedRows: 1 }); // INSERT 操作日志
     mocks.transaction.mockImplementation(async (fn: any) => fn(conn));
-    mocks.queryOneWithTenant.mockResolvedValueOnce(null); // 编码冲突检查
 
     const result = await supplierService.create(
       { name: "新供应商", category: "白酒", contactName: "王五", contactMobile: "13900000000" } as any,
       { tenantId: "t1", userId: 1, username: "管理员" } as any
     );
     expect(result.id).toBe(9);
-    expect(result.supplierCode).toBe("GYS20260815001");
+    // 永久编码按全局唯一主键派生，不再依赖随机业务号。
+    expect(result.supplierCode).toBe("GYS0000000009");
+    const updateCall = conn.execute.mock.calls[1];
+    expect(String(updateCall[0])).toContain("UPDATE t_supplier SET supplier_code = ?");
+    expect(updateCall[1]).toEqual(["GYS0000000009", 9, "t1"]);
   });
 });

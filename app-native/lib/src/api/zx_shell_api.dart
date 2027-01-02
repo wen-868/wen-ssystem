@@ -105,6 +105,94 @@ class ZxShellTodo {
   }
 }
 
+/// 首页「今日待办」逐条数据：库存预警（与 H5 `inventoryApi.alerts()` 同源）。
+class ZxHomeAlert {
+  const ZxHomeAlert({
+    required this.productId,
+    required this.skuId,
+    required this.productName,
+    required this.stock,
+    required this.safetyStock,
+    required this.shortage,
+    required this.warningLevel,
+    required this.stockType,
+    required this.storeName,
+  });
+
+  final int productId;
+  final String skuId;
+  final String productName;
+  final double stock;
+  final double safetyStock;
+  final double shortage;
+  final String warningLevel;
+  final String stockType;
+  final String storeName;
+
+  factory ZxHomeAlert.fromJson(Map<String, dynamic> json) {
+    final stock = _num(json['currentStock'] ??
+        json['availableQty'] ??
+        json['physicalQty'] ??
+        json['stock']);
+    final safetyStock = _num(json['minQty'] ??
+        json['warningThreshold'] ??
+        json['safetyStock']);
+    final shortage = json['shortage'] != null
+        ? _num(json['shortage'])
+        : (safetyStock > stock ? safetyStock - stock : 0.0);
+    return ZxHomeAlert(
+      productId: _int(json['productId'] ??
+          json['product_id'] ??
+          json['skuId'] ??
+          json['id']),
+      skuId: _str(json['skuId'] ?? json['sku_id'] ?? json['id']),
+      productName: _str(json['skuName'] ??
+          json['productName'] ??
+          json['product_name'] ??
+          json['name']),
+      stock: stock,
+      safetyStock: safetyStock,
+      shortage: shortage,
+      warningLevel: _str(json['warningLevel'] ?? json['warning_level']),
+      stockType: _str(json['stockType'] ?? json['stock_type']),
+      storeName: _str(json['storeName'] ?? json['store_name']),
+    );
+  }
+}
+
+/// 首页「今日待办」逐条数据：业务消息事件（与 H5 `notificationsApi.list` 同源）。
+class ZxHomeNotice {
+  const ZxHomeNotice({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.summary,
+  });
+
+  final int id;
+  final String type;
+  final String title;
+  final String summary;
+
+  factory ZxHomeNotice.fromJson(Map<String, dynamic> json) {
+    final rawType =
+        _str(json['type'] ?? json['category']).trim().toUpperCase();
+    final type = switch (rawType) {
+      'ORDER' || 'PAYMENT' => 'order',
+      'ALERT' || 'INVENTORY' => 'inventory',
+      'MARKETING' => 'marketing',
+      'SYSTEM' || 'CREDIT' || 'RECALL' => 'system',
+      _ => rawType.toLowerCase(),
+    };
+    return ZxHomeNotice(
+      id: _int(json['id']),
+      type: type,
+      title: _str(json['title']),
+      summary: _str(json['summary'] ?? json['content']),
+    );
+  }
+}
+
 class ZxShellTrendPoint {
   const ZxShellTrendPoint({
     required this.date,
@@ -136,6 +224,7 @@ class ZxHomeOrder {
     required this.createdAt,
     required this.goodsText,
     required this.isSaleBill,
+    this.fulfillmentStatus = '',
   });
 
   final String orderNo;
@@ -146,6 +235,9 @@ class ZxHomeOrder {
   final String createdAt;
   final String goodsText;
   final bool isSaleBill;
+
+  /// 销售单真实履约状态（`/api/store/sale-bills/fulfillment/queue`）。
+  final String fulfillmentStatus;
 
   String get actionPath => isSaleBill
       ? '/pages-sub/order/sales/sale-detail?billNo=${Uri.encodeQueryComponent(orderNo)}&action=collect'
@@ -295,6 +387,50 @@ class ZxShellApi {
     return out;
   }
 
+  /// 首页逐条待办：库存预警。非 401 失败不拖垮首页（与 H5 同源口径）。
+  Future<List<ZxHomeAlert>> fetchHomeAlerts() async {
+    try {
+      final res = await _client.request('GET', '/api/admin/inventory-alerts');
+      final rows = _homeRows(res.data);
+      final out = <ZxHomeAlert>[];
+      for (final item in rows) {
+        final alert = ZxHomeAlert.fromJson(item);
+        if (alert.productName.isEmpty &&
+            alert.skuId.isEmpty &&
+            alert.productId <= 0) {
+          continue;
+        }
+        out.add(alert);
+      }
+      return out;
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) rethrow;
+      return const <ZxHomeAlert>[];
+    }
+  }
+
+  /// 首页逐条待办：订单 / 库存 / 营销消息。系统消息由消息中心处理。
+  Future<List<ZxHomeNotice>> fetchHomeNotifications() async {
+    try {
+      final res = await _client.request(
+        'GET',
+        '/api/admin/notifications',
+        query: const <String, String>{'page': '1', 'pageSize': '50'},
+      );
+      final rows = _homeRows(res.data);
+      final out = <ZxHomeNotice>[];
+      for (final item in rows) {
+        final notice = ZxHomeNotice.fromJson(item);
+        if (notice.title.isEmpty && notice.summary.isEmpty) continue;
+        out.add(notice);
+      }
+      return out;
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized) rethrow;
+      return const <ZxHomeNotice>[];
+    }
+  }
+
   Future<List<ZxShellTrendPoint>> fetchSalesTrend({int days = 7}) async {
     final res = await _client.request(
       'GET',
@@ -322,12 +458,12 @@ class ZxShellApi {
   /// 首页“未完成订单”：与 H5 home.vue 同源，读取即时零售订单与门店销售单。
   /// 任一可选来源失败不拖垮首页（401 仍必须抛出让统一会话收口）。
   Future<List<ZxHomeOrder>> fetchHomeOrders() async {
-    Future<ZxApiResponse?> optional(String path) async {
+    Future<ZxApiResponse?> optional(String path, {int pageSize = 20}) async {
       try {
         return await _client.request(
           'GET',
           path,
-          query: const <String, String>{'page': '1', 'pageSize': '20'},
+          query: <String, String>{'page': '1', 'pageSize': '$pageSize'},
         );
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) rethrow;
@@ -338,8 +474,16 @@ class ZxShellApi {
     final results = await Future.wait<ZxApiResponse?>([
       optional('/api/admin/orders'),
       optional('/api/store/sale-bills'),
+      optional('/api/store/sale-bills/fulfillment/queue', pageSize: 100),
     ]);
     final out = <ZxHomeOrder>[];
+
+    final fulfillmentByBill = <String, String>{};
+    for (final raw in _homeRows(results[2]?.data)) {
+      final no = _str(raw['billNo'] ?? raw['bill_no']);
+      final f = _str(raw['fulfillmentStatus'] ?? raw['fulfillment_status']);
+      if (no.isNotEmpty && f.isNotEmpty) fulfillmentByBill[no] = f;
+    }
 
     final retailRows = _homeRows(results[0]?.data);
     for (final row in retailRows) {
@@ -414,6 +558,7 @@ class ZxShellApi {
         goodsText:
             goods.isNotEmpty ? goods : (itemCount > 0 ? '$itemCount 种' : '—'),
         isSaleBill: true,
+        fulfillmentStatus: fulfillmentByBill[billNo] ?? '',
       ));
     }
 

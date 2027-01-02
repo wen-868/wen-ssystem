@@ -6,6 +6,7 @@ import 'package:zxform_engine/src/api/zx_api_client.dart';
 import 'package:zxform_engine/src/api/zx_auth_service.dart';
 import 'package:zxform_engine/src/foundation/memory_adapters.dart';
 import 'package:zxform_engine/src/splash/login_page.dart';
+import 'package:zxform_engine/src/splash/zx_legal_document_page.dart';
 
 import 'support/zx_test_support.dart';
 
@@ -16,6 +17,7 @@ class _Harness {
   }) {
     sender = ScriptedHttpSender(handler);
     sessionStore = MemorySessionStorePort();
+    kv = MemoryKeyValueStorePort();
     api = ZxApiClient(
       config: ZxApiConfig(
         baseUrl: 'https://api.example.test',
@@ -26,11 +28,16 @@ class _Harness {
       idGenerator: SequenceIdGenerator(),
       clock: FixedClockPort(DateTime.utc(2026, 12, 24)),
     );
-    auth = ZxAuthService(api: api, sessionStore: sessionStore);
+    auth = ZxAuthService(
+      api: api,
+      sessionStore: sessionStore,
+      keyValueStore: kv,
+    );
   }
 
   late final ScriptedHttpSender sender;
   late final MemorySessionStorePort sessionStore;
+  late final MemoryKeyValueStorePort kv;
   late final ZxApiClient api;
   late final ZxAuthService auth;
 }
@@ -80,23 +87,26 @@ Future<void> _fillLogin(
 
 Future<void> _fillRegister(
   WidgetTester tester, {
-  String sms = '',
+  bool agree = true,
 }) async {
-  // 字段顺序：商户名称、联系人、手机号、管理员账号、密码、确认密码、验证码(可选)
+  // 字段顺序：商户名称、手机号、密码、确认密码、验证码(可选)。
   final fields = find.byType(TextField);
   final values = <String>[
     '星河商贸',
-    '张三',
     '13800138000',
-    'xinghe_admin',
     'Str0ng-Pass!',
     'Str0ng-Pass!',
-    if (sms.isNotEmpty) sms,
   ];
   for (var i = 0; i < values.length; i++) {
     await tester.enterText(fields.at(i), values[i]);
   }
   await tester.pump();
+  if (agree) {
+    final checkbox = find.byKey(const ValueKey('reg-agreement-checkbox'));
+    await tester.ensureVisible(checkbox);
+    await tester.tap(checkbox);
+    await tester.pump();
+  }
 }
 
 Future<void> _drainSnackBar(WidgetTester tester) async {
@@ -133,6 +143,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(navigated, isTrue);
     expect((await harness.sessionStore.read()).isSignedIn, isTrue);
+    expect(await harness.kv.read(ZxAuthService.rememberedAccountKey), 'admin');
     expect((await harness.sessionStore.read()).tenantId, 't-1');
   });
 
@@ -250,7 +261,8 @@ void main() {
           );
         case '/api/tenant/register/sms-code':
           smsBodies.add(decodeRequestBody(req));
-          return envelopeResponse(200, data: <String, dynamic>{'message': '验证码已发送'});
+          return envelopeResponse(200,
+              data: <String, dynamic>{'message': '验证码已发送'});
         case '/api/tenant/register':
           registerBodies.add(decodeRequestBody(req));
           return envelopeResponse(200, data: <String, dynamic>{
@@ -270,10 +282,16 @@ void main() {
     expect(find.text('创建账号'), findsOneWidget);
     expect(find.text('获取验证码'), findsOneWidget);
     expect(find.text('提交注册申请'), findsOneWidget);
-    expect(harness.sender.requests.first.uri.path, '/api/tenant/register/config');
+    expect(find.text('联系人'), findsNothing);
+    expect(find.text('请设置管理员账号'), findsNothing);
+    expect(find.text('我已阅读并同意'), findsOneWidget);
+    expect(find.text('《用户协议》'), findsOneWidget);
+    expect(find.text('《隐私政策》'), findsOneWidget);
+    expect(
+        harness.sender.requests.first.uri.path, '/api/tenant/register/config');
 
     // 请求短信验证码
-    await tester.enterText(find.byType(TextField).at(2), '13800138000');
+    await tester.enterText(find.byType(TextField).at(1), '13800138000');
     await tester.ensureVisible(find.text('获取验证码'));
     await tester.tap(find.text('获取验证码'));
     await tester.pump();
@@ -288,27 +306,31 @@ void main() {
     await tester.tap(find.text('提交注册申请'));
     await tester.pump();
     expect(
-      harness.sender.requests.where((r) => r.uri.path == '/api/tenant/register').length,
+      harness.sender.requests
+          .where((r) => r.uri.path == '/api/tenant/register')
+          .length,
       0,
     );
     expect(find.text('请输入验证码'), findsWidgets);
 
-    await tester.enterText(find.byType(TextField).at(6), '654321');
+    await tester.enterText(find.byType(TextField).at(4), '654321');
     await tester.tap(find.text('提交注册申请'));
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(
-      harness.sender.requests.where((r) => r.uri.path == '/api/tenant/register').length,
+      harness.sender.requests
+          .where((r) => r.uri.path == '/api/tenant/register')
+          .length,
       1,
     );
     expect(registerBodies.length, 1);
     final body = registerBodies.single;
     expect(body['companyName'], '星河商贸');
-    expect(body['contactPerson'], '张三');
+    expect(body['contactPerson'], '13800138000');
     expect(body['contactMobile'], '13800138000');
-    expect(body['adminUsername'], 'xinghe_admin');
+    expect(body['adminUsername'], '13800138000');
     expect(body['adminPassword'], 'Str0ng-Pass!');
     expect(body['sms_code'], '654321');
     expect(find.text('申请已提交，等待平台管理员审核'), findsOneWidget);
@@ -316,6 +338,103 @@ void main() {
     expect(find.text('欢迎回来'), findsOneWidget); // 已切回登录视图，不是直接登录
     expect((await harness.sessionStore.read()).isSignedIn, isFalse);
     await _drainSnackBar(tester);
+  });
+
+  testWidgets('注册页精简字段：删除联系人和管理员账号，未勾选协议不得提交', (tester) async {
+    var registerCalls = 0;
+    final harness = _Harness((req) async {
+      if (req.uri.path == '/api/tenant/register/config') {
+        return envelopeResponse(
+          200,
+          data: <String, dynamic>{'smsVerifyEnabled': false},
+        );
+      }
+      if (req.uri.path == '/api/tenant/register') {
+        registerCalls++;
+        final body = decodeRequestBody(req);
+        expect(body['contactPerson'], '13800138000');
+        expect(body['adminUsername'], '13800138000');
+        return envelopeResponse(200, data: <String, dynamic>{
+          'applicationId': 9,
+          'message': '申请已提交，等待平台管理员审核',
+        });
+      }
+      return envelopeResponse(404, code: '404', msg: 'not found');
+    });
+    await _pumpLogin(tester, harness, onLoginSuccess: () {});
+    await tester.tap(find.text('立即注册'));
+    await tester.pump();
+    await tester.pump();
+
+    // 关闭短信验证时只剩商户名称、手机号、密码、确认密码四个输入框。
+    expect(find.byType(TextField), findsNWidgets(4));
+    expect(find.text('联系人'), findsNothing);
+    expect(find.text('请设置管理员账号'), findsNothing);
+
+    await _fillRegister(tester, agree: false);
+    await tester.ensureVisible(find.text('提交注册申请'));
+    await tester.tap(find.text('提交注册申请'));
+    await tester.pump();
+    expect(registerCalls, 0);
+    expect(find.text('请先阅读并同意《用户协议》和《隐私政策》'), findsOneWidget);
+
+    final checkbox = find.byKey(const ValueKey('reg-agreement-checkbox'));
+    await tester.ensureVisible(checkbox);
+    await tester.tap(checkbox);
+    await tester.pump();
+    expect(find.text('请先阅读并同意《用户协议》和《隐私政策》'), findsNothing);
+    await tester.tap(find.text('提交注册申请'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(registerCalls, 1);
+    expect(find.text('欢迎回来'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).at(0)).controller?.text,
+      '13800138000',
+    );
+    await _drainSnackBar(tester);
+  });
+
+  testWidgets('登录账号本地记忆：重新打开登录页自动回填上次账号', (tester) async {
+    final harness = _Harness((_) async => _loginResponse());
+    await harness.kv.write(ZxAuthService.rememberedAccountKey, '13800138000');
+    await _pumpLogin(tester, harness, onLoginSuccess: () {});
+    await tester.pump();
+    final fields = find.byType(TextField);
+    expect(
+        tester.widget<TextField>(fields.at(0)).controller?.text, '13800138000');
+  });
+
+  testWidgets('注册合规协议可查看：点击用户协议进入原生条款页并可返回', (tester) async {
+    final harness = _Harness((req) async {
+      if (req.uri.path == '/api/tenant/register/config') {
+        return envelopeResponse(
+          200,
+          data: <String, dynamic>{'smsVerifyEnabled': false},
+        );
+      }
+      return envelopeResponse(404, code: '404', msg: 'not found');
+    });
+    await _pumpLogin(tester, harness, onLoginSuccess: () {});
+    await tester.tap(find.text('立即注册'));
+    await tester.pump();
+    await tester.pump();
+
+    final link = find.byKey(const ValueKey('reg-agreement-link-terms'));
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(ZxLegalDocumentPage), findsOneWidget);
+    expect(find.textContaining('一、定义与适用范围'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('创建账号'), findsOneWidget);
   });
 
   testWidgets('注册配置关闭短信验证：不显示验证码字段，提交不携带 sms_code', (tester) async {
@@ -353,7 +472,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(
-      harness.sender.requests.where((r) => r.uri.path == '/api/tenant/register').length,
+      harness.sender.requests
+          .where((r) => r.uri.path == '/api/tenant/register')
+          .length,
       1,
     );
     expect(find.text('申请已提交，等待平台管理员审核'), findsOneWidget);

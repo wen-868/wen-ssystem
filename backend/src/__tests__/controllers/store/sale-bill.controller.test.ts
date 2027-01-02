@@ -102,6 +102,39 @@ describe("store/sale-bill.controller", () => {
     expect(ok).toHaveBeenCalled();
   });
 
+  it("createSaleBill - 到店自提 fulfillmentType 透传业务层", async () => {
+    (saleBillService.createSaleBill as any).mockResolvedValue({
+      billNo: "BILL002",
+      fulfillmentStatus: "COLLECTION_PENDING",
+    });
+    const req = mockReq({
+      body: {
+        items: [{ skuId: 1, quantity: 1, unitPrice: 100 }],
+        fulfillmentType: "PICKUP",
+      },
+    });
+    const res = mockRes();
+    await createSaleBill(req as any, res as any, vi.fn());
+    expect(saleBillService.createSaleBill).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillmentType: "PICKUP" }),
+    );
+    expect(ok).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillmentStatus: "COLLECTION_PENDING" }),
+    );
+  });
+
+  it("createSaleBill - 非法 fulfillmentType 应被 Zod 拒绝", async () => {
+    const req = mockReq({
+      body: {
+        items: [{ skuId: 1, quantity: 1, unitPrice: 100 }],
+        fulfillmentType: "SELF_TAKE",
+      },
+    });
+    await expect(createSaleBill(req as any, mockRes() as any, vi.fn()))
+      .rejects.toThrow(ZodError);
+    expect(saleBillService.createSaleBill).not.toHaveBeenCalled();
+  });
+
   it("createCollectionLink - 应创建收款链接", async () => {
     (saleBillService.createCollectionLink as any).mockResolvedValue({ linkId: "LINK001" });
     const req = mockReq({ params: { billNo: "BILL001" }, body: { amount: 100 } });

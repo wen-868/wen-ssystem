@@ -16,6 +16,7 @@
                     type="text"
                     placeholder="搜索商品名/条码/品牌"
                     placeholder-class="search-placeholder"
+                    @input="onKeywordInput"
                     @confirm="onSearch"
                 />
                 <image class="search-clear" v-if="keyword" src="/static/icons/sc-clear.svg" mode="aspectFit" @tap="clearSearch" />
@@ -363,6 +364,7 @@ const loading = ref(false)
 /** 延迟出现的加载态：避免切换 Tab 时数据很快返回却闪一下“加载中”提示条 */
 const loadingVisible = ref(false)
 let loadingDelayTimer: ReturnType<typeof setTimeout> | null = null
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 let loadSeq = 0
 const loadError = ref('')
 const loadingMore = ref(false)
@@ -431,6 +433,7 @@ function markSelectSuccess(productId: number, count: number) {
 
 onUnmounted(() => {
   if (successTimer) clearTimeout(successTimer)
+  if (searchTimer) clearTimeout(searchTimer)
 })
 const pickedItems = computed(() => productList.value
   .filter((product) => (picks[product.id] || 0) > 0)
@@ -479,13 +482,31 @@ function switchCategory(categoryId: number) {
 }
 
 function onSearch() {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
   page.value = 1
   productList.value = []
   noMore.value = false
   loadProducts()
 }
 
+function onKeywordInput(event: any) {
+  const value = event?.detail?.value ?? event?.target?.value ?? keyword.value
+  keyword.value = String(value ?? '')
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    onSearch()
+  }, 300)
+}
+
 function clearSearch() {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
   keyword.value = ''
   onSearch()
 }
@@ -1169,7 +1190,6 @@ onShow(() => {
 
 .price-tag--rt {
   color: $uni-gray-400;
-  text-decoration: line-through;
 }
 
 .product-stock {

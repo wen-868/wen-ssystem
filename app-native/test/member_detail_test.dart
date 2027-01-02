@@ -550,6 +550,19 @@ void main() {
       expect(find.byKey(const ValueKey('member-action-edit')), findsNothing);
     });
 
+    testWidgets('批发客户概览不再重复显示两个「批发客户」标签', (tester) async {
+      _setView(tester);
+      await _pumpMember(tester, memberId: 2);
+      final overview = find.byKey(const ValueKey('member-group-overview'));
+      expect(overview, findsOneWidget);
+      expect(
+        find.descendant(of: overview, matching: find.text('批发客户')),
+        findsOneWidget,
+      );
+      // 会员等级卡仍保留「批发客户统一…」的业务说明，与概览标签不是同一个位置。
+      expect(find.textContaining('批发客户统一为「批发客户」'), findsOneWidget);
+    });
+
     testWidgets('会员详情视觉基线（查看态 / 新增态）', (tester) async {
       _setView(tester);
       await _pumpMember(tester);

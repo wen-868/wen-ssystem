@@ -17,8 +17,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'hybrid_ports.dart';
+import 'platform_capabilities.dart';
 
 /// Android 实现：封装 `webview_flutter` 的 `WebViewController` 与
 /// `WebViewWidget`。容器层通过 `ZxWebViewAdapter` 持有，不知具体类。
@@ -36,6 +38,33 @@ class AndroidWebViewAdapter implements ZxWebViewAdapter {
         onWebResourceError: _onWebResourceError,
       ),
     );
+    _bindFileSelector();
+  }
+
+  /// 让混合容器内的 H5 `<input type="file">` / `uni.chooseImage` 真正打开系统选择器。
+  ///
+  /// `webview_flutter_android` 默认返回空列表（等于静默取消文件选择）。这里复用既有
+  /// `filePicker.pick` 统一平台能力（真实 ACTION_OPEN_DOCUMENT），把选中项的
+  /// `content://` URI 回填给 WebView；不伪造路径或成功态。
+  void _bindFileSelector() {
+    final platform = _controller.platform;
+    if (platform is! AndroidWebViewController) return;
+    unawaited(platform.setOnShowFileSelector((params) async {
+      final accept = params.acceptTypes.join(',');
+      final result = await zxPlatformCapabilities.invoke(
+        'filePicker.pick',
+        <String, dynamic>{'accept': accept},
+      );
+      return mapFileSelectorUris(result);
+    }));
+  }
+
+  /// 平台能力结果 → WebView FileChooser 需要的 URI 列表（纯函数，便于单测）。
+  static List<String> mapFileSelectorUris(Map<String, dynamic> result) {
+    if (result['available'] == false) return const <String>[];
+    final uri = (result['uri'] ?? '').toString().trim();
+    if (uri.isEmpty) return const <String>[];
+    return <String>[uri];
   }
 
   final WebViewController _controller;

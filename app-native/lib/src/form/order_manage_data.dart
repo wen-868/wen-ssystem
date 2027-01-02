@@ -17,6 +17,12 @@ class ZxOrderManageItem {
   final String? deliveryStatus;
   final String? retryEntry;
 
+  /// 销售单真实履约状态（`/api/store/sale-bills/fulfillment/queue`）。
+  final String fulfillmentStatus;
+
+  /// 采购订单入库进度（FULL/PARTIAL，按真实明细 inStockedQty 推导）。
+  final String warehouseStatus;
+
   const ZxOrderManageItem({
     required this.billType,
     required this.billNo,
@@ -31,9 +37,15 @@ class ZxOrderManageItem {
     this.statusReason,
     this.deliveryStatus,
     this.retryEntry,
+    this.fulfillmentStatus = '',
+    this.warehouseStatus = '',
   });
 
-  ZxOrderManageItem copyWith({String? customerType}) {
+  ZxOrderManageItem copyWith({
+    String? customerType,
+    String? fulfillmentStatus,
+    String? warehouseStatus,
+  }) {
     return ZxOrderManageItem(
       billType: billType,
       billNo: billNo,
@@ -48,6 +60,8 @@ class ZxOrderManageItem {
       statusReason: statusReason,
       deliveryStatus: deliveryStatus,
       retryEntry: retryEntry,
+      fulfillmentStatus: fulfillmentStatus ?? this.fulfillmentStatus,
+      warehouseStatus: warehouseStatus ?? this.warehouseStatus,
     );
   }
 }

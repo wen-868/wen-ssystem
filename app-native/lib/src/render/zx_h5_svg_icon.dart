@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'zx_h5_svg_assets.dart';
 
@@ -17,6 +19,18 @@ class ZxH5SvgIcon extends StatelessWidget {
     this.size = 24,
     this.color,
   }) : super(key: key);
+
+  /// 仅用于 SVG 解析回归测试，返回资源路径在 viewBox 坐标系中的几何边界。
+  Rect? debugAssetBounds() {
+    final data = _SvgIconData.cached(asset);
+    if (data == null || data.shapes.isEmpty) return null;
+    Rect? bounds;
+    for (final shape in data.shapes) {
+      final current = shape.path.getBounds();
+      bounds = bounds == null ? current : bounds.expandToInclude(current);
+    }
+    return bounds;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +148,8 @@ class _SvgIconData {
           final cx = _num(attrs['cx']);
           final cy = _num(attrs['cy']);
           final r = _num(attrs['r']);
-          final p = Path()..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r));
+          final p = Path()
+            ..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r));
           shapes.add(_SvgShape(
             path: p,
             fill: attrs['fill'] ?? defaultFill,
@@ -268,7 +283,8 @@ class _SvgPainter extends CustomPainter {
   Color? _color(String raw) {
     final value = raw.trim().toLowerCase();
     if (value == 'none' || value.isEmpty) return null;
-    if (value == 'currentcolor') return overrideColor ?? const Color(0xFF1A1A1A);
+    if (value == 'currentcolor')
+      return overrideColor ?? const Color(0xFF1A1A1A);
     if (value == '#fff' || value == '#ffffff') return Colors.white;
     if (value == '#000' || value == '#000000') return Colors.black;
     if (value.startsWith('#') && value.length == 7) {
@@ -301,13 +317,19 @@ class _SvgPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SvgPainter oldDelegate) {
-    return oldDelegate.data != data || oldDelegate.overrideColor != overrideColor;
+    return oldDelegate.data != data ||
+        oldDelegate.overrideColor != overrideColor;
   }
 }
 
 /// 小型 SVG path 解析器，覆盖 H5 静态图标实际使用的全部命令。
+///
+/// SVG 的弧线标志位允许与后续坐标紧凑书写（例如 `a2 2 0 002 1.61`），
+/// 其中 `0`、`0` 是两个独立的 large-arc/sweep 标志位，`2` 才是 dx。
+/// 不能先按普通数字把所有 token 切开，否则 `002` 会被误当成一个数字，
+/// 导致整段路径被错误解析或提前截断。
 class _SvgPathParser {
-  final List<String> _tokens;
+  final String _source;
   final Path _path = Path();
   int _index = 0;
   Offset _current = Offset.zero;
@@ -316,172 +338,336 @@ class _SvgPathParser {
   Offset? _lastQuadControl;
   String _lastCommand = '';
 
-  _SvgPathParser(String source)
-      : _tokens = RegExp(r'[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)')
-            .allMatches(source)
-            .map((m) => m.group(0) ?? '')
-            .where((e) => e.isNotEmpty)
-            .toList(growable: false);
+  _SvgPathParser(this._source);
 
   Path parse() {
     String? command;
-    while (_index < _tokens.length) {
-      final token = _tokens[_index];
-      final isCommand = RegExp(r'^[a-zA-Z]$').hasMatch(token);
-      if (isCommand) {
+    while (true) {
+      _skipSeparators();
+      if (_index >= _source.length) break;
+      final token = _source[_index];
+      if (_isCommand(token)) {
         command = token;
         _index++;
-      } else if (command == null) {
+        if (token == 'z' || token == 'Z') {
+          _path.close();
+          _current = _start;
+          _resetControls();
+          _lastCommand = token;
+          command = null;
+        }
+        continue;
+      }
+      if (command == null) {
         _index++;
         continue;
       }
-      final lower = command.toLowerCase();
-      final relative = command == lower;
+      if (!_isNumberStart(token)) {
+        // 非法字符不应吞掉后续命令；跳过单个字符后继续。
+        _index++;
+        continue;
+      }
+
+      final applied = command;
+      final lower = applied.toLowerCase();
+      final relative = applied == lower;
       switch (lower) {
         case 'm':
-          if (_index + 1 >= _tokens.length) return _path;
-          var x = _numToken(_index++);
-          var y = _numToken(_index++);
-          if (relative) {
-            x += _current.dx;
-            y += _current.dy;
-          }
+          final x = _readX(relative);
+          final y = _readY(relative);
           _current = Offset(x, y);
           _start = _current;
           _path.moveTo(x, y);
           _lastCubicControl = null;
           _lastQuadControl = null;
-          _lastCommand = command;
+          _lastCommand = applied;
           command = relative ? 'l' : 'L';
         case 'l':
-          if (_index + 1 >= _tokens.length) return _path;
-          var x = _numToken(_index++);
-          var y = _numToken(_index++);
-          if (relative) {
-            x += _current.dx;
-            y += _current.dy;
-          }
+          final x = _readX(relative);
+          final y = _readY(relative);
           _path.lineTo(x, y);
           _current = Offset(x, y);
           _resetControls();
-          _lastCommand = command;
+          _lastCommand = applied;
         case 'h':
-          if (_index >= _tokens.length) return _path;
-          final raw = _numToken(_index++);
+          final raw = _readNumber();
           final x = relative ? _current.dx + raw : raw;
           _path.lineTo(x, _current.dy);
           _current = Offset(x, _current.dy);
           _resetControls();
-          _lastCommand = command;
+          _lastCommand = applied;
         case 'v':
-          if (_index >= _tokens.length) return _path;
-          final raw = _numToken(_index++);
+          final raw = _readNumber();
           final y = relative ? _current.dy + raw : raw;
           _path.lineTo(_current.dx, y);
           _current = Offset(_current.dx, y);
           _resetControls();
-          _lastCommand = command;
+          _lastCommand = applied;
         case 'c':
-          if (_index + 5 >= _tokens.length) return _path;
-          final x1 = _coord(_index++, relative, horizontal: true);
-          final y1 = _coord(_index++, relative, horizontal: false);
-          final x2 = _coord(_index++, relative, horizontal: true);
-          final y2 = _coord(_index++, relative, horizontal: false);
-          final x = _coord(_index++, relative, horizontal: true);
-          final y = _coord(_index++, relative, horizontal: false);
+          final x1 = _readX(relative);
+          final y1 = _readY(relative);
+          final x2 = _readX(relative);
+          final y2 = _readY(relative);
+          final x = _readX(relative);
+          final y = _readY(relative);
           _path.cubicTo(x1, y1, x2, y2, x, y);
           _current = Offset(x, y);
           _lastCubicControl = Offset(x2, y2);
           _lastQuadControl = null;
-          _lastCommand = command;
+          _lastCommand = applied;
         case 's':
-          if (_index + 3 >= _tokens.length) return _path;
           final previous = _lastCommand.toLowerCase();
           final reflected =
               (previous == 'c' || previous == 's') && _lastCubicControl != null
                   ? _current * 2 - _lastCubicControl!
                   : _current;
-          final x2 = _coord(_index++, relative, horizontal: true);
-          final y2 = _coord(_index++, relative, horizontal: false);
-          final x = _coord(_index++, relative, horizontal: true);
-          final y = _coord(_index++, relative, horizontal: false);
-          _path.cubicTo(
-              reflected.dx, reflected.dy, x2, y2, x, y);
+          final x2 = _readX(relative);
+          final y2 = _readY(relative);
+          final x = _readX(relative);
+          final y = _readY(relative);
+          _path.cubicTo(reflected.dx, reflected.dy, x2, y2, x, y);
           _current = Offset(x, y);
           _lastCubicControl = Offset(x2, y2);
           _lastQuadControl = null;
-          _lastCommand = command;
+          _lastCommand = applied;
         case 'q':
-          if (_index + 3 >= _tokens.length) return _path;
-          final x1 = _coord(_index++, relative, horizontal: true);
-          final y1 = _coord(_index++, relative, horizontal: false);
-          final x = _coord(_index++, relative, horizontal: true);
-          final y = _coord(_index++, relative, horizontal: false);
+          final x1 = _readX(relative);
+          final y1 = _readY(relative);
+          final x = _readX(relative);
+          final y = _readY(relative);
           _path.quadraticBezierTo(x1, y1, x, y);
           _current = Offset(x, y);
           _lastQuadControl = Offset(x1, y1);
           _lastCubicControl = null;
-          _lastCommand = command;
+          _lastCommand = applied;
         case 't':
-          if (_index + 1 >= _tokens.length) return _path;
           final previous = _lastCommand.toLowerCase();
           final reflected =
               (previous == 'q' || previous == 't') && _lastQuadControl != null
                   ? _current * 2 - _lastQuadControl!
                   : _current;
-          final x = _coord(_index++, relative, horizontal: true);
-          final y = _coord(_index++, relative, horizontal: false);
+          final x = _readX(relative);
+          final y = _readY(relative);
           _path.quadraticBezierTo(reflected.dx, reflected.dy, x, y);
           _current = Offset(x, y);
           _lastQuadControl = reflected;
           _lastCubicControl = null;
-          _lastCommand = command;
+          _lastCommand = applied;
         case 'a':
-          if (_index + 6 >= _tokens.length) return _path;
-          final rx = _numToken(_index++).abs();
-          final ry = _numToken(_index++).abs();
-          final rotation = _numToken(_index++);
-          final largeArc = _numToken(_index++) != 0;
-          final sweep = _numToken(_index++) != 0;
-          var x = _numToken(_index++);
-          var y = _numToken(_index++);
-          if (relative) {
-            x += _current.dx;
-            y += _current.dy;
-          }
-          if (rx == 0 || ry == 0) {
-            _path.lineTo(x, y);
-          } else {
-            _path.arcToPoint(
-              Offset(x, y),
-              radius: Radius.elliptical(rx, ry),
-              rotation: rotation,
-              largeArc: largeArc,
-              clockwise: sweep,
-            );
-          }
+          final rx = _readNumber();
+          final ry = _readNumber();
+          final rotationDegrees = _readNumber();
+          final largeArc = _readFlag();
+          final sweep = _readFlag();
+          final x = _readX(relative);
+          final y = _readY(relative);
+          _appendArc(
+            end: Offset(x, y),
+            rxInput: rx,
+            ryInput: ry,
+            rotationDegrees: rotationDegrees,
+            largeArc: largeArc,
+            sweep: sweep,
+          );
           _current = Offset(x, y);
           _resetControls();
-          _lastCommand = command;
-        case 'z':
-          _path.close();
-          _current = _start;
-          _resetControls();
-          _lastCommand = command;
-          command = null;
+          _lastCommand = applied;
         default:
-          _index++;
+          command = null;
       }
     }
     return _path;
   }
 
-  double _numToken(int index) => double.tryParse(_tokens[index]) ?? 0;
+  /// 按 SVG 1.1 中心参数化公式追加椭圆弧。
+  ///
+  /// Flutter `Path.arcToPoint` 对紧凑标志位对应的 `largeArc + sweep`
+  /// 组合在部分端点几何上会给出与浏览器不一致的椭圆尺寸，因此这里直接
+  /// 按 SVG 规范求中心和起止角，再交给 `Path.arcTo` 绘制。
+  void _appendArc({
+    required Offset end,
+    required double rxInput,
+    required double ryInput,
+    required double rotationDegrees,
+    required bool largeArc,
+    required bool sweep,
+  }) {
+    final start = _current;
+    if ((start - end).distanceSquared < 1e-12) return;
+    var rx = rxInput.abs();
+    var ry = ryInput.abs();
+    if (rx == 0 || ry == 0) {
+      _path.lineTo(end.dx, end.dy);
+      return;
+    }
 
-  double _coord(int index, bool relative, {required bool horizontal}) {
-    final raw = _numToken(index);
-    if (!relative) return raw;
-    return raw + (horizontal ? _current.dx : _current.dy);
+    final phi = rotationDegrees * math.pi / 180;
+    final cosPhi = math.cos(phi);
+    final sinPhi = math.sin(phi);
+    final dx2 = (start.dx - end.dx) / 2;
+    final dy2 = (start.dy - end.dy) / 2;
+    final x1p = cosPhi * dx2 + sinPhi * dy2;
+    final y1p = -sinPhi * dx2 + cosPhi * dy2;
+
+    final lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    if (lambda > 1) {
+      final scale = math.sqrt(lambda);
+      rx *= scale;
+      ry *= scale;
+    }
+
+    final rx2 = rx * rx;
+    final ry2 = ry * ry;
+    final x1p2 = x1p * x1p;
+    final y1p2 = y1p * y1p;
+    final numerator = rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2;
+    final denominator = rx2 * y1p2 + ry2 * x1p2;
+    final sign = largeArc == sweep ? -1.0 : 1.0;
+    final coefficient = denominator == 0
+        ? 0.0
+        : sign * math.sqrt(math.max(0.0, numerator / denominator));
+    final cxp = coefficient * (rx * y1p / ry);
+    final cyp = coefficient * (-ry * x1p / rx);
+    final cx = cosPhi * cxp - sinPhi * cyp + (start.dx + end.dx) / 2;
+    final cy = sinPhi * cxp + cosPhi * cyp + (start.dy + end.dy) / 2;
+
+    final ux = (x1p - cxp) / rx;
+    final uy = (y1p - cyp) / ry;
+    final vx = (-x1p - cxp) / rx;
+    final vy = (-y1p - cyp) / ry;
+    final startAngle = math.atan2(uy, ux);
+    var sweepAngle = math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    if (!sweep && sweepAngle > 0) sweepAngle -= math.pi * 2;
+    if (sweep && sweepAngle < 0) sweepAngle += math.pi * 2;
+
+    if (phi.abs() < 1e-9) {
+      _path.arcTo(
+        Rect.fromCenter(
+          center: Offset(cx, cy),
+          width: rx * 2,
+          height: ry * 2,
+        ),
+        startAngle,
+        sweepAngle,
+        false,
+      );
+      return;
+    }
+
+    final source = Path()
+      ..arcTo(
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: rx * 2,
+          height: ry * 2,
+        ),
+        startAngle,
+        sweepAngle,
+        true,
+      );
+    final transform = Matrix4.identity()
+      ..setEntry(0, 0, cosPhi)
+      ..setEntry(0, 1, -sinPhi)
+      ..setEntry(0, 3, cx)
+      ..setEntry(1, 0, sinPhi)
+      ..setEntry(1, 1, cosPhi)
+      ..setEntry(1, 3, cy);
+    _path.addPath(source, Offset.zero, matrix4: transform.storage);
+  }
+
+  bool _isCommand(String char) {
+    final code = char.codeUnitAt(0);
+    return (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A);
+  }
+
+  bool _isNumberStart(String char) {
+    final code = char.codeUnitAt(0);
+    return (code >= 0x30 && code <= 0x39) ||
+        char == '+' ||
+        char == '-' ||
+        char == '.';
+  }
+
+  bool _isDigit(String char) {
+    final code = char.codeUnitAt(0);
+    return code >= 0x30 && code <= 0x39;
+  }
+
+  void _skipSeparators() {
+    while (_index < _source.length) {
+      final code = _source.codeUnitAt(_index);
+      if (code == 0x20 ||
+          code == 0x09 ||
+          code == 0x0A ||
+          code == 0x0D ||
+          code == 0x2C) {
+        _index++;
+      } else {
+        break;
+      }
+    }
+  }
+
+  double _readNumber() {
+    _skipSeparators();
+    final start = _index;
+    if (_index < _source.length) {
+      final char = _source[_index];
+      if (char == '+' || char == '-') _index++;
+    }
+    var hasDigits = false;
+    while (_index < _source.length && _isDigit(_source[_index])) {
+      hasDigits = true;
+      _index++;
+    }
+    if (_index < _source.length && _source[_index] == '.') {
+      _index++;
+      while (_index < _source.length && _isDigit(_source[_index])) {
+        hasDigits = true;
+        _index++;
+      }
+    }
+    if (!hasDigits) {
+      _index = start;
+      return 0;
+    }
+    if (_index < _source.length &&
+        (_source[_index] == 'e' || _source[_index] == 'E')) {
+      final exponentStart = _index;
+      _index++;
+      if (_index < _source.length &&
+          (_source[_index] == '+' || _source[_index] == '-')) {
+        _index++;
+      }
+      final digitsStart = _index;
+      while (_index < _source.length && _isDigit(_source[_index])) {
+        _index++;
+      }
+      if (_index == digitsStart) _index = exponentStart;
+    }
+    return double.tryParse(_source.substring(start, _index)) ?? 0;
+  }
+
+  bool _readFlag() {
+    _skipSeparators();
+    if (_index < _source.length) {
+      final char = _source[_index];
+      if (char == '0' || char == '1') {
+        _index++;
+        return char == '1';
+      }
+    }
+    return _readNumber() != 0;
+  }
+
+  double _readX(bool relative) {
+    final value = _readNumber();
+    return relative ? _current.dx + value : value;
+  }
+
+  double _readY(bool relative) {
+    final value = _readNumber();
+    return relative ? _current.dy + value : value;
   }
 
   void _resetControls() {

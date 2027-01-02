@@ -22,6 +22,7 @@ import '../sync/sync_service.dart';
 import 'zx_form_field.dart' show ZxBoundTextField, ZxScanIcon;
 import 'zx_form_primitives.dart';
 import 'zx_camera_scan.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 double _num(dynamic value) {
@@ -146,7 +147,6 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       widget.api ?? ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient);
   late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
 
-
   static const TextStyle _labelStyle = TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -158,16 +158,16 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     super.initState();
     _enterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: ZxThemeCenter.tokens.motion.slow,
     );
     _enterAnim = CurvedAnimation(
       parent: _enterCtrl,
-      curve: const Cubic(0.22, 0.61, 0.36, 1.0),
+      curve: ZxThemeCenter.tokens.motion.easeEnter,
     );
     _enterCtrl.forward();
     _pulseCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: ZxThemeCenter.tokens.motion.guide,
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && _guideTarget != null) {
           setState(() => _guideTarget = null);
@@ -214,8 +214,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+          duration: ZxTheme.of(context).motion.scroll,
+          curve: ZxTheme.of(context).motion.easeOut,
           alignment: 0.35,
         );
       }
@@ -422,6 +422,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       _loadError = null;
     });
   }
+
   static String _signature(dynamic v) {
     if (v == null) return '';
     if (v is List<ZxUnit>) {
@@ -463,10 +464,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   List<String> _stringListOf(String key) {
     final v = _model.value(key);
     if (v is List) {
-      return v
-          .map((e) => e.toString())
-          .where((e) => e.isNotEmpty)
-          .toList();
+      return v.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
     }
     final s = (v ?? '').toString().trim();
     if (s.isEmpty) return const <String>[];
@@ -666,7 +664,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       if (origin.isNotEmpty) productBody['origin'] = origin;
       await _api.updateProduct(spuId, productBody);
 
-      final skuId = productDetailData?.primarySku.id ?? _int(_model.value('skuId'));
+      final skuId =
+          productDetailData?.primarySku.id ?? _int(_model.value('skuId'));
       if (skuId > 0) {
         // 单位链维护：按服务端单位 id 对编辑后的单位行做增/改/删。
         final serverSku = productDetailData?.primarySku;
@@ -717,7 +716,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       // 不发送 skuName / boxUnit / boxRatio，避免清空既有 SKU 箱规格。
       final traceNow = _str('traceEnabled') == 'true';
       final warningNow = _num(_model.value('warningThreshold'));
-      final traceDirty = _signature(traceNow) != (_baseline['traceEnabled'] ?? '');
+      final traceDirty =
+          _signature(traceNow) != (_baseline['traceEnabled'] ?? '');
       final warningDirty =
           _signature(warningNow) != (_baseline['warningThreshold'] ?? '');
       if (skuId > 0 && (traceDirty || warningDirty)) {
@@ -783,9 +783,11 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     _model.setValue('categoryName', data.categoryName);
     _model.setValue('mainImage', data.mainImage);
     _model.setValue('specs', data.specs);
-    _model.setValue('mainUnit', data.unitChain.isNotEmpty
-        ? data.unitChain.firstWhere((u) => u.isMain).name
-        : data.unit);
+    _model.setValue(
+        'mainUnit',
+        data.unitChain.isNotEmpty
+            ? data.unitChain.firstWhere((u) => u.isMain).name
+            : data.unit);
     _model.setValue('barcode', data.primarySku.barcode);
     _model.setValue('origin', data.origin);
     _model.setValue('alcoholContent', data.alcoholContent);
@@ -816,7 +818,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     final bottom = MediaQuery.of(context).padding.bottom;
     if (!_loaded) {
       return Scaffold(
-        backgroundColor: ZxColors.background,
+        backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
         body: Column(
           children: [
             _buildHeader(),
@@ -830,7 +832,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       );
     }
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: Column(
         children: [
           _buildHeader(),
@@ -897,7 +899,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 36, color: ZxColors.gray300),
+              const Icon(Icons.error_outline,
+                  size: 36, color: ZxColors.gray300),
               const SizedBox(height: 10),
               const Text(
                 '商品信息加载失败',
@@ -944,83 +947,45 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   }
 
   Widget _buildHeader() {
-    return Container(
-      color: ZxColors.surface,
-      child: SafeArea(
-        bottom: false,
-        child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: const BoxDecoration(
-            color: ZxColors.surface,
-            boxShadow: [
-              BoxShadow(
-                  color: Color(0x0A000000),
-                  blurRadius: 4,
-                  offset: Offset(0, 1)),
-            ],
-          ),
-          child: Row(
-            children: [
-              _Pressable(
-                pressedScale: 0.94,
-                onTap: _handleBack,
-                child: const SizedBox(
-                  width: 36,
-                  height: 44,
-                  child: Icon(Icons.arrow_back_ios_new,
-                      size: 18, color: ZxColors.gray700),
-                ),
+    final motion = ZxTheme.of(context).motion;
+    return ZxPageHeader(
+      key: const ValueKey('product-detail-header'),
+      title: '商品信息',
+      backKey: const ValueKey('product-detail-back'),
+      onBack: _handleBack,
+      trailing: AnimatedContainer(
+        duration: motion.base,
+        curve: motion.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        decoration: BoxDecoration(
+          color: _statusBg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: motion.base,
+              curve: motion.easeOut,
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _statusFg,
               ),
-              const SizedBox(width: 4),
-              const Expanded(
-                child: Text(
-                  '商品信息',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    color: ZxColors.textPrimary,
-                  ),
-                ),
+            ),
+            const SizedBox(width: 5),
+            AnimatedDefaultTextStyle(
+              duration: motion.base,
+              curve: motion.easeOut,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: _statusFg,
               ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _statusBg,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                          shape: BoxShape.circle, color: _statusFg),
-                    ),
-                    const SizedBox(width: 5),
-                    AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _statusFg,
-                      ),
-                      child: Text(_statusText),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-          ),
+              child: Text(_statusText),
+            ),
+          ],
         ),
       ),
     );
@@ -1034,12 +999,11 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x17000000), blurRadius: 16, offset: Offset(0, 4)),
-        ],
+        color: ZxTheme.of(context).card.background,
+        borderRadius: BorderRadius.circular(
+          ZxTheme.of(context).spacing.panelRadius,
+        ),
+        boxShadow: ZxTheme.of(context).card.raisedShadow,
       ),
       child: Row(
         children: [
@@ -1089,7 +1053,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
           const SizedBox(width: 14),
           if (editable) ...[
             ZxPressable(
-              pressedScale: 0.96,
+              pressedScale: ZxTheme.of(context).motion.pressChip,
               onTap: _cancelEdit,
               child: Container(
                 height: 42,
@@ -1117,7 +1081,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
           _guideWrap(
             'edit',
             ZxPressable(
-              pressedScale: 0.96,
+              pressedScale: ZxTheme.of(context).motion.pressChip,
               enabled: canSave,
               onTap: editable ? (canSave ? _save : null) : _enterEdit,
               child: Container(
@@ -1163,17 +1127,14 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     Widget? badge,
     required List<Widget> children,
   }) {
+    final card = ZxTheme.of(context).card;
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x0D000000), blurRadius: 4, offset: Offset(0, 1)),
-          BoxShadow(
-              color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
-        ],
+      margin: EdgeInsets.only(bottom: card.sectionGap),
+      decoration: zxCardDecoration(
+        context,
+        radius: card.formRadius,
+        bordered: false,
+        shadow: card.raisedShadow,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -1303,8 +1264,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
       behavior: HitTestBehavior.opaque,
       onTap: !_editable ? null : () => _toggleDrop(dropKey),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.fast,
+        curve: ZxTheme.of(context).motion.easeOut,
         padding: compact
             ? const EdgeInsets.symmetric(vertical: 6)
             : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1324,8 +1285,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
             SizedBox(width: compact ? 6 : 10),
             Expanded(
               child: AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOut,
+                duration: ZxTheme.of(context).motion.fast,
+                curve: ZxTheme.of(context).motion.easeOut,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: value.isEmpty ? FontWeight.w400 : FontWeight.w500,
@@ -1432,9 +1393,11 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     final current = _dropValue(dropKey);
     return _ExpandFade(
       child: Container(
-        decoration: const BoxDecoration(
-          color: ZxColors.surface,
-          border: Border(top: BorderSide(color: ZxColors.gray100, width: 1)),
+        decoration: BoxDecoration(
+          color: ZxTheme.of(context).surface.controlBackground,
+          border: const Border(
+            top: BorderSide(color: ZxColors.gray100, width: 1),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1515,7 +1478,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                           decoration: InputDecoration(
                             isDense: true,
                             filled: true,
-                            fillColor: ZxColors.surface,
+                            fillColor:
+                                ZxTheme.of(context).surface.fieldBackground,
                             hintText: '自定义$label',
                             hintStyle: const TextStyle(
                                 fontSize: 15, color: ZxColors.gray300),
@@ -1660,7 +1624,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
     final letter = name.isEmpty ? '商' : name.substring(0, 1);
     final idx = name.isEmpty ? 0 : name.codeUnitAt(0) % _tints.length;
     return _Pressable(
-      pressedScale: 0.96,
+      pressedScale: ZxTheme.of(context).motion.pressChip,
       onTap: _editable
           ? () => setState(() => _imagePanelOpen = !_imagePanelOpen)
           : null,
@@ -1720,8 +1684,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
         runSpacing: 6,
         children: [
           _imageAction('拍照', () => unawaited(_pickMainImage('camera.capture'))),
-          _imageAction('从相册选择',
-              () => unawaited(_pickMainImage('filePicker.pick'))),
+          _imageAction(
+              '从相册选择', () => unawaited(_pickMainImage('filePicker.pick'))),
           _imageAction('输入图片链接', () {
             _imageLinkCtrl.text = _str('mainImage');
             setState(() => _imageLinkOpen = true);
@@ -1782,14 +1746,16 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
 
   Widget _imageAction(String label, VoidCallback onTap, {bool danger = false}) {
     return _Pressable(
-      pressedScale: 0.94,
+      pressedScale: ZxTheme.of(context).motion.pressCompact,
       onTap: onTap,
       child: Container(
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: danger ? const Color(0xFFFBF0F0) : ZxColors.background,
+          color: danger
+              ? ZxColors.dangerSoft
+              : ZxTheme.of(context).surface.fieldBackground,
           borderRadius: BorderRadius.circular(15),
         ),
         child: Text(
@@ -1828,7 +1794,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                     decoration: InputDecoration(
                       isDense: true,
                       filled: true,
-                      fillColor: ZxColors.gray50,
+                      fillColor:
+                          ZxTheme.of(context).surface.fieldMutedBackground,
                       hintText: '请输入图片链接',
                       hintStyle: const TextStyle(
                           fontSize: 15, color: ZxColors.gray300),
@@ -1869,14 +1836,14 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
               ),
               const SizedBox(width: 6),
               _Pressable(
-                pressedScale: 0.96,
+                pressedScale: ZxTheme.of(context).motion.pressChip,
                 onTap: () => setState(() => _imageLinkOpen = false),
                 child: Container(
                   height: 34,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: ZxColors.background,
+                    color: ZxTheme.of(context).surface.fieldBackground,
                     borderRadius: BorderRadius.circular(17),
                   ),
                   child: const Text('取消',
@@ -1917,16 +1884,46 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
             child: Row(
               children: [
                 Expanded(
-                  child: _flatInput(
-                    'barcode',
-                    placeholder: '录入或扫描条码',
-                    mono: true,
-                    focusNode: _barcodeFocus,
+                  child: Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    alignment: Alignment.centerLeft,
+                    decoration: zxScanInputDecoration(context, radius: 6),
+                    child: ZxBoundTextField(
+                      value: _model.value('barcode') ?? '',
+                      enabled: _editable,
+                      focusNode: _barcodeFocus,
+                      textAlign: TextAlign.left,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'monospace',
+                        color: _editable ? ZxColors.gray700 : ZxColors.gray400,
+                      ),
+                      onChanged: (v) => _setValue('barcode', v),
+                      decoration: const InputDecoration(
+                        isCollapsed: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: '录入或扫描条码',
+                        hintStyle: TextStyle(
+                          fontSize: 12,
+                          height: 1.2,
+                          fontWeight: FontWeight.w400,
+                          color: ZxColors.gray300,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 if (_editable)
                   _Pressable(
-                    pressedScale: 0.92,
+                    pressedScale: ZxTheme.of(context).motion.pressIconStrong,
                     pressedColor: ZxColors.primarySoft,
                     borderRadius: BorderRadius.circular(8),
                     onTap: _scanBaseBarcode,
@@ -2005,12 +2002,12 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
 
   Widget _chip(String label, bool selected, VoidCallback? onTap) {
     return ZxPressable(
-      pressedScale: 0.94,
+      pressedScale: ZxTheme.of(context).motion.pressCompact,
       enabled: onTap != null,
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.fast,
+        curve: ZxTheme.of(context).motion.easeOut,
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? ZxColors.primarySoft : ZxColors.gray50,
@@ -2287,7 +2284,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                 children: [
                   if (_editable)
                     _Pressable(
-                      pressedScale: 0.92,
+                      pressedScale: ZxTheme.of(context).motion.pressIconStrong,
                       pressedColor: ZxColors.primarySoft,
                       borderRadius: BorderRadius.circular(8),
                       onTap: () => _scanUnitBarcode(cur, units),
@@ -2335,7 +2332,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
           if (_editable) ...[
             const SizedBox(width: 3),
             _Pressable(
-              pressedScale: 0.92,
+              pressedScale: ZxTheme.of(context).motion.pressIconStrong,
               pressedColor: const Color(0xFFFEF2F2),
               borderRadius: BorderRadius.circular(999),
               onTap: () => _removeUnitRow(i),
@@ -2380,7 +2377,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
         decoration: InputDecoration(
           isDense: true,
           filled: true,
-          fillColor: ZxColors.background,
+          fillColor: ZxTheme.of(context).surface.fieldBackground,
           hintText: '单位',
           hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
           contentPadding:
@@ -2466,7 +2463,8 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
   /// 单位条码：直接打开相机预览单次识别，自动回填该单位条码；仍可在输入框内手工修改。
   Future<void> _scanUnitBarcode(ZxUnit unit, List<ZxUnit> units) async {
     if (!_editable) return;
-    final scan = await zxCameraScan(hint: '「${unit.name}」条码扫码', continuous: false);
+    final scan =
+        await zxCameraScan(hint: '「${unit.name}」条码扫码', continuous: false);
     if (!mounted) return;
     if (!scan.hasCodes) {
       if (!scan.cancelled && scan.message.isNotEmpty) _toast(scan.message);
@@ -2499,7 +2497,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
         decoration: InputDecoration(
           isDense: true,
           filled: true,
-          fillColor: ZxColors.background,
+          fillColor: ZxTheme.of(context).surface.fieldBackground,
           hintText: '1',
           hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
           contentPadding:
@@ -2746,7 +2744,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
-                  fillColor: ZxColors.background,
+                  fillColor: ZxTheme.of(context).surface.fieldBackground,
                   hintText: '0.00',
                   hintStyle:
                       const TextStyle(fontSize: 13, color: ZxColors.gray300),
@@ -3167,7 +3165,7 @@ class _ZxProductDetailPageState extends State<ZxProductDetailPage>
                   decoration: InputDecoration(
                     isDense: true,
                     filled: true,
-                    fillColor: ZxColors.gray50,
+                    fillColor: ZxTheme.of(context).surface.fieldMutedBackground,
                     hintText: '输入标签，回车添加',
                     hintStyle:
                         const TextStyle(fontSize: 15, color: ZxColors.gray300),
@@ -3256,8 +3254,8 @@ class _PressableState extends State<_Pressable> {
     var child = widget.child;
     if (widget.pressedColor != null) {
       child = AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.micro,
+        curve: ZxTheme.of(context).motion.easeOut,
         decoration: BoxDecoration(
           color: _down ? widget.pressedColor : Colors.transparent,
           borderRadius: widget.borderRadius,
@@ -3267,16 +3265,16 @@ class _PressableState extends State<_Pressable> {
     }
     if (widget.pressedOpacity != 1.0) {
       child = AnimatedOpacity(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.micro,
+        curve: ZxTheme.of(context).motion.easeOut,
         opacity: _down ? widget.pressedOpacity : 1.0,
         child: child,
       );
     }
     if (widget.pressedScale != 1.0) {
       child = AnimatedScale(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.micro,
+        curve: ZxTheme.of(context).motion.easeOut,
         scale: _down ? widget.pressedScale : 1.0,
         child: child,
       );
@@ -3312,9 +3310,12 @@ class _ExpandFadeState extends State<_ExpandFade>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 180),
+      duration: ZxThemeCenter.tokens.motion.fade,
     );
-    _curve = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+    _curve = CurvedAnimation(
+      parent: _ctrl,
+      curve: ZxThemeCenter.tokens.motion.easeOut,
+    );
     _ctrl.forward();
   }
 
@@ -3347,8 +3348,8 @@ class _H5Switch extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: enabled ? () => onChanged!(!value) : null,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.base,
+        curve: ZxTheme.of(context).motion.easeOut,
         width: 44,
         height: 26,
         padding: const EdgeInsets.all(2),
@@ -3357,21 +3358,16 @@ class _H5Switch extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
         child: AnimatedAlign(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
+          duration: ZxTheme.of(context).motion.base,
+          curve: ZxTheme.of(context).motion.easeOut,
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             width: 22,
             height: 22,
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: ZxTheme.of(context).surface.knobBackground,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                    color: Color(0x2E000000),
-                    blurRadius: 3,
-                    offset: Offset(0, 1)),
-              ],
+              boxShadow: ZxTheme.of(context).surface.controlShadow,
             ),
           ),
         ),

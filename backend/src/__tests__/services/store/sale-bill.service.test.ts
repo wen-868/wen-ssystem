@@ -90,6 +90,41 @@ describe("store/sale-bill.service", () => {
     expect(itemInsert![1][itemInsert![1].length - 1]).toBe("t1");
   });
 
+  it("createSaleBill：到店自提直接进入 COLLECTION_PENDING，不进入仓库流转", async () => {
+    mocks.queryOneWithTenant
+      .mockResolvedValueOnce({ id: 5, name: "散客", mobile: "", customer_type: "RETAIL" })
+      .mockResolvedValueOnce({
+        sku_name: "示例白酒", volume: "500ml", packaging: "瓶装",
+        base_unit: "瓶", barcode: "6900000000001",
+        retail_price: 100, wholesale_price: 80, store_price: 90,
+      });
+    const mockConn = { execute: vi.fn().mockResolvedValue([{}]), query: vi.fn().mockResolvedValue([[]]) };
+    mocks.transaction.mockImplementation(async (cb: any) => cb(mockConn));
+
+    const res = await createSaleBill({
+      storeId: 1,
+      customerId: 5,
+      discountAmount: 0,
+      roundingAmount: 0,
+      saleType: "CASH",
+      fulfillmentType: "PICKUP",
+      items: [{ skuId: 1, boxQty: 0, bottleQty: 1, totalBottleQty: 1 }],
+      userId: 1,
+      tenantId: "t1",
+    });
+
+    expect(res.fulfillmentStatus).toBe("COLLECTION_PENDING");
+    const billInsert = mockConn.execute.mock.calls.find((call: any[]) =>
+      String(call[0]).includes("INSERT INTO t_sale_bill ("));
+    expect(billInsert).toBeDefined();
+    expect(billInsert![1][billInsert![1].length - 1]).toBe("COLLECTION_PENDING");
+    // 自提单不生成仓库收单通知（正常配送路径仍进入待仓库队列）。
+    expect(
+      mockConn.execute.mock.calls.some((call: any[]) =>
+        String(call[0]).includes("t_notification") && String(call[1]).includes("WAREHOUSE_PENDING")),
+    ).toBe(false);
+  });
+
   it("createSaleBill：服务端按数据库单位链重算金额，不信任前端 totalBottleQty/mainFactor", async () => {
     mocks.queryWithTenant.mockResolvedValueOnce([
       { skuId: 1, skuName: "饮料", baseUnit: "盒", boxUnit: "件", boxRatio: 120, unitName: "支", ratio: 1, isBase: 0, sortNo: 1 },

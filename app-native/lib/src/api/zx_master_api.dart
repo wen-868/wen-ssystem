@@ -447,6 +447,123 @@ class ZxMasterMemberData {
   }
 }
 
+/// 会员管理列表行（GET /api/store/members/manage）。
+class ZxMasterMemberListRow {
+  const ZxMasterMemberListRow({
+    required this.id,
+    required this.name,
+    required this.mobile,
+    this.customerType = 'RETAIL',
+    this.levelName = '',
+    this.points = 0,
+    this.status = 1,
+    this.contact = '',
+    this.balance,
+    this.lastOrderAt,
+    this.createdAt,
+    this.totalConsume = 0,
+    this.province = '',
+    this.city = '',
+    this.district = '',
+    this.address = '',
+  });
+
+  final int id;
+  final String name;
+  final String mobile;
+  final String customerType;
+  final String levelName;
+  final int points;
+  final int status;
+  final String contact;
+  final double? balance;
+  final String? lastOrderAt;
+  final String? createdAt;
+  final double totalConsume;
+  final String province;
+  final String city;
+  final String district;
+  final String address;
+
+  bool get wholesale => customerType.trim().toUpperCase() == 'WHOLESALE';
+
+  String get addressText =>
+      <String>[province, city, district, address]
+          .where((part) => part.trim().isNotEmpty)
+          .join();
+
+  factory ZxMasterMemberListRow.fromJson(Map<String, dynamic> json) {
+    return ZxMasterMemberListRow(
+      id: _int(json['id'] ?? json['memberId']),
+      name: _str(json['name']).trim().isNotEmpty
+          ? _str(json['name'])
+          : (_str(json['nickname']).trim().isNotEmpty
+              ? _str(json['nickname'])
+              : '会员'),
+      mobile: _str(json['mobile']),
+      customerType: _str(json['customerType'] ?? json['customer_type'])
+              .trim()
+              .isNotEmpty
+          ? _str(json['customerType'] ?? json['customer_type'])
+              .trim()
+              .toUpperCase()
+          : 'RETAIL',
+      levelName: _str(json['levelName'] ?? json['level_name']),
+      points: _int(json['availablePoints'] ?? json['points']),
+      status: json['status'] == null ? 1 : _int(json['status']),
+      contact: _str(json['contact']),
+      balance: json['balance'] == null ? null : _num(json['balance']),
+      lastOrderAt: _strOrNull(json['lastOrderAt'] ?? json['last_order_at']),
+      createdAt: _strOrNull(json['createdAt'] ?? json['created_at']),
+      totalConsume: _num(json['totalConsume'] ?? json['total_consume']),
+      province: _str(json['province']),
+      city: _str(json['city']),
+      district: _str(json['district']),
+      address: _str(json['address']),
+    );
+  }
+}
+
+/// 会员管理汇总卡真实字段（接口无 stats 时为 null，不伪造 0）。
+class ZxMasterMemberListStats {
+  const ZxMasterMemberListStats({
+    required this.totalMembers,
+    required this.activeRate,
+    required this.wholesaleCount,
+    required this.retailCount,
+    this.balanceSum,
+  });
+
+  final int totalMembers;
+  final double activeRate;
+  final int wholesaleCount;
+  final int retailCount;
+  final double? balanceSum;
+
+  factory ZxMasterMemberListStats.fromJson(Map<String, dynamic> json) {
+    return ZxMasterMemberListStats(
+      totalMembers: _int(json['totalMembers']),
+      activeRate: _num(json['activeRate']),
+      wholesaleCount: _int(json['wholesaleCount']),
+      retailCount: _int(json['retailCount']),
+      balanceSum:
+          json['balanceSum'] == null ? null : _num(json['balanceSum']),
+    );
+  }
+}
+
+class ZxMasterMemberListPageData {
+  const ZxMasterMemberListPageData({
+    required this.records,
+    this.total,
+    this.stats,
+  });
+
+  final List<ZxMasterMemberListRow> records;
+  final int? total;
+  final ZxMasterMemberListStats? stats;
+}
+
 String? _strOrNull(dynamic value) {
   if (value == null) return null;
   final s = value.toString();
@@ -787,6 +904,44 @@ class ZxMasterApi {
     final res = await _client.request('GET', '/api/store/members/manage',
         query: <String, String>{'page': '1', 'pageSize': '1'});
     return _firstRecordId(res.data);
+  }
+
+  /// 会员管理列表（GET /api/store/members/manage）。
+  ///
+  /// 关键词由服务端过滤；汇总卡只消费后端真实 stats，不把当前页条数冒充全量。
+  Future<ZxMasterMemberListPageData> fetchMemberList({
+    int page = 1,
+    int pageSize = 20,
+    String keyword = '',
+  }) async {
+    final res = await _client.request(
+      'GET',
+      '/api/store/members/manage',
+      query: <String, String>{
+        'page': '$page',
+        'pageSize': '$pageSize',
+        if (keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
+      },
+    );
+    final data = _asMap(res.data);
+    final rows = <ZxMasterMemberListRow>[];
+    for (final raw in _asList(data)) {
+      if (raw is! Map) continue;
+      final row = ZxMasterMemberListRow.fromJson(
+        Map<String, dynamic>.from(raw),
+      );
+      if (row.id > 0) rows.add(row);
+    }
+    final rawStats = data['stats'];
+    return ZxMasterMemberListPageData(
+      records: rows,
+      total: _intOrNull(data['total']),
+      stats: rawStats is Map
+          ? ZxMasterMemberListStats.fromJson(
+              Map<String, dynamic>.from(rawStats),
+            )
+          : null,
+    );
   }
 
   /// 功能入口「供应商」真实列表首条（用于进入既有供应商详情；无记录返回 0）。

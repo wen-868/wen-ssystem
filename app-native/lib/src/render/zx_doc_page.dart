@@ -4,6 +4,7 @@
 /// 待核销、金额汇总、三按钮底栏；字段/文案/按钮/颜色/间距逐字对齐 H5。
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -15,11 +16,16 @@ import '../api/zx_master_api.dart';
 import '../api/zx_order_api.dart';
 import '../api/zx_shell_api.dart';
 import '../api/zx_trade_api.dart';
+import '../foundation/business_settings.dart';
+import '../foundation/pay_qr_crop.dart';
+import '../foundation/pay_qr_store.dart';
 import '../foundation/platform_ports.dart';
 import '../form/doc_config.dart';
 import '../form/doc_flow_stage_store.dart';
 import '../form/form_controller.dart';
 import '../form/form_templates.dart';
+import '../form/purchase_fulfillment_state.dart';
+import '../form/sale_fulfillment_state.dart';
 import '../hybrid/platform_capabilities.dart';
 import '../pages/zx_main_shell.dart' show ZxMainShell;
 import '../splash/login_page.dart';
@@ -30,14 +36,33 @@ import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
 import 'zx_camera_scan.dart';
 import 'zx_bluetooth_print_sheet.dart';
+import 'zx_h5_svg_icon.dart';
 import 'zx_product_detail_page.dart';
 import 'zx_products_page.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
+
+/// 收银台路由口径：销售收款带源单（来自订单流转、H5 应收账款或开单接续）
+/// 一律进入统一收银台；普通「收款单」只读详情仍由 `detailMode` 区分。
+bool zxShouldOpenCashierFromRoute({
+  required String? doc,
+  required String source,
+  required String? cashier,
+}) {
+  final docKey = (doc ?? '').trim();
+  final isSaleReceipt = docKey.isEmpty || docKey == 'sale_receipt';
+  return isSaleReceipt && (cashier == '1' || source.trim().isNotEmpty);
+}
 
 class ZxDocPage extends StatefulWidget {
   final String docKey;
   final VoidCallback? onBack;
+
+  /// 仅回读、禁用一切写动作（与可继续按状态流转的订单详情区分）。
   final bool detailMode;
+
+  /// 按真实单据状态继续流转（订单管理进入的销售单）。
+  final bool continueFlow;
   final String? billNo;
   final String? sourceBill;
   final ZxOrderApi? api;
@@ -45,17 +70,36 @@ class ZxDocPage extends StatefulWidget {
   final VoidCallback? onSessionExpired;
   final ZxTradeApi? tradeApi;
 
+  /// 供应商列表/详情「查价/进货」进入采购开单时预选供应商。
+  final int? initialSupplierId;
+  final String? initialSupplierName;
+
+  /// 从供应商「查价/进货」进入采购开后，直接打开该供应商的商品选择栏。
+  final bool autoOpenProductPicker;
+
+  /// 供应商「查价/进货」进入采购单时，供货价由供应商维护，商户只能选品和改数量。
+  final bool lockSupplierPrice;
+
+  /// 从订单流转收款环节进入收银台：复用线下收银台界面，但结算同一张已建销售单。
+  final bool sourceCashier;
+
   const ZxDocPage({
     Key? key,
     required this.docKey,
     this.onBack,
     this.detailMode = false,
+    this.continueFlow = false,
     this.billNo,
     this.sourceBill,
     this.api,
     this.authService,
     this.onSessionExpired,
     this.tradeApi,
+    this.initialSupplierId,
+    this.initialSupplierName,
+    this.autoOpenProductPicker = false,
+    this.lockSupplierPrice = false,
+    this.sourceCashier = false,
   }) : super(key: key);
 
   @override
@@ -81,8 +125,17 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   final Object _paymentTapGroup = Object();
   String _orderDate = '';
   String _deliveryDate = '';
+  String _detailStatus = '';
   String _returnReason = '';
   String _receiptAmount = '';
+  String _discountAmount = '0';
+  String _cashierRoundMode = 'none';
+  String _cashierReceived = '';
+  bool _cashierCredit = false;
+  String _payQrWechat = '';
+  String _payQrAlipay = '';
+  Uint8List? _payQrWechatDisplay;
+  Uint8List? _payQrAlipayDisplay;
   String _remark = '';
   bool _taxIncluded = false;
   String _taxRate = '0';
@@ -95,13 +148,33 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   bool _submitting = false;
   int _saleStage = 0;
   int _purchaseStage = 0;
+  String _fulfillmentStatus = '';
+  String _businessStatus = '';
+  String _collectionStatus = '';
+  String _deliveryPersonName = '';
+  double _receivableAmount = 0;
+  double _unreceivedAmount = 0;
+  List<ZxParty> _deliveryStaff = <ZxParty>[];
+  ZxParty? _selectedDeliveryStaff;
   bool _detailLoading = false;
   bool _detailNotFound = false;
   String? _detailError;
   int _detailSeq = 0;
+  bool _autoCashierOpened = false;
   bool _sessionHandling = false;
+  String _cashierSourceLoadedFor = '';
   String _flowBillNo = '';
+
+  /// 销售开单创建成功后即切换为服务端履约状态驱动，
+  /// 与订单管理进入的销售单共用同一套状态机、动作接口和收银台。
+  bool _saleFlowServerDriven = false;
   String _purchaseOrderNo = '';
+  String _purchaseStatus = '';
+  String _purchaseWarehouseStatus = '';
+  String _inboundStockNo = '';
+  double _purchasePayableAmount = 0;
+  double _purchasePaidAmount = 0;
+  double _purchaseUnpaidAmount = 0;
   late final ZxOrderApi _orderApi =
       widget.api ?? ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient);
   late final ZxAuthService _auth = widget.authService ?? ZxSyncBootstrap.auth;
@@ -137,17 +210,195 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   bool get _isReturnsWidget =>
       !widget.detailMode &&
       (widget.docKey == 'sale_return' || widget.docKey == 'pur_return');
+  bool get _isOrderFlow =>
+      _isSaleFlow &&
+      _flowBillNo.isNotEmpty &&
+      (widget.continueFlow || _saleFlowServerDriven);
+
+  /// 销售开单选择「到店自提」后直接进入收银台，不进入仓库/拣货/配送。
+  bool get _isPickupCashier =>
+      _isSaleFlow &&
+      !widget.detailMode &&
+      !_saleFlowServerDriven &&
+      _saleStage >= 3 &&
+      _deliveryMethod == '到店自提';
+
+  /// 销售开单完成配送后也进入统一收银台；商品行来自已创建的销售单，只读。
+  bool get _isSaleCashierFlow =>
+      _isSaleFlow &&
+      !widget.detailMode &&
+      !_saleFlowServerDriven &&
+      _saleStage >= 3;
+
+  /// 直接进入「收银台」（无关联销售单）时为线下零售开单收银。
+  bool get _isRetailCashier =>
+      _docKey == 'sale_receipt' && !widget.detailMode && !_hasSourceFlow;
+
+  /// 订单流转「完成收款」进入收银台：针对已有销售单收款，不另建单。
+  bool get _isSourceCashier =>
+      _docKey == 'sale_receipt' &&
+      !widget.detailMode &&
+      widget.sourceCashier &&
+      _sourceBill.trim().isNotEmpty;
+
+  bool get _isCashierMode =>
+      _isSaleCashierFlow || _isRetailCashier || _isSourceCashier;
+
+  /// 原稿 `roundOff` 规则：抹分只抹掉分位；抹角/抹角分按原稿抹掉小数部分。
+  double _cashierRoundOff(double base) {
+    if (_isSaleCashierFlow || _cashierRoundMode == 'none') return 0;
+    final yuan = base.floorToDouble();
+    final frac = double.parse((base - yuan).toStringAsFixed(2));
+    if (_cashierRoundMode == 'fen') {
+      final removed = (frac * 10).floor() / 10;
+      return double.parse((frac - removed).toStringAsFixed(2));
+    }
+    if (_cashierRoundMode == 'jiao' || _cashierRoundMode == 'both') {
+      return frac;
+    }
+    return 0;
+  }
+
+  double get _cashierGoodsAmount => _model.goodsAmount();
+
+  double get _cashierDiscountAmount {
+    if (_isSaleCashierFlow) {
+      final serverTotal =
+          _receivableAmount > 0 ? _receivableAmount : _unreceivedAmount;
+      if (serverTotal <= 0) return 0;
+      return (_cashierGoodsAmount - serverTotal)
+          .clamp(0, double.infinity)
+          .toDouble();
+    }
+    return zxToNumber(_discountAmount).clamp(0, double.infinity).toDouble();
+  }
+
+  double get _cashierRoundAmount {
+    if (_isSaleCashierFlow) return 0;
+    final base = (_cashierGoodsAmount - _cashierDiscountAmount)
+        .clamp(0, double.infinity)
+        .toDouble();
+    return _cashierRoundOff(base);
+  }
+
+  double get _cashierTotal {
+    if (_isSaleCashierFlow || _isSourceCashier) {
+      if (_unreceivedAmount > 0) return _unreceivedAmount;
+      if (_receivableAmount > 0) return _receivableAmount;
+      return _cashierGoodsAmount;
+    }
+    if (_flowBillNo.isNotEmpty && _receivableAmount > 0) {
+      return _receivableAmount;
+    }
+    final raw =
+        _cashierGoodsAmount - _cashierDiscountAmount - _cashierRoundAmount;
+    return double.parse(
+        raw.clamp(0, double.infinity).toDouble().toStringAsFixed(2));
+  }
+
+  bool get _cashierLocked =>
+      _saved || _isBillLockedCashier || _isSaleCashierFlow;
+
+  String _backendPaymentMethod(String method) {
+    if (method == 'BANK_TRANSFER' || method == 'TRANSFER') return 'TRANSFER';
+    return method;
+  }
+
+  /// 收银台原稿 `fmt()` 口径：固定两位小数并带千分位。
+  ///
+  /// 其它单据仍沿用全局小数位自适应；只有收银台按精调原稿展示金额。
+  String _cashierMoney(dynamic value) => zxFormatCashierMoney(value);
+
+  String get _cashierCustomerText {
+    final name = (_model.value('customerName') ?? '').toString().trim();
+    final effective = name.isEmpty ? '散客' : name;
+    final id = _intValue('customerId');
+    if (id > 0) {
+      for (final c in _customers) {
+        if (c.id == id && c.mobile.trim().isNotEmpty) {
+          return '$effective · ${c.mobile.trim()}';
+        }
+      }
+    }
+    return effective;
+  }
+
+  double get _cashierChange {
+    if (_paymentMethod != 'CASH') return 0;
+    final received =
+        zxToNumber(_cashierReceived.isEmpty ? _cashierTotal : _cashierReceived);
+    return (received - _cashierTotal).clamp(0, double.infinity).toDouble();
+  }
+
+  /// 收银台已建单或已收款后，商品与客户不能再改，避免收款金额与单据不一致。
+  bool get _isBillLockedCashier =>
+      _isSaleCashierFlow ||
+      _isSourceCashier ||
+      (_isRetailCashier && _flowBillNo.isNotEmpty);
+  bool get _productsLocked => _saved || _isBillLockedCashier;
+  bool get _isPurchaseOrderFlow =>
+      _isPurchaseFlow &&
+      widget.detailMode &&
+      widget.continueFlow &&
+      _purchaseOrderNo.isNotEmpty;
+
+  /// 采购单一旦生成，后续验收/入库/付款均由服务端真实状态驱动；
+  /// 「入库」是验收的直接结果，不再提供可编辑的中间入库表单。
+  bool get _isServerDrivenPurchaseFlow =>
+      _isPurchaseFlow && _purchaseOrderNo.isNotEmpty;
+  bool get _isReadOnlyDetail =>
+      widget.detailMode && !_isOrderFlow && !_isPurchaseOrderFlow;
+
+  /// H5 `showTraceEntry`：开单阶段不录追溯码；真实销售单拣货、采购验收/入库阶段开放。
+  bool get _showTraceEntry {
+    if (_docKey == 'sale_order') return false;
+    if (_docKey == 'sale_ticket') return _flowBillNo.isNotEmpty;
+    if (_docKey == 'pur_order') return _purchaseStage >= 1;
+    if (_docKey == 'pur_inbound') return true;
+    return _docKey != 'sale_order' && _docKey != 'pur_order';
+  }
+
+  /// 扫码录入只在销售拣货、采购验收两个现场作业阶段可编辑。
+  /// 配送/入库等后续阶段仅查看已关联内容，避免已核对实物被二次改动。
+  bool get _traceEntryEditable {
+    if (_isSaleFlow) {
+      if (_isOrderFlow) return _orderFlowState.stage == 'picking';
+      return _saleStage == 1;
+    }
+    if (_isPurchaseFlow) {
+      return _purchaseStage == 1;
+    }
+    return !_saved && !_isBillLockedCashier;
+  }
+
+  ZxSaleFulfillmentState get _orderFlowState => resolveZxSaleFulfillment(
+        hasBill: _flowBillNo.isNotEmpty,
+        fulfillmentStatus: _fulfillmentStatus,
+        businessStatus: _businessStatus,
+        collectionStatus: _collectionStatus,
+      );
+  ZxPurchaseFlowState get _purchaseFlowState => resolveZxPurchaseFlow(
+        hasOrder: _purchaseOrderNo.isNotEmpty,
+        orderStatus: _purchaseStatus,
+        warehouseStatus: _purchaseWarehouseStatus,
+        payableAmount: _purchasePayableAmount,
+        paidAmount: _purchasePaidAmount,
+        unpaidAmount: _purchaseUnpaidAmount,
+      );
   bool get _hasSourceFlow =>
       _isSettlementWidget && (widget.sourceBill ?? '').trim().isNotEmpty;
   String get _docKey {
-    if (widget.detailMode) return widget.docKey;
+    if (_isReadOnlyDetail) return widget.docKey;
     if (_isSaleFlow) {
+      // 服务端履约驱动/订单管理进入的销售单始终保持「销售单」单据形态；
+      // 需要收款时统一跳转独立「收银台」路由，不再在同一页面伪造第三段表单。
+      if (_isOrderFlow) return 'sale_ticket';
       if (_saleStage == 0) return 'sale_order';
       if (_saleStage == 1 || _saleStage == 2) return 'sale_ticket';
       return 'sale_receipt';
     }
     if (_isPurchaseFlow) {
-      if (widget.detailMode) return widget.docKey;
+      if (_isReadOnlyDetail) return widget.docKey;
       return _purchaseStage <= 1 ? 'pur_order' : 'pur_inbound';
     }
     if (_settlementDoc.isNotEmpty) return _settlementDoc;
@@ -157,6 +408,21 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   bool get _isSettlementDoc =>
       _docKey == 'sale_receipt' || _docKey == 'pur_payment';
+  bool get _isSettlementDetail => _isReadOnlyDetail && _isSettlementDoc;
+
+  String get _settlementStatusLabel {
+    switch (_detailStatus.trim().toUpperCase()) {
+      case 'VOIDED':
+      case 'CANCELLED':
+      case 'CANCELED':
+        return '单据已作废';
+      case 'CONFIRMED':
+      case 'COMPLETED':
+      case 'PAID':
+      default:
+        return '订单已完成';
+    }
+  }
 
   String get _paymentLabel {
     for (final opt in kPaymentOptions) {
@@ -217,7 +483,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     super.initState();
     _flashCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2200),
+      duration: ZxThemeCenter.tokens.motion.flash,
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && _flashTarget != null) {
           setState(() => _flashTarget = null);
@@ -225,11 +491,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       });
     _enterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: ZxThemeCenter.tokens.motion.slow,
     );
     _enterAnim = CurvedAnimation(
       parent: _enterCtrl,
-      curve: const Cubic(0.22, 0.61, 0.36, 1.0),
+      curve: ZxThemeCenter.tokens.motion.easeEnter,
     );
     _enterCtrl.forward();
     _init();
@@ -251,6 +517,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (_paymentOverlay.isShowing) _paymentOverlay.hide();
     _traceKeys.clear();
     _cfg = resolveDocConfig(widget.docKey);
+    _fulfillmentStatus = '';
+    _businessStatus = '';
+    _collectionStatus = '';
+    _deliveryPersonName = '';
+    _receivableAmount = 0;
+    _unreceivedAmount = 0;
+    _deliveryStaff = <ZxParty>[];
+    _selectedDeliveryStaff = null;
     _saleStage = (!widget.detailMode && widget.docKey == 'sale_ticket') ? 1 : 0;
     _purchaseStage = widget.docKey == 'pur_inbound' ? 2 : 0;
     _settlementDoc = (!widget.detailMode &&
@@ -262,7 +536,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         ? widget.docKey
         : '';
     _flowBillNo = widget.detailMode ? (widget.billNo ?? '') : '';
+    _saleFlowServerDriven = false;
     _purchaseOrderNo = '';
+    _purchaseStatus = '';
+    _purchaseWarehouseStatus = '';
+    _inboundStockNo = '';
+    _purchasePayableAmount = 0;
+    _purchasePaidAmount = 0;
+    _purchaseUnpaidAmount = 0;
     _model = ZxFormModel(
       definition: resolveFormDefinition(_cfg.formKey),
       tenantId: 'T001',
@@ -273,11 +554,20 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       // H5 门店卡默认展示首门店；原生默认为「默认门店」，避免首屏显示已选却无值。
       _model.setValue('storeName', zxDefaultStoreName);
     }
+    final presetSupplierId = widget.initialSupplierId ?? 0;
+    final presetSupplierName = (widget.initialSupplierName ?? '').trim();
+    if (presetSupplierId > 0 && presetSupplierName.isNotEmpty) {
+      _model.setValue('supplierId', presetSupplierId);
+      _model.setValue('supplierName', presetSupplierName);
+    }
     _localId = _model.localId;
     _saved = widget.docKey == 'sale_ticket';
     _orderStatus = 'pending';
     _sourceBill = widget.detailMode ? '' : (widget.sourceBill ?? '').trim();
-    _paymentMethod = 'CASH';
+    _paymentMethod = (_settlementDoc == 'sale_receipt' &&
+            (widget.sourceBill ?? '').trim().isEmpty)
+        ? 'WECHAT'
+        : 'CASH';
     _deliveryMethod = '送货上门';
     _deliveryOpen = false;
     _paymentOpen = false;
@@ -286,6 +576,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _deliveryDate = '';
     _returnReason = '';
     _receiptAmount = _isSettlementWidget ? '0' : '';
+    _discountAmount = '0';
+    _cashierRoundMode = 'none';
+    _cashierReceived = '';
+    _cashierCredit = false;
     _remark = '';
     _taxIncluded = false;
     _taxRate = '0';
@@ -301,6 +595,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _detailNotFound = false;
     _sessionHandling = false;
     if (widget.detailMode) {
+      if (widget.continueFlow && widget.docKey == 'pur_order') {
+        _purchaseOrderNo = (widget.billNo ?? '').trim();
+        unawaited(_loadPurchaseOrderFlow(_purchaseOrderNo));
+      }
       _detailLoading = true;
       final seq = ++_detailSeq;
       unawaited(_loadDetail(seq));
@@ -310,6 +608,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _model.addListener(_onModelChanged);
     if (!widget.detailMode) {
       _mastersFuture = _loadTradeMasters();
+    }
+    unawaited(_loadPayQrCodes());
+    if (!widget.detailMode &&
+        widget.autoOpenProductPicker &&
+        widget.docKey == 'pur_order') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openProductPicker());
+      });
     }
   }
 
@@ -328,7 +634,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   /// 真实选择源：客户/供应商/门店/关联原单/应收应付全部经 `ZxTradeApi` 读取。
   Future<void> _loadTradeMasters() async {
-    if (_mastersLoading || widget.detailMode) return;
+    if (_mastersLoading || _isReadOnlyDetail) return;
     _mastersLoading = true;
     _mastersError = '';
     final key = widget.docKey;
@@ -345,23 +651,30 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         tabbedReturn;
     try {
       if (isSale) {
-        _customers = await _guardMaster(_tradeApi.fetchCustomers(), const <ZxParty>[], '客户');
+        _customers = await _guardMaster(
+            _tradeApi.fetchCustomers(), const <ZxParty>[], '客户');
       }
       if (isPurchase) {
-        _suppliers = await _guardMaster(_tradeApi.fetchSuppliers(), const <ZxParty>[], '供应商');
+        _suppliers = await _guardMaster(
+            _tradeApi.fetchSuppliers(), const <ZxParty>[], '供应商');
       }
-      _stores = await _guardMaster(_tradeApi.fetchStores(), const <ZxParty>[], '门店');
+      _stores =
+          await _guardMaster(_tradeApi.fetchStores(), const <ZxParty>[], '门店');
       if (key == 'sale_order' || key == 'sale_ticket' || tabbedSettlement) {
-        _receivables = await _guardMaster(_tradeApi.fetchReceivables(), const <ZxTradeBalance>[], '应收');
+        _receivables = await _guardMaster(
+            _tradeApi.fetchReceivables(), const <ZxTradeBalance>[], '应收');
       }
       if (tabbedSettlement) {
-        _payables = await _guardMaster(_tradeApi.fetchPayables(), const <ZxTradeBalance>[], '应付');
+        _payables = await _guardMaster(
+            _tradeApi.fetchPayables(), const <ZxTradeBalance>[], '应付');
       }
       if (tabbedReturn || tabbedSettlement) {
-        _saleBills = await _guardMaster(_tradeApi.fetchSaleBills(), const <ZxTradeSourceBill>[], '销售单');
+        _saleBills = await _guardMaster(
+            _tradeApi.fetchSaleBills(), const <ZxTradeSourceBill>[], '销售单');
       }
       if (tabbedReturn || tabbedSettlement) {
-        _purchaseOrders = await _guardMaster(_tradeApi.fetchPurchaseOrders(), const <ZxTradeSourceBill>[], '采购订单');
+        _purchaseOrders = await _guardMaster(_tradeApi.fetchPurchaseOrders(),
+            const <ZxTradeSourceBill>[], '采购订单');
       }
     } on ZxApiException catch (e) {
       _mastersLoading = false;
@@ -377,7 +690,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _mastersLoaded = true;
     _mastersLoading = false;
     if (!mounted) return;
-    if (widget.detailMode) return;
+    if (_isReadOnlyDetail) return;
     if (_hasSourceFlow) {
       _hydrateSourceBill(_sourceBill, notify: false);
     }
@@ -405,13 +718,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       return;
     }
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(
+      ZxPageRoute<void>(
         settings: const RouteSettings(name: '/login'),
         builder: (loginContext) => LoginPage(
           onLoginSuccess: () {
             ZxSyncBootstrap.defaultLifecycle.emit(AppLifecycleSignal.resumed);
             Navigator.of(loginContext).pushReplacement(
-              MaterialPageRoute<void>(builder: (_) => const ZxMainShell()),
+              ZxPageRoute<void>(builder: (_) => const ZxMainShell()),
             );
           },
           initialNotice: '登录已失效，请重新登录',
@@ -471,10 +784,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _toast('已保存，稍后继续处理', success: true);
   }
 
-  String _idemFor(String operation) {
+  String _idemFor(String operation, {String? formKey}) {
     final suffix = _submitAttempt == 0 ? '' : '-r$_submitAttempt';
     return zxLocalDocs.stableIdempotencyKey(
-      formKey: _cfg.formKey,
+      formKey: formKey ?? _cfg.formKey,
       clientId: _localId,
       operation: '$operation$suffix',
     );
@@ -484,13 +797,16 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   Future<SyncDispatchResult?> _dispatch({
     required String operation,
     required Map<String, dynamic> payload,
+    String? formKey,
   }) async {
     try {
-      final idem = _idemFor(operation);
+      final targetFormKey = formKey ?? _cfg.formKey;
+      final idem = _idemFor(operation, formKey: targetFormKey);
       final result = await _syncService.submit(
-        recordId: 'outbox-${_cfg.formKey}-$_localId-$operation-${DateTime.now().millisecondsSinceEpoch}',
+        recordId:
+            'outbox-$targetFormKey-$_localId-$operation-${DateTime.now().millisecondsSinceEpoch}',
         idempotencyKey: idem,
-        formKey: _cfg.formKey,
+        formKey: targetFormKey,
         operation: operation,
         payload: payload,
       );
@@ -535,8 +851,31 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       _detailLoading = false;
       _detailNotFound = false;
       _detailError = null;
-      _applyDetailData(detail);
+      List<ZxLineItem>? flowItems;
+      if (widget.continueFlow && widget.docKey == 'sale_ticket') {
+        flowItems = await _loadSaleOrderFlow(no);
+        if (!mounted || seq != _detailSeq) return;
+      }
+      _applyDetailData(detail, flowItems: flowItems);
+      // 订单已流转到收款环节时直接进入收银台，不再先停在销售单详情等待
+      // 用户点击「完成收款」；与销售开单完成配送后的自动收款保持一致。
+      if (mounted &&
+          widget.continueFlow &&
+          widget.docKey == 'sale_ticket' &&
+          _orderFlowState.nextAction ==
+              ZxSaleFulfillmentAction.confirmReceipt &&
+          !_autoCashierOpened) {
+        _autoCashierOpened = true;
+        _detailLoading = false;
+        await _openOrderFlowCashier(no);
+        if (!mounted) return;
+        setState(() {});
+        return;
+      }
       if (mounted) setState(() {});
+      if (_isSettlementDetail) {
+        unawaited(_loadPendingDocItems());
+      }
     } on ZxApiException catch (e) {
       if (!mounted || seq != _detailSeq) return;
       if (e.isUnauthorized) {
@@ -572,6 +911,434 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
+  /// 统一履约详情读回：与 H5 `loadSaleFlowState` 同源，作为流转阶段与动作的真源。
+  Future<List<ZxLineItem>> _loadSaleOrderFlow(String billNo) async {
+    if (billNo.trim().isEmpty) return const <ZxLineItem>[];
+    try {
+      final data = await _tradeApi.fetchSaleFulfillment(billNo);
+      if (!mounted) return const <ZxLineItem>[];
+      _applySaleFlowPayload(data);
+      setState(() {});
+      return mapZxOrderLineItems(data['items']);
+    } on ZxApiException catch (e) {
+      if (!mounted) return const <ZxLineItem>[];
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+      }
+    } catch (_) {
+      // 履约详情不可用时，回退销售单详情字段的真实状态，不伪造阶段。
+    }
+    return const <ZxLineItem>[];
+  }
+
+  /// 把统一履约响应的阶段/金额状态写入页面（不含商品行合并）。
+  void _applySaleFlowPayload(Map<String, dynamic> data) {
+    final bill = data['bill'];
+    final m = bill is Map
+        ? Map<String, dynamic>.from(bill)
+        : Map<String, dynamic>.from(data);
+    String pick(List<String> keys) {
+      for (final key in keys) {
+        if (m[key] != null && m[key].toString().isNotEmpty) {
+          return m[key].toString();
+        }
+      }
+      return '';
+    }
+
+    _fulfillmentStatus =
+        pick(const ['fulfillmentStatus', 'fulfillment_status']);
+    _businessStatus = pick(const ['businessStatus', 'business_status']);
+    _collectionStatus = pick(const ['collectionStatus', 'collection_status']);
+    _deliveryPersonName =
+        pick(const ['deliveryPersonName', 'delivery_person_name']);
+    _receivableAmount =
+        _numFromAny(m['receivableAmount'] ?? m['receivable_amount']);
+    _unreceivedAmount =
+        _numFromAny(m['unreceivedAmount'] ?? m['unreceived_amount']);
+    if (_isSaleCashierFlow) {
+      _receiptAmount = zxFormatEditable(
+        _unreceivedAmount > 0 ? _unreceivedAmount : _receivableAmount,
+      );
+      if (_unreceivedAmount <= 0 && _receivableAmount > 0) {
+        _saved = true;
+      }
+    }
+    _saleStage = _orderFlowState.uiStage;
+  }
+
+  Future<void> _reloadSaleAfterAction(String billNo) async {
+    // 统一按销售单详情读取；销售开单创建后仍以 sale_order 进入页面，
+    // 但后续流转与订单管理共用同一张销售单契约，不能用 /admin/orders 代替。
+    final detailFuture = _orderApi.fetchOrderDetail('sale_ticket', billNo);
+    final flowFuture = _tradeApi.fetchSaleFulfillment(billNo);
+    final flow = await flowFuture;
+    final detail = await detailFuture;
+    if (!mounted) return;
+    _applySaleFlowPayload(flow);
+    _applyDetailData(
+      detail,
+      flowItems: mapZxOrderLineItems(flow['items']),
+    );
+    _cfg = resolveDocConfig('sale_ticket');
+    _saved = true;
+    if (mounted) setState(() {});
+  }
+
+  double _numFromAny(dynamic raw) {
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(raw?.toString() ?? '') ?? 0;
+  }
+
+  String _strFromAny(dynamic raw) => raw == null ? '' : raw.toString().trim();
+
+  Map<String, dynamic> _unwrapOrderMap(Map<String, dynamic> raw) {
+    final result = raw['result'];
+    if (result is Map) return Map<String, dynamic>.from(result);
+    final order = raw['order'];
+    if (order is Map) return Map<String, dynamic>.from(order);
+    return raw;
+  }
+
+  /// 统一履约详情读回：与 H5 `loadSaleFlowState` 同源，作为流转阶段与动作的真源。
+  Future<void> _loadPurchaseOrderFlow(String orderNo) async {
+    final no = orderNo.trim();
+    if (no.isEmpty) return;
+    try {
+      final raw = await _tradeApi.fetchPurchaseOrderDetail(no);
+      final m = _unwrapOrderMap(raw);
+      final status = _strFromAny(
+        m['status'] ?? m['orderStatus'] ?? m['order_status'],
+      );
+      final itemsRaw =
+          m['items'] is List ? m['items'] as List : const <dynamic>[];
+      final warehouse = derivePurchaseWarehouseStatus(
+        itemsRaw,
+        explicit: _strFromAny(m['warehouseStatus'] ?? m['warehouse_status']),
+      );
+      final payable = _numFromAny(
+        m['payableAmount'] ??
+            m['payable_amount'] ??
+            m['totalAmount'] ??
+            m['total_amount'],
+      );
+      final paid = _numFromAny(m['paidAmount'] ?? m['paid_amount']);
+      final unpaid = _numFromAny(m['unpaidAmount'] ?? m['unpaid_amount']);
+      if (!mounted) return;
+      setState(() {
+        _purchaseOrderNo = no;
+        _purchaseStatus = status;
+        _purchaseWarehouseStatus = warehouse;
+        _purchasePayableAmount = payable;
+        _purchasePaidAmount = paid;
+        _purchaseUnpaidAmount = unpaid;
+        _purchaseStage = _purchaseFlowState.uiStage;
+        final upper = status.toUpperCase();
+        // 采购单由真实状态机驱动；验收通过后自动入库，入库结果页只读。
+        _cfg = resolveDocConfig(
+          _purchaseStage >= 2 ? 'pur_inbound' : 'pur_order',
+        );
+        _saved = upper != 'DRAFT';
+        _orderStatus = (upper == 'APPROVED' ||
+                upper == 'PAID' ||
+                upper == 'COMPLETED' ||
+                warehouse == 'FULL')
+            ? 'confirmed'
+            : 'pending';
+      });
+    } on ZxApiException catch (e) {
+      if (mounted && e.isUnauthorized) await _onUnauthorized();
+    } catch (_) {
+      // 读回失败保持原真实状态，不伪造推进。
+    }
+  }
+
+  /// 同一登录操作人串行完成「验收 → 入库」：先 approval，再按真实剩余量入库。
+  /// 若入库失败，调用方会重新读取服务端状态，界面停在 APPROVED + 未全部入库，
+  /// 后续只允许重试入库，不会重复验收，也不会回到可编辑采购单。
+  Future<bool> _approveAndInStockPurchase(String orderNo) async {
+    await _tradeApi.approvePurchaseOrder(orderNo);
+    final raw = await _tradeApi.fetchPurchaseOrderDetail(orderNo);
+    final m = _unwrapOrderMap(raw);
+    final itemsRaw =
+        m['items'] is List ? m['items'] as List : const <dynamic>[];
+    final remaining = purchaseInStockRemainingPayload(itemsRaw);
+    if (remaining.isEmpty) return false;
+    await _tradeApi.purchaseOrderInStock(
+      orderNo,
+      remark: _remark,
+      items: remaining,
+    );
+    return true;
+  }
+
+  Future<void> _runPurchaseFlowAction(ZxPurchaseFlowAction action) async {
+    if (_submitting) return;
+    if (action == ZxPurchaseFlowAction.createOrder) {
+      await _handoffPurchaseToReview();
+      return;
+    }
+    final orderNo = _purchaseOrderNo.trim();
+    if (orderNo.isEmpty) {
+      _toast('请先提交采购单');
+      return;
+    }
+    if (action == ZxPurchaseFlowAction.goPayment) {
+      Navigator.of(context).pushReplacement(
+        ZxPageRoute<void>(
+          settings: const RouteSettings(
+            name: '/pages/sales/settlement?doc=pur_payment',
+          ),
+          builder: (_) => ZxDocPage(
+            docKey: 'pur_payment',
+            sourceBill: orderNo,
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      if (action == ZxPurchaseFlowAction.submitOrder) {
+        await _tradeApi.submitPurchaseOrder(orderNo);
+      } else if (action == ZxPurchaseFlowAction.approveOrder) {
+        final stocked = await _approveAndInStockPurchase(orderNo);
+        await _loadPurchaseOrderFlow(orderNo);
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        _toast(
+          stocked ? '验收并入库成功' : '该采购单无可入库明细（全部已入库），无需再次提交',
+          success: stocked,
+        );
+        return;
+      } else if (action == ZxPurchaseFlowAction.inStock) {
+        // 按真实明细剩余量提交入库（totalBottleQty - inStockedQty），避免部分入库后重复超收。
+        final raw = await _tradeApi.fetchPurchaseOrderDetail(orderNo);
+        final m = _unwrapOrderMap(raw);
+        final itemsRaw =
+            m['items'] is List ? m['items'] as List : const <dynamic>[];
+        final remaining = purchaseInStockRemainingPayload(itemsRaw);
+        if (remaining.isEmpty) {
+          if (!mounted) return;
+          setState(() => _submitting = false);
+          _toast('该采购单无可入库明细（全部已入库），无需再次提交');
+          return;
+        }
+        await _tradeApi.purchaseOrderInStock(
+          orderNo,
+          remark: _remark,
+          items: remaining,
+        );
+      }
+      if (!mounted) return;
+      final label = _purchaseFlowState.actionLabel;
+      await _loadPurchaseOrderFlow(orderNo);
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('$label成功', success: true);
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (action == ZxPurchaseFlowAction.approveOrder) {
+        await _loadPurchaseOrderFlow(orderNo);
+      }
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '操作失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (action == ZxPurchaseFlowAction.approveOrder) {
+        await _loadPurchaseOrderFlow(orderNo);
+      }
+      _toast('操作失败，请稍后重试');
+    }
+  }
+
+  Future<void> _loadDeliveryStaff() async {
+    try {
+      final staff = await _tradeApi.fetchStaff();
+      if (!mounted || staff.isEmpty) return;
+      setState(() {
+        _deliveryStaff = staff;
+        _selectedDeliveryStaff ??= staff.first;
+      });
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized && mounted) await _onUnauthorized();
+    } catch (_) {
+      // 加载失败不伪造配送员，派单时给出如实提示。
+    }
+  }
+
+  Future<void> _runOrderFlowAction(ZxSaleFulfillmentAction action) async {
+    if (_submitting || !_isOrderFlow) return;
+    if (action == ZxSaleFulfillmentAction.createSale) {
+      await _handoffToWarehouse();
+      return;
+    }
+    final billNo = _flowBillNo.trim();
+    if (billNo.isEmpty) {
+      _toast('缺少单据编号');
+      return;
+    }
+    if (action == ZxSaleFulfillmentAction.confirmReceipt) {
+      await _openOrderFlowCashier(billNo);
+      return;
+    }
+    if (action == ZxSaleFulfillmentAction.completePicking &&
+        !_ensureTraceComplete()) {
+      return;
+    }
+    if (action == ZxSaleFulfillmentAction.assignDelivery) {
+      if (_deliveryStaff.isEmpty) await _loadDeliveryStaff();
+      if (!mounted) return;
+      if (_deliveryStaff.isEmpty || _selectedDeliveryStaff == null) {
+        // 尚未选择配送员：弹出真实员工列表让用户选择，不把「未选择」误报成加载失败。
+        await _pickDeliveryStaff();
+        if (!mounted ||
+            _deliveryStaff.isEmpty ||
+            _selectedDeliveryStaff == null) {
+          return;
+        }
+      }
+    }
+    setState(() => _submitting = true);
+    try {
+      final actionName = switch (action) {
+        ZxSaleFulfillmentAction.receiveOrder => 'receiveOrder',
+        ZxSaleFulfillmentAction.completePicking => 'completePicking',
+        ZxSaleFulfillmentAction.assignDelivery => 'assignDelivery',
+        ZxSaleFulfillmentAction.startDelivery => 'startDelivery',
+        ZxSaleFulfillmentAction.completeDelivery => 'completeDelivery',
+        ZxSaleFulfillmentAction.confirmReceipt => 'confirmReceipt',
+        ZxSaleFulfillmentAction.createSale => 'createSale',
+      };
+      if (action == ZxSaleFulfillmentAction.completePicking) {
+        final groups = <Map<String, dynamic>>[];
+        for (final row in _model.rows('items')) {
+          final skuId = int.tryParse(row.skuId);
+          if (skuId == null || skuId <= 0 || row.traceCodes.isEmpty) continue;
+          groups.add(<String, dynamic>{
+            if (row.backendId != null && row.backendId! > 0)
+              'itemId': row.backendId,
+            'skuId': skuId,
+            'codes': row.traceCodes,
+          });
+        }
+        await _tradeApi.saleFulfillmentAction(
+          actionName,
+          billNo,
+          body: groups.isEmpty ? null : <String, dynamic>{'traceCodes': groups},
+        );
+      } else if (action == ZxSaleFulfillmentAction.assignDelivery) {
+        await _tradeApi.saleFulfillmentAction(
+          actionName,
+          billNo,
+          body: <String, dynamic>{
+            'deliveryPersonId': _selectedDeliveryStaff!.id,
+          },
+        );
+      } else {
+        await _tradeApi.saleFulfillmentAction(actionName, billNo);
+      }
+      if (!mounted) return;
+      final label = _orderFlowState.actionLabel;
+      // 动作成功后并发回读单据详情与统一履约详情，再一次性合并：
+      // 不再用两个先后到达的请求分别覆盖商品行，避免已录追溯码/必录标记被清空。
+      await _reloadSaleAfterAction(billNo);
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('$label成功', success: true);
+      if (_orderFlowState.nextAction ==
+          ZxSaleFulfillmentAction.confirmReceipt) {
+        await _openOrderFlowCashier(billNo);
+      }
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '操作失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('操作失败，请稍后重试');
+    }
+  }
+
+  /// 订单流转收款环节统一进入收银台，与开单完成后的收款界面一致。
+  /// 收银台直接对同一张销售单执行线下收款，不另建收款单。
+  Future<void> _openOrderFlowCashier(String billNo) async {
+    final paid = await Navigator.of(context).push<bool>(
+      ZxPageRoute<bool>(
+        settings: RouteSettings(
+          name:
+              '/pages/sales/settlement?doc=sale_receipt&source=${Uri.encodeComponent(billNo)}',
+        ),
+        builder: (_) => ZxDocPage(
+          docKey: 'sale_receipt',
+          sourceBill: billNo,
+          sourceCashier: true,
+          api: _orderApi,
+          authService: _auth,
+          tradeApi: _tradeApi,
+          onSessionExpired: widget.onSessionExpired,
+        ),
+      ),
+    );
+    if (!mounted || paid != true) return;
+    try {
+      await _reloadSaleAfterAction(billNo);
+    } catch (_) {
+      // 收款成功已由收银台回读确认；订单详情刷新失败时保留原页面，用户可继续查看。
+    }
+  }
+
+  Widget? _buildDeliveryStaffRow({required bool last}) {
+    if (!_isOrderFlow ||
+        _orderFlowState.nextAction != ZxSaleFulfillmentAction.assignDelivery) {
+      return null;
+    }
+    return _infoRow(
+      icon: Icons.delivery_dining_outlined,
+      label: '配送员',
+      value: _deliveryPersonName.isNotEmpty
+          ? _deliveryPersonName
+          : (_selectedDeliveryStaff?.name ?? '请选择配送员'),
+      placeholder:
+          _deliveryPersonName.isEmpty && _selectedDeliveryStaff == null,
+      onTap: _pickDeliveryStaff,
+      last: last,
+    );
+  }
+
+  Future<void> _pickDeliveryStaff() async {
+    if (_deliveryStaff.isEmpty) await _loadDeliveryStaff();
+    if (!mounted || _deliveryStaff.isEmpty) {
+      _toast('未加载到可选配送员，请稍后重试');
+      return;
+    }
+    final picked = await showZxPickerSheet<ZxParty>(
+      context: context,
+      title: '选择配送员',
+      options: [
+        for (final s in _deliveryStaff)
+          ZxSheetOption<ZxParty>(title: s.name, value: s),
+      ],
+      emptyText: '未加载到可选配送员',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedDeliveryStaff = picked;
+        _deliveryPersonName = picked.name;
+      });
+    }
+  }
+
   void _retryDetail() {
     final seq = ++_detailSeq;
     setState(() {
@@ -582,8 +1349,12 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     unawaited(_loadDetail(seq));
   }
 
-  void _applyDetailData(ZxOrderDocDetail detail) {
+  void _applyDetailData(
+    ZxOrderDocDetail detail, {
+    List<ZxLineItem>? flowItems,
+  }) {
     _saved = true;
+    _detailStatus = detail.status;
     _orderStatus = detail.confirmed ? 'confirmed' : 'pending';
     _sourceBill =
         detail.sourceBillNo.isNotEmpty ? detail.sourceBillNo : detail.billNo;
@@ -598,10 +1369,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _returnReason = detail.returnReason;
     _paymentMethod =
         detail.paymentMethod.isNotEmpty ? detail.paymentMethod : 'CASH';
-    _receiptAmount = detail.docKey == 'sale_receipt' ||
-            detail.docKey == 'pur_payment'
-        ? zxFormatEditable(detail.amount)
-        : '';
+    _receiptAmount =
+        detail.docKey == 'sale_receipt' || detail.docKey == 'pur_payment'
+            ? zxFormatEditable(detail.amount)
+            : '';
     _shipping = '0';
     _logisticsNo = '';
     _batchNo = '';
@@ -619,10 +1390,28 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       ]);
     if (detail.docKey == 'sale_ticket') {
       final local = zxDocFlowStages.get('sale', detail.billNo);
-      _saleStage = (local ?? detail.flowStage ?? 1).clamp(0, 4);
+      if (!_isOrderFlow) {
+        _saleStage = (local ?? detail.flowStage ?? 1).clamp(0, 4);
+      }
     } else if (detail.docKey == 'pur_order') {
-      final local = zxDocFlowStages.get('purchase', detail.billNo);
-      _purchaseStage = (local ?? detail.flowStage ?? 0).clamp(0, 4);
+      _purchaseStatus = detail.status;
+      _purchaseWarehouseStatus = detail.warehouseStatus;
+      _purchasePayableAmount = detail.amount;
+      _purchasePaidAmount = detail.paidAmount;
+      _purchaseUnpaidAmount = detail.unpaidAmount;
+      if (widget.continueFlow) {
+        _purchaseOrderNo = detail.billNo;
+        _purchaseStage = _purchaseFlowState.uiStage;
+        _cfg = resolveDocConfig(
+          _purchaseStage >= 2 ? 'pur_inbound' : 'pur_order',
+        );
+      } else {
+        final local = zxDocFlowStages.get('purchase', detail.billNo);
+        _purchaseStage = (local ?? detail.flowStage ?? 0).clamp(0, 4);
+        _cfg = resolveDocConfig(
+          _purchaseStage >= 2 ? 'pur_inbound' : 'pur_order',
+        );
+      }
     }
     _model.setRows('items', []);
     _model.setValue('customerName', detail.customerName);
@@ -634,7 +1423,56 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     for (final item in detail.items) {
       _model.addRow('items', item.copy());
     }
+    _mergeSaleFlowItems(flowItems ?? const <ZxLineItem>[]);
     _model.recalculateAll(silent: true);
+  }
+
+  /// 将销售履约明细中的真实明细 id、追溯必录标记与已录追溯码合并回当前商品行。
+  ///
+  /// 销售单详情接口不返回 `trace_required`，只有统一履约接口返回；
+  /// 因此不能只保留详情行，否则首页进入拣货后会丢失扫码入口/必录校验。
+  /// 本地刚扫码但尚未提交的码保留，服务端已保存的码补齐。
+  void _mergeSaleFlowItems(List<ZxLineItem> flowItems) {
+    if (flowItems.isEmpty) return;
+    final rows = _model.rows('items');
+    final used = <ZxLineItem>{};
+    for (var i = 0; i < flowItems.length; i++) {
+      final remote = flowItems[i];
+      ZxLineItem? target;
+      if (remote.backendId != null) {
+        for (final row in rows) {
+          if (row.backendId == remote.backendId && !used.contains(row)) {
+            target = row;
+            break;
+          }
+        }
+      }
+      if (target == null && i < rows.length) {
+        final candidate = rows[i];
+        if (candidate.skuId == remote.skuId && !used.contains(candidate)) {
+          target = candidate;
+        }
+      }
+      if (target == null) {
+        for (final row in rows) {
+          if (row.skuId == remote.skuId && !used.contains(row)) {
+            target = row;
+            break;
+          }
+        }
+      }
+      if (target == null) continue;
+      used.add(target);
+      if (remote.backendId != null && remote.backendId! > 0) {
+        target.backendId = remote.backendId;
+      }
+      target.traceEnabled = target.traceEnabled || remote.traceEnabled;
+      for (final code in remote.traceCodes) {
+        if (code.trim().isNotEmpty && !target.traceCodes.contains(code)) {
+          target.traceCodes.add(code);
+        }
+      }
+    }
   }
 
   @override
@@ -669,8 +1507,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOut,
+          duration: ZxThemeCenter.tokens.motion.enter,
+          curve: ZxThemeCenter.tokens.motion.easeOut,
           alignment: 0.25,
         );
       }
@@ -702,7 +1540,12 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   void _onModelChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 零售收银台未建单前，应收总额随商品行/优惠/抹零同步；建单后以服务端应收为准。
+    if (_isRetailCashier && _flowBillNo.isEmpty) {
+      _receiptAmount = zxFormatEditable(_cashierTotal);
+    }
+    setState(() {});
   }
 
   void _setSaleStage(int stage) {
@@ -739,6 +1582,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         model: _model,
         remark: _remark,
         storeId: _resolveStoreId(),
+        fulfillmentType: _deliveryMethod == '到店自提' ? 'PICKUP' : 'DELIVERY',
       );
       final dispatch = await _dispatch(operation: 'submit', payload: payload);
       if (!mounted) return;
@@ -757,10 +1601,60 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         _toast('提交已完成，但未取得单据编号，请稍后核对');
         return;
       }
-      _flowBillNo = billNo;
-      zxDocFlowStages.set('sale', billNo, 1);
-      _toast('已完成开单', success: true);
-      _setSaleStage(1);
+      // 建单成功后立即接入与订单管理相同的服务端履约状态机。
+      // 不再用本地 _saleStage 推进仓库接单/拣货/配送，避免两套流程漂移。
+      setState(() {
+        _flowBillNo = billNo;
+        _saleFlowServerDriven = true;
+        _saved = true;
+        _cfg = resolveDocConfig('sale_ticket');
+      });
+      var flowLoaded = false;
+      try {
+        final flow = await _tradeApi.fetchSaleFulfillment(billNo);
+        if (!mounted) return;
+        _applySaleFlowPayload(flow);
+        flowLoaded = true;
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        if (e.isUnauthorized) {
+          setState(() => _submitting = false);
+          await _onUnauthorized();
+          return;
+        }
+        // 建单已成功：回读暂时失败时只使用建单接口既定的下一阶段兜底，
+        // 后续动作仍须由真实履约接口校验，不伪造完成。
+      } catch (_) {
+        // 同上。
+      }
+      if (!mounted) return;
+      if (!flowLoaded) {
+        _fulfillmentStatus = _deliveryMethod == '到店自提'
+            ? 'COLLECTION_PENDING'
+            : 'WAREHOUSE_PENDING';
+        _businessStatus = 'CREATED';
+        _collectionStatus = 'UNPAID';
+        if (_receivableAmount <= 0) {
+          _receivableAmount = _model.goodsAmount();
+          _unreceivedAmount = _receivableAmount;
+        }
+      }
+      if (_unreceivedAmount <= 0 && _receivableAmount > 0) {
+        _unreceivedAmount = _receivableAmount;
+      }
+      _receiptAmount = zxFormatEditable(
+        _unreceivedAmount > 0 ? _unreceivedAmount : _receivableAmount,
+      );
+      _sourceBill = billNo;
+      final stage = _orderFlowState.uiStage;
+      zxDocFlowStages.set('sale', billNo, stage);
+      setState(() {});
+      if (_deliveryMethod == '到店自提') {
+        _toast('已开单，请确认收款', success: true);
+        await _openOrderFlowCashier(billNo);
+      } else {
+        _toast('已完成开单', success: true);
+      }
     } on ZxApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -852,6 +1746,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         }
       }
     });
+    unawaited(_loadPendingDocItems());
   }
 
   void _setPurchaseStage(int stage) {
@@ -867,7 +1762,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         _saved = true;
       } else {
         _cfg = resolveDocConfig('pur_inbound');
-        _saved = false;
+        // 入库是验收的直接结果，不允许在入库状态继续编辑。
+        _saved = true;
       }
     });
   }
@@ -933,8 +1829,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       setState(() {
         _submitting = false;
         _orderStatus = 'pending';
+        _purchaseStatus = 'PENDING';
+        _purchaseWarehouseStatus = '';
+        _purchaseStage = 1;
+        _cfg = resolveDocConfig('pur_order');
+        _saved = true;
       });
-      _setPurchaseStage(1);
+      _toast('采购单 $_purchaseOrderNo 已提交供应商，等待验收', success: true);
     } on ZxApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -949,34 +1850,55 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     } catch (_) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      _toast(_purchaseOrderNo.isNotEmpty
-          ? '采购单已创建，提交验收未成功，请稍后重试'
-          : '采购开单提交失败');
+      _toast(_purchaseOrderNo.isNotEmpty ? '采购单已创建，提交验收未成功，请稍后重试' : '采购开单提交失败');
     }
   }
 
-  void _completePurchaseReview() {
+  Future<void> _completePurchaseReview() async {
+    if (_submitting) return;
     if (_model.rows('items').isEmpty) {
       _flashInvalid('products');
       return;
     }
-    // 对齐 H5 completePurchaseReview → switchToDoc('purchase','采购入库',true)：
-    // 保留商品/供应商/门店/备注/税率/日期，清理入库阶段独立字段。
-    if (_deliveryOverlay.isShowing) _deliveryOverlay.hide();
-    setState(() {
-      _purchaseStage = 2;
-      _deliveryOpen = false;
-      _cfg = resolveDocConfig('pur_inbound');
-      _saved = false;
-      _deposit = '0';
-      _shipping = '0';
-      _deliveryDate = '';
-      _batchNo = '';
-      _invoiceStatus = 'pending';
-      _orderStatus = 'pending';
-    });
-    if (_purchaseOrderNo.isNotEmpty) {
-      zxDocFlowStages.set('purchase', _purchaseOrderNo, 2);
+    final orderNo = _purchaseOrderNo.trim();
+    if (orderNo.isEmpty) {
+      _toast('请先完成采购开单并提交供应商');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final stocked = await _approveAndInStockPurchase(orderNo);
+      await _loadPurchaseOrderFlow(orderNo);
+      if (!mounted) return;
+      if (_deliveryOverlay.isShowing) _deliveryOverlay.hide();
+      setState(() {
+        _submitting = false;
+        _deliveryOpen = false;
+        _cfg = resolveDocConfig('pur_inbound');
+        _saved = true;
+      });
+      zxDocFlowStages.set('purchase', orderNo, 3);
+      _toast(
+        stocked ? '验收并入库成功' : '该采购单无可入库明细（全部已入库），无需再次提交',
+        success: stocked,
+      );
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      // 若验收已成功而入库失败，读回真实 APPROVED 状态，界面只保留「采购入库」重试。
+      await _loadPurchaseOrderFlow(orderNo);
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '验收入库失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      await _loadPurchaseOrderFlow(orderNo);
+      if (!mounted) return;
+      _toast('验收入库失败，请稍后重试');
     }
   }
 
@@ -989,8 +1911,60 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _setPurchaseStage(0);
   }
 
+  Future<void> _applyPurchaseInboundReceipt(ZxInboundReceipt receipt) async {
+    if (!mounted) return;
+    if (receipt.state != ZxInboundState.completed) {
+      // 入库单一旦提交，表单与内容只读；再次点击只允许回读状态，不得编辑或重建。
+      _saveDraft(status: 'synced');
+      setState(() {
+        _submitting = false;
+        _saved = true;
+      });
+      _toast(_inboundPendingMessage(receipt.state));
+      return;
+    }
+    if (_purchaseOrderNo.isNotEmpty) {
+      zxDocFlowStages.set('purchase', _purchaseOrderNo, 3);
+    }
+    _saveDraft(status: 'synced');
+    setState(() {
+      _submitting = false;
+      _saved = true;
+    });
+    _toast('已完成入库', success: true);
+    // H5 convertDoc('pur_payment')：跨组后跳转收付款页「付款单」
+    Navigator.of(context).pushReplacement(
+      ZxPageRoute<void>(
+        settings: const RouteSettings(
+            name: '/pages/sales/settlement?doc=pur_payment'),
+        builder: (_) => const ZxDocPage(docKey: 'pur_payment'),
+      ),
+    );
+  }
+
   Future<void> _completePurchaseInbound() async {
     if (_submitting) return;
+    final existingStockNo = _inboundStockNo.trim();
+    if (existingStockNo.isNotEmpty) {
+      setState(() => _submitting = true);
+      try {
+        final receipt = await _tradeApi.fetchPurchaseInStock(existingStockNo);
+        await _applyPurchaseInboundReceipt(receipt);
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        _toast('状态回读失败，请稍后重试');
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        _toast('状态回读失败，请稍后重试');
+      }
+      return;
+    }
     if (_model.rows('items').isEmpty) {
       _flashInvalid('products');
       return;
@@ -1045,6 +2019,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         _toast('提交已完成，但未取得入库单号，请稍后核对');
         return;
       }
+      _inboundStockNo = stockNo;
       // 创建成功只代表入库单已提交：真实后端新建 stock_status=PENDING（库存未变更），
       // approve 后才 COMPLETED。必须按服务端 stockNo 回读真实状态，不能把 PENDING 当已完成。
       final ZxInboundReceipt receipt;
@@ -1065,29 +2040,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         _toast('入库单已创建，但状态回读失败，请稍后核对');
         return;
       }
-      if (receipt.state != ZxInboundState.completed) {
-        if (!mounted) return;
-        setState(() => _submitting = false);
-        _toast(_inboundPendingMessage(receipt.state));
-        return;
-      }
-      if (_purchaseOrderNo.isNotEmpty) {
-        zxDocFlowStages.set('purchase', _purchaseOrderNo, 3);
-      }
-      _saveDraft(status: 'synced');
-      setState(() {
-        _submitting = false;
-        _saved = true;
-      });
-      _toast('已完成入库', success: true);
-      // H5 convertDoc('pur_payment')：跨组后跳转收付款页「付款单」
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(
-              name: '/pages/sales/settlement?doc=pur_payment'),
-          builder: (_) => const ZxDocPage(docKey: 'pur_payment'),
-        ),
-      );
+      await _applyPurchaseInboundReceipt(receipt);
     } on ZxApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -1124,6 +2077,23 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       _openShareSheet();
       return;
     }
+    if (_isServerDrivenPurchaseFlow) {
+      final next = _purchaseFlowState.nextAction;
+      if (next == null) {
+        _toast('当前为只读详情，不支持修改');
+        return;
+      }
+      if (action.label == '退回' && next == ZxPurchaseFlowAction.approveOrder) {
+        _returnToPrevPurchaseStage();
+        return;
+      }
+      if (next == ZxPurchaseFlowAction.approveOrder) {
+        unawaited(_completePurchaseReview());
+        return;
+      }
+      unawaited(_runPurchaseFlowAction(next));
+      return;
+    }
     switch (_purchaseStage) {
       case 0:
         _handoffPurchaseToReview();
@@ -1132,7 +2102,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         if (action.label == '退回') {
           _returnToPrevPurchaseStage();
         } else {
-          _completePurchaseReview();
+          unawaited(_completePurchaseReview());
         }
         break;
       default:
@@ -1146,6 +2116,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Future<void> _submitFlowReceipt() async {
     if (_submitting) return;
+    if (_isRetailCashier) {
+      await _submitRetailCashier();
+      return;
+    }
+    if (_isSaleCashierFlow) {
+      await _submitPickupCashierPayment();
+      return;
+    }
     final customer = (_model.value('customerName') ?? '').toString();
     if (customer.isEmpty) {
       _flashInvalid('receiptCustomer');
@@ -1188,9 +2166,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         return;
       }
       final receiptNo = (dispatch.serverId ?? '').trim();
-      final checked = _verifiedDocs
-          .where((d) => d.checked && d.verifyAmount > 0)
-          .toList();
+      final checked =
+          _verifiedDocs.where((d) => d.checked && d.verifyAmount > 0).toList();
       final refs = checked.where((d) => d.refId > 0).toList();
       var writeoffOk = 0;
       String? writeoffError;
@@ -1208,7 +2185,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             await _onUnauthorized();
             return;
           }
-          writeoffError = e.userMessage.isNotEmpty ? e.userMessage : '核销失败，请稍后重试';
+          writeoffError =
+              e.userMessage.isNotEmpty ? e.userMessage : '核销失败，请稍后重试';
           break;
         } catch (_) {
           writeoffError = '核销失败，请稍后重试';
@@ -1229,7 +2207,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       } else {
         _toast('已完成收款', success: true);
       }
-      Future<void>.delayed(const Duration(milliseconds: 1200), () {
+      Future<void>.delayed(ZxThemeCenter.tokens.motion.autoPop, () {
         if (mounted && Navigator.of(context).canPop()) {
           Navigator.of(context).pop();
         }
@@ -1249,8 +2227,259 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
+  /// 到店自提直接收银：对刚建好的销售单执行真实线下收款，
+  /// 后端 offlinePayment 会同步扣库存并将 COLLECTION_PENDING 推进至 COMPLETED。
+  Future<void> _submitPickupCashierPayment() async {
+    if (_saved) {
+      _toast('当前销售单已完成收款');
+      return;
+    }
+    final amount =
+        _cashierTotal > 0 ? _cashierTotal : zxToNumber(_receiptAmount);
+    if (amount <= 0) {
+      _toast('当前单据无可收金额');
+      return;
+    }
+    if (_unreceivedAmount > 0 && amount > _unreceivedAmount + 1e-9) {
+      _toast('收款金额不能超过待收金额');
+      return;
+    }
+    final billNo = (_flowBillNo.isNotEmpty
+            ? _flowBillNo
+            : (_isSourceCashier ? _sourceBill : ''))
+        .trim();
+    if (billNo.isEmpty) {
+      _toast('缺少销售单号');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      await _tradeApi.saleOfflinePayment(
+        billNo,
+        amount: amount,
+        paymentMethod: _backendPaymentMethod(_paymentMethod),
+      );
+      if (!mounted) return;
+      try {
+        final flow = await _tradeApi.fetchSaleFulfillment(billNo);
+        if (!mounted) return;
+        _applySaleFlowPayload(flow);
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          if (mounted) setState(() => _submitting = false);
+          await _onUnauthorized();
+          return;
+        }
+        // 支付已被后端确认；回读失败时不伪造完成状态，保留在收银台供再次核对。
+        if (mounted) setState(() => _submitting = false);
+        _toast('收款已提交，请稍后核对单据状态');
+        return;
+      }
+      if (!mounted) return;
+      final completed = resolveZxSaleFulfillment(
+            hasBill: true,
+            fulfillmentStatus: _fulfillmentStatus,
+            businessStatus: _businessStatus,
+            collectionStatus: _collectionStatus,
+          ).nextAction ==
+          null;
+      setState(() {
+        _submitting = false;
+        _saved = completed;
+        if (_paymentMethod != 'CASH' && _paymentMethod != 'CREDIT') {
+          _cashierReceived = zxFormatEditable(amount);
+        }
+        if (!completed) {
+          _receiptAmount = zxFormatEditable(
+            _unreceivedAmount > 0 ? _unreceivedAmount : 0,
+          );
+        }
+      });
+      _toast(completed ? '收款完成' : '已收款，尚有余款', success: true);
+      if (completed && _isSourceCashier && mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '收款失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('收款失败，请稍后重试');
+    }
+  }
+
+  /// 零售收银台：先按到店自提创建真实销售单，再对同一张单执行线下收款。
+  ///
+  /// 商品选择已在 `_openProductPicker` 中统一复用标准 `ZxProductsPage`；
+  /// 这里仅负责把已选商品提交到真实销售单链路，不另建收款单。
+  Future<void> _submitRetailCashier({bool credit = false}) async {
+    if (_submitting) return;
+    if (_model.rows('items').isEmpty) {
+      _flashInvalid('products');
+      return;
+    }
+    // 建单成功但收款失败时保留同一单号，重试只补收款，不重复建单。
+    if (_flowBillNo.isNotEmpty) {
+      await _submitPickupCashierPayment();
+      return;
+    }
+    final expectedTotal = _cashierTotal;
+    setState(() => _submitting = true);
+    try {
+      final payload = ZxTradePayload.saleCreate(
+        model: _model,
+        remark: _remark,
+        storeId: _resolveStoreId(),
+        fulfillmentType: 'PICKUP',
+        saleType: credit ? 'CREDIT' : 'CASH',
+        discountAmount: _cashierDiscountAmount,
+        roundingAmount: _cashierRoundAmount,
+      );
+      final dispatch = await _dispatch(
+        operation: 'submit',
+        payload: payload,
+        formKey: 'sale.create',
+      );
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (dispatch == null) return;
+      if (dispatch.isRejected) {
+        _toast(_dispatchErrorText(dispatch, '提交失败，请稍后重试'));
+        return;
+      }
+      if (dispatch.isQueued) {
+        // 离线只保存销售单，不伪造已收款；网络恢复后由静默同步补传建单。
+        _toastQueued(dispatch);
+        return;
+      }
+      final billNo = (dispatch.serverId ?? '').trim();
+      if (billNo.isEmpty) {
+        _toast('提交已完成，但未取得单据编号，请稍后核对');
+        return;
+      }
+      _flowBillNo = billNo;
+      _sourceBill = billNo;
+
+      var amount = expectedTotal;
+      try {
+        final flow = await _tradeApi.fetchSaleFulfillment(billNo);
+        if (!mounted) return;
+        _applySaleFlowPayload(flow);
+        if (_receivableAmount > 0) amount = _receivableAmount;
+        if (_unreceivedAmount > 0) amount = _unreceivedAmount;
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        // 建单已成功：回读失败时保留服务端可确认的单号继续收款。
+      } catch (_) {
+        // 同上：不把已建成的单据误报为创建失败。
+      }
+      if (!mounted) return;
+      _fulfillmentStatus = _fulfillmentStatus.isNotEmpty
+          ? _fulfillmentStatus
+          : 'COLLECTION_PENDING';
+      _businessStatus =
+          _businessStatus.isNotEmpty ? _businessStatus : 'CREATED';
+      _collectionStatus =
+          _collectionStatus.isNotEmpty ? _collectionStatus : 'UNPAID';
+      _receivableAmount = amount;
+      _unreceivedAmount = credit ? amount : amount;
+      _receiptAmount = zxFormatEditable(amount);
+      if (credit) {
+        setState(() {
+          _submitting = false;
+          _saved = true;
+          _cashierCredit = true;
+          _cashierReceived = '';
+        });
+        _toast('挂账成功 · 欠款待结', success: true);
+        return;
+      }
+      if (amount <= 0) {
+        setState(() {
+          _submitting = false;
+          _saved = true;
+          _cashierReceived = '0';
+        });
+        _toast('销售单应收金额为 0，无需收款');
+        return;
+      }
+      await _submitPickupCashierPayment();
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '提交失败，请稍后重试');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _toast('提交失败，请稍后重试');
+    }
+  }
+
   List<ZxDocAction> get _activeActions {
-    if (widget.detailMode) {
+    if (_isCashierMode) {
+      if (_saved) {
+        return const [
+          ZxDocAction(label: '下一单'),
+          ZxDocAction(label: '打印小票', soft: true),
+          ZxDocAction(label: '分享', share: true),
+        ];
+      }
+      return [
+        ZxDocAction(
+          label: '收款 ${_cashierMoney(_cashierTotal)}',
+          primary: true,
+        ),
+        const ZxDocAction(label: '打印', soft: true),
+        const ZxDocAction(label: '分享', share: true),
+      ];
+    }
+    if (_isOrderFlow) {
+      final next = _orderFlowState.nextAction;
+      if (next == null) {
+        return const [
+          ZxDocAction(label: '修改'),
+          ZxDocAction(label: '分享', share: true)
+        ];
+      }
+      return [
+        const ZxDocAction(label: '分享', share: true),
+        ZxDocAction(label: _orderFlowState.actionLabel, primary: true),
+      ];
+    }
+    if (_isPurchaseOrderFlow) {
+      final next = _purchaseFlowState.nextAction;
+      if (next == null) {
+        return const [ZxDocAction(label: '分享', share: true)];
+      }
+      return [
+        ZxDocAction(label: _purchaseFlowState.actionLabel, primary: true),
+        const ZxDocAction(label: '分享', share: true),
+      ];
+    }
+    if (_isSettlementDetail) {
+      return [
+        ZxDocAction(
+          label: _settlementStatusLabel,
+          primary: true,
+          soft: true,
+        ),
+      ];
+    }
+    if (_isReadOnlyDetail) {
       return [
         ZxDocAction(label: _saved ? '修改' : '保存'),
         const ZxDocAction(label: '完成开单', primary: true),
@@ -1258,6 +2487,26 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       ];
     }
     if (_isPurchaseFlow) {
+      if (_isServerDrivenPurchaseFlow) {
+        final next = _purchaseFlowState.nextAction;
+        if (next == null) {
+          return const [ZxDocAction(label: '分享', share: true)];
+        }
+        final label = next == ZxPurchaseFlowAction.approveOrder
+            ? '完成验收'
+            : _purchaseFlowState.actionLabel;
+        if (next == ZxPurchaseFlowAction.approveOrder) {
+          return [
+            const ZxDocAction(label: '退回'),
+            ZxDocAction(label: label, primary: true),
+            const ZxDocAction(label: '分享', share: true),
+          ];
+        }
+        return [
+          ZxDocAction(label: label, primary: true),
+          const ZxDocAction(label: '分享', share: true),
+        ];
+      }
       switch (_purchaseStage) {
         case 0:
           return const [
@@ -1272,6 +2521,15 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             ZxDocAction(label: '分享', share: true),
           ];
         default:
+          if (_saved) {
+            if (_inboundStockNo.isNotEmpty) {
+              return const [
+                ZxDocAction(label: '刷新状态', primary: true),
+                ZxDocAction(label: '分享', share: true),
+              ];
+            }
+            return const [ZxDocAction(label: '分享', share: true)];
+          }
           return const [
             ZxDocAction(label: '退回'),
             ZxDocAction(label: '完成入库', primary: true, needsSaved: true),
@@ -1308,7 +2566,6 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
-
   List<_VerifiedDoc> _buildVerifiedDocsForParty(String party) {
     final name = party.trim();
     if (name.isEmpty) return <_VerifiedDoc>[];
@@ -1317,9 +2574,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final partyId = _intValue(isReceipt ? 'customerId' : 'supplierId');
     final out = <_VerifiedDoc>[];
     for (final b in balances) {
-      final matched = partyId > 0
-          ? b.partyId == partyId
-          : b.partyName.trim() == name;
+      // 客户选择源是 /api/admin/members（id 为会员 id），应收表 customerId 是
+      // 客户表 id，两个来源的 id 命名空间不同；必须允许按名称匹配，否则
+      // 收银台切换客户后永远带不出该客户的未结款单据。
+      final matched =
+          b.partyName.trim() == name || (partyId > 0 && b.partyId == partyId);
       if (!matched) continue;
       if (b.balance <= 0) continue;
       final st = b.status.trim().toUpperCase();
@@ -1335,13 +2594,125 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     return out;
   }
 
+  /// 收银台未结款单据：以真实销售单的未收金额为主数据。
+  ///
+  /// 后端 `/api/admin/receivables` 可能为空（应收台账尚未生成），但销售单列表
+  /// 已提供 `unreceivedAmount + collectionStatus`；切换客户时必须直接使用这份
+  /// 真实未结事实，再合并可核销应收记录（按单号去重）。
+  List<_VerifiedDoc> _buildCashierPendingBillsForParty(String party) {
+    final name = party.trim();
+    if (name.isEmpty) return <_VerifiedDoc>[];
+    final partyId = _intValue('customerId');
+    const blockedBusiness = <String>{
+      'VOIDED',
+      'CANCELLED',
+      'CANCELED',
+      'REJECTED',
+      'DRAFT',
+      'REFUNDED',
+      'REFUNDING',
+    };
+    const settledCollection = <String>{
+      'PAID',
+      'CLOSED',
+      'SETTLED',
+      'VOIDED',
+    };
+    final out = <_VerifiedDoc>[];
+    final seen = <String>{};
+    for (final b in _saleBills) {
+      final matched =
+          b.partyName.trim() == name || (partyId > 0 && b.partyId == partyId);
+      if (!matched || b.unreceivedAmount <= 0) continue;
+      if (blockedBusiness.contains(b.status.trim().toUpperCase())) continue;
+      if (settledCollection.contains(b.collectionStatus.trim().toUpperCase())) {
+        continue;
+      }
+      if (seen.add(b.billNo)) {
+        out.add(_VerifiedDoc(no: b.billNo, amount: b.unreceivedAmount));
+      }
+    }
+    for (final d in _buildVerifiedDocsForParty(party)) {
+      if (seen.add(d.no)) out.add(d);
+    }
+    return out;
+  }
+
   void _refreshVerifiedDocsForParty() {
+    if (_isSourceCashier) return;
     final party = _docKey == 'sale_receipt'
         ? (_model.value('customerName') ?? '').toString()
         : (_model.value('supplierName') ?? '').toString();
+    final ready = _isRetailCashier
+        ? _buildCashierPendingBillsForParty(party)
+        : _buildVerifiedDocsForParty(party);
     _verifiedDocs
       ..clear()
-      ..addAll(_buildVerifiedDocsForParty(party));
+      ..addAll(ready);
+  }
+
+  /// 关联单据/来源单据的真实商品明细。
+  ///
+  /// 收款单的来源是销售单，付款单的来源是采购订单；详情页只展示商品明细，
+  /// 只有收银台创建态才展示关联未结单据。查询失败保留可理解的错误，不伪造商品。
+  Future<void> _loadPendingDocItems({bool force = false}) async {
+    if (_docKey != 'sale_receipt' && _docKey != 'pur_payment') return;
+    final sourceKey = _docKey == 'pur_payment' ? 'pur_order' : 'sale_ticket';
+    final targets = _verifiedDocs.where((d) {
+      final no = d.no.trim();
+      if (no.isEmpty || no.startsWith('YS-') || no.startsWith('AP-')) {
+        return false;
+      }
+      return force || (!d.itemsLoaded && !d.itemsLoading);
+    }).toList();
+    if (targets.isEmpty) return;
+    for (final d in targets) {
+      d.itemsLoading = true;
+      d.itemsError = '';
+      if (force) {
+        d.itemsLoaded = false;
+        d.items.clear();
+      }
+    }
+    if (mounted) setState(() {});
+    for (final d in targets) {
+      if (!mounted || !_verifiedDocs.contains(d)) continue;
+      try {
+        final detail = await _orderApi.fetchOrderDetail(sourceKey, d.no.trim());
+        if (!mounted || !_verifiedDocs.contains(d)) continue;
+        d.items
+          ..clear()
+          ..addAll(detail.items.map((item) => item.copy()));
+        if (_isSourceCashier &&
+            d.no == _sourceBill &&
+            _model.rows('items').isEmpty) {
+          _model.setRows(
+            'items',
+            detail.items.map((item) => item.copy()).toList(),
+          );
+        }
+        d.itemsLoading = false;
+        d.itemsLoaded = true;
+        d.itemsError = '';
+      } on ZxApiException catch (e) {
+        if (!mounted || !_verifiedDocs.contains(d)) continue;
+        d.itemsLoading = false;
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        d.itemsLoaded = true;
+        d.itemsError = (e.httpStatus == 404 || e.code == '404')
+            ? '来源单据不存在或已失效'
+            : '商品明细加载失败';
+      } catch (_) {
+        if (!mounted || !_verifiedDocs.contains(d)) continue;
+        d.itemsLoading = false;
+        d.itemsLoaded = true;
+        d.itemsError = '商品明细加载失败';
+      }
+      if (mounted) setState(() {});
+    }
   }
 
   /// 源单直达（/pages/sales/settlement?doc=...&source=...）：
@@ -1386,10 +2757,72 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       if (hit.verifyAmount <= 0) {
         hit.verifyAmount = hit.amount > 0 ? hit.amount : item.amount;
       }
-      _receiptAmount = zxFormatEditable(item.amount);
+      final outstanding =
+          item.unreceivedAmount > 0 ? item.unreceivedAmount : item.amount;
+      _receiptAmount = zxFormatEditable(outstanding);
+      if (_isSourceCashier) {
+        // 订单流转进入收银台的收款对象就是当前源单，
+        // 不再把同一客户名下其他未结单据带出来形成重复/干扰卡片。
+        final current = _verifiedDocs.firstWhere((d) => d.no == id);
+        _verifiedDocs
+          ..clear()
+          ..add(current);
+        _receivableAmount = outstanding;
+        _unreceivedAmount = outstanding;
+      }
       _prepayDeduct = _docKey == 'pur_payment' ? '0' : '';
     }
     if (notify && mounted) setState(() {});
+    if (_isSourceCashier && _cashierSourceLoadedFor != id) {
+      _cashierSourceLoadedFor = id;
+      unawaited(_loadSourceCashierBill(id));
+    }
+    unawaited(_loadPendingDocItems());
+  }
+
+  /// 订单流转进入收银台时直接按销售单详情装载商品与待收金额，
+  /// 不依赖列表接口是否已加载到同一单，避免收款入口出现空商品/零金额。
+  Future<void> _loadSourceCashierBill(String billNo) async {
+    try {
+      final detail =
+          await _orderApi.fetchOrderDetail('sale_ticket', billNo.trim());
+      if (!mounted || !_isSourceCashier || _sourceBill != billNo.trim()) {
+        return;
+      }
+      if (_model.rows('items').isEmpty && detail.items.isNotEmpty) {
+        _model.setRows(
+          'items',
+          detail.items.map((item) => item.copy()).toList(),
+        );
+      }
+      if (detail.customerId > 0) {
+        _model.setValue('customerId', detail.customerId);
+      }
+      if (detail.customerName.isNotEmpty) {
+        _model.setValue('customerName', detail.customerName);
+      }
+      final outstanding = detail.unreceivedAmount > 0
+          ? detail.unreceivedAmount
+          : (detail.receivableAmount > 0
+              ? detail.receivableAmount
+              : detail.amount);
+      if (outstanding > 0) {
+        _receivableAmount = outstanding;
+        _unreceivedAmount = outstanding;
+        _receiptAmount = zxFormatEditable(outstanding);
+        final index = _verifiedDocs.indexWhere((d) => d.no == billNo.trim());
+        if (index >= 0) {
+          _verifiedDocs[index]
+            ..amount = outstanding
+            ..verifyAmount = outstanding;
+        }
+      }
+      if (mounted) setState(() {});
+    } on ZxApiException catch (e) {
+      if (e.isUnauthorized && mounted) await _onUnauthorized();
+    } catch (_) {
+      // 详情失败时保留可重试的收银台；不伪造商品或待收金额。
+    }
   }
 
   void _switchSettlementDoc(String key) {
@@ -1524,7 +2957,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (widget.detailMode &&
         (_detailLoading || _detailError != null || _detailNotFound)) {
       return Scaffold(
-        backgroundColor: ZxColors.background,
+        backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
         body: Column(
           children: [
             _buildHeader(context),
@@ -1536,7 +2969,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final bottom = MediaQuery.of(context).padding.bottom;
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: Stack(
         children: [
           Column(
@@ -1544,7 +2977,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
               _buildHeader(context),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.only(bottom: 90),
+                  padding: EdgeInsets.only(bottom: _isCashierMode ? 112 : 90),
                   child: AnimatedBuilder(
                     animation: _enterAnim,
                     builder: (_, child) {
@@ -1560,9 +2993,15 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_isSaleFlow || _isPurchaseFlow || _hasSourceFlow)
+                        if ((_isSaleFlow ||
+                                _isPurchaseFlow ||
+                                _hasSourceFlow) &&
+                            !_isPickupCashier &&
+                            !_isCashierMode)
                           _buildFlowBar(),
-                        if (_isSettlementWidget && !_hasSourceFlow)
+                        if (_isSettlementWidget &&
+                            !_hasSourceFlow &&
+                            !_isReadOnlyDetail)
                           _buildSettlementTabs(),
                         if (_isReturnsWidget) _buildReturnsTabs(),
                         IgnorePointer(
@@ -1610,7 +3049,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                             ],
                           ),
                         ),
-                        if (_cfg.showProducts)
+                        if (_cfg.showProducts || _isCashierMode)
                           _flashWrap(
                             'products',
                             KeyedSubtree(
@@ -1624,19 +3063,30 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (_cfg.showVerify) _buildVerifyCard(),
-                              if (_cfg.showAmount)
-                                _flashWrap(
-                                  'amount',
-                                  KeyedSubtree(
-                                    key: _amountKey,
-                                    child: _buildAmountCard(),
+                              if (_isSettlementDetail)
+                                _buildSettlementProductsCard()
+                              else if (_cfg.showVerify && !_isCashierMode)
+                                _buildVerifyCard(),
+                              if (_isCashierMode) ...[
+                                if (_verifiedDocs.isNotEmpty &&
+                                    !_isSourceCashier)
+                                  _buildCashierPendingBillsCard(),
+                                _buildCashierSummaryCard(),
+                                _buildRemarkCard(),
+                              ] else ...[
+                                if (_cfg.showAmount)
+                                  _flashWrap(
+                                    'amount',
+                                    KeyedSubtree(
+                                      key: _amountKey,
+                                      child: _buildAmountCard(),
+                                    ),
+                                    radius: 16,
                                   ),
-                                  radius: 16,
-                                ),
-                              if (_cfg.showRemark) _buildRemarkCard(),
-                              if (_cfg.showTax) _buildTaxCard(),
-                              _buildSummaryCard(),
+                                if (_cfg.showRemark) _buildRemarkCard(),
+                                if (_cfg.showTax) _buildTaxCard(),
+                                _buildSummaryCard(),
+                              ],
                               const SizedBox(height: 20),
                             ],
                           ),
@@ -1743,27 +3193,41 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (_isPurchaseFlow) {
       return _DocFlowBar(
         kind: 'purchase',
-        stage: _purchaseStage,
+        stage: _isServerDrivenPurchaseFlow
+            ? _purchaseFlowState.uiStage
+            : _purchaseStage,
         onStepTap: _onFlowStepTap,
       );
     }
     return _DocFlowBar(
       kind: 'sale',
-      stage: _saleStage,
+      stage: _isOrderFlow ? _orderFlowState.uiStage : _saleStage,
       onStepTap: _onFlowStepTap,
     );
   }
 
   void _onFlowStepTap(int index) {
-    if (widget.detailMode) return;
+    if (_isReadOnlyDetail || _isOrderFlow || _isPurchaseOrderFlow) return;
     if (_hasSourceFlow) return;
     if (_isPurchaseFlow) {
+      if (_isServerDrivenPurchaseFlow) {
+        if (index >= 2) {
+          if (_purchaseWarehouseStatus.trim().toUpperCase() != 'FULL') {
+            _toast('请先完成验收，验收后将直接入库');
+            return;
+          }
+          _setPurchaseStage(2);
+        } else if (index > _purchaseStage) {
+          _toast('请按当前单据状态继续操作');
+        }
+        return;
+      }
       if (index <= 1) {
         _setPurchaseStage(index);
         return;
       }
       if (index == 2) {
-        _setPurchaseStage(2);
+        _toast('请先完成开单并提交验收，验收后将直接入库');
         return;
       }
       _toast('请先完成入库并转付款单');
@@ -1785,78 +3249,46 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return SafeArea(
-      top: true,
-      bottom: false,
-      child: Container(
-        height: 45.76,
-        // H5 page-hd：左右 32rpx(16.64)，返回按钮 88rpx 带 margin-left -28rpx
-        // 视觉起点 x=2.08、宽 45、与标题相距 24rpx(12.48)。
-        padding: const EdgeInsets.only(left: 2.08, right: 16.64),
-        decoration: const BoxDecoration(
-          color: ZxColors.surface,
-          boxShadow: [
-            BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 4.16,
-                offset: Offset(0, 1.04)),
-          ],
-        ),
-        child: Row(
-          children: [
-            ZxPressable(
-              pressedScale: 0.88,
-              onTap: () {
-                if (widget.onBack != null) {
-                  widget.onBack!();
-                } else if (Navigator.of(context).canPop()) {
-                  Navigator.of(context).pop();
-                }
-              },
-              child: const SizedBox(
-                width: 45,
-                height: 45,
-                child: Center(
-                  child: Icon(Icons.arrow_back_ios_new,
-                      size: 18, color: ZxColors.gray700),
-                ),
-              ),
+    return ZxPageHeader(
+      key: const ValueKey('doc-header'),
+      title: _isReadOnlyDetail
+          ? (_cfg.detailTitle ?? '${_cfg.title}详情')
+          : _cfg.title,
+      showBack: true,
+      backKey: const ValueKey('doc-back'),
+      onBack: () {
+        if (widget.onBack != null) {
+          widget.onBack!();
+        } else if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      },
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildStatusPill(),
+          const SizedBox(width: 4),
+          ZxHeaderIconButton(
+            key: const ValueKey('doc-more'),
+            onTap: _openQuickPrint,
+            icon: const Icon(
+              Icons.more_vert,
+              size: 19,
+              color: ZxColors.gray600,
             ),
-            const SizedBox(width: 12.48),
-            Expanded(
-              child: Text(
-                widget.detailMode ? '${_cfg.title}详情' : _cfg.title,
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: ZxColors.textPrimary,
-                  letterSpacing: -0.31,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12.48),
-            _buildStatusPill(),
-            const SizedBox(width: 12.48),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _openQuickPrint,
-              child: const SizedBox(
-                width: 35.36,
-                height: 35.36,
-                child: Center(
-                  child:
-                      Icon(Icons.more_vert, size: 19, color: ZxColors.gray600),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   String get _headerStatusText {
+    if (_isSettlementDetail) return _settlementStatusLabel;
     final editLabel = _saved ? '已保存' : '编辑中';
+    if (_isCashierMode) {
+      if (!_saved) return '收银中';
+      return _cashierCredit ? '已挂账 · 欠款' : '已收款';
+    }
     var docLabel = '';
     if (_docKey == 'sale_order' || _docKey == 'pur_order') {
       docLabel = _orderStatus == 'confirmed' ? '已确认' : '待确认';
@@ -1868,11 +3300,19 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Widget _buildStatusPill() {
     final saved = _saved;
-    final fg = saved ? const Color(0xFF059669) : const Color(0xFFEA580C);
+    final credit = saved && _isCashierMode && _cashierCredit;
+    final settled = _isSettlementDetail;
+    final fg = credit
+        ? const Color(0xFFDC2626)
+        : ((saved || settled)
+            ? const Color(0xFF059669)
+            : const Color(0xFFEA580C));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10.4, vertical: 3.12),
       decoration: BoxDecoration(
-        color: saved ? const Color(0xFFECFDF5) : const Color(0xFFFFF7ED),
+        color: credit
+            ? const Color(0xFFFEF2F2)
+            : (saved ? const Color(0xFFECFDF5) : const Color(0xFFFFF7ED)),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -1901,26 +3341,17 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _card({required String? title, required Widget child, String? badge}) {
+    final theme = ZxTheme.of(context);
+    final card = theme.card;
     return Container(
-      margin: const EdgeInsets.fromLTRB(14.56, 0, 14.56, 12.48),
-      padding: const EdgeInsets.all(16.64),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(16.64),
-        border: Border.all(color: const Color(0x08000000), width: 0.57),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x12000000),
-            blurRadius: 8.32,
-            offset: Offset(0, 2.08),
-          ),
-          BoxShadow(
-            color: Color(0x0D000000),
-            blurRadius: 4.16,
-            offset: Offset(0, 1.04),
-          ),
-        ],
+      margin: EdgeInsets.fromLTRB(
+        _isCashierMode ? 14 : card.pageGutter,
+        0,
+        _isCashierMode ? 14 : card.pageGutter,
+        card.sectionGap,
       ),
+      padding: EdgeInsets.all(_isCashierMode ? 16 : card.padding),
+      decoration: zxCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1930,12 +3361,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: ZxColors.textPrimary,
-                      letterSpacing: -0.2,
-                    ),
+                    style: _isCashierMode
+                        ? theme.typography.cardTitle.copyWith(fontSize: 14)
+                        : theme.typography.cardTitle,
                   ),
                 ),
                 if (badge != null)
@@ -1948,8 +3376,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     ),
                     child: Text(
                       badge,
-                      style: const TextStyle(
-                        fontSize: 13,
+                      style: TextStyle(
+                        fontSize: _isCashierMode ? 11 : 13,
                         fontWeight: FontWeight.w500,
                         color: ZxColors.primary,
                       ),
@@ -1969,21 +3397,24 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final name = (_model.value('storeName') ?? '').toString().isEmpty
         ? '默认门店'
         : _model.value('storeName').toString();
+    final cashier = _isCashierMode;
     final card = KeyedSubtree(
       key: _storeKey,
       child: ZxPressable(
-        pressedScale: 0.99,
-        onTap: _pickStore,
+        pressedScale: ZxTheme.of(context).motion.pressListItem,
+        onTap: _isBillLockedCashier ? null : _pickStore,
         child: Container(
-          margin: const EdgeInsets.fromLTRB(14.56, 12.48, 14.56, 12.48),
-          padding: const EdgeInsets.all(16.64),
+          margin: cashier
+              ? const EdgeInsets.fromLTRB(14, 12, 14, 12)
+              : const EdgeInsets.fromLTRB(14.56, 12.48, 14.56, 12.48),
+          padding: EdgeInsets.all(cashier ? 16 : 16.64),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               colors: [ZxColors.primary, ZxColors.primaryActive],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(16.64),
+            borderRadius: BorderRadius.circular(cashier ? 16 : 16.64),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x382563EB),
@@ -1996,15 +3427,21 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           child: Row(
             children: [
               Container(
-                width: 33,
-                height: 33,
+                width: cashier ? 40 : 33,
+                height: cashier ? 40 : 33,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(cashier ? 12 : 8),
                 ),
-                child:
-                    const Icon(Icons.storefront, size: 17, color: Colors.white),
+                child: cashier
+                    ? const ZxH5SvgIcon(
+                        asset: 'assets/h5/icons/store-white.svg',
+                        size: 20,
+                        color: Colors.white,
+                      )
+                    : const Icon(Icons.storefront,
+                        size: 17, color: Colors.white),
               ),
               const SizedBox(width: 12.48),
               Expanded(
@@ -2013,7 +3450,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     Text(
                       '当前门店',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: cashier ? 13.5 : 13,
                         fontWeight: FontWeight.w400,
                         color: Colors.white.withValues(alpha: 0.8),
                       ),
@@ -2025,9 +3462,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                         textAlign: TextAlign.right,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w400,
+                        style: TextStyle(
+                          fontSize: cashier ? 18 : 15,
+                          fontWeight:
+                              cashier ? FontWeight.w700 : FontWeight.w400,
                           color: Colors.white,
                         ),
                       ),
@@ -2035,15 +3473,17 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                   ],
                 ),
               ),
-              const SizedBox(width: 4),
-              Text(
-                '›',
-                style: TextStyle(
-                  fontSize: 17,
-                  height: 1,
-                  color: Colors.white.withValues(alpha: 0.7),
+              if (!_isBillLockedCashier) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '›',
+                  style: TextStyle(
+                    fontSize: 17,
+                    height: 1,
+                    color: Colors.white.withValues(alpha: 0.7),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -2058,9 +3498,9 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       ('pur_return', '采购退货'),
     ];
     return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(
+      decoration: BoxDecoration(
+        color: ZxTheme.of(context).surface.barBackground,
+        border: const Border(
           bottom: BorderSide(color: Color(0x0D000000), width: 0.5),
         ),
       ),
@@ -2074,7 +3514,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 final active = _docKey == tabs[i].$1;
                 return ZxPressable(
                   key: ValueKey('returns-tab-${tabs[i].$1}'),
-                  pressedScale: 0.96,
+                  pressedScale: ZxTheme.of(context).motion.pressChip,
                   onTap: () => _switchReturnsDoc(tabs[i].$1),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -2112,13 +3552,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Widget _buildSettlementTabs() {
     const tabs = [
-      ('sale_receipt', '收款单'),
+      ('sale_receipt', '收银台'),
       ('pur_payment', '付款单'),
     ];
     return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(
+      decoration: BoxDecoration(
+        color: ZxTheme.of(context).surface.barBackground,
+        border: const Border(
           bottom: BorderSide(color: Color(0x0D000000), width: 0.5),
         ),
       ),
@@ -2132,7 +3572,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 final active = _docKey == tabs[i].$1;
                 return ZxPressable(
                   key: ValueKey('settlement-tab-${tabs[i].$1}'),
-                  pressedScale: 0.96,
+                  pressedScale: ZxTheme.of(context).motion.pressChip,
                   onTap: () => _switchSettlementDoc(tabs[i].$1),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -2169,8 +3609,65 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _buildSettlementInfoCard() {
+    if (_isCashierMode) {
+      final locked = _isBillLockedCashier || _saved;
+      return _card(
+        title: null,
+        child: Column(
+          children: [
+            _infoRow(
+              icon: Icons.people_outline,
+              leading: const ZxH5SvgIcon(
+                asset: 'assets/h5/icons/ic/users-blue.svg',
+                size: 16,
+                color: ZxColors.primary,
+              ),
+              compactCashier: true,
+              label: '客户',
+              value: _cashierCustomerText,
+              placeholder: false,
+              onTap: locked ? null : _pickCustomer,
+              last: false,
+              showArrow: !locked,
+            ),
+            _infoRow(
+              icon: Icons.calendar_today_outlined,
+              leading: const ZxH5SvgIcon(
+                asset: 'assets/h5/icons/ic/calendar-blue.svg',
+                size: 16,
+                color: ZxColors.primary,
+              ),
+              compactCashier: true,
+              label: '收款日期',
+              value: _orderDate,
+              placeholder: false,
+              onTap: locked
+                  ? null
+                  : () => _pickDate(
+                        _orderDate,
+                        (v) => setState(() => _orderDate = v),
+                      ),
+              last: true,
+              showArrow: false,
+            ),
+          ],
+        ),
+      );
+    }
     final isPayment = _docKey == 'pur_payment';
     final rows = <Widget>[];
+    if (_isSettlementDetail) {
+      rows.add(_infoRow(
+        icon: Icons.receipt_long_outlined,
+        label: '单据编号',
+        value: (widget.billNo ?? '').trim().isEmpty
+            ? '—'
+            : (widget.billNo ?? '').trim(),
+        placeholder: false,
+        last: false,
+        showArrow: false,
+      ));
+    }
     if (isPayment) {
       final supplier = (_model.value('supplierName') ?? '').toString();
       rows.add(_infoRow(
@@ -2209,10 +3706,22 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       label: _cfg.orderDateLabel,
       value: _orderDate,
       placeholder: false,
-      onTap: () => _pickDate(_orderDate, (v) => setState(() => _orderDate = v)),
-      last: true,
+      onTap: _isBillLockedCashier
+          ? null
+          : () => _pickDate(_orderDate, (v) => setState(() => _orderDate = v)),
+      last: !_isSettlementDetail,
       showArrow: false,
     ));
+    if (_isSettlementDetail) {
+      rows.add(_infoRow(
+        icon: Icons.check_circle_outline,
+        label: '单据状态',
+        value: _settlementStatusLabel,
+        placeholder: false,
+        last: true,
+        showArrow: false,
+      ));
+    }
     return _card(
       title: null,
       child: LayoutBuilder(
@@ -2252,18 +3761,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _buildPaymentMenu() {
+    final theme = ZxTheme.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(8.32),
+        color: theme.surface.popoverBackground,
+        borderRadius: BorderRadius.circular(theme.spacing.compactControlRadius),
         border: Border.all(color: const Color(0xFFE5E5E5), width: 0.57),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26000000),
-            blurRadius: 16.64,
-            offset: Offset(0, 6.24),
-          ),
-        ],
+        boxShadow: theme.surface.popoverShadow,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -2348,7 +3852,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     required bool last,
   }) {
     return ZxPressable(
-      pressedScale: 0.99,
+      pressedScale: ZxTheme.of(context).motion.pressListItem,
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 11.44),
@@ -2422,18 +3926,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _buildDeliveryMenu() {
+    final theme = ZxTheme.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(8),
+        color: theme.surface.popoverBackground,
+        borderRadius: BorderRadius.circular(theme.spacing.compactControlRadius),
         border: Border.all(color: ZxColors.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
+        boxShadow: theme.surface.popoverShadow,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -2497,6 +3996,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           Expanded(
             child: ZxBoundTextField(
               value: _batchNo,
+              enabled: !_saved,
               textAlign: TextAlign.right,
               style: const TextStyle(
                 fontSize: 13,
@@ -2528,9 +4028,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           const Spacer(),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(
-              () => _invoiceStatus = received ? 'pending' : 'received',
-            ),
+            onTap: _saved
+                ? null
+                : () => setState(
+                      () => _invoiceStatus = received ? 'pending' : 'received',
+                    ),
             child: Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 8.32, vertical: 2.08),
@@ -2584,6 +4086,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     if (_cfg.showDelivery) totalRows++;
     if (_cfg.showOrderDate) totalRows++;
     if (_cfg.showDeliveryDate) totalRows++;
+    if (_buildDeliveryStaffRow(last: false) != null) totalRows++;
 
     void addRow(Widget row) => rows.add(row);
 
@@ -2648,6 +4151,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         showArrow: false,
       ));
     }
+    final staffRow = _buildDeliveryStaffRow(last: rows.length == totalRows - 1);
+    if (staffRow != null) addRow(staffRow);
     return _card(
       title: null,
       child: LayoutBuilder(
@@ -2681,17 +4186,19 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Widget _infoRow({
     required IconData icon,
+    Widget? leading,
+    bool compactCashier = false,
     required String label,
     required String value,
     required bool placeholder,
-    required VoidCallback onTap,
+    VoidCallback? onTap,
     bool last = false,
     bool showArrow = true,
     bool dropdownOpen = false,
   }) {
     return ZxPressable(
-      pressedScale: 0.99,
-      onTap: onTap,
+      pressedScale: ZxTheme.of(context).motion.pressListItem,
+      onTap: _saved ? null : onTap,
       child: Container(
         height: 56.45,
         decoration: BoxDecoration(
@@ -2703,18 +4210,23 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         child: Row(
           children: [
             Container(
-              width: 33,
-              height: 33,
+              width: compactCashier ? 32 : 33,
+              height: compactCashier ? 32 : 33,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: ZxColors.primarySoft,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, size: 17, color: ZxColors.primary),
+              child: leading ?? Icon(icon, size: 17, color: ZxColors.primary),
             ),
             const SizedBox(width: 12),
-            Text(label,
-                style: const TextStyle(fontSize: 13, color: ZxColors.gray400)),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: compactCashier ? 13.5 : 13,
+                color: ZxColors.gray400,
+              ),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -2723,7 +4235,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: compactCashier ? 16 : 15,
+                  fontWeight: compactCashier ? FontWeight.w600 : null,
                   color: placeholder ? ZxColors.gray300 : ZxColors.textPrimary,
                 ),
               ),
@@ -2732,8 +4245,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
               const SizedBox(width: 4),
               AnimatedRotation(
                 turns: dropdownOpen ? 0.25 : 0,
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
+                duration: ZxTheme.of(context).motion.base,
+                curve: ZxTheme.of(context).motion.easeOut,
                 child: const Icon(Icons.chevron_right,
                     size: 16, color: ZxColors.gray300),
               ),
@@ -2746,9 +4259,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Widget _buildProductsCard() {
     final rows = _model.rows('items');
+    final locked = _productsLocked;
+    final purchaseAcceptance = _isPurchaseFlow && _purchaseStage == 1;
     return _card(
       title: '商品明细',
-      badge: '${rows.length} 项',
+      badge: _isCashierMode ? '${rows.length} 种' : '${rows.length} 项',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2760,19 +4275,22 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 children: [
                   const ZxEsBoxIcon(size: 47.84),
                   const SizedBox(height: 12.48),
-                  const Text(
+                  Text(
                     '暂无商品',
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: _isCashierMode ? 14 : 15,
                       fontWeight: FontWeight.w600,
                       color: ZxColors.gray500,
                     ),
                   ),
                   const SizedBox(height: 5.2),
-                  const Text(
+                  Text(
                     '点击下方「添加商品」或「扫码」快速录入',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: ZxColors.gray400),
+                    style: TextStyle(
+                      fontSize: _isCashierMode ? 12 : 13,
+                      color: ZxColors.gray400,
+                    ),
                   ),
                 ],
               ),
@@ -2784,10 +4302,18 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 row: row,
                 last: identical(row, rows.last),
                 purchase: _cfg.docMain == 'purchase',
-                locked: _saved,
-                showTrace: _docKey != 'sale_order' && _docKey != 'pur_order',
-                traceEditable: !_saved ||
-                    (_isSaleFlow && (_saleStage == 1 || _saleStage == 2)),
+                cashier: _isCashierMode,
+                locked: locked,
+                priceLocked: widget.lockSupplierPrice && _isPurchaseFlow,
+                // 拣货/采购验收阶段即使订单未标记 traceEnabled，也保留扫码入口，
+                // 避免历史单据因详情 DTO 缺少能力字段而整块扫码入口消失。
+                showTrace: _showTraceEntry &&
+                    (row.traceEnabled ||
+                        (!_isReadOnlyDetail &&
+                            ((_isOrderFlow &&
+                                    (_saleStage == 1 || _saleStage == 2)) ||
+                                (_isPurchaseFlow && _purchaseStage == 1)))),
+                traceEditable: _traceEntryEditable,
                 traceKey: _traceKeys.putIfAbsent(row.id, GlobalKey.new),
                 traceWrapper: (child) =>
                     _flashWrap('trace:${row.id}', child, radius: 8),
@@ -2797,7 +4323,22 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                       'items', row.id, (r) => r.expiryDate = v),
                 ),
               ),
-          if (!_saved) ...[
+          if (purchaseAcceptance) ...[
+            const SizedBox(height: 12.48),
+            Row(
+              children: [
+                Expanded(
+                  child: _pillButton('扫码核对',
+                      primary: false, onTap: _openScanVerify),
+                ),
+                const SizedBox(width: 10.4),
+                Expanded(
+                  child:
+                      _pillButton('扫码录入', primary: true, onTap: _openScanAdd),
+                ),
+              ],
+            ),
+          ] else if (!locked) ...[
             const SizedBox(height: 12.48),
             Row(
               children: [
@@ -2821,10 +4362,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       {required bool primary, required VoidCallback onTap}) {
     final fg = primary ? ZxColors.primary : ZxColors.gray600;
     return ZxPressable(
-      pressedScale: 0.97,
+      pressedScale: ZxTheme.of(context).motion.pressButton,
       onTap: onTap,
       child: Container(
-        height: 44,
+        height: _isCashierMode ? 42 : 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: primary ? ZxColors.primarySoft : ZxColors.gray50,
@@ -2845,7 +4386,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             Text(
               label,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: _isCashierMode ? 13 : 15,
                 fontWeight: FontWeight.w600,
                 color: fg,
               ),
@@ -2858,22 +4399,30 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   Widget _buildVerifyCard() {
     final checkedCount = _verifiedDocs.where((d) => d.checked).length;
+    final isReceipt = _docKey == 'sale_receipt';
+    final party = isReceipt
+        ? (_model.value('customerName') ?? '').toString().trim()
+        : (_model.value('supplierName') ?? '').toString().trim();
+    final emptyText = party.isEmpty
+        ? (isReceipt ? '选择客户后显示未结款单据与商品明细' : '选择供应商后显示未结款单据与商品明细')
+        : '该往来单位暂无未结款单据';
     return _card(
-      title: '待核销单据',
+      title: '关联单据',
       badge: '$checkedCount/${_verifiedDocs.length}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_verifiedDocs.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 35.36, horizontal: 16.64),
               child: Column(
                 children: [
-                  ZxEsBoxIcon(size: 47.84),
-                  SizedBox(height: 12.48),
+                  const ZxEsBoxIcon(size: 47.84),
+                  const SizedBox(height: 12.48),
                   Text(
-                    '暂无可核销单据',
-                    style: TextStyle(
+                    emptyText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: ZxColors.gray500,
@@ -2895,6 +4444,260 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     );
   }
 
+  /// 收款单/付款单详情的商品明细来自其结算来源单据，不再显示“核销关联单据”。
+  Widget _buildSettlementProductsCard() {
+    final totalItems =
+        _verifiedDocs.fold<int>(0, (sum, d) => sum + d.items.length);
+    return _card(
+      title: '商品明细',
+      badge: '$totalItems 项',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_verifiedDocs.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12.48),
+              child: Text(
+                '该凭证未关联来源单据，暂无商品明细',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: ZxColors.gray500,
+                ),
+              ),
+            )
+          else
+            for (var i = 0; i < _verifiedDocs.length; i++)
+              Container(
+                key: ValueKey('settlement-source-${_verifiedDocs[i].no}'),
+                padding: const EdgeInsets.symmetric(vertical: 9.36),
+                decoration: i == _verifiedDocs.length - 1
+                    ? null
+                    : const BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: ZxColors.gray100, width: 1),
+                        ),
+                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '来源单据 ${_verifiedDocs[i].no}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: ZxColors.gray600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          _verifiedDocs[i].itemsLoaded
+                              ? '${_verifiedDocs[i].items.length} 项'
+                              : '加载中',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: ZxColors.gray400,
+                          ),
+                        ),
+                      ],
+                    ),
+                    _buildVerifiedDocItems(_verifiedDocs[i]),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVerifiedDocItems(_VerifiedDoc d) {
+    if (d.itemsLoading || (!d.itemsLoaded && d.itemsError.isEmpty)) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 8, bottom: 4),
+        child: Text(
+          '正在加载商品明细...',
+          style: TextStyle(fontSize: 13, color: ZxColors.gray400),
+        ),
+      );
+    }
+    if (d.itemsError.isNotEmpty && d.items.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        child: Text(
+          d.itemsError,
+          style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
+        ),
+      );
+    }
+    if (d.items.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 8, bottom: 4),
+        child: Text(
+          '该单据暂无商品明细',
+          style: TextStyle(fontSize: 13, color: ZxColors.gray400),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 4),
+        for (var i = 0; i < d.items.length; i++)
+          _buildLinkedProductRow(d.items[i], last: i == d.items.length - 1),
+      ],
+    );
+  }
+
+  Widget _buildLinkedProductRow(ZxLineItem item, {required bool last}) {
+    final name = item.productName.isNotEmpty
+        ? item.productName
+        : (item.skuName.isNotEmpty ? item.skuName : '未命名商品');
+    final qty = zxFormatQty(
+      item.inputQty > 0 ? item.inputQty : item.baseQty,
+    );
+    final unit = item.inputUnit.isNotEmpty
+        ? item.inputUnit
+        : (item.mainUnit.isNotEmpty ? item.mainUnit : item.baseUnit);
+    final priceText =
+        item.unitPrice > 0 ? '单价 ¥${zxFormatMoney(item.unitPrice)}' : '赠送';
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: EdgeInsets.only(
+        left: 10.4,
+        top: 2,
+        bottom: last ? 2 : 7.28,
+      ),
+      decoration: const BoxDecoration(
+        border: Border(
+          left: BorderSide(color: Color(0xFFD7E2FA), width: 2),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: ZxColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    if (item.spec.trim().isNotEmpty) item.spec.trim(),
+                    '$qty${unit.isEmpty ? '' : ' $unit'}',
+                    priceText,
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: ZxColors.gray400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '¥${zxFormatMoney(item.amount)}',
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              fontFamily: 'monospace',
+              color: ZxColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 收银台选择客户后，自动带出其名下未结清单据。
+  ///
+  /// 收银台仍以当前零售商品为收款主体，这里只展示未结款单据事实，
+  /// 不勾选、不混入本单金额，避免把历史应收误当成当前零售单收款。
+  Widget _buildCashierPendingBillsCard() {
+    return _card(
+      title: '未结款单据',
+      badge: '${_verifiedDocs.length} 笔',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < _verifiedDocs.length; i++)
+            Container(
+              key: ValueKey('cashier-pending-${_verifiedDocs[i].no}'),
+              padding: const EdgeInsets.symmetric(vertical: 10.4),
+              decoration: i == _verifiedDocs.length - 1
+                  ? null
+                  : const BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: ZxColors.gray100, width: 1),
+                      ),
+                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '销售单 ${_verifiedDocs[i].no}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.48,
+                                color: ZxColors.gray400,
+                              ),
+                            ),
+                            const SizedBox(height: 2.08),
+                            const Text(
+                              '未结清',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: ZxColors.gray500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10.4),
+                      Text(
+                        _cashierMoney(_verifiedDocs[i].amount),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'monospace',
+                          color: ZxColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  _buildVerifiedDocItems(_verifiedDocs[i]),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildVerifyRow(_VerifiedDoc d, int index, {required bool last}) {
     final prefix = _docKey == 'sale_receipt' ? '销售单' : '采购订单';
     return Container(
@@ -2906,96 +4709,104 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                 bottom: BorderSide(color: ZxColors.gray100, width: 1),
               ),
             ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          GestureDetector(
-            key: ValueKey('verify-check-${d.no}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _toggleVerify(index),
-            child: Container(
-              width: 20.8,
-              height: 20.8,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: d.checked ? ZxColors.primary : Colors.transparent,
-                border: Border.all(
-                  color: d.checked ? ZxColors.primary : ZxColors.gray300,
-                  width: 2.08,
+          Row(
+            children: [
+              GestureDetector(
+                key: ValueKey('verify-check-${d.no}'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _toggleVerify(index),
+                child: Container(
+                  width: 20.8,
+                  height: 20.8,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: d.checked ? ZxColors.primary : Colors.transparent,
+                    border: Border.all(
+                      color: d.checked ? ZxColors.primary : ZxColors.gray300,
+                      width: 2.08,
+                    ),
+                  ),
+                  child: d.checked
+                      ? const Icon(Icons.check, size: 12.5, color: Colors.white)
+                      : null,
                 ),
               ),
-              child: d.checked
-                  ? const Icon(Icons.check, size: 12.5, color: Colors.white)
-                  : null,
-            ),
-          ),
-          const SizedBox(width: 10.4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$prefix ${d.no}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      const TextStyle(fontSize: 12.48, color: ZxColors.gray400),
+              const SizedBox(width: 10.4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$prefix ${d.no}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12.48, color: ZxColors.gray400),
+                    ),
+                    const SizedBox(height: 2.08),
+                    Text(
+                      '¥${zxFormatMoney(d.amount)}',
+                      style: const TextStyle(
+                        fontSize: 14.56,
+                        fontWeight: FontWeight.w700,
+                        fontFamily: 'monospace',
+                        color: ZxColors.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2.08),
-                Text(
-                  '¥${zxFormatMoney(d.amount)}',
+              ),
+              const SizedBox(width: 10.4),
+              SizedBox(
+                width: 83.2,
+                height: 33.28,
+                child: ZxBoundTextField(
+                  key: ValueKey('verify-input-${d.no}'),
+                  value: d.verifyAmount > 0
+                      ? zxFormatEditable(d.verifyAmount)
+                      : '',
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  textAlign: TextAlign.right,
                   style: const TextStyle(
-                    fontSize: 14.56,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 13.52,
                     fontFamily: 'monospace',
                     color: ZxColors.textPrimary,
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10.4),
-          SizedBox(
-            width: 83.2,
-            height: 33.28,
-            child: ZxBoundTextField(
-              key: ValueKey('verify-input-${d.no}'),
-              value: d.verifyAmount > 0 ? zxFormatEditable(d.verifyAmount) : '',
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 13.52,
-                fontFamily: 'monospace',
-                color: ZxColors.textPrimary,
-              ),
-              onChanged: (v) => _onVerifyAmountChanged(index, v),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                hintText: '核销额',
-                hintStyle:
-                    const TextStyle(fontSize: 13.52, color: ZxColors.gray300),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 8.32, vertical: 0),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8.32),
-                  borderSide:
-                      const BorderSide(color: Color(0xFFE5E5E5), width: 0.57),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8.32),
-                  borderSide:
-                      const BorderSide(color: Color(0xFFE5E5E5), width: 0.57),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8.32),
-                  borderSide:
-                      const BorderSide(color: ZxColors.primary, width: 1.2),
+                  onChanged: (v) => _onVerifyAmountChanged(index, v),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    hintText: '核销额',
+                    hintStyle: const TextStyle(
+                        fontSize: 13.52, color: ZxColors.gray300),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8.32, vertical: 0),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8.32),
+                      borderSide: const BorderSide(
+                          color: Color(0xFFE5E5E5), width: 0.57),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8.32),
+                      borderSide: const BorderSide(
+                          color: Color(0xFFE5E5E5), width: 0.57),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8.32),
+                      borderSide:
+                          const BorderSide(color: ZxColors.primary, width: 1.2),
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
+          _buildVerifiedDocItems(d),
         ],
       ),
     );
@@ -3028,7 +4839,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
               padding: const EdgeInsets.symmetric(horizontal: 10.4),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFF5F5F7),
+                color: ZxTheme.of(context).surface.fieldBackground,
                 borderRadius: BorderRadius.circular(12.48),
               ),
               child: ZxBoundTextField(
@@ -3093,37 +4904,51 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             SizedBox(
               width: 114.4,
               height: 31.2,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10.4),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF5F5F7),
-                  borderRadius: BorderRadius.circular(12.48),
-                ),
-                child: ZxBoundTextField(
-                  key: const ValueKey('settlement-amount-input'),
-                  value: _receiptAmount,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: ZxColors.textPrimary,
-                  ),
-                  onChanged: (v) => setState(() => _receiptAmount = v),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                    hintText: isPayment ? '请输入付款金额' : '请输入收款金额',
-                    hintStyle:
-                        const TextStyle(fontSize: 15, color: ZxColors.gray300),
-                  ),
-                ),
-              ),
+              child: _isSettlementDetail
+                  ? Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        zxFormatMoney(zxToNumber(_receiptAmount)),
+                        key: const ValueKey('settlement-amount-readonly'),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'monospace',
+                          color: ZxColors.textPrimary,
+                        ),
+                      ),
+                    )
+                  : Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10.4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: ZxTheme.of(context).surface.fieldBackground,
+                        borderRadius: BorderRadius.circular(12.48),
+                      ),
+                      child: ZxBoundTextField(
+                        key: const ValueKey('settlement-amount-input'),
+                        value: _receiptAmount,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: ZxColors.textPrimary,
+                        ),
+                        onChanged: (v) => setState(() => _receiptAmount = v),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                          hintText: isPayment ? '请输入付款金额' : '请输入收款金额',
+                          hintStyle: const TextStyle(
+                              fontSize: 15, color: ZxColors.gray300),
+                        ),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -3146,29 +4971,29 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             ),
           ),
           const SizedBox(height: 8),
-          Container(
-            height: 84,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: _saved ? Colors.transparent : ZxColors.background,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: ZxBoundTextField(
-              value: _remark,
-              maxLines: 4,
-              style: const TextStyle(fontSize: 14, color: ZxColors.gray700),
-              onChanged: (v) => setState(() => _remark = v),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: '请输入备注信息（选填）',
-                hintStyle: TextStyle(fontSize: 14, color: ZxColors.gray300),
+          if (_isSettlementDetail)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _remark.trim().isEmpty ? '无备注' : _remark.trim(),
+                key: const ValueKey('settlement-remark-readonly'),
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: _remark.trim().isEmpty
+                      ? ZxColors.gray400
+                      : ZxColors.textPrimary,
+                ),
               ),
+            )
+          else
+            ZxRemarkField(
+              inputKey: const ValueKey('doc-remark-input'),
+              value: _remark,
+              enabled: !_saved && !_isBillLockedCashier,
+              hintText: _isCashierMode ? '选填，可输入备注信息...' : '请输入备注信息（选填）',
+              onChanged: (v) => setState(() => _remark = v),
             ),
-          ),
         ],
       ),
     );
@@ -3229,6 +5054,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     height: 29,
                     child: ZxBoundTextField(
                       value: _taxRate,
+                      enabled: !_saved,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       textAlign: TextAlign.center,
@@ -3253,6 +5079,259 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     );
   }
 
+  Widget _buildCashierSummaryCard() {
+    final goods = _cashierGoodsAmount;
+    final discount = _cashierDiscountAmount;
+    final rounding = _cashierRoundAmount;
+    final total = _cashierTotal;
+    final locked = _cashierLocked;
+    final mono = const TextStyle(
+      fontSize: 13,
+      fontFamily: 'monospace',
+      fontWeight: FontWeight.w500,
+      color: ZxColors.gray700,
+    );
+    Widget row(String label, Widget value, {bool topPadding = false}) {
+      return Padding(
+        padding: EdgeInsets.only(top: topPadding ? 6 : 7, bottom: 7),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
+            ),
+            value,
+          ],
+        ),
+      );
+    }
+
+    Widget compactInput({
+      required Key key,
+      required String value,
+      required double width,
+      required double height,
+      required String hint,
+      required ValueChanged<String> onChanged,
+      bool blueBold = false,
+    }) {
+      final hintStyle = TextStyle(
+        fontSize: blueBold ? 14 : 12,
+        height: 1.0,
+        fontFamily: 'monospace',
+        fontWeight: blueBold ? FontWeight.w700 : FontWeight.w500,
+        color: ZxColors.gray400,
+      );
+      return Container(
+        width: width,
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: ZxTheme.of(context).surface.controlBackground,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: ZxColors.border),
+        ),
+        child: Stack(
+          alignment: Alignment.centerRight,
+          children: [
+            if (value.isEmpty)
+              IgnorePointer(
+                child: Text(
+                  hint,
+                  maxLines: 1,
+                  style: hintStyle,
+                ),
+              ),
+            ZxBoundTextField(
+              key: key,
+              value: value,
+              enabled: !locked,
+              boxFill: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: blueBold ? 14 : 12,
+                height: 1.0,
+                fontFamily: 'monospace',
+                fontWeight: blueBold ? FontWeight.w700 : FontWeight.w500,
+                color: blueBold ? ZxColors.primary : ZxColors.textPrimary,
+              ),
+              decoration: const InputDecoration(),
+              resetScrollOnChange: true,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+      );
+    }
+
+    const roundModes = <(String, String)>[
+      ('none', '不抹'),
+      ('fen', '抹分'),
+      ('jiao', '抹角'),
+      ('both', '抹角分'),
+    ];
+
+    return _card(
+      title: '收款信息',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row(
+            '商品总额',
+            Text(_cashierMoney(goods), style: mono),
+          ),
+          row(
+            '优惠金额',
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '-${_cashierMoney(discount)}',
+                  style: mono.copyWith(
+                    color: ZxColors.danger,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                compactInput(
+                  key: const ValueKey('cashier-discount-input'),
+                  value: _discountAmount,
+                  width: 64,
+                  height: 28,
+                  hint: '0',
+                  onChanged: (v) => setState(() {
+                    _discountAmount = v;
+                    if (_isRetailCashier && _flowBillNo.isEmpty) {
+                      _receiptAmount = zxFormatEditable(_cashierTotal);
+                    }
+                  }),
+                ),
+              ],
+            ),
+          ),
+          row(
+            '抹零',
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '-${_cashierMoney(rounding)}',
+                  style: mono.copyWith(
+                    color: ZxColors.danger,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                for (final m in roundModes) ...[
+                  ZxPressable(
+                    key: ValueKey('cashier-round-${m.$1}'),
+                    pressedScale: ZxTheme.of(context).motion.pressChip,
+                    onTap: locked
+                        ? null
+                        : () => setState(() {
+                              _cashierRoundMode = m.$1;
+                              if (_isRetailCashier && _flowBillNo.isEmpty) {
+                                _receiptAmount =
+                                    zxFormatEditable(_cashierTotal);
+                              }
+                            }),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _cashierRoundMode == m.$1
+                            ? ZxColors.primarySoft
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: _cashierRoundMode == m.$1
+                              ? const Color(0x332563EB)
+                              : ZxColors.border,
+                          width: 0.57,
+                        ),
+                      ),
+                      child: Text(
+                        m.$2,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: _cashierRoundMode == m.$1
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: _cashierRoundMode == m.$1
+                              ? ZxColors.primary
+                              : ZxColors.gray500,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (m != roundModes.last) const SizedBox(width: 4),
+                ],
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 4),
+            child: Divider(height: 1, color: ZxColors.gray100),
+          ),
+          row(
+            '实收金额',
+            compactInput(
+              key: const ValueKey('cashier-received-input'),
+              value: _cashierReceived,
+              width: 90,
+              height: 32,
+              hint: '0.00',
+              blueBold: true,
+              onChanged: (v) => setState(() => _cashierReceived = v),
+            ),
+          ),
+          if (_paymentMethod == 'CASH')
+            row(
+              '找零',
+              Text(
+                _cashierMoney(_cashierChange),
+                style: mono.copyWith(
+                  color: const Color(0xFF059669),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  '应收金额',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: ZxColors.textPrimary,
+                  ),
+                ),
+                Text(
+                  _cashierMoney(total),
+                  style: const TextStyle(
+                    fontSize: 24,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    fontFamily: 'monospace',
+                    color: ZxColors.primary,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSummaryCard() {
     final mode = _cfg.summaryMode;
     final children = <Widget>[];
@@ -3260,23 +5339,45 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     final tax = _taxIncluded ? zxToNumber(_taxRate) / 100 * goods : 0.0;
     final isLogistics = _cfg.showLogistics && _deliveryMethod == '物流配送';
     if (mode == 'money') {
-      children.addAll([
-        _amountRow('待核销总额', '¥${zxFormatMoney(_pendingTotal)}'),
-        _amountRow('本次核销', '¥${zxFormatMoney(_verifiedTotal)}'),
-        if (_docKey == 'pur_payment')
+      if (_isCashierMode) {
+        final payable = _receivableAmount > 0
+            ? _receivableAmount
+            : (_model.goodsAmount() + tax);
+        final paying = zxToNumber(_receiptAmount);
+        final remaining =
+            (payable - paying).clamp(0, double.infinity).toDouble();
+        children.addAll([
+          _amountRow('商品总额', '¥${zxFormatMoney(goods)}'),
+          _amountRow('应收金额', '¥${zxFormatMoney(payable)}'),
+          _amountRow('本次收款', '¥${zxFormatMoney(paying)}'),
+          _sumDivider(),
           _amountRow(
-            '预付款抵扣',
-            '-¥${zxFormatMoney(_prepayDeductAmount)}',
-            labelRed: true,
-            valueRed: true,
+            '待收金额',
+            '¥${zxFormatMoney(remaining)}',
+            total: true,
           ),
-        _sumDivider(),
-        _amountRow(
-          _docKey == 'sale_receipt' ? '实收金额' : '实付金额',
-          '¥${zxFormatMoney(_moneyDocTotal)}',
-          total: true,
-        ),
-      ]);
+        ]);
+      } else {
+        final documentAmount =
+            _isSettlementDetail ? zxToNumber(_receiptAmount) : _moneyDocTotal;
+        children.addAll([
+          _amountRow('待核销总额', '¥${zxFormatMoney(_pendingTotal)}'),
+          _amountRow('本次核销', '¥${zxFormatMoney(_verifiedTotal)}'),
+          if (_docKey == 'pur_payment')
+            _amountRow(
+              '预付款抵扣',
+              '-¥${zxFormatMoney(_prepayDeductAmount)}',
+              labelRed: true,
+              valueRed: true,
+            ),
+          _sumDivider(),
+          _amountRow(
+            _docKey == 'sale_receipt' ? '实收金额' : '实付金额',
+            '¥${zxFormatMoney(documentAmount)}',
+            total: true,
+          ),
+        ]);
+      }
     } else if (mode == 'sale_order') {
       children.add(_amountRow('商品总额', '¥${zxFormatMoney(goods)}'));
       if (_taxIncluded) {
@@ -3458,6 +5559,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             height: 33,
             child: ZxBoundTextField(
               value: value,
+              enabled: !_saved,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               textAlign: TextAlign.right,
@@ -3499,6 +5601,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     height: 30,
                     child: ZxBoundTextField(
                       value: value,
+                      enabled: !_saved,
                       textAlign: TextAlign.right,
                       style: const TextStyle(
                         fontSize: 13,
@@ -3566,7 +5669,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     return InputDecoration(
       isDense: true,
       filled: true,
-      fillColor: ZxColors.surface,
+      fillColor: ZxTheme.of(context).surface.controlBackground,
       hintText: hint,
       hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -3590,22 +5693,36 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       child: Divider(height: 1, color: ZxColors.gray100));
 
   String _actionLabel(ZxDocAction action) {
+    if (_submitting && _isCashierMode && action.primary) {
+      return _paymentMethod == 'CREDIT' ? '挂账中...' : '收款中...';
+    }
     if (!action.primary && !action.share && action.label == '保存') {
       return _saved ? '修改' : '保存';
     }
     if (_submitting) {
       switch (action.label) {
+        case '仓库接单':
+          return '接单中...';
+        case '完成拣货':
+          return '拣货中...';
+        case '配送派单':
+          return '派单中...';
+        case '开始配送':
+          return '配送中...';
+        case '完成配送':
+          return '送达中...';
+        case '完成收款':
+          return '收款中...';
         case '转销售单':
           return '转销售单中...';
-        case '转收款单':
-          return '转收款单中...';
+        case '去收银台':
+          return '正在前往收银台...';
         case '转入库单':
           return '转入库单中...';
         case '转付款单':
           return '转付款单中...';
         case '完成入库':
           return '入库中...';
-        case '完成收款':
         case '确认收款':
           return '收款中...';
         case '确认付款':
@@ -3618,6 +5735,45 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Widget _buildBottomBar(double bottomInset) {
+    if (_isSettlementDetail) {
+      return Padding(
+        key: const ValueKey('settlement-detail-status-bar'),
+        padding: EdgeInsets.fromLTRB(12.48, 0, 12.48, 12.48 + bottomInset),
+        child: IgnorePointer(
+          child: Container(
+            height: 45,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(
+                ZxTheme.of(context).spacing.buttonRadius,
+              ),
+              border: Border.all(color: const Color(0xFFA7F3D0), width: 0.57),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.check_circle,
+                  size: 18,
+                  color: Color(0xFF059669),
+                ),
+                const SizedBox(width: 6.24),
+                Text(
+                  _settlementStatusLabel,
+                  key: const ValueKey('settlement-detail-status-text'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF059669),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final actions = _activeActions;
     return Padding(
       padding: EdgeInsets.fromLTRB(12.48, 0, 12.48, 12.48 + bottomInset),
@@ -3626,12 +5782,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           for (var i = 0; i < actions.length; i++) ...[
             if (i > 0) const SizedBox(width: 8.32),
             Expanded(
+              flex: _isCashierMode && actions[i].primary ? 2 : 1,
               child: _flashWrap(
                 actions[i].primary ? 'primary' : 'btn-$i',
                 KeyedSubtree(
                   key: actions[i].primary ? _primaryActionKey : null,
                   child: ZxPressable(
-                    pressedScale: 0.97,
+                    pressedScale: ZxTheme.of(context).motion.pressButton,
                     enabled: !_submitting,
                     onTap: () => _onActionTap(actions[i]),
                     child: Container(
@@ -3641,14 +5798,18 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                       decoration: BoxDecoration(
                         color: actions[i].primary
                             ? ZxColors.primary
-                            : (actions[i].share
+                            : ((actions[i].share || actions[i].soft)
                                 ? const Color(0xFFE6ECFD)
-                                : ZxColors.surface),
-                        borderRadius: BorderRadius.circular(22),
+                                : ZxTheme.of(context)
+                                    .surface
+                                    .controlBackground),
+                        borderRadius: BorderRadius.circular(
+                          ZxTheme.of(context).spacing.buttonRadius,
+                        ),
                         border: actions[i].primary
                             ? null
                             : Border.all(
-                                color: actions[i].share
+                                color: (actions[i].share || actions[i].soft)
                                     ? const Color(0xFFCAD9FA)
                                     : const Color(0xFFE5E5E5),
                                 width: 0.57,
@@ -3676,7 +5837,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                 fontWeight: FontWeight.w600,
                                 color: actions[i].primary
                                     ? Colors.white
-                                    : (actions[i].share
+                                    : ((actions[i].share || actions[i].soft)
                                         ? ZxColors.primary
                                         : ZxColors.textPrimary),
                               ),
@@ -3739,7 +5900,35 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
 
   void _onActionTap(ZxDocAction action) {
     if (_submitting) return;
-    if (widget.detailMode) {
+    if (_isReadOnlyDetail && _isSettlementDoc) return;
+    if (_isCashierMode && _handleCashierAction(action)) return;
+    if (_isOrderFlow) {
+      if (action.share || action.label == '分享') {
+        _openShareSheet();
+        return;
+      }
+      final next = _orderFlowState.nextAction;
+      if (next == null) {
+        _toast('当前为只读详情，不支持修改');
+        return;
+      }
+      unawaited(_runOrderFlowAction(next));
+      return;
+    }
+    if (_isPurchaseOrderFlow) {
+      if (action.share || action.label == '分享') {
+        _openShareSheet();
+        return;
+      }
+      final next = _purchaseFlowState.nextAction;
+      if (next == null) {
+        _toast('当前为只读详情，不支持修改');
+        return;
+      }
+      unawaited(_runPurchaseFlowAction(next));
+      return;
+    }
+    if (_isReadOnlyDetail) {
       // 只读详情：不写本地草稿、不调用任何写接口；仅保留分享。
       if (action.share || action.label == '分享') {
         _openShareSheet();
@@ -3789,7 +5978,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       // 暂存/挂单走真实 `POST /api/store/hold-orders`，以服务端挂单号为准。
       setState(() => _submitting = true);
       try {
-        final payload = ZxTradePayload.holdOrder(model: _model, remark: _remark);
+        final payload =
+            ZxTradePayload.holdOrder(model: _model, remark: _remark);
         final dispatch = await _dispatch(operation: 'draft', payload: payload);
         if (!mounted) return;
         setState(() => _submitting = false);
@@ -3826,6 +6016,937 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     _toast('已暂存草稿', success: true);
   }
 
+  bool _handleCashierAction(ZxDocAction action) {
+    if (action.share || action.label == '分享') {
+      unawaited(_openShareSheet());
+      return true;
+    }
+    switch (action.label) {
+      case '下一单':
+        unawaited(_cashierNextOrder());
+        return true;
+      case '挂单':
+        unawaited(_cashierHoldOrder());
+        return true;
+      case '打印':
+      case '打印小票':
+        unawaited(_cashierPrint());
+        return true;
+    }
+    if (action.primary) {
+      unawaited(_openCashierPaymentDialog());
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _cashierPrint() async {
+    if (!_saved) {
+      _toast('收款完成后可打印小票');
+      return;
+    }
+    await _openQuickPrint();
+  }
+
+  Future<void> _cashierNextOrder() async {
+    if (_submitting) return;
+    if (_isSaleCashierFlow) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        ZxPageRoute<void>(
+          builder: (_) => const ZxDocPage(docKey: 'sale_receipt'),
+        ),
+      );
+      return;
+    }
+    _resetCashierForNextOrder();
+    final scroll = Scrollable.maybeOf(context);
+    if (scroll != null) scroll.position.jumpTo(0);
+  }
+
+  void _resetCashierForNextOrder() {
+    final storeName = (_model.value('storeName') ?? '').toString();
+    final storeId = _selectedStoreId;
+    _model.setRows('items', <ZxLineItem>[]);
+    final nextLocalId = zxLocalDocs.newClientId(_cfg.formKey);
+    _model.localId = nextLocalId;
+    _model.setValue('clientId', nextLocalId);
+    _model.setValue('customerId', '');
+    _model.setValue('customerName', '');
+    if (storeName.isNotEmpty) _model.setValue('storeName', storeName);
+    setState(() {
+      _localId = nextLocalId;
+      _selectedStoreId = storeId;
+      _orderDate = _today();
+      _remark = '';
+      _discountAmount = '0';
+      _cashierRoundMode = 'none';
+      _paymentMethod = 'WECHAT';
+      _cashierReceived = '';
+      _cashierCredit = false;
+      _receiptAmount = '0';
+      _flowBillNo = '';
+      _sourceBill = '';
+      _receivableAmount = 0;
+      _unreceivedAmount = 0;
+      _saved = false;
+      _submitting = false;
+      _submitAttempt = 0;
+    });
+    _toast('新的一单，开始收银');
+  }
+
+  Future<void> _cashierHoldOrder() async {
+    if (_submitting) return;
+    if (_saved) {
+      _toast(
+          _cashierCredit ? '已挂账单据不可修改，点底部「下一单」开始新单' : '已收款单据不可修改，点底部「下一单」开始新单');
+      return;
+    }
+    if (_isSaleCashierFlow || _flowBillNo.isNotEmpty) {
+      _toast('当前单据已建单，不能挂单');
+      return;
+    }
+    if (_model.rows('items').isNotEmpty) {
+      setState(() => _submitting = true);
+      try {
+        final payload =
+            ZxTradePayload.holdOrder(model: _model, remark: _remark);
+        final dispatch = await _dispatch(
+          operation: 'draft',
+          payload: payload,
+          formKey: 'sale.create',
+        );
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        if (dispatch == null) return;
+        if (dispatch.isRejected) {
+          _toast(_dispatchErrorText(dispatch, '挂单失败，请稍后重试'));
+          return;
+        }
+        if (dispatch.isQueued) {
+          _toastQueued(dispatch);
+          return;
+        }
+        final holdNo = (dispatch.serverId ?? '').trim();
+        _resetCashierForNextOrder();
+        _toast(
+          holdNo.isEmpty ? '已挂单，可接待下一位' : '已挂单（$holdNo），可接待下一位',
+          success: true,
+        );
+      } on ZxApiException catch (e) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        _toast(e.userMessage.isNotEmpty ? e.userMessage : '挂单失败，请稍后重试');
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        _toast('挂单失败，请稍后重试');
+      }
+      return;
+    }
+
+    List<Map<String, dynamic>> holds;
+    try {
+      holds = await _tradeApi.fetchHoldOrders();
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '挂单加载失败，请稍后重试');
+      return;
+    } catch (_) {
+      if (mounted) _toast('挂单加载失败，请稍后重试');
+      return;
+    }
+    if (!mounted) return;
+    if (holds.isEmpty) {
+      _toast('没有可挂起的商品');
+      return;
+    }
+    final picked = await showZxPickerSheet<Map<String, dynamic>>(
+      context: context,
+      title: '取回挂单',
+      options: [
+        for (final h in holds)
+          ZxSheetOption<Map<String, dynamic>>(
+            title: '${h['customerName'] ?? h['customer_name'] ?? '散客'} · '
+                '${zxFormatCashierMoney(zxToNumber(h['amount']))}',
+            subtitle:
+                '${h['holdNo'] ?? h['hold_no'] ?? ''}  ${h['createdAt'] ?? h['created_at'] ?? ''}',
+            value: h,
+          ),
+      ],
+      emptyText: '暂无挂单',
+    );
+    if (picked == null || !mounted) return;
+    final holdNo = (picked['holdNo'] ?? picked['hold_no'] ?? '').toString();
+    if (holdNo.isEmpty) {
+      _toast('挂单编号缺失');
+      return;
+    }
+    try {
+      final detail = await _tradeApi.restoreHoldOrder(holdNo);
+      if (!mounted) return;
+      final embedded = detail['payload'];
+      final source =
+          embedded is Map ? Map<String, dynamic>.from(embedded) : detail;
+      final itemsRaw = (source['items'] is List
+          ? source['items'] as List
+          : (picked['items'] is List ? picked['items'] as List : const []));
+      if (itemsRaw.isEmpty) {
+        _toast('该挂单没有商品明细');
+        return;
+      }
+      _model.setRows('items', <ZxLineItem>[]);
+      for (final raw in itemsRaw) {
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        final qty = zxToNumber(m['quantity'] ?? m['inputQty'] ?? 1);
+        final price = zxToNumber(m['unitPrice'] ?? m['unit_price']);
+        final name = (m['skuName'] ?? m['sku_name'] ?? '').toString();
+        final row = ZxLineItem(
+          id: '',
+          skuId: (m['skuId'] ?? m['sku_id'] ?? '').toString(),
+          skuName: name,
+          productName: name,
+          inputQty: qty > 0 ? qty : 1,
+          unitPrice: price,
+          amount: (m['subtotalAmount'] ?? m['subtotal_amount']) != null
+              ? zxToNumber(m['subtotalAmount'] ?? m['subtotal_amount'])
+              : price * (qty > 0 ? qty : 1),
+        );
+        _model.addRow('items', row);
+      }
+      setState(() {
+        _model.setValue(
+          'customerName',
+          (source['customerName'] ?? source['customer_name'] ?? '').toString(),
+        );
+        _remark = (source['remark'] ?? '').toString();
+        _paymentMethod = 'WECHAT';
+      });
+      _model.recalculateAll(silent: true);
+      _toast('挂单已取回，继续收款', success: true);
+    } on ZxApiException catch (e) {
+      if (!mounted) return;
+      if (e.isUnauthorized) {
+        await _onUnauthorized();
+        return;
+      }
+      _toast(e.userMessage.isNotEmpty ? e.userMessage : '取回挂单失败，请稍后重试');
+    } catch (_) {
+      if (mounted) _toast('取回挂单失败，请稍后重试');
+    }
+  }
+
+  Future<void> _loadPayQrCodes({VoidCallback? onChanged}) async {
+    try {
+      final codes = await ZxPayQrStore.read();
+      if (!mounted) return;
+      final nextWechat = codes['wechat'] ?? '';
+      final nextAlipay = codes['alipay'] ?? '';
+      final wechatChanged = nextWechat != _payQrWechat;
+      final alipayChanged = nextAlipay != _payQrAlipay;
+      if (wechatChanged || alipayChanged) {
+        setState(() {
+          _payQrWechat = nextWechat;
+          _payQrAlipay = nextAlipay;
+          if (wechatChanged) _payQrWechatDisplay = null;
+          if (alipayChanged) _payQrAlipayDisplay = null;
+        });
+        onChanged?.call();
+      }
+      if (nextWechat.isNotEmpty &&
+          (wechatChanged || _payQrWechatDisplay == null)) {
+        unawaited(_decodePayQrDisplay(nextWechat).then((display) {
+          if (!mounted || _payQrWechat != nextWechat) return;
+          setState(() => _payQrWechatDisplay = display ?? Uint8List(0));
+          onChanged?.call();
+        }));
+      }
+      if (nextAlipay.isNotEmpty &&
+          (alipayChanged || _payQrAlipayDisplay == null)) {
+        unawaited(_decodePayQrDisplay(nextAlipay).then((display) {
+          if (!mounted || _payQrAlipay != nextAlipay) return;
+          setState(() => _payQrAlipayDisplay = display ?? Uint8List(0));
+          onChanged?.call();
+        }));
+      }
+    } catch (_) {
+      // 收款码读取失败不阻断现金/银行卡/挂账收款；电子收款会在弹窗内提示先配置。
+    }
+  }
+
+  Future<Uint8List?> _decodePayQrDisplay(String dataUrl) async {
+    final raw = dataUrl.trim();
+    if (raw.isEmpty) return null;
+    try {
+      final comma = raw.indexOf(',');
+      final bytes = base64Decode(comma >= 0 ? raw.substring(comma + 1) : raw);
+      if (bytes.isEmpty) return null;
+      return await cropPaymentQrImage(bytes) ?? bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget? _buildPayQrPreview(String method) {
+    final raw = method == 'WECHAT'
+        ? _payQrWechat
+        : method == 'ALIPAY'
+            ? _payQrAlipay
+            : '';
+    final bytes = method == 'WECHAT'
+        ? _payQrWechatDisplay
+        : method == 'ALIPAY'
+            ? _payQrAlipayDisplay
+            : null;
+    if (raw.isEmpty && (bytes == null || bytes.isEmpty)) return null;
+    return Container(
+      key: const ValueKey('cashier-payment-qr'),
+      width: 220,
+      height: 220,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: ZxColors.border, width: 0.57),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x140F172A),
+            blurRadius: 16,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: bytes == null
+          ? const Center(
+              child: Icon(
+                Icons.qr_code_2,
+                size: 64,
+                color: ZxColors.gray300,
+              ),
+            )
+          : bytes.isEmpty
+              ? const Center(
+                  child: Text(
+                    '收款码图片无法显示，请重新上传',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: ZxColors.gray400),
+                  ),
+                )
+              : Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, __, ___) => const Center(
+                    child: Text(
+                      '收款码图片无法显示，请重新上传',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: ZxColors.gray400),
+                    ),
+                  ),
+                ),
+    );
+  }
+
+  Future<void> _openCashierPaymentDialog() async {
+    if (_submitting || _saved) return;
+    final rows = _model.rows('items');
+    if (rows.isEmpty) {
+      _flashInvalid('products');
+      _toast('请先添加商品');
+      return;
+    }
+    final total = _cashierTotal;
+    if (total <= 0) {
+      _toast('应收金额为 0，无需收款');
+      return;
+    }
+    StateSetter? refreshSheet;
+    var sheetOpen = false;
+    await _loadPayQrCodes(onChanged: () {
+      if (sheetOpen && mounted) refreshSheet?.call(() {});
+    });
+    if (!mounted) return;
+    final goods = _cashierGoodsAmount;
+    final discount = _cashierDiscountAmount;
+    final rounding = _cashierRoundAmount;
+    final itemQty = rows.fold<double>(
+      0,
+      (sum, r) => sum + (r.inputQty > 0 ? r.inputQty : 1),
+    );
+    var method = _paymentMethod;
+    // 对齐收银台原型：点「收款」先展示商户收款二维码，默认微信，
+    // 现金/银行/挂账在码下方切换后再进入对应确认弹窗。
+    if (method != 'WECHAT' && method != 'ALIPAY') {
+      method = 'WECHAT';
+    }
+    var receivedText = _cashierReceived.trim().isEmpty
+        ? zxFormatEditable(total)
+        : _cashierReceived;
+    sheetOpen = true;
+    final choice = await showModalBottomSheet<_CashierPaymentChoice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.96,
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            refreshSheet = setSheetState;
+            final isCash = method == 'CASH';
+            final isCredit = method == 'CREDIT';
+            final isQrMethod = method == 'WECHAT' || method == 'ALIPAY';
+            final qrPreview = _buildPayQrPreview(method);
+            final change = isCash
+                ? (zxToNumber(receivedText) - total)
+                    .clamp(0, double.infinity)
+                    .toDouble()
+                : 0.0;
+            Widget infoRow(String label, Widget value, {bool strong = false}) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: ZxColors.gray500,
+                      ),
+                    ),
+                    const Spacer(),
+                    value,
+                  ],
+                ),
+              );
+            }
+
+            Widget valueText(String text,
+                    {bool strong = false, Color? color}) =>
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: strong ? 17 : 13,
+                    fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
+                    fontFamily: 'monospace',
+                    color: color ?? ZxColors.textPrimary,
+                  ),
+                );
+
+            const methods = <(String, String, IconData)>[
+              ('CASH', '现金', Icons.payments_outlined),
+              ('WECHAT', '微信支付', Icons.chat_bubble_outline),
+              ('ALIPAY', '支付宝', Icons.account_balance_wallet_outlined),
+              ('BANK_TRANSFER', '银行转账', Icons.account_balance_outlined),
+              ('CREDIT', '挂账', Icons.receipt_long_outlined),
+            ];
+            final theme = ZxTheme.of(context);
+            final customerLabel = _cashierCustomerText;
+
+            Widget methodsRow() => Row(
+                  children: [
+                    for (var i = 0; i < methods.length; i++) ...[
+                      Expanded(
+                        child: GestureDetector(
+                          key: ValueKey('cashier-method-${methods[i].$1}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (methods[i].$1 == 'CREDIT' &&
+                                !_isRetailCashier) {
+                              showZxToast(context, '当前单据已建单，不能改为挂账');
+                              return;
+                            }
+                            setSheetState(() => method = methods[i].$1);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 8, horizontal: 2),
+                            decoration: BoxDecoration(
+                              color: method == methods[i].$1
+                                  ? ZxColors.primarySoft
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: method == methods[i].$1
+                                    ? const Color(0x332563EB)
+                                    : ZxColors.border,
+                                width: 0.57,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  methods[i].$3,
+                                  size: 18,
+                                  color: method == methods[i].$1
+                                      ? ZxColors.primary
+                                      : ZxColors.gray500,
+                                ),
+                                const SizedBox(height: 4),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    methods[i].$2,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: method == methods[i].$1
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: method == methods[i].$1
+                                          ? ZxColors.primary
+                                          : ZxColors.gray500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (i < methods.length - 1) const SizedBox(width: 6),
+                    ],
+                  ],
+                );
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.96,
+                ),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: theme.card.background,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(20),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: ZxColors.gray200,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Text(
+                                isCredit
+                                    ? '挂账确认'
+                                    : (isCash || method == 'BANK_TRANSFER'
+                                        ? '收款确认'
+                                        : '收款二维码'),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: ZxColors.textPrimary,
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => Navigator.of(context).pop(),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(6),
+                                    child: Icon(Icons.close,
+                                        size: 20, color: ZxColors.gray500),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (isQrMethod) ...[
+                            Text(
+                              zxFormatCashierMoney(total),
+                              key: const ValueKey('cashier-qr-amount'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 38,
+                                fontWeight: FontWeight.w800,
+                                fontFamily: 'monospace',
+                                color: ZxColors.textPrimary,
+                                letterSpacing: 0.5,
+                                height: 1.1,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Center(
+                              child: qrPreview ??
+                                  Container(
+                                    key: const ValueKey(
+                                        'cashier-payment-qr-empty'),
+                                    width: 220,
+                                    height: 220,
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                          color: ZxColors.border, width: 0.57),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x140F172A),
+                                          blurRadius: 16,
+                                          offset: Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(Icons.qr_code_2,
+                                            size: 64, color: ZxColors.gray200),
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          '尚未上传${_methodLabelOf(method)}收款码',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: ZxColors.gray500,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        GestureDetector(
+                                          key: const ValueKey(
+                                              'cashier-upload-qr-link'),
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            Navigator.of(context).pop();
+                                            unawaited(
+                                              Navigator.of(this.context)
+                                                  .pushNamed(
+                                                '/hybrid/route?route=${Uri.encodeQueryComponent('pages-sub/admin/stores/stores')}',
+                                              ),
+                                            );
+                                          },
+                                          child: const Text(
+                                            '去上传收款码 ›',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: ZxColors.primary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              '$customerLabel · ${_methodLabelOf(method)}收款码',
+                              key: const ValueKey('cashier-qr-method-label'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: ZxColors.textSecondary,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: const BoxDecoration(
+                                    color: ZxColors.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    qrPreview != null
+                                        ? '等待客户扫码支付 · 确认到账后完成收款'
+                                        : '请先上传收款码再展示给客户扫码',
+                                    key: const ValueKey('cashier-qr-tip'),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: ZxColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            methodsRow(),
+                            const SizedBox(height: 14),
+                            const Text(
+                              '商户自有收款码 · 资金直接结算至商户账户\n请确认到账后再完成本单',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: ZxColors.gray400,
+                                height: 1.9,
+                              ),
+                            ),
+                          ] else ...[
+                            Container(
+                              key: const ValueKey('cashier-detail-view'),
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              decoration: BoxDecoration(
+                                color: ZxColors.gray50,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                children: [
+                                  infoRow(
+                                    '客户',
+                                    valueText(customerLabel),
+                                  ),
+                                  infoRow(
+                                    '商品',
+                                    valueText(
+                                      '${rows.length} 种 / ${zxFormatQty(itemQty)} 件',
+                                    ),
+                                  ),
+                                  infoRow(
+                                    '商品总额',
+                                    valueText(zxFormatCashierMoney(goods)),
+                                  ),
+                                  infoRow(
+                                    '优惠 + 抹零',
+                                    valueText(
+                                      '-${zxFormatCashierMoney(discount + rounding)}',
+                                    ),
+                                  ),
+                                  infoRow(
+                                    '收款方式',
+                                    valueText(_methodLabelOf(method)),
+                                  ),
+                                  infoRow(
+                                    '应收金额',
+                                    valueText(
+                                      zxFormatCashierMoney(total),
+                                      strong: true,
+                                      color: ZxColors.primary,
+                                    ),
+                                  ),
+                                  if (isCash) ...[
+                                    infoRow(
+                                      '实收金额',
+                                      SizedBox(
+                                        width: 110,
+                                        height: 34,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color:
+                                                theme.surface.controlBackground,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                                color: ZxColors.border),
+                                          ),
+                                          child: ZxBoundTextField(
+                                            key: const ValueKey(
+                                                'cashier-dialog-received'),
+                                            value: receivedText,
+                                            boxFill: true,
+                                            keyboardType: const TextInputType
+                                                .numberWithOptions(
+                                                decimal: true),
+                                            textAlign: TextAlign.right,
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              height: 1.0,
+                                              fontFamily: 'monospace',
+                                              fontWeight: FontWeight.w700,
+                                              color: ZxColors.textPrimary,
+                                            ),
+                                            decoration: const InputDecoration(),
+                                            resetScrollOnChange: true,
+                                            onChanged: (v) => setSheetState(
+                                                () => receivedText = v),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    infoRow(
+                                      '找零',
+                                      valueText(
+                                        zxFormatCashierMoney(change),
+                                        color: const Color(0xFF059669),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            methodsRow(),
+                            const SizedBox(height: 10),
+                            Text(
+                              isCredit ? '确认后将生成本单欠款，暂不登记收款。' : '请核对实收金额后确认收款。',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: ZxColors.gray400,
+                                height: 1.5,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ZxPressable(
+                                  onTap: () => Navigator.of(context).pop(),
+                                  child: Container(
+                                    height: 44,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: ZxColors.gray50,
+                                      borderRadius: BorderRadius.circular(13),
+                                      border:
+                                          Border.all(color: ZxColors.border),
+                                    ),
+                                    child: const Text(
+                                      '取消',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                        color: ZxColors.gray600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 2,
+                                child: ZxPressable(
+                                  key: const ValueKey('cashier-confirm-pay'),
+                                  onTap: () {
+                                    if (isQrMethod && qrPreview == null) {
+                                      showZxToast(context, '请先上传收款码');
+                                      return;
+                                    }
+                                    if (isCash &&
+                                        zxToNumber(receivedText) <
+                                            total - 0.001) {
+                                      showZxToast(context, '实收金额小于应收金额');
+                                      return;
+                                    }
+                                    Navigator.of(context).pop(
+                                      _CashierPaymentChoice(
+                                        method: method,
+                                        received: receivedText,
+                                      ),
+                                    );
+                                  },
+                                  child: Container(
+                                    height: 44,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: ZxColors.primary,
+                                      borderRadius: BorderRadius.circular(13),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x472563EB),
+                                          blurRadius: 12,
+                                          offset: Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Text(
+                                      isCredit
+                                          ? '确认挂账'
+                                          : (isQrMethod ? '确认已收款' : '确认收款'),
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    sheetOpen = false;
+    refreshSheet = null;
+    if (choice == null || !mounted) return;
+    setState(() {
+      _paymentMethod = choice.method;
+      _cashierReceived =
+          choice.method == 'CREDIT' ? '' : choice.received.trim();
+      _receiptAmount = zxFormatEditable(_cashierTotal);
+    });
+    if (_isRetailCashier) {
+      await _submitRetailCashier(credit: choice.method == 'CREDIT');
+    } else {
+      await _submitPickupCashierPayment();
+    }
+  }
+
+  String _methodLabelOf(String method) {
+    switch (method) {
+      case 'CASH':
+        return '现金';
+      case 'WECHAT':
+        return '微信支付';
+      case 'ALIPAY':
+        return '支付宝';
+      case 'BANK_TRANSFER':
+      case 'TRANSFER':
+        return '银行转账';
+      case 'CREDIT':
+        return '挂账';
+      default:
+        return '微信支付';
+    }
+  }
+
   Future<void> _handlePrimary(ZxDocAction action) async {
     if (_submitting) return;
     final items = _model.rows('items');
@@ -3851,6 +6972,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         }
         break;
       case 'sale_receipt':
+        if (_isRetailCashier) {
+          if (items.isEmpty) {
+            _flashInvalid('products');
+            return;
+          }
+          break;
+        }
         if (customer.isEmpty) {
           _toast('请选择收款客户');
           return;
@@ -3897,7 +7025,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   void _popAfterDone() {
-    Future<void>.delayed(const Duration(milliseconds: 1200), () {
+    if (_isReadOnlyDetail && _isSettlementDoc) return;
+    Future<void>.delayed(ZxThemeCenter.tokens.motion.autoPop, () {
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
@@ -3964,7 +7093,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             await _onUnauthorized();
             return;
           }
-          writeoffError = e.userMessage.isNotEmpty ? e.userMessage : '核销失败，请稍后重试';
+          writeoffError =
+              e.userMessage.isNotEmpty ? e.userMessage : '核销失败，请稍后重试';
           break;
         } catch (_) {
           writeoffError = '核销失败，请稍后重试';
@@ -4144,14 +7274,15 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   Future<void> _openProductPicker() async {
     if (_submitting) return;
     final rawType = (_model.value('customerType') ?? '').toString();
+    // 供应商「查价/进货」与采购开单一律使用供应商批发价口径，不再展示/带入零售价。
     final selectionCustomerType = _isPurchaseFlow
-        ? 'RETAIL'
+        ? 'WHOLESALE'
         : (rawType.toUpperCase().contains('WHOLESALE') || rawType.contains('批发')
             ? 'WHOLESALE'
             : 'RETAIL');
-    final picked = await Navigator.of(context)
-        .push<(List<ZxProduct>, List<int>)>(
-      MaterialPageRoute<(List<ZxProduct>, List<int>)>(
+    final picked =
+        await Navigator.of(context).push<(List<ZxProduct>, List<int>)>(
+      ZxPageRoute<(List<ZxProduct>, List<int>)>(
         builder: (pickerContext) => ZxProductsPage(
           selectionMode: true,
           customerType: selectionCustomerType,
@@ -4166,7 +7297,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
             if (uri?.path == '/pages/products/product-detail') {
               final id = uri?.queryParameters['id'] ?? '';
               Navigator.of(pickerContext).push(
-                MaterialPageRoute<void>(
+                ZxPageRoute<void>(
                   builder: (_) => ZxProductDetailPage(
                     productId: id,
                     api: _masterApi,
@@ -4189,7 +7320,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       try {
         // 真实单位链来自商品详情（sku.units）；详情不可用时按列表字段退化，不伪造单位。
         final detail = await _masterApi.fetchProductDetail(product.spuId);
-        product = ZxTradeProducts.enrich(product, detail);
+        product = ZxTradeProducts.enrich(
+          product,
+          detail,
+          wholesale: _isPurchaseFlow,
+        );
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) {
           await _onUnauthorized();
@@ -4203,6 +7338,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       final row = _model.addProduct(
         product,
         qty: qty > 0 ? qty.toDouble() : 1,
+        preferWholesale: _isPurchaseFlow ? true : null,
       );
       added.add(row.skuName.isEmpty ? row.skuId : row.skuName);
     }
@@ -4214,7 +7350,12 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
   }
 
   Future<void> _openScanAdd() async {
-    final scan = await zxCameraScan(hint: '开单连续录码', continuous: true);
+    // 商品条码允许重复扫描：同一 SKU 再次扫到累加数量；仅追溯码保持严格去重。
+    final scan = await zxCameraScan(
+      hint: '开单连续录码',
+      continuous: true,
+      dedupe: false,
+    );
     if (!mounted) return;
     List<String> codes = List<String>.from(scan.codes);
     if (codes.isEmpty) {
@@ -4238,7 +7379,11 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
         var product = matched;
         try {
           final detail = await _masterApi.fetchProductDetail(matched.spuId);
-          product = ZxTradeProducts.enrich(matched, detail);
+          product = ZxTradeProducts.enrich(
+            matched,
+            detail,
+            wholesale: _isPurchaseFlow,
+          );
         } on ZxApiException catch (e) {
           if (e.isUnauthorized) {
             await _onUnauthorized();
@@ -4246,14 +7391,19 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           }
         } catch (_) {}
         if (!mounted) return;
-        final row = _model.addProduct(product);
+        final row = _model.addScannedProduct(
+          product,
+          scannedCode: code,
+          preferWholesale: _isPurchaseFlow ? true : null,
+        );
         added.add(row.skuName.isEmpty ? row.skuId : row.skuName);
       } on ZxApiException catch (e) {
         if (e.isUnauthorized) {
           await _onUnauthorized();
           return;
         }
-        errors.add(e.userMessage.isNotEmpty ? e.userMessage : '未找到条码 $code 对应商品');
+        errors
+            .add(e.userMessage.isNotEmpty ? e.userMessage : '未找到条码 $code 对应商品');
       } catch (_) {
         errors.add('未找到条码 $code 对应商品');
       }
@@ -4273,6 +7423,74 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
     }
   }
 
+  /// 采购验收「扫码核对」：只读匹配采购单已有明细，不修改商品与数量。
+  Future<void> _openScanVerify() async {
+    final scan = await zxCameraScan(
+      hint: '采购验收扫码核对',
+      continuous: true,
+      dedupe: false,
+    );
+    if (!mounted) return;
+    var codes = List<String>.from(scan.codes);
+    if (codes.isEmpty) {
+      if (scan.cancelled) return;
+      if (scan.message.isNotEmpty) _toast(scan.message);
+      final manual = await showZxScanSheet(context);
+      if (!mounted || manual == null || manual.trim().isEmpty) return;
+      codes = <String>[manual.trim()];
+    }
+    final checked = <String, int>{};
+    final missing = <String>[];
+    for (final code in codes) {
+      try {
+        final matched = await _shellApi.fetchProductByBarcode(code);
+        if (!mounted) return;
+        if (matched == null) {
+          missing.add('采购单中未找到条码 $code');
+          continue;
+        }
+        ZxLineItem? row;
+        for (final item in _model.rows('items')) {
+          if (item.skuId == matched.skuId.toString() ||
+              item.barcode.trim() == code) {
+            row = item;
+            break;
+          }
+        }
+        if (row == null) {
+          missing.add(
+              '「${matched.spuName.isNotEmpty ? matched.spuName : matched.skuName}」不在采购单中');
+          continue;
+        }
+        checked[row.id] = (checked[row.id] ?? 0) + 1;
+      } on ZxApiException catch (e) {
+        if (e.isUnauthorized) {
+          await _onUnauthorized();
+          return;
+        }
+        missing.add(e.userMessage.isNotEmpty ? e.userMessage : '核对失败：$code');
+      } catch (_) {
+        missing.add('核对失败：$code');
+      }
+    }
+    if (!mounted) return;
+    final parts = <String>[];
+    for (final entry in checked.entries) {
+      final row = _model.rowById('items', entry.key);
+      if (row == null) continue;
+      final name = row.skuName.isNotEmpty ? row.skuName : row.productName;
+      parts.add(
+          '$name 已扫 ${entry.value} 次（单据 ${zxFormatQty(row.inputQty)}${row.inputUnit}）');
+    }
+    if (parts.isNotEmpty && missing.isEmpty) {
+      _toast('采购验收核对：${parts.join('；')}', success: true);
+    } else if (parts.isNotEmpty) {
+      _toast('${parts.join('；')}；${missing.join('；')}');
+    } else if (missing.isNotEmpty) {
+      _toast(missing.join('；'));
+    }
+  }
+
   Future<void> _pickCustomer() async {
     await _awaitMasters();
     if (!mounted) return;
@@ -4282,6 +7500,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       searchable: true,
       searchPlaceholder: '搜索客户名称/手机号',
       options: [
+        if (_isRetailCashier)
+          const ZxSheetOption<ZxParty>(
+            title: '散客',
+            subtitle: '零售',
+            meta: '默认',
+            value: ZxParty(id: 0, name: '', type: 'RETAIL'),
+          ),
         for (final p in _customers)
           ZxSheetOption<ZxParty>(
             title: p.name,
@@ -4293,15 +7518,32 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       emptyText: _mastersError.isNotEmpty ? _mastersError : '暂无客户',
     );
     if (picked != null) {
+      if (_isRetailCashier && picked.name.trim().isEmpty) {
+        _model.setValue('customerType', 'RETAIL');
+        _model.setValue('customerId', null);
+        _model.setValue('customerName', '');
+        setState(() {
+          _verifiedDocs.clear();
+          _receiptAmount = zxFormatEditable(_model.goodsAmount());
+          _prepayDeduct = '';
+        });
+        return;
+      }
       _model.setValue('customerType', picked.type);
       _model.setValue('customerId', picked.id);
       _model.setValue('customerName', picked.name);
       if (_docKey == 'sale_receipt') {
         setState(() {
+          // 收银台和收款核销共用同一客户应收：切换客户即刷新其未结清单据。
           _refreshVerifiedDocsForParty();
-          _receiptAmount = '0';
-          _prepayDeduct = '';
+          if (_isRetailCashier) {
+            _receiptAmount = zxFormatEditable(_model.goodsAmount());
+          } else {
+            _receiptAmount = '0';
+            _prepayDeduct = '';
+          }
         });
+        unawaited(_loadPendingDocItems());
       } else if (_docKey == 'sale_return') {
         setState(_syncReturnSourceWithParty);
       }
@@ -4336,6 +7578,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           _receiptAmount = '0';
           _prepayDeduct = '0';
         });
+        unawaited(_loadPendingDocItems());
       } else if (_docKey == 'pur_return') {
         setState(_syncReturnSourceWithParty);
       }
@@ -4391,8 +7634,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       emptyText: _mastersError.isNotEmpty
           ? _mastersError
           : party.isEmpty
-          ? (isPurchase ? '暂无采购订单' : '暂无销售单')
-          : (isPurchase ? '该供应商暂无可关联采购订单' : '该客户暂无可关联销售单'),
+              ? (isPurchase ? '暂无采购订单' : '暂无销售单')
+              : (isPurchase ? '该供应商暂无可关联采购订单' : '该客户暂无可关联销售单'),
       maxHeightFactor: 0.6,
     );
     if (picked == null) return;
@@ -4483,17 +7726,24 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       helpText: '选择日期',
       cancelText: '取消',
       confirmText: '确定',
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: const ColorScheme.light(
-            primary: ZxColors.primary,
-            onPrimary: Colors.white,
-            surface: Colors.white,
-            onSurface: ZxColors.textPrimary,
+      builder: (ctx, child) {
+        final zxTheme = ZxTheme.of(ctx);
+        return Theme(
+          data: Theme.of(ctx).copyWith(
+            colorScheme: ColorScheme.light(
+              primary: ZxColors.primary,
+              onPrimary: Colors.white,
+              surface: zxTheme.surface.popoverBackground,
+              onSurface: ZxColors.textPrimary,
+            ),
+            datePickerTheme: DatePickerThemeData(
+              backgroundColor: zxTheme.surface.popoverBackground,
+              surfaceTintColor: Colors.transparent,
+            ),
           ),
-        ),
-        child: child ?? const SizedBox.shrink(),
-      ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
     if (picked != null) {
       String two(int v) => v.toString().padLeft(2, '0');
@@ -4512,7 +7762,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       barrierDismissible: true,
       barrierLabel: '分享单据',
       barrierColor: ZxColors.black45,
-      transitionDuration: const Duration(milliseconds: 240),
+      transitionDuration: ZxThemeCenter.tokens.motion.modal,
       pageBuilder: (ctx, _, __) {
         var days = 182;
         var needCode = false;
@@ -4522,8 +7772,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           child: StatefulBuilder(
             builder: (sheetCtx, setSheetState) {
               return AnimatedPadding(
-                duration: const Duration(milliseconds: 120),
-                curve: Curves.easeOut,
+                duration: ZxThemeCenter.tokens.motion.micro,
+                curve: ZxThemeCenter.tokens.motion.easeOut,
                 padding: EdgeInsets.only(
                   bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
                 ),
@@ -4534,10 +7784,13 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                     constraints: BoxConstraints(
                       maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
                     ),
-                    decoration: const BoxDecoration(
-                      color: ZxColors.surface,
-                      borderRadius:
-                          BorderRadius.vertical(top: Radius.circular(20)),
+                    decoration: BoxDecoration(
+                      color: ZxTheme.of(sheetCtx).surface.sheetBackground,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(
+                          ZxTheme.of(sheetCtx).spacing.sheetRadius,
+                        ),
+                      ),
                     ),
                     child: SafeArea(
                       top: false,
@@ -4643,9 +7896,14 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                           height: 76,
                                           alignment: Alignment.center,
                                           decoration: BoxDecoration(
-                                            color: ZxColors.surface,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
+                                            color: ZxTheme.of(context)
+                                                .surface
+                                                .controlBackground,
+                                            borderRadius: BorderRadius.circular(
+                                              ZxTheme.of(context)
+                                                  .spacing
+                                                  .compactControlRadius,
+                                            ),
                                             border: Border.all(
                                                 color: ZxColors.gray100),
                                           ),
@@ -4864,11 +8122,10 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
                                       );
                                       if (!mounted) return;
                                       if (result['available'] == true) return;
-                                      final msg = (result['message']?.toString() ??
-                                              '')
-                                          .trim();
-                                      _toast(
-                                          msg.isNotEmpty ? msg : '系统分享失败');
+                                      final msg =
+                                          (result['message']?.toString() ?? '')
+                                              .trim();
+                                      _toast(msg.isNotEmpty ? msg : '系统分享失败');
                                     },
                                   ),
                                 ],
@@ -4949,11 +8206,12 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           ),
         );
       },
-      transitionBuilder: (_, anim, __, child) {
+      transitionBuilder: (context, anim, __, child) {
+        final motion = ZxTheme.of(context).motion;
         final curved = CurvedAnimation(
           parent: anim,
-          curve: const Cubic(0.22, 0.61, 0.36, 1.0),
-          reverseCurve: Curves.easeIn,
+          curve: motion.easeEnter,
+          reverseCurve: motion.easeIn,
         );
         return SlideTransition(
           position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
@@ -5059,77 +8317,94 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       ('cloudBox', '云盒打印'),
       ('preview', '打印预览'),
     ];
-    final safeTop = MediaQuery.of(context).padding.top;
     final picked = await showGeneralDialog<String>(
       context: context,
       barrierDismissible: true,
       barrierLabel: '打印',
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 220),
+      transitionDuration: ZxThemeCenter.tokens.motion.scroll,
       pageBuilder: (ctx, _, __) {
-        return Material(
-          color: Colors.transparent,
-          child: Stack(
-            children: [
-              Positioned(
-                top: safeTop + 46,
-                right: 10,
-                child: Container(
-                  width: 156,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  decoration: BoxDecoration(
-                    color: ZxColors.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: ZxColors.black06),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x24000000),
-                        blurRadius: 20,
-                        offset: Offset(0, 6),
+        final safeTop = MediaQuery.of(ctx).padding.top;
+        void dismiss() {
+          final route = ModalRoute.of(ctx);
+          if (route?.isCurrent ?? false) Navigator.of(ctx).pop();
+        }
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                key: const ValueKey('quick-print-barrier'),
+                behavior: HitTestBehavior.opaque,
+                onTap: dismiss,
+                child: const ColoredBox(color: Colors.transparent),
+              ),
+            ),
+            Positioned(
+              top: safeTop + 46,
+              right: 10,
+              child: Material(
+                color: Colors.transparent,
+                child: GestureDetector(
+                  key: const ValueKey('quick-print-menu'),
+                  behavior: HitTestBehavior.opaque,
+                  // 点击菜单内外的空白区域均自动收起；菜单项由子手势优先处理。
+                  onTap: dismiss,
+                  child: Container(
+                    width: 156,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: ZxTheme.of(context).surface.popoverBackground,
+                      borderRadius: BorderRadius.circular(
+                        ZxTheme.of(context).spacing.menuRadius,
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < items.length; i++)
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => Navigator.of(ctx).pop(items[i].$1),
-                          child: Container(
-                            height: 42,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            alignment: Alignment.centerLeft,
-                            decoration: BoxDecoration(
-                              border: i == 0
-                                  ? null
-                                  : const Border(
-                                      top: BorderSide(
-                                          color: ZxColors.gray50, width: 1),
-                                    ),
-                            ),
-                            child: Text(
-                              items[i].$2,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                color: ZxColors.textPrimary,
+                      border: Border.all(color: ZxColors.black06),
+                      boxShadow: ZxTheme.of(context).surface.popoverShadow,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < items.length; i++)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => Navigator.of(ctx).pop(items[i].$1),
+                            child: Container(
+                              height: 42,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              alignment: Alignment.centerLeft,
+                              decoration: BoxDecoration(
+                                border: i == 0
+                                    ? null
+                                    : const Border(
+                                        top: BorderSide(
+                                            color: ZxColors.gray50, width: 1),
+                                      ),
+                              ),
+                              child: Text(
+                                items[i].$2,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  color: ZxColors.textPrimary,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
-      transitionBuilder: (_, anim, __, child) {
+      transitionBuilder: (context, anim, __, child) {
+        final motion = ZxTheme.of(context).motion;
         final curved = CurvedAnimation(
           parent: anim,
-          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+          curve: motion.easeSpringSoft,
         );
         return FadeTransition(
           opacity: curved,
@@ -5174,8 +8449,7 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
           for (final row in printRows)
             <String, dynamic>{
               'type': 'text',
-              'content':
-                  '${row.skuName.isEmpty ? row.productName : row.skuName}  '
+              'content': '${row.skuName.isEmpty ? row.productName : row.skuName}  '
                   '${row.inputQty}${row.inputUnit.isNotEmpty ? row.inputUnit : row.mainUnit}  '
                   '¥${zxFormatMoney(row.amount)}',
             },
@@ -5205,7 +8479,8 @@ class _ZxDocPageState extends State<ZxDocPage> with TickerProviderStateMixin {
       ..writeln('单号：$billNo')
       ..writeln('客户：${customer.isEmpty ? '散客' : customer}')
       ..writeln('商品：${printRows.length} 项')
-      ..writeln('商品金额：¥${_model.goodsAmount().toStringAsFixed(2)}');
+      ..writeln(
+          '商品金额：${ZxBusinessSettings.formatMoneyWithSymbol(_model.goodsAmount(), grouping: true, unsetMode: '2')}');
     final result = await zxPlatformCapabilities.invoke(
       'printer.print',
       <String, dynamic>{
@@ -5247,12 +8522,23 @@ double _zxFitFontSize(
       .toDouble();
 }
 
+/// 收银台金额展示：带千分位与 ¥，小数位统一遵循全局业务设置。
+String zxFormatCashierMoney(dynamic value) {
+  return ZxBusinessSettings.formatMoneyWithSymbol(
+    value,
+    grouping: true,
+    unsetMode: '2',
+  );
+}
+
 class _SaleItemRow extends StatelessWidget {
   final ZxFormModel model;
   final ZxLineItem row;
   final bool last;
   final bool purchase;
+  final bool cashier;
   final bool locked;
+  final bool priceLocked;
   final bool showTrace;
   final bool traceEditable;
   final GlobalKey? traceKey;
@@ -5264,7 +8550,9 @@ class _SaleItemRow extends StatelessWidget {
     required this.row,
     required this.last,
     required this.purchase,
+    this.cashier = false,
     this.locked = false,
+    this.priceLocked = false,
     this.showTrace = false,
     this.traceEditable = false,
     this.traceKey,
@@ -5305,13 +8593,23 @@ class _SaleItemRow extends StatelessWidget {
     final letter = product.isEmpty ? '商' : product.substring(0, 1);
     final idx = _tintIndex(product);
     final gift = row.unitPrice == 0 || row.isGift;
+    final priceReadOnly = locked || priceLocked;
+    final stockQty = row.availableQty;
+    final stockUnit = row.mainUnit.isNotEmpty
+        ? row.mainUnit
+        : (row.baseUnit.isNotEmpty ? row.baseUnit : row.inputUnit);
+    final specText = <String>[
+      if (row.spec.trim().isNotEmpty) row.spec.trim(),
+      if (cashier && stockQty != null)
+        '库存${zxFormatQty(stockQty)}${stockUnit.isEmpty ? '' : stockUnit}',
+    ].join(' · ');
     final priceFont = _zxFitFontSize(
       zxFormatEditable(row.unitPrice),
       52,
       weight: FontWeight.w600,
     );
     final content = Container(
-      color: ZxColors.surface,
+      color: ZxTheme.of(context).surface.popoverBackground,
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5389,11 +8687,11 @@ class _SaleItemRow extends StatelessWidget {
                                     ),
                                 ],
                               ),
-                              if (row.spec.isNotEmpty)
+                              if (specText.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
                                   child: Text(
-                                    row.spec,
+                                    specText,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -5407,7 +8705,9 @@ class _SaleItemRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '¥${zxFormatMoney(row.amount)}',
+                          cashier
+                              ? zxFormatCashierMoney(row.amount)
+                              : '¥${zxFormatMoney(row.amount)}',
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w400,
@@ -5431,21 +8731,30 @@ class _SaleItemRow extends StatelessWidget {
                                       fontSize: 12, color: ZxColors.gray400)),
                               const SizedBox(width: 3),
                               Container(
+                                key: ValueKey('sale-item-price-${row.id}'),
                                 width: 56,
                                 height: 29,
-                                decoration: locked
+                                decoration: priceReadOnly
                                     ? null
                                     : BoxDecoration(
-                                        color: ZxColors.surface,
-                                        borderRadius: BorderRadius.circular(8),
+                                        color: ZxTheme.of(context)
+                                            .surface
+                                            .controlBackground,
+                                        borderRadius: BorderRadius.circular(
+                                          ZxTheme.of(context)
+                                              .spacing
+                                              .compactControlRadius,
+                                        ),
                                         border:
                                             Border.all(color: ZxColors.border),
                                       ),
                                 clipBehavior:
-                                    locked ? Clip.none : Clip.antiAlias,
+                                    priceReadOnly ? Clip.none : Clip.antiAlias,
                                 child: ZxBoundTextField(
+                                  key: ValueKey(
+                                      'sale-item-price-input-${row.id}'),
                                   value: row.unitPrice,
-                                  enabled: !locked,
+                                  enabled: !priceReadOnly,
                                   resetScrollOnChange: true,
                                   boxFill: true,
                                   keyboardType:
@@ -5461,6 +8770,7 @@ class _SaleItemRow extends StatelessWidget {
                                   ),
                                   decoration: const InputDecoration(),
                                   onChanged: (v) {
+                                    if (priceReadOnly) return;
                                     final price =
                                         v.trim().isEmpty ? 0.0 : zxToNumber(v);
                                     model.updateRow('items', row.id, (r) {
@@ -5523,7 +8833,10 @@ class _SaleItemRow extends StatelessWidget {
               onTap: onPickExpiry,
             ),
           ],
-          if (showTrace && row.traceEnabled) ...[
+          // 进入真实拣货/采购验收/入库阶段时，即使服务端详情未携带商品能力标记，
+          // 也必须保留追溯码录入与扫码入口；是否强制必录由 _ensureTraceComplete 按
+          // trace_required 校验，不能因为可录入口消失而无法关联录入码。
+          if (showTrace && (traceEditable || row.traceCodes.isNotEmpty)) ...[
             const SizedBox(height: 6),
             traceWrapper(
               _TraceBox(
@@ -5548,7 +8861,7 @@ class _SaleItemRow extends StatelessWidget {
         key: ValueKey('sale-row-${row.id}'),
         direction: locked ? DismissDirection.none : DismissDirection.endToStart,
         resizeDuration: null,
-        movementDuration: const Duration(milliseconds: 250),
+        movementDuration: ZxTheme.of(context).motion.dismiss,
         background: Container(
           color: ZxColors.danger,
           alignment: Alignment.centerRight,
@@ -5585,9 +8898,11 @@ class _ExpiryBox extends StatelessWidget {
         height: 39,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: ZxColors.surface,
+          color: ZxTheme.of(context).surface.controlBackground,
           border: Border.all(color: const Color(0xFFE5E5E5)),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(
+            ZxTheme.of(context).spacing.compactControlRadius,
+          ),
         ),
         child: Opacity(
           opacity: enabled ? 1 : 0.45,
@@ -5644,19 +8959,73 @@ class _TraceBox extends StatefulWidget {
 
 class _TraceBoxState extends State<_TraceBox> {
   bool _expanded = false;
+  final TextEditingController _draftCtrl = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
 
-  void _append(String raw) {
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
+    _draftCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (!_focusNode.hasFocus) _commitDraft();
+  }
+
+  bool _usedByOtherRow(String code) {
+    for (final row in widget.model.rows('items')) {
+      if (row.id != widget.row.id && row.traceCodes.contains(code)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _append(String raw, {bool notify = false}) {
     final code = raw.trim();
-    if (code.isEmpty) return;
+    if (code.isEmpty) return false;
+    if (_usedByOtherRow(code)) {
+      if (notify && mounted) {
+        showZxToast(context, '追溯码已在其他商品中使用');
+      }
+      return false;
+    }
+    if (widget.row.traceCodes.contains(code)) {
+      if (notify && mounted) {
+        showZxToast(context, '追溯码已存在，已完成核对');
+      }
+      return false;
+    }
     widget.model.updateRow('items', widget.row.id, (r) {
       if (!r.traceCodes.contains(code)) r.traceCodes.add(code);
     });
+    return true;
   }
 
-  Future<void> _scan() async {
-    // 追溯码逐件扫描：直接打开相机连续录码，点「完成（N）」回传全部追溯码；
-    // 相机不可用/失败时保留手动录入兜底（用于无相机或测试环境）。
-    final scan = await zxCameraScan(hint: '追溯码连续扫码', continuous: true);
+  void _commitDraft() {
+    if (!widget.enabled) return;
+    final code = _draftCtrl.text.trim();
+    if (code.isEmpty) return;
+    final added = _append(code, notify: true);
+    _draftCtrl.clear();
+    if (added && mounted) setState(() {});
+  }
+
+  Future<void> _scanEntry({required bool continuous}) async {
+    final scan = await zxCameraScan(
+      hint: continuous ? '追溯码连续扫码' : '扫码追溯码',
+      continuous: continuous,
+      // 追溯码一码一件，同一扫码会话内必须严格去重。
+      dedupe: true,
+    );
     if (!mounted) return;
     var codes = List<String>.from(scan.codes);
     if (codes.isEmpty) {
@@ -5667,9 +9036,12 @@ class _TraceBoxState extends State<_TraceBox> {
       if (code.isEmpty) return;
       codes = <String>[code];
     }
+    var added = 0;
     for (final code in codes) {
-      _append(code);
+      if (_append(code, notify: true)) added += 1;
     }
+    if (!mounted || added == 0) return;
+    setState(() {});
   }
 
   void _remove(int idx) {
@@ -5724,27 +9096,36 @@ class _TraceBoxState extends State<_TraceBox> {
     );
   }
 
-  Widget _scanButton() {
+  Widget _traceAction({
+    required Key key,
+    required String label,
+    required VoidCallback? onTap,
+    bool showIcon = false,
+  }) {
+    final color = widget.enabled ? ZxColors.primary : ZxColors.gray400;
     return GestureDetector(
+      key: key,
       behavior: HitTestBehavior.opaque,
-      onTap: widget.enabled ? _scan : null,
+      onTap: onTap,
       child: SizedBox(
-        height: 29,
+        height: 20,
         child: Opacity(
           opacity: widget.enabled ? 1 : 0.45,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              ZxScanIcon(size: 13, color: ZxColors.primary),
-              SizedBox(width: 3),
+              if (showIcon) ...[
+                ZxScanIcon(size: 13, color: color),
+                const SizedBox(width: 3),
+              ],
               Text(
-                '扫码',
+                label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   height: 1.2,
                   fontWeight: FontWeight.w600,
-                  color: ZxColors.primary,
+                  color: color,
                 ),
               ),
             ],
@@ -5758,83 +9139,116 @@ class _TraceBoxState extends State<_TraceBox> {
   Widget build(BuildContext context) {
     final codes = widget.row.traceCodes;
     final expanded = _expanded && codes.length > 1;
-    return Container(
-      margin: const EdgeInsets.only(top: 2),
-      constraints: const BoxConstraints(minHeight: 34),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        border: Border.all(color: const Color(0xFFE5E5E5)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: codes.isEmpty
-                ? const Text(
-                    '扫描追溯码',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.2,
-                      color: ZxColors.gray300,
-                    ),
-                  )
-                : expanded
-                    ? Wrap(
-                        spacing: 5,
-                        runSpacing: 5,
-                        children: [
-                          for (var i = 0; i < codes.length; i++)
-                            _chip(codes[i], i),
-                        ],
-                      )
-                    : SizedBox(
-                        height: 21,
-                        child: ClipRect(
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const NeverScrollableScrollPhysics(),
-                            child: Row(
-                              children: [
-                                for (var i = 0; i < codes.length; i++)
-                                  Padding(
-                                    padding: EdgeInsets.only(
-                                        right: i == codes.length - 1 ? 0 : 5),
-                                    child: _chip(codes[i], i),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
+    final input = ZxTraceInput(
+      fieldKey: ValueKey('trace-input-${widget.row.id}'),
+      controller: _draftCtrl,
+      focusNode: _focusNode,
+      hintText: codes.isNotEmpty ? '继续录入 / 扫码' : '录入 / 扫描追溯码',
+      onSubmitted: (_) => _commitDraft(),
+      onTapOutside: (_) => _commitDraft(),
+    );
+    final chipStrip = expanded
+        ? Wrap(
+            spacing: 5,
+            runSpacing: 5,
+            children: [
+              for (var i = 0; i < codes.length; i++) _chip(codes[i], i),
+            ],
+          )
+        : SizedBox(
+            height: 21,
+            child: ClipRect(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < codes.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(
+                            right: i == codes.length - 1 ? 0 : 5),
+                        child: _chip(codes[i], i),
                       ),
-          ),
-          if (codes.length > 1) ...[
-            const SizedBox(width: 2),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: SizedBox(
-                width: 24,
-                height: 27,
-                child: Center(
-                  child: AnimatedRotation(
-                    turns: expanded ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 200),
-                    child: const Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 16,
-                      color: ZxColors.gray500,
-                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+    final scanAction = _traceAction(
+      key: ValueKey('trace-scan-${widget.row.id}'),
+      label: '扫码',
+      showIcon: true,
+      onTap: () => unawaited(_scanEntry(continuous: false)),
+    );
+    final expandArrow = codes.length > 1
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: SizedBox(
+              width: 24,
+              height: 27,
+              child: Center(
+                child: AnimatedRotation(
+                  turns: expanded ? 0.5 : 0,
+                  duration: ZxTheme.of(context).motion.base,
+                  child: const Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: ZxColors.gray500,
                   ),
                 ),
               ),
             ),
-          ],
-          const SizedBox(width: 6),
-          _scanButton(),
-        ],
+          )
+        : const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7F7F7),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: ZxColors.gray100, width: 1),
       ),
+      child: codes.isEmpty
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: widget.enabled ? input : const SizedBox.shrink(),
+                ),
+                if (widget.enabled) ...[
+                  const SizedBox(width: 8),
+                  scanAction,
+                ],
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: chipStrip),
+                    if (codes.length > 1) ...[
+                      const SizedBox(width: 2),
+                      expandArrow,
+                    ],
+                  ],
+                ),
+                // 仅销售拣货、采购验收阶段展示可编辑录入框与扫码按钮。
+                if (widget.enabled) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: input),
+                      const SizedBox(width: 8),
+                      scanAction,
+                    ],
+                  ),
+                ],
+              ],
+            ),
     );
   }
 }
@@ -5855,8 +9269,10 @@ class _QtyCapsule extends StatelessWidget {
     return Container(
       height: 26,
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(999),
+        color: ZxTheme.of(context).surface.controlBackground,
+        borderRadius: BorderRadius.circular(
+          ZxTheme.of(context).spacing.pillRadius,
+        ),
         border: Border.all(color: ZxColors.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -5949,7 +9365,7 @@ class _UnitCapsuleState extends State<_UnitCapsule>
     super.initState();
     _orbit = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3000),
+      duration: ZxThemeCenter.tokens.motion.orbit,
     );
     if (_hasToggle) _orbit.repeat();
   }
@@ -6019,7 +9435,7 @@ class _UnitCapsuleState extends State<_UnitCapsule>
               ),
             ),
           ZxPressable(
-            pressedScale: 0.9,
+            pressedScale: ZxTheme.of(context).motion.pressIcon,
             enabled: _hasToggle,
             onTap: _cycle,
             child: Container(
@@ -6043,9 +9459,9 @@ class _UnitCapsuleState extends State<_UnitCapsule>
                 ],
               ),
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
-                switchInCurve: Curves.easeOutBack,
-                switchOutCurve: Curves.easeIn,
+                duration: ZxTheme.of(context).motion.panel,
+                switchInCurve: ZxTheme.of(context).motion.easeSpring,
+                switchOutCurve: ZxTheme.of(context).motion.easeIn,
                 transitionBuilder: (child, anim) => FadeTransition(
                   opacity: anim,
                   child: ScaleTransition(
@@ -6122,8 +9538,8 @@ class _DocSwitch extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () => onChanged(!value),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
+        duration: ZxTheme.of(context).motion.base,
+        curve: ZxTheme.of(context).motion.easeOut,
         width: 42,
         height: 23,
         padding: const EdgeInsets.all(2),
@@ -6132,22 +9548,16 @@ class _DocSwitch extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
         child: AnimatedAlign(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
+          duration: ZxTheme.of(context).motion.base,
+          curve: ZxTheme.of(context).motion.easeOut,
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             width: 19,
             height: 19,
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: ZxTheme.of(context).surface.knobBackground,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x26000000),
-                  blurRadius: 3,
-                  offset: Offset(0, 1),
-                ),
-              ],
+              boxShadow: ZxTheme.of(context).surface.controlShadow,
             ),
           ),
         ),
@@ -6199,7 +9609,7 @@ class _DocFlowBarState extends State<_DocFlowBar>
     _fromStage = widget.stage;
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: ZxThemeCenter.tokens.motion.enter,
       value: 1,
     );
   }
@@ -6230,30 +9640,21 @@ class _DocFlowBarState extends State<_DocFlowBar>
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
+    final motion = theme.motion;
     return Container(
       margin: const EdgeInsets.fromLTRB(14.56, 8.32, 14.56, 0),
       padding: const EdgeInsets.all(5.2),
       decoration: BoxDecoration(
-        color: ZxColors.surface,
+        color: theme.card.background,
         borderRadius: BorderRadius.circular(13.52),
         border: Border.all(color: const Color(0x0A000000), width: 0.57),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x12000000),
-            blurRadius: 8.32,
-            offset: Offset(0, 2.08),
-          ),
-          BoxShadow(
-            color: Color(0x0D000000),
-            blurRadius: 4.16,
-            offset: Offset(0, 1.04),
-          ),
-        ],
+        boxShadow: theme.card.shadow,
       ),
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (context, _) {
-          final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(_ctrl.value);
+          final t = motion.easeSpringSoft.transform(_ctrl.value);
           return LayoutBuilder(
             builder: (context, box) {
               const gap = 14.56;
@@ -6279,11 +9680,13 @@ class _DocFlowBarState extends State<_DocFlowBar>
                     SizedBox(
                       width: avail * weights[i] / total,
                       child: ZxPressable(
-                        pressedScale: i == widget.stage ? 0.98 : 0.97,
+                        pressedScale: i == widget.stage
+                            ? ZxTheme.of(context).motion.pressSoft
+                            : ZxTheme.of(context).motion.pressButton,
                         onTap: () => widget.onStepTap(i),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 240),
-                          curve: Curves.easeOut,
+                          duration: motion.modal,
+                          curve: motion.easeOut,
                           height: i == widget.stage ? 49.92 : 38.48,
                           padding: const EdgeInsets.symmetric(horizontal: 2.08),
                           decoration: BoxDecoration(
@@ -6410,10 +9813,14 @@ class _DocFlowBarState extends State<_DocFlowBar>
 
 class _VerifiedDoc {
   final String no;
-  final double amount;
+  double amount;
   final int refId;
   bool checked;
   double verifyAmount;
+  List<ZxLineItem> items = <ZxLineItem>[];
+  bool itemsLoaded = false;
+  bool itemsLoading = false;
+  String itemsError = '';
 
   _VerifiedDoc({
     required this.no,
@@ -6421,5 +9828,15 @@ class _VerifiedDoc {
     this.refId = 0,
     this.checked = false,
     this.verifyAmount = 0,
+  });
+}
+
+class _CashierPaymentChoice {
+  final String method;
+  final String received;
+
+  const _CashierPaymentChoice({
+    required this.method,
+    required this.received,
   });
 }

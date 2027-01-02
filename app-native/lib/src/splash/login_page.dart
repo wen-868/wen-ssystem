@@ -11,12 +11,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../api/zx_auth_service.dart';
+import '../render/zx_theme.dart';
 import '../sync/sync_service.dart';
 import 'splash_page.dart';
 import 'zx_auth_theme.dart';
 import 'zx_background.dart';
 import 'zx_logo_painter.dart';
 import 'zx_ink_text.dart';
+import 'zx_legal_document_page.dart';
 
 /// 启动页→登录页 morph-flight 转场路由标记（RouteSettings.arguments）
 const String kMorphFlightRouteArg = 'morph-flight';
@@ -42,20 +44,18 @@ class LoginPage extends StatefulWidget {
   _LoginPageState createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage>
-    with TickerProviderStateMixin {
+class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   /// H5 morph-flight：转场总时长 860ms，flight 期间隐藏 .auth-view/表单/品牌分隔线；
   /// 揭示时点 = 860 - 220（lead）= 640ms，然后 stageRows 逐行入场。
-  static const int _morphMs = 860;
-  static const int _revealAtMs = 640;
+  int get _morphMs => ZxThemeCenter.tokens.motion.loginMorph.inMilliseconds;
+  int get _revealAtMs => ZxThemeCenter.tokens.motion.loginReveal.inMilliseconds;
 
   late AnimationController _entryCtrl;
   late AnimationController _logoBreathCtrl; // logo 呼吸（原 loginLogoBreath）
-  late AnimationController _shineCtrl;      // 品牌名墨水流动（原 titleInkFlow）
+  late AnimationController _shineCtrl; // 品牌名墨水流动（原 titleInkFlow）
 
   final TextEditingController _accountCtrl = TextEditingController();
   final TextEditingController _pwdCtrl = TextEditingController();
-  final TextEditingController _regAccountCtrl = TextEditingController();
   final TextEditingController _regPwdCtrl = TextEditingController();
   final TextEditingController _regPwd2Ctrl = TextEditingController();
 
@@ -68,21 +68,20 @@ class _LoginPageState extends State<LoginPage>
 
   String? _accountErr;
   String? _pwdErr;
-  String? _regAccountErr;
   String? _regPwdErr;
   String? _regPwd2Err;
 
   // 真实注册所需字段（与后端 /api/tenant/register 字段对齐）。
   final TextEditingController _regCompanyCtrl = TextEditingController();
-  final TextEditingController _regContactCtrl = TextEditingController();
   final TextEditingController _regMobileCtrl = TextEditingController();
   final TextEditingController _regSmsCtrl = TextEditingController();
   final TextEditingController _mfaCtrl = TextEditingController();
 
   String? _regCompanyErr;
-  String? _regContactErr;
   String? _regMobileErr;
   String? _regSmsErr;
+  String? _regAgreementErr;
+  bool _regAgreed = false;
   bool _regSmsEnabled = false;
   bool _regConfigLoading = false;
   bool _regConfigReady = false;
@@ -97,10 +96,13 @@ class _LoginPageState extends State<LoginPage>
 
   /// 当前路由转场进度动画（启动页→登录页；独立打开时为 null）
   Animation<double>? _routeAnim;
+
   /// 是否已到揭示时点（H5 reveal）：揭示前登录表单不可见、不可点
   bool _revealed = false;
+
   /// 是否已观察到 route 转场动画进入 forward/reverse
   bool _routeTransitionDetected = false;
+
   /// 是否已做过首帧后的转场确认
   bool _postFrameChecked = false;
 
@@ -108,22 +110,23 @@ class _LoginPageState extends State<LoginPage>
   void initState() {
     super.initState();
     _submitError = widget.initialNotice;
+    unawaited(_loadRememberedAccount());
     // 登录页保持全屏（透明状态栏，内容铺满到状态栏下方）
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // 不立即 forward：等路由转场到揭示时点（640ms）才启动逐行入场
     _entryCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: ZxThemeCenter.tokens.motion.loginEntry,
     );
     // 原 loginLogoBreath：4s ease-in-out infinite alternate（translateY 0→-2px）
     _logoBreathCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 4000),
+      duration: ZxThemeCenter.tokens.motion.brandBreath,
     )..repeat(reverse: true);
     // 原 titleInkFlow：2.4s linear 无限循环高光带
     _shineCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
+      duration: ZxThemeCenter.tokens.motion.brandShine,
     )..repeat();
   }
 
@@ -205,11 +208,9 @@ class _LoginPageState extends State<LoginPage>
     _shineCtrl.dispose();
     _accountCtrl.dispose();
     _pwdCtrl.dispose();
-    _regAccountCtrl.dispose();
     _regPwdCtrl.dispose();
     _regPwd2Ctrl.dispose();
     _regCompanyCtrl.dispose();
-    _regContactCtrl.dispose();
     _regMobileCtrl.dispose();
     _regSmsCtrl.dispose();
     _mfaCtrl.dispose();
@@ -222,7 +223,7 @@ class _LoginPageState extends State<LoginPage>
         curve: Interval(
           (i * 0.09).clamp(0.0, 1.0).toDouble(),
           (0.4 + i * 0.09).clamp(0.0, 1.0).toDouble(),
-          curve: Curves.easeOut,
+          curve: ZxThemeCenter.tokens.motion.easeOut,
         ),
       );
 
@@ -336,11 +337,7 @@ class _LoginPageState extends State<LoginPage>
         const SizedBox(height: 20),
         _staged(2, _buildRegCompanyField()),
         const SizedBox(height: 13),
-        _staged(2, _buildRegContactField()),
-        const SizedBox(height: 13),
         _staged(3, _buildRegMobileField()),
-        const SizedBox(height: 13),
-        _staged(2, _buildRegAccountField()),
         const SizedBox(height: 13),
         _staged(3, _buildRegPwdField()),
         const SizedBox(height: 13),
@@ -349,7 +346,9 @@ class _LoginPageState extends State<LoginPage>
           const SizedBox(height: 13),
           _staged(5, _buildRegSmsField()),
         ],
-        const SizedBox(height: 26),
+        const SizedBox(height: 16),
+        _staged(5, _buildRegAgreement()),
+        const SizedBox(height: 16),
         _staged(5, _buildRegisterButton()),
         if (_submitError != null) ...[
           const SizedBox(height: 8),
@@ -456,7 +455,8 @@ class _LoginPageState extends State<LoginPage>
   Widget _buildSubtitle(String text) {
     return Padding(
       padding: const EdgeInsets.only(top: 6, bottom: 6),
-      child: Text(text, style: AuthText.registerSubtitle, textAlign: TextAlign.center),
+      child: Text(text,
+          style: AuthText.registerSubtitle, textAlign: TextAlign.center),
     );
   }
 
@@ -508,7 +508,8 @@ class _LoginPageState extends State<LoginPage>
           obscure: _obscure,
           hasError: _pwdErr != null,
           onChanged: (_) => setState(() => _pwdErr = null),
-          suffix: _eyeButton(_obscure, () => setState(() => _obscure = !_obscure)),
+          suffix:
+              _eyeButton(_obscure, () => setState(() => _obscure = !_obscure)),
         ),
         const SizedBox(height: 6),
         // H5 .input-meta：min-height 18，左错误、右忘记密码
@@ -550,23 +551,6 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  Widget _buildRegContactField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildInput(
-          controller: _regContactCtrl,
-          hint: '请输入联系人',
-          icon: Icons.badge_outlined,
-          hasError: _regContactErr != null,
-          onChanged: (_) => setState(() => _regContactErr = null),
-        ),
-        const SizedBox(height: 6),
-        _errorLine(_regContactErr),
-      ],
-    );
-  }
-
   Widget _buildRegMobileField() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -581,23 +565,6 @@ class _LoginPageState extends State<LoginPage>
         ),
         const SizedBox(height: 6),
         _errorLine(_regMobileErr),
-      ],
-    );
-  }
-
-  Widget _buildRegAccountField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildInput(
-          controller: _regAccountCtrl,
-          hint: '请设置管理员账号',
-          icon: Icons.manage_accounts_outlined,
-          hasError: _regAccountErr != null,
-          onChanged: (_) => setState(() => _regAccountErr = null),
-        ),
-        const SizedBox(height: 6),
-        _errorLine(_regAccountErr),
       ],
     );
   }
@@ -656,7 +623,8 @@ class _LoginPageState extends State<LoginPage>
           obscure: _regObscure1,
           hasError: _regPwdErr != null,
           onChanged: (_) => setState(() => _regPwdErr = null),
-          suffix: _eyeButton(_regObscure1, () => setState(() => _regObscure1 = !_regObscure1)),
+          suffix: _eyeButton(
+              _regObscure1, () => setState(() => _regObscure1 = !_regObscure1)),
         ),
         const SizedBox(height: 6),
         _errorLine(_regPwdErr),
@@ -675,12 +643,91 @@ class _LoginPageState extends State<LoginPage>
           obscure: _regObscure2,
           hasError: _regPwd2Err != null,
           onChanged: (_) => setState(() => _regPwd2Err = null),
-          suffix: _eyeButton(_regObscure2, () => setState(() => _regObscure2 = !_regObscure2)),
+          suffix: _eyeButton(
+              _regObscure2, () => setState(() => _regObscure2 = !_regObscure2)),
         ),
         const SizedBox(height: 6),
         _errorLine(_regPwd2Err),
       ],
     );
+  }
+
+  Widget _buildRegAgreement() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: Semantics(
+                key: const ValueKey('reg-agreement-semantics'),
+                label: '我已阅读并同意《用户协议》和《隐私政策》',
+                checked: _regAgreed,
+                onTap: _toggleAgreement,
+                child: ExcludeSemantics(
+                  child: Checkbox(
+                    key: const ValueKey('reg-agreement-checkbox'),
+                    value: _regAgreed,
+                    onChanged: (_) => _toggleAgreement(),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    activeColor: AuthColors.brand600,
+                    side:
+                        const BorderSide(color: AuthColors.gray300, width: 1.2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('我已阅读并同意', style: AuthText.agreement),
+                  _agreementLink('《用户协议》', ZxLegalDocumentType.terms),
+                  Text('和', style: AuthText.agreement),
+                  _agreementLink('《隐私政策》', ZxLegalDocumentType.privacy),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        _errorLine(_regAgreementErr),
+      ],
+    );
+  }
+
+  Widget _agreementLink(String label, ZxLegalDocumentType document) {
+    return GestureDetector(
+      key: ValueKey('reg-agreement-link-${document.name}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        FocusManager.instance.primaryFocus?.unfocus();
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ZxLegalDocumentPage(document: document),
+          ),
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Text(label, style: AuthText.agreementLink),
+      ),
+    );
+  }
+
+  void _toggleAgreement() {
+    setState(() {
+      _regAgreed = !_regAgreed;
+      _regAgreementErr = null;
+    });
   }
 
   Widget _buildInput({
@@ -717,9 +764,11 @@ class _LoginPageState extends State<LoginPage>
             child: Icon(icon, size: 18, color: AuthColors.gray400),
           ),
           // 默认 48px 最小约束会把 44px 输入框撑爆（真实字体下 4.4px 溢出根源）
-          prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 0, minHeight: 0),
           suffixIcon: suffix,
-          suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+          suffixIconConstraints:
+              const BoxConstraints(minWidth: 0, minHeight: 0),
           contentPadding:
               const EdgeInsets.only(left: 0, right: 14, top: 0, bottom: 0),
           border: _inputBorder(borderColor, 1),
@@ -894,7 +943,8 @@ class _LoginPageState extends State<LoginPage>
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          child: Text(_isRegister ? '返回登录' : '立即注册', style: AuthText.switchLink),
+          child:
+              Text(_isRegister ? '返回登录' : '立即注册', style: AuthText.switchLink),
         ),
       ],
     );
@@ -985,7 +1035,7 @@ class _LoginPageState extends State<LoginPage>
       _mfaToken = null;
     });
     // 成功态停留 500ms 仅作成功反馈动画，不承担任何认证判定。
-    Future<void>.delayed(const Duration(milliseconds: 500), () {
+    Future<void>.delayed(ZxThemeCenter.tokens.motion.loginSuccessHold, () {
       if (mounted) widget.onLoginSuccess();
     });
   }
@@ -998,12 +1048,12 @@ class _LoginPageState extends State<LoginPage>
       _submitError = null;
       _regConfigReady = false;
       _regCompanyErr = null;
-      _regContactErr = null;
       _regMobileErr = null;
-      _regAccountErr = null;
       _regPwdErr = null;
       _regPwd2Err = null;
       _regSmsErr = null;
+      _regAgreementErr = null;
+      _regAgreed = false;
     });
     if (_isRegister) {
       unawaited(_loadRegisterConfig());
@@ -1054,30 +1104,25 @@ class _LoginPageState extends State<LoginPage>
   Future<void> _doRegister() async {
     if (_loading) return;
     final company = _regCompanyCtrl.text.trim();
-    final contact = _regContactCtrl.text.trim();
     final mobile = _regMobileCtrl.text.trim();
-    final account = _regAccountCtrl.text.trim();
     final pwd = _regPwdCtrl.text;
     final pwd2 = _regPwd2Ctrl.text;
     final sms = _regSmsCtrl.text.trim();
     setState(() {
       _regCompanyErr = company.isEmpty ? '请输入商户名称' : null;
-      _regContactErr = contact.isEmpty ? '请输入联系人' : null;
       _regMobileErr = mobile.isEmpty ? '请输入手机号' : null;
-      _regAccountErr = account.isEmpty ? '请设置管理员账号' : null;
       _regPwdErr = pwd.isEmpty ? '请输入密码' : null;
-      _regPwd2Err =
-          (pwd.isNotEmpty && pwd != pwd2) ? '两次密码不一致' : null;
+      _regPwd2Err = (pwd.isNotEmpty && pwd != pwd2) ? '两次密码不一致' : null;
       _regSmsErr = (_regSmsEnabled && sms.isEmpty) ? '请输入验证码' : null;
+      _regAgreementErr = _regAgreed ? null : '请先阅读并同意《用户协议》和《隐私政策》';
       _submitError = null;
     });
     if (_regCompanyErr != null ||
-        _regContactErr != null ||
         _regMobileErr != null ||
-        _regAccountErr != null ||
         _regPwdErr != null ||
         _regPwd2Err != null ||
-        _regSmsErr != null) {
+        _regSmsErr != null ||
+        _regAgreementErr != null) {
       return;
     }
     if (!_regConfigReady) {
@@ -1090,9 +1135,10 @@ class _LoginPageState extends State<LoginPage>
     });
     final outcome = await _auth.register(
       companyName: company,
-      contactPerson: contact,
+      // 注册页不再单独收集联系人与管理员账号：手机号即联系人与管理员登录账号。
+      contactPerson: mobile,
       contactMobile: mobile,
-      adminUsername: account,
+      adminUsername: mobile,
       adminPassword: pwd,
       smsCode: _regSmsEnabled ? sms : null,
     );
@@ -1106,8 +1152,11 @@ class _LoginPageState extends State<LoginPage>
         _regPwdCtrl.clear();
         _regPwd2Ctrl.clear();
         _regSmsCtrl.clear();
+        _regAgreed = false;
+        _regAgreementErr = null;
         _submitError = null;
       });
+      _accountCtrl.text = mobile;
       _toast(outcome.message ?? '申请已提交，请等待审核');
     } else {
       setState(() {
@@ -1116,16 +1165,24 @@ class _LoginPageState extends State<LoginPage>
       });
     }
   }
+
   void _toast(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg, style: AuthText.toast),
         backgroundColor: AuthColors.toastFill,
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1600),
+        duration: ZxThemeCenter.tokens.motion.snackbar,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
+  }
+
+  Future<void> _loadRememberedAccount() async {
+    final remembered = await _auth.readRememberedAccount();
+    if (!mounted || remembered == null || remembered.isEmpty) return;
+    if (_accountCtrl.text.trim().isNotEmpty) return;
+    _accountCtrl.text = remembered;
   }
 
   /// 逐行入场包装（对应 .st-el 的 opacity + translateY）
@@ -1165,6 +1222,5 @@ class _ArrowPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ArrowPainter old) => false;
 }
-
 
 /// 登录页静态背景（复用启动页背景器，无动画）

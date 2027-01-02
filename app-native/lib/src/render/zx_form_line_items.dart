@@ -145,8 +145,9 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return ZxPressable(
-      pressedScale: 0.97,
+      pressedScale: theme.motion.pressButton,
       enabled: enabled,
       onTap: onTap,
       child: Opacity(
@@ -155,8 +156,8 @@ class _AddButton extends StatelessWidget {
           height: 36,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: ZxColors.surface,
-            borderRadius: BorderRadius.circular(ZxRadius.md),
+            color: theme.surface.controlBackground,
+            borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
             border: Border.all(
               color: primaryBorder ? ZxColors.primary : ZxColors.border,
             ),
@@ -194,6 +195,7 @@ class _SaleRowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     final isGift = row.isGift || row.unitPrice == 0;
     final mainUnit = row.mainUnit.isNotEmpty
         ? row.mainUnit
@@ -201,8 +203,8 @@ class _SaleRowCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(ZxRadius.md),
+        color: theme.surface.controlBackground,
+        borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
         border: Border.all(color: ZxColors.border),
       ),
       child: Column(
@@ -349,8 +351,10 @@ class _SaleRowCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: ZxColors.surface,
-                    borderRadius: BorderRadius.circular(ZxRadius.md),
+                    color: ZxTheme.of(context).surface.controlBackground,
+                    borderRadius: BorderRadius.circular(
+                      ZxTheme.of(context).spacing.panelRadius,
+                    ),
                     border: Border.all(color: ZxColors.border),
                   ),
                   child: Text(
@@ -415,19 +419,21 @@ class _SaleRowCard extends StatelessWidget {
   }
 
   InputDecoration _compactDeco(String hint) {
+    final tokens = ZxThemeCenter.tokens;
+    final radius = BorderRadius.circular(tokens.spacing.panelRadius);
     return InputDecoration(
       isDense: true,
       filled: true,
-      fillColor: ZxColors.surface,
+      fillColor: tokens.surface.controlBackground,
       hintText: hint,
       hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
       contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(ZxRadius.md),
+        borderRadius: radius,
         borderSide: const BorderSide(color: ZxColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(ZxRadius.md),
+        borderRadius: radius,
         borderSide: const BorderSide(color: ZxColors.border),
       ),
       focusedBorder: OutlineInputBorder(
@@ -455,8 +461,9 @@ class _QtyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return ZxPressable(
-      pressedScale: 0.92,
+      pressedScale: theme.motion.pressIconStrong,
       enabled: enabled,
       onTap: onTap,
       child: Container(
@@ -464,8 +471,8 @@ class _QtyButton extends StatelessWidget {
         height: 24,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(ZxRadius.md),
+          color: theme.surface.controlBackground,
+          borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
           border: Border.all(color: ZxColors.border),
         ),
         child: Text(
@@ -538,7 +545,7 @@ class _TraceRowState extends State<_TraceRow> {
                           ),
                           margin: const EdgeInsets.only(right: 3),
                           decoration: BoxDecoration(
-                            color: ZxColors.background,
+                            color: ZxTheme.of(context).surface.fieldBackground,
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
@@ -554,38 +561,9 @@ class _TraceRowState extends State<_TraceRow> {
             ),
           const SizedBox(width: 4),
           Expanded(
-            child: SizedBox(
-              height: 28,
-              child: TextField(
-                controller: _ctrl,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _commit(),
-                style:
-                    const TextStyle(fontSize: 13, color: ZxColors.textPrimary),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: ZxColors.surface,
-                  hintText: '录入 / 扫描追溯码，回车确认',
-                  hintStyle:
-                      const TextStyle(fontSize: 13, color: ZxColors.gray300),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(ZxRadius.md),
-                    borderSide: const BorderSide(color: ZxColors.border),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(ZxRadius.md),
-                    borderSide: const BorderSide(color: ZxColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(ZxRadius.md),
-                    borderSide:
-                        const BorderSide(color: ZxColors.primary, width: 1.5),
-                  ),
-                ),
-              ),
+            child: ZxTraceInput(
+              controller: _ctrl,
+              onSubmitted: (_) => _commit(),
             ),
           ),
           const SizedBox(width: 4),
@@ -614,11 +592,12 @@ class _GenericRowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(ZxRadius.md),
+        color: theme.surface.controlBackground,
+        borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
         border: Border.all(color: ZxColors.border),
       ),
       child: Column(

@@ -131,7 +131,7 @@ function goTo(page: string) {
   } else if (page === 'logs') {
     uni.navigateTo({ url: '/pages-sub/admin/system/operation-logs' })
   } else if (page === 'settings') {
-    uni.navigateTo({ url: '/pages-sub/settings/settings?tab=company' })
+    uni.navigateTo({ url: '/pages-sub/admin/settings/settings' })
   } else if (page === 'basic') {
     uni.navigateTo({ url: '/pages-sub/settings/settings?tab=basic' })
   } else if (page === 'notification') {

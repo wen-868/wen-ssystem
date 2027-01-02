@@ -18,6 +18,7 @@ import 'dart:ui' as ui show BlurStyle;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../render/zx_theme.dart';
 import 'zx_logo_path.dart';
 
 /// 「智」字 logo 绘制器
@@ -50,8 +51,10 @@ class ZxLogoPainter extends CustomPainter {
   final double flowProgress;
   final double pathStagger;
   final bool showStroke;
+
   /// 描边宽度（原 SVG 坐标系单位，viewBox 556×392 下为 110）
   final double strokeWidth;
+
   /// 流光色，原文件为深蓝 #22289a 系（非紫）
   final Color flowColor;
 
@@ -69,18 +72,14 @@ class ZxLogoPainter extends CustomPainter {
   static const int kFlowStartMs = 3618;
   static const int kFlowDurMs = 2200;
   static const int kFlowStaggerMs = 55;
-  static const Cubic _tStrokeCurve = Cubic(0.45, 0.05, 0.55, 0.95);
-  static const Cubic _tFillCurve = Cubic(0.16, 1.0, 0.30, 1.0);
-  static const Cubic _tEaseOut = Cubic(0.16, 1.0, 0.30, 1.0);
-
   static final List<Path> _paths = _parseAll();
+
   /// 调试出口：解析后的 4 条原始路径（仅用于渲染诊断）
   static List<Path> get debugPaths => _paths;
   static final List<double> _pathLen = _paths
       .map((p) => p.computeMetrics().fold<double>(0.0, (s, m) => s + m.length))
       .toList(growable: false);
-  static double get _totalLen =>
-      _pathLen.fold<double>(0.0, (s, l) => s + l);
+  static double get _totalLen => _pathLen.fold<double>(0.0, (s, l) => s + l);
 
   /// 解析原文件 4 条路径。原始坐标已放大 10 倍且 Y 翻转，
   /// 绘制时统一 scale(0.1,-0.1)+translate(0,392)。
@@ -94,10 +93,11 @@ class ZxLogoPainter extends CustomPainter {
 
   static Path _parsePath(String d) {
     final path = Path();
-    final tokens = RegExp(r'[MLCZmlczHVhvSTAQWYstaqwy]|[-+]?\d*\.?\d+(?:e[-+]?\d+)?')
-        .allMatches(d)
-        .map((m) => m.group(0)!)
-        .toList(growable: false);
+    final tokens =
+        RegExp(r'[MLCZmlczHVhvSTAQWYstaqwy]|[-+]?\d*\.?\d+(?:e[-+]?\d+)?')
+            .allMatches(d)
+            .map((m) => m.group(0)!)
+            .toList(growable: false);
     var i = 0;
     double num() => double.parse(tokens[i++]);
     bool isCmd(String t) => t.length == 1 && RegExp(r'[A-Za-z]').hasMatch(t);
@@ -109,21 +109,31 @@ class ZxLogoPainter extends CustomPainter {
     void apply(String cmd) {
       switch (cmd) {
         case 'M':
-          cx = num(); cy = num();
-          sx = cx; sy = cy;
+          cx = num();
+          cy = num();
+          sx = cx;
+          sy = cy;
           path.moveTo(cx, cy);
           break;
         case 'L':
-          cx = num(); cy = num();
+          cx = num();
+          cy = num();
           path.lineTo(cx, cy);
           break;
         case 'C':
-          final x1 = num(), y1 = num(), x2 = num(), y2 = num(), x = num(), y = num();
+          final x1 = num(),
+              y1 = num(),
+              x2 = num(),
+              y2 = num(),
+              x = num(),
+              y = num();
           path.cubicTo(x1, y1, x2, y2, x, y);
-          cx = x; cy = y;
+          cx = x;
+          cy = y;
           break;
         case 'l':
-          cx += num(); cy += num();
+          cx += num();
+          cy += num();
           path.lineTo(cx, cy);
           break;
         case 'c':
@@ -131,7 +141,8 @@ class ZxLogoPainter extends CustomPainter {
           final x2 = cx + num(), y2 = cy + num();
           final x = cx + num(), y = cy + num();
           path.cubicTo(x1, y1, x2, y2, x, y);
-          cx = x; cy = y;
+          cx = x;
+          cy = y;
           break;
         case 'h':
           cx += num();
@@ -152,7 +163,8 @@ class ZxLogoPainter extends CustomPainter {
         case 'Z':
         case 'z':
           path.close();
-          cx = sx; cy = sy;
+          cx = sx;
+          cy = sy;
           break;
       }
     }
@@ -201,7 +213,9 @@ class ZxLogoPainter extends CustomPainter {
     if (progress <= 0) return Path();
     final metrics = source.computeMetrics().toList(growable: false);
     double total = 0.0;
-    for (final m in metrics) { total += m.length; }
+    for (final m in metrics) {
+      total += m.length;
+    }
     double target = total * progress;
     final out = Path();
     for (final m in metrics) {
@@ -282,13 +296,15 @@ class ZxLogoPainter extends CustomPainter {
 
   /// H5 逐路径时间线渲染：描边逐路径错峰生长 → 描边随填充淡出 → 填充逐路径渐显 → 流光逐路径扫过
   void _paintTimeline(Canvas canvas, double s, double t) {
+    final motion = ZxThemeCenter.tokens.motion;
     for (var i = 0; i < _paths.length; i++) {
       final delay = kStrokeDelays[i].toDouble();
       final raw = ((t - delay) / kStrokeDurs[i]).clamp(0.0, 1.0).toDouble();
       if (raw <= 0) continue;
-      final p = _tStrokeCurve.transform(raw).toDouble();
-      final fadeRaw = ((t - kFillDelays[i]) / kFillDurMs).clamp(0.0, 1.0).toDouble();
-      final opacity = 1.0 - _tEaseOut.transform(fadeRaw).toDouble();
+      final p = motion.easeStroke.transform(raw).toDouble();
+      final fadeRaw =
+          ((t - kFillDelays[i]) / kFillDurMs).clamp(0.0, 1.0).toDouble();
+      final opacity = 1.0 - motion.easeExpo.transform(fadeRaw).toDouble();
       if (opacity <= 0) continue;
       canvas.drawPath(
         _dashSlice(_paths[i], p),
@@ -303,9 +319,10 @@ class ZxLogoPainter extends CustomPainter {
     }
 
     for (var i = 0; i < _paths.length; i++) {
-      final raw = ((t - kFillDelays[i]) / kFillDurMs).clamp(0.0, 1.0).toDouble();
+      final raw =
+          ((t - kFillDelays[i]) / kFillDurMs).clamp(0.0, 1.0).toDouble();
       if (raw <= 0) continue;
-      final localFill = _tFillCurve.transform(raw).toDouble();
+      final localFill = motion.easeExpo.transform(raw).toDouble();
       canvas.drawPath(
         _paths[i],
         Paint()
@@ -365,7 +382,17 @@ class ZxLogoPainter extends CustomPainter {
           flowColor.withValues(alpha: 0.0),
         ],
         stops: const [
-          0.0, 0.07, 0.15, 0.24, 0.33, 0.42, 0.50, 0.67, 0.85, 0.93, 1.0,
+          0.0,
+          0.07,
+          0.15,
+          0.24,
+          0.33,
+          0.42,
+          0.50,
+          0.67,
+          0.85,
+          0.93,
+          1.0,
         ],
       ).createShader(Rect.fromLTWH(0, 0, 5560, 3920));
 
@@ -390,7 +417,9 @@ class ZxLogoPainter extends CustomPainter {
   static Path _flowWindow(Path source, double progress) {
     final metrics = source.computeMetrics().toList(growable: false);
     double total = 0.0;
-    for (final m in metrics) { total += m.length; }
+    for (final m in metrics) {
+      total += m.length;
+    }
     // 窗口长度 0.52*total，起点 = (progress % 1) 在整个路径上循环
     final winLen = 0.52 * total;
     double start = (progress % 1.0) * (total + winLen) - winLen;

@@ -11,6 +11,7 @@ import '../sync/sync_service.dart';
 import 'zx_camera_scan.dart';
 import 'zx_form_field.dart';
 import 'zx_form_primitives.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 /// 商品主页面：对齐 H5 1.0.6 `pages/products/products.vue` 与
@@ -61,6 +62,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   int _successCount = 0;
   Timer? _successTimer;
   Timer? _loadingDelayTimer;
+  Timer? _searchDebounce;
 
   bool _loading = true;
   bool _loadingVisible = false;
@@ -89,6 +91,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   void dispose() {
     _successTimer?.cancel();
     _loadingDelayTimer?.cancel();
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     _listCtrl.dispose();
     super.dispose();
@@ -132,7 +135,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
 
   void _scheduleLoadingIndicator(int seq) {
     _cancelLoadingDelay();
-    _loadingDelayTimer = Timer(const Duration(milliseconds: 220), () {
+    _loadingDelayTimer = Timer(ZxThemeCenter.tokens.motion.scroll, () {
       if (!mounted || seq != _loadSeq || !_loading || _products.isNotEmpty) {
         return;
       }
@@ -334,12 +337,29 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }
 
   void _onSearch([String? value]) {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
     _keyword = (value ?? _searchCtrl.text).trim();
     _scrollToTop();
     unawaited(_reload());
   }
 
+  void _onSearchChanged(String value) {
+    if (mounted) setState(() {});
+    _searchDebounce?.cancel();
+    final next = value.trim();
+    if (next == _keyword) return;
+    _searchDebounce = Timer(ZxThemeCenter.tokens.motion.searchDebounce, () {
+      if (!mounted) return;
+      _keyword = next;
+      _scrollToTop();
+      unawaited(_reload());
+    });
+  }
+
   void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
     _searchCtrl.clear();
     _keyword = '';
     setState(() {});
@@ -348,7 +368,10 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }
 
   void _selectCategory(int? id) {
-    _categoryId = id;
+    _searchDebounce?.cancel();
+    _searchDebounce = null;
+    _keyword = _searchCtrl.text.trim();
+    setState(() => _categoryId = id);
     _scrollToTop();
     unawaited(_reload());
   }
@@ -408,7 +431,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
       SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1600),
+        duration: ZxThemeCenter.tokens.motion.snackbar,
       ),
     );
   }
@@ -475,11 +498,13 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
+    final pageBackground = ZxTheme.of(context).pageChrome.pageBackground;
     if (!widget.selectionMode) {
       return _ProductPageIn(
         child: ColoredBox(
-          color: Colors.white,
+          color: pageBackground,
           child: SafeArea(
+            top: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -494,8 +519,9 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     }
     return _ProductPageIn(
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pageBackground,
         body: SafeArea(
+          top: false,
           bottom: false,
           child: Stack(
             children: [
@@ -522,87 +548,27 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }
 
   Widget _buildHeader() {
-    return Container(
+    return ZxPageHeader(
       key: const ValueKey('products-page-header'),
-      height: 45.76,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0x0F000000), width: 0.52),
+      title: widget.selectionMode ? '选择商品' : '商品',
+      showBack: widget.selectionMode,
+      backKey: const ValueKey('products-header-back'),
+      onBack: widget.onBack,
+      trailing: ZxHeaderIconButton(
+        key: const ValueKey('products-header-add'),
+        onTap: () => widget.onNavigate('/pages/products/product-detail'),
+        icon: const Icon(
+          Icons.add,
+          size: 18.72,
+          color: ZxColors.primary,
         ),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Text(
-            widget.selectionMode ? '选择商品' : '商品',
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              height: 1.25,
-              color: Color(0xFF1A1A1A),
-            ),
-          ),
-          if (widget.selectionMode)
-            Positioned(
-              left: 2.08,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: ZxPressable(
-                  key: const ValueKey('products-header-back'),
-                  pressedScale: 0.88,
-                  onTap: widget.onBack ??
-                      () {
-                        if (Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop();
-                        }
-                      },
-                  child: const SizedBox(
-                    width: 45.76,
-                    height: 45.76,
-                    child: Center(
-                      child: Icon(
-                        Icons.chevron_left,
-                        size: 18.72,
-                        color: ZxColors.gray500,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Positioned(
-            right: 16.64,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: ZxPressable(
-                key: const ValueKey('products-header-add'),
-                pressedScale: 0.9,
-                onTap: () =>
-                    widget.onNavigate('/pages/products/product-detail'),
-                child: const SizedBox(
-                  width: 33.28,
-                  height: 33.28,
-                  child: Center(
-                    child: Icon(
-                      Icons.add,
-                      size: 18.72,
-                      color: ZxColors.primary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _buildSearchBar() {
     final controller = _searchCtrl;
+    final card = ZxTheme.of(context).card;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14.56, vertical: 10.4),
       child: Container(
@@ -610,16 +576,10 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
         height: 43.68,
         padding: const EdgeInsets.symmetric(horizontal: 16.64),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: card.background,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: const Color(0x0F000000), width: 0.52),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x08000000),
-              blurRadius: 4.16,
-              offset: Offset(0, 1.04),
-            ),
-          ],
+          border: Border.all(color: card.borderColor, width: card.borderWidth),
+          boxShadow: card.shadow,
         ),
         child: Row(
           children: [
@@ -630,7 +590,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                 key: const ValueKey('products-search-input'),
                 controller: controller,
                 textInputAction: TextInputAction.search,
-                onChanged: (_) => setState(() {}),
+                onChanged: _onSearchChanged,
                 onSubmitted: _onSearch,
                 maxLines: 1,
                 textAlignVertical: TextAlignVertical.center,
@@ -671,7 +631,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
               offset: const Offset(12.48, 0),
               child: ZxPressable(
                 key: const ValueKey('products-search-scan'),
-                pressedScale: 0.88,
+                pressedScale: ZxTheme.of(context).motion.pressNav,
                 onTap: _scanProduct,
                 child: const SizedBox(
                   width: 37.44,
@@ -762,11 +722,10 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
   }) {
     return ZxPressable(
       key: key,
-      pressedScale: 0.985,
+      pressedScale: ZxTheme.of(context).motion.pressCard,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: Duration(milliseconds: child ? 150 : 250),
-        curve: Curves.easeOut,
+      child: Container(
+        key: ValueKey('products-category-bg-$label'),
         color: selected ? Colors.white : Colors.transparent,
         child: Stack(
           alignment: Alignment.center,
@@ -816,8 +775,8 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                     child: Center(
                       child: AnimatedRotation(
                         turns: expanded ? 0.25 : 0,
-                        duration: const Duration(milliseconds: ZxMotion.base),
-                        curve: ZxMotion.easeOut,
+                        duration: ZxTheme.of(context).motion.base,
+                        curve: ZxTheme.of(context).motion.easeOut,
                         child: Icon(
                           Icons.chevron_right,
                           size: 14.56,
@@ -887,28 +846,24 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     required VoidCallback onTap,
     bool danger = false,
   }) {
+    final card = ZxTheme.of(context).card;
     return _ProductCardIn(
       key: ValueKey('products-action-entry-$index'),
       index: index,
       child: ZxPressable(
         key: ValueKey('products-action-card-$index'),
-        pressedScale: 0.985,
+        pressedScale: ZxTheme.of(context).motion.pressCard,
         onTap: onTap,
         child: Container(
           height: 45.76,
           padding: const EdgeInsets.symmetric(horizontal: 8.32),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: danger ? const Color(0xFFFBF0F0) : Colors.white,
-            borderRadius: BorderRadius.circular(12.48),
-            border: Border.all(color: const Color(0x08000000), width: 0.52),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 4.16,
-                offset: Offset(0, 1.04),
-              ),
-            ],
+          decoration: zxCardDecoration(
+            context,
+            color: danger ? const Color(0xFFFBF0F0) : card.background,
+            radius: card.compactRadius,
+            borderWidth: 0.52,
+            shadow: card.compactShadow,
           ),
           child: Text(
             label,
@@ -1063,16 +1018,12 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
             Container(
               constraints: const BoxConstraints(maxHeight: 320),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20.8),
+                color: ZxTheme.of(context).surface.popoverBackground,
+                borderRadius: BorderRadius.circular(
+                  ZxTheme.of(context).spacing.sheetRadius,
+                ),
                 border: Border.all(color: ZxColors.cardBorder),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0A000000),
-                    blurRadius: 12.48,
-                    offset: Offset(0, 4.16),
-                  ),
-                ],
+                boxShadow: ZxTheme.of(context).card.raisedShadow,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1128,7 +1079,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
             children: [
               Expanded(
                 child: ZxPressable(
-                  pressedScale: 0.985,
+                  pressedScale: ZxTheme.of(context).motion.pressCard,
                   onTap: _pickedKinds == 0
                       ? null
                       : () => setState(
@@ -1138,16 +1089,12 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                     height: 45.76,
                     padding: const EdgeInsets.symmetric(horizontal: 12.48),
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20.8),
+                      color: ZxTheme.of(context).surface.popoverBackground,
+                      borderRadius: BorderRadius.circular(
+                        ZxTheme.of(context).spacing.sheetRadius,
+                      ),
                       border: Border.all(color: ZxColors.cardBorder),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x0A000000),
-                          blurRadius: 12.48,
-                          offset: Offset(0, 4.16),
-                        ),
-                      ],
+                      boxShadow: ZxTheme.of(context).card.raisedShadow,
                     ),
                     child: Row(
                       children: [
@@ -1180,8 +1127,8 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
                         ),
                         AnimatedRotation(
                           turns: _pickedPanelVisible ? 0 : 0.5,
-                          duration: const Duration(milliseconds: ZxMotion.base),
-                          curve: ZxMotion.easeOut,
+                          duration: ZxTheme.of(context).motion.base,
+                          curve: ZxTheme.of(context).motion.easeOut,
                           child: const Icon(
                             Icons.keyboard_arrow_down,
                             size: 14.56,
@@ -1195,7 +1142,7 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
               ),
               const SizedBox(width: 12.48),
               ZxPressable(
-                pressedScale: 0.97,
+                pressedScale: ZxTheme.of(context).motion.pressButton,
                 enabled: _pickedKinds > 0,
                 onTap: _pickedKinds > 0 ? _confirmSelect : null,
                 child: Opacity(
@@ -1230,8 +1177,10 @@ class _ZxProductsPageState extends State<ZxProductsPage> {
     return Container(
       height: 29.12,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(999),
+        color: ZxTheme.of(context).surface.controlBackground,
+        borderRadius: BorderRadius.circular(
+          ZxTheme.of(context).spacing.pillRadius,
+        ),
         border: Border.all(color: ZxColors.gray100),
       ),
       child: Row(
@@ -1321,6 +1270,7 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = product;
+    final card = ZxTheme.of(context).card;
     final name = p.spuName.isNotEmpty ? p.spuName : p.skuName;
     final letter = name.isEmpty ? '商' : String.fromCharCode(name.runes.first);
     final qty = p.availableQty ?? 0.0;
@@ -1347,7 +1297,6 @@ class _ProductCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   fontFamily: 'monospace',
                   color: wholesale ? ZxColors.primary : ZxColors.gray400,
-                  decoration: wholesale ? null : TextDecoration.lineThrough,
                 ),
               ),
             ),
@@ -1379,7 +1328,6 @@ class _ProductCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   fontFamily: 'monospace',
                   color: ZxColors.gray400,
-                  decoration: TextDecoration.lineThrough,
                 ),
               ),
             ),
@@ -1392,28 +1340,18 @@ class _ProductCard extends StatelessWidget {
         index: index,
         child: ZxPressable(
           key: ValueKey('products-card-${p.skuId}'),
-          pressedScale: 0.985,
+          pressedScale: ZxTheme.of(context).motion.pressCard,
           onTap: onTap,
           child: Container(
             key: ValueKey('products-card-surface-${p.skuId}'),
             height: 95,
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: success ? const Color(0xFFEDF7F0) : Colors.white,
-              borderRadius: BorderRadius.circular(16.64),
-              border: Border.all(color: const Color(0x08000000), width: 0.52),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x0A000000),
-                  blurRadius: 12.48,
-                  offset: Offset(0, 4.16),
-                ),
-                BoxShadow(
-                  color: Color(0x08000000),
-                  blurRadius: 3.12,
-                  offset: Offset(0, 1.04),
-                ),
-              ],
+            decoration: zxCardDecoration(
+              context,
+              color: success ? const Color(0xFFEDF7F0) : null,
+              radius: card.radius,
+              borderWidth: 0.52,
+              shadow: card.raisedShadow,
             ),
             child: Stack(
               children: [
@@ -1427,7 +1365,7 @@ class _ProductCard extends StatelessWidget {
                         height: 58.24,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: ZxColors.background,
+                          color: ZxTheme.of(context).surface.fieldBackground,
                           borderRadius: BorderRadius.circular(12.48),
                         ),
                         child: Text(
@@ -1554,7 +1492,7 @@ class _ProductPageInState extends State<_ProductPageIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: ZxMotion.enter),
+    duration: ZxThemeCenter.tokens.motion.enter,
   )..forward();
 
   @override
@@ -1565,8 +1503,9 @@ class _ProductPageInState extends State<_ProductPageIn>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     final opacity = Tween<double>(begin: 0.35, end: 1).animate(
-      CurvedAnimation(parent: _ctrl, curve: ZxMotion.easeEnter),
+      CurvedAnimation(parent: _ctrl, curve: motion.easeEnter),
     );
     return FadeTransition(opacity: opacity, child: widget.child);
   }
@@ -1594,10 +1533,10 @@ class _ProductCardInState extends State<_ProductCardIn>
   void initState() {
     super.initState();
     final delayIndex = widget.index.clamp(0, 11);
-    final delay = delayIndex * ZxMotion.stagger;
+    final delay = ZxThemeCenter.tokens.motion.stagger * delayIndex;
     _ctrl = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: delay + ZxMotion.enter),
+      duration: delay + ZxThemeCenter.tokens.motion.enter,
     )..forward();
   }
 
@@ -1609,13 +1548,19 @@ class _ProductCardInState extends State<_ProductCardIn>
 
   @override
   Widget build(BuildContext context) {
-    final total = _ctrl.duration?.inMilliseconds ?? ZxMotion.enter;
+    final total = _ctrl.duration?.inMilliseconds ??
+        ZxThemeCenter.tokens.motion.enter.inMilliseconds;
     final delayIndex = widget.index.clamp(0, 11);
-    final delay = delayIndex * ZxMotion.stagger;
+    final delay =
+        delayIndex * ZxTheme.of(context).motion.stagger.inMilliseconds;
     final start = total <= 0 ? 0.0 : delay / total;
     final curved = CurvedAnimation(
       parent: _ctrl,
-      curve: Interval(start, 1, curve: ZxMotion.easeEnter),
+      curve: Interval(
+        start,
+        1,
+        curve: ZxTheme.of(context).motion.easeEnter,
+      ),
     );
     return AnimatedBuilder(
       animation: curved,
@@ -1645,7 +1590,7 @@ class _ProductSelectSweepState extends State<_ProductSelectSweep>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 700),
+    duration: ZxThemeCenter.tokens.motion.sweep,
   )..forward();
 
   @override
@@ -1659,7 +1604,7 @@ class _ProductSelectSweepState extends State<_ProductSelectSweep>
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, __) {
-        final t = ZxMotion.easeOut.transform(_ctrl.value);
+        final t = ZxTheme.of(context).motion.easeOut.transform(_ctrl.value);
         return FractionalTranslation(
           translation: Offset(-1.8 + 5.2 * t, 0),
           child: Align(
@@ -1699,7 +1644,7 @@ class _ProductSelectTipState extends State<_ProductSelectTip>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: ZxMotion.base),
+    duration: ZxThemeCenter.tokens.motion.base,
   )..forward();
 
   @override
@@ -1710,7 +1655,10 @@ class _ProductSelectTipState extends State<_ProductSelectTip>
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _ctrl, curve: ZxMotion.easeSpring);
+    final curved = CurvedAnimation(
+      parent: _ctrl,
+      curve: ZxTheme.of(context).motion.easeSpring,
+    );
     return FadeTransition(
       opacity: Tween<double>(begin: 0.5, end: 1).animate(curved),
       child: ScaleTransition(

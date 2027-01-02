@@ -65,8 +65,6 @@ void main() {
     test('功能主页面与 H5 functions.vue 同源：开单/高频/数据工具/前台分组齐备且无其它表单', () async {
       final src = _read('lib/src/render/zx_form_entry.dart');
       for (final section in <String>[
-        '开单入口',
-        '高频功能',
         '数据 · 工具',
         '商品库存',
         '客户会员',
@@ -80,7 +78,7 @@ void main() {
       for (final label in <String>[
         '销售开单',
         '采购开单',
-        '收付款',
+        '收银台',
         '退货单',
         '单据管理',
         '库存管理',
@@ -152,8 +150,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('开单入口'), findsOneWidget);
-      expect(find.text('高频功能'), findsOneWidget);
+      expect(find.text('开单入口'), findsNothing);
+      expect(find.text('高频功能'), findsNothing);
       expect(find.text('数据 · 工具'), findsOneWidget);
       expect(find.text('销售开单'), findsOneWidget);
       expect(find.text('库存管理'), findsOneWidget);

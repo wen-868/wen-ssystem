@@ -11,11 +11,15 @@ import 'package:material_ui/material_ui.dart';
 import '../api/zx_api_client.dart';
 import '../api/zx_auth_service.dart';
 import '../api/zx_master_api.dart';
+import '../foundation/business_settings.dart';
 import '../hybrid/platform_capabilities.dart';
 import '../sync/sync_service.dart';
+import 'zx_doc_page.dart';
 import 'zx_form_field.dart' show ZxBoundTextField;
 import 'zx_form_primitives.dart';
 import 'zx_form_sheets.dart';
+import 'zx_global_chip.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 const List<String> _supplyCats = [
@@ -258,6 +262,7 @@ class ZxSupplierDetailPage extends StatefulWidget {
   final ZxMasterApi? api;
   final ZxAuthService? authService;
   final VoidCallback? onSessionExpired;
+  final VoidCallback? onQueryPurchase;
 
   const ZxSupplierDetailPage({
     Key? key,
@@ -267,6 +272,7 @@ class ZxSupplierDetailPage extends StatefulWidget {
     this.api,
     this.authService,
     this.onSessionExpired,
+    this.onQueryPurchase,
   }) : super(key: key);
 
   @override
@@ -306,13 +312,14 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
   @override
   void initState() {
     super.initState();
+    final motion = ZxThemeCenter.tokens.motion;
     _enterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: motion.enter,
     );
     _enterAnim = CurvedAnimation(
       parent: _enterCtrl,
-      curve: const Cubic(0.22, 0.61, 0.36, 1.0),
+      curve: motion.easeEnter,
     );
     _enterCtrl.forward();
     _initSupplier();
@@ -371,7 +378,8 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       setState(() {
         _detail = null;
         // 404 为「供应商不存在」空态，不属于加载失败错误态
-        _error = (e.httpStatus == 404 || e.code == '404') ? null : e.userMessage;
+        _error =
+            (e.httpStatus == 404 || e.code == '404') ? null : e.userMessage;
       });
     } catch (_) {
       if (!mounted) return;
@@ -490,11 +498,14 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
 
   String get _lastBuyText {
     final dates = (_detail?.docs ?? const <ZxSupplierDoc>[])
-        .map((d) => d.date)
+        .map((d) => d.date.trim())
         .where((d) => d.isNotEmpty)
         .toList()
       ..sort((a, b) => a.compareTo(b));
-    return dates.isEmpty ? '—' : dates.last;
+    if (dates.isEmpty) return '—';
+    // 最近采购只展示日期（H5 概览口径），不展示时分秒。
+    final raw = dates.last;
+    return raw.length > 10 ? raw.substring(0, 10) : raw;
   }
 
   String get _avatarText {
@@ -527,17 +538,11 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
   }
 
   String _fmtMoney(num n) {
-    final v = n.isFinite ? n : 0;
-    final neg = v < 0;
-    final raw = v.abs().toStringAsFixed(2);
-    final parts = raw.split('.');
-    final intPart = parts.first;
-    final buf = StringBuffer();
-    for (var i = 0; i < intPart.length; i++) {
-      if (i > 0 && (intPart.length - i) % 3 == 0) buf.write(',');
-      buf.write(intPart[i]);
-    }
-    return '${neg ? '-' : ''}$buf.${parts.last}';
+    return ZxBusinessSettings.formatMoney(
+      n,
+      grouping: true,
+      unsetMode: '2',
+    );
   }
 
   String _maskNo(String no) {
@@ -576,6 +581,27 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       _editDirty = false;
       _invalidName = false;
     });
+  }
+
+  void _openQueryPurchase() {
+    final d = _detail;
+    if (d == null) return;
+    final callback = widget.onQueryPurchase;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    Navigator.of(context).push(
+      ZxPageRoute<void>(
+        builder: (_) => ZxDocPage(
+          docKey: 'pur_order',
+          initialSupplierId: d.id,
+          initialSupplierName: d.name,
+          autoOpenProductPicker: true,
+          lockSupplierPrice: true,
+        ),
+      ),
+    );
   }
 
   void _cancelEdit() {
@@ -628,7 +654,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       });
       if (_isNew) {
         // 对齐 H5 submitEdit(new)：成功后退出编辑态，700ms 后返回上一页。
-        Future<void>.delayed(const Duration(milliseconds: 700), () {
+        Future<void>.delayed(ZxThemeCenter.tokens.motion.saveHold, () {
           if (!mounted) return;
           _goBack();
         });
@@ -710,7 +736,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: Stack(
         children: [
           Column(
@@ -761,54 +787,10 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
   }
 
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(
-          bottom: BorderSide(color: Color(0x0F000000), width: 0.57),
-        ),
-      ),
-      child: SafeArea(
-        top: true,
-        bottom: false,
-        child: SizedBox(
-          height: 45.76,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 2.08),
-                  child: ZxPressable(
-                    key: const ValueKey('supplier-back'),
-                    pressedScale: 0.88,
-                    onTap: _goBack,
-                    child: const SizedBox(
-                      width: 45,
-                      height: 45,
-                      child: Center(
-                        child: Icon(Icons.arrow_back_ios_new,
-                            size: 18, color: ZxColors.gray700),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Text(
-                _pageTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF1A1A1A),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ZxPageHeader(
+      title: _pageTitle,
+      backKey: const ValueKey('supplier-back'),
+      onBack: _goBack,
     );
   }
 
@@ -825,15 +807,14 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
               const SizedBox(height: 10),
               Text(
                 '供应商信息加载失败',
-                style: const TextStyle(
-                    fontSize: 15, color: ZxColors.textPrimary),
+                style:
+                    const TextStyle(fontSize: 15, color: ZxColors.textPrimary),
               ),
               const SizedBox(height: 6),
               Text(
                 error,
                 textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 13, color: ZxColors.gray500),
+                style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
               ),
               const SizedBox(height: 14),
               GestureDetector(
@@ -878,22 +859,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       padding: const EdgeInsets.fromLTRB(16.64, 12.48, 16.64, 0),
       child: Container(
         key: ValueKey('supplier-group-$groupKey'),
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(16.64),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 12.48,
-              offset: Offset(0, 4.16),
-            ),
-            BoxShadow(
-              color: Color(0x08000000),
-              blurRadius: 3.12,
-              offset: Offset(0, 1.04),
-            ),
-          ],
-        ),
+        decoration: zxCardDecoration(context, radius: 16.64),
         clipBehavior: Clip.hardEdge,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -966,6 +932,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
 
   Widget _buildOverview() {
     final d = _detail!;
+    final theme = ZxTheme.of(context);
     final on = _isOn;
     final saved = _editStatusText == '已保存';
     final editing = _editStatusText == '编辑中';
@@ -1063,10 +1030,13 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
             ),
           ),
           Container(
-            decoration: const BoxDecoration(
-              color: Color(0xFFF0F0F0),
+            decoration: BoxDecoration(
+              color: theme.surface.fieldStrongBackground,
               border: Border(
-                top: BorderSide(color: ZxColors.borderLight, width: 0.57),
+                top: BorderSide(
+                  color: theme.pageChrome.headerBorderColor,
+                  width: theme.pageChrome.headerBorderWidth,
+                ),
               ),
             ),
             child: Row(
@@ -1130,15 +1100,22 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
             style: const TextStyle(fontSize: 13, color: ZxColors.gray500),
           ),
           const SizedBox(height: 2.08),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: fontSize,
-              fontWeight: FontWeight.w400,
-              fontFamily: 'monospace',
-              color: valueColor,
+          SizedBox(
+            height: 24,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w400,
+                  fontFamily: 'monospace',
+                  color: valueColor,
+                ),
+              ),
             ),
           ),
         ],
@@ -1150,9 +1127,9 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
     final d = _detail!;
     final edit = _editMode;
     final rows = <Widget>[];
-    // 供应商编码始终展示（编辑态也只读）
+    // 商户ID始终展示（编辑态也只读）
     rows.add(_viewRow(
-      '供应商编码',
+      '商户ID',
       d.supplierCode.isEmpty ? '自动生成' : d.supplierCode,
       placeholder: d.supplierCode.isEmpty,
     ));
@@ -1425,7 +1402,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
               padding: const EdgeInsets.symmetric(horizontal: 10.4),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFF5F5F7),
+                color: ZxTheme.of(context).surface.fieldBackground,
                 borderRadius: BorderRadius.circular(12.48),
                 border: invalid
                     ? Border.all(color: const Color(0xFFDC2626), width: 1.4)
@@ -1524,16 +1501,10 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       children.add(Container(
         margin: const EdgeInsets.fromLTRB(16.64, 8.32, 16.64, 8.32),
         padding: const EdgeInsets.fromLTRB(16.64, 0, 16.64, 6.24),
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(16.64),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 6.24,
-              offset: Offset(0, 1.04),
-            ),
-          ],
+        decoration: zxCardDecoration(
+          context,
+          radius: 16.64,
+          shadow: ZxTheme.of(context).card.compactShadow,
         ),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10.4),
@@ -1587,16 +1558,10 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
     } else {
       children.add(Container(
         margin: const EdgeInsets.fromLTRB(16.64, 8.32, 16.64, 8.32),
-        decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(16.64),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 6.24,
-              offset: Offset(0, 1.04),
-            ),
-          ],
+        decoration: zxCardDecoration(
+          context,
+          radius: 16.64,
+          shadow: ZxTheme.of(context).card.compactShadow,
         ),
         child: const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16.64, vertical: 10.4),
@@ -1632,42 +1597,17 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
 
   Widget _settlementChip(String label, String value, bool pending) {
     final active = !pending && _efSettlementType == value;
-    final child = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9.36, vertical: 4.16),
-      decoration: BoxDecoration(
-        color: pending
-            ? Colors.transparent
-            : (active ? ZxColors.primary : const Color(0xFFF0F0F0)),
-        borderRadius: BorderRadius.circular(999),
-        border:
-            pending ? Border.all(color: ZxColors.border, width: 0.57) : null,
-      ),
-      child: Text(
-        pending ? '$label·暂未开放' : label,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          height: 1.2,
-          color: pending
-              ? ZxColors.gray400
-              : (active ? Colors.white : ZxColors.gray500),
-        ),
-      ),
-    );
-    if (pending) {
-      return KeyedSubtree(
-        key: ValueKey('supplier-settle-$value'),
-        child: child,
-      );
-    }
-    return ZxPressable(
+    return ZxGlobalChip(
       key: ValueKey('supplier-settle-$value'),
-      pressedScale: 0.96,
-      onTap: () => setState(() {
-        _efSettlementType = value;
-        _markDirty();
-      }),
-      child: child,
+      label: pending ? '$label·暂未开放' : label,
+      selected: active,
+      disabled: pending,
+      onTap: pending
+          ? null
+          : () => setState(() {
+                _efSettlementType = value;
+                _markDirty();
+              }),
     );
   }
 
@@ -1684,7 +1624,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
                 padding: const EdgeInsets.symmetric(
                     horizontal: 9.36, vertical: 7.28),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF5F5F7),
+                  color: ZxTheme.of(context).surface.fieldBackground,
                   borderRadius: BorderRadius.circular(16.64),
                   border: Border.all(color: ZxColors.border, width: 0.57),
                 ),
@@ -1760,7 +1700,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleStatus,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: ZxTheme.of(context).motion.base,
                   width: 45.76,
                   height: 27.04,
                   padding: const EdgeInsets.all(3.12),
@@ -1769,7 +1709,7 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: AnimatedAlign(
-                    duration: const Duration(milliseconds: 200),
+                    duration: ZxTheme.of(context).motion.base,
                     alignment:
                         on ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
@@ -1840,7 +1780,10 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
       case 'info':
         return _DocStyle(ZxColors.warning, Colors.white);
       default:
-        return _DocStyle(const Color(0xFFF0F0F0), ZxColors.gray600);
+        return _DocStyle(
+          ZxTheme.of(context).surface.fieldStrongBackground,
+          ZxColors.gray600,
+        );
     }
   }
 
@@ -1951,31 +1894,29 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
             _ActionSpec(
               key: 'supplier-action-edit',
               label: '修改',
-              primary: true,
+              primary: false,
               onTap: _openEdit,
             ),
+            _ActionSpec(
+              key: 'supplier-action-query',
+              label: '查价/进货',
+              primary: true,
+              onTap: _openQueryPurchase,
+            ),
           ];
-    return Container(
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(
-          top: BorderSide(color: ZxColors.border, width: 0.57),
-        ),
-      ),
-      padding: EdgeInsets.fromLTRB(16.64, 8.32, 16.64, 8.32 + bottom),
-      child: Row(
-        children: [
-          for (var i = 0; i < buttons.length; i++) ...[
-            if (i > 0) const SizedBox(width: 9.36),
-            Expanded(child: _actionButton(buttons[i])),
-          ],
-        ],
-      ),
+    return ZxFloatingActionBar(
+      barKey: const ValueKey('supplier-action-bar'),
+      bottomInset: bottom,
+      children: [
+        for (final button in buttons) _actionButton(button),
+      ],
     );
   }
 
   Widget _actionButton(_ActionSpec spec) {
-    final bg = spec.primary ? ZxColors.primary : ZxColors.surface;
+    final theme = ZxTheme.of(context);
+    final bg =
+        spec.primary ? ZxColors.primary : theme.surface.controlBackground;
     final fg = spec.primary ? Colors.white : ZxColors.gray600;
     return ZxPressable(
       key: ValueKey(spec.key),
@@ -1986,10 +1927,19 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(12.48),
+          borderRadius: BorderRadius.circular(theme.spacing.buttonRadius),
           border: spec.primary
               ? null
               : Border.all(color: ZxColors.border, width: 0.57),
+          boxShadow: spec.primary
+              ? const [
+                  BoxShadow(
+                    color: ZxColors.primary250,
+                    blurRadius: 12.48,
+                    offset: Offset(0, 4.16),
+                  ),
+                ]
+              : null,
         ),
         child: Text(
           spec.label,
@@ -2020,8 +1970,8 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
             child: Container(
               key: const ValueKey('supplier-doc-sheet'),
               height: MediaQuery.of(context).size.height * 0.86,
-              decoration: const BoxDecoration(
-                color: ZxColors.surface,
+              decoration: BoxDecoration(
+                color: ZxTheme.of(context).surface.sheetBackground,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(20.8)),
               ),
               padding: EdgeInsets.only(bottom: bottom),
@@ -2075,8 +2025,10 @@ class _ZxSupplierDetailPageState extends State<ZxSupplierDetailPage>
                             width: 29.12,
                             height: 29.12,
                             alignment: Alignment.center,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFF0F0F0),
+                            decoration: BoxDecoration(
+                              color: ZxTheme.of(context)
+                                  .surface
+                                  .fieldStrongBackground,
                               shape: BoxShape.circle,
                             ),
                             child: const Text(

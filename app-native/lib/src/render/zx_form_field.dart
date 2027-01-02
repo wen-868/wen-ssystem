@@ -183,11 +183,12 @@ class ZxFormFieldView extends StatelessWidget {
   }
 
   InputDecoration _fieldDeco(String? hint, bool hasError) {
-    final radius = BorderRadius.circular(ZxRadius.md);
+    final tokens = ZxThemeCenter.tokens;
+    final radius = BorderRadius.circular(tokens.spacing.panelRadius);
     return InputDecoration(
       isDense: true,
       filled: true,
-      fillColor: ZxColors.surface,
+      fillColor: tokens.surface.controlBackground,
       hintText: hint ?? '',
       hintStyle: const TextStyle(fontSize: 15, color: ZxColors.gray300),
       contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -223,6 +224,17 @@ class ZxFormFieldView extends StatelessWidget {
     final isNumber =
         field.type == ZxFieldType.number || field.type == ZxFieldType.amount;
     final value = model.value(field.key);
+    if (isTextarea) {
+      return _standardShell(
+        errors: errors,
+        control: ZxRemarkField(
+          value: value?.toString() ?? '',
+          enabled: _canEdit,
+          hintText: field.placeholder ?? '',
+          onChanged: (raw) => model.setValue(field.key, raw),
+        ),
+      );
+    }
     return _standardShell(
       errors: errors,
       control: ZxBoundTextField(
@@ -231,10 +243,9 @@ class ZxFormFieldView extends StatelessWidget {
         keyboardType: isNumber
             ? const TextInputType.numberWithOptions(decimal: true)
             : null,
-        textInputAction:
-            isTextarea ? TextInputAction.newline : TextInputAction.done,
-        minLines: isTextarea ? 2 : 1,
-        maxLines: isTextarea ? 4 : 1,
+        textInputAction: TextInputAction.done,
+        minLines: 1,
+        maxLines: 1,
         style: const TextStyle(fontSize: 15, color: ZxColors.textPrimary),
         decoration: _fieldDeco(field.placeholder, errors.isNotEmpty),
         onChanged: (raw) {
@@ -287,17 +298,18 @@ class ZxFormFieldView extends StatelessWidget {
       firstDate: DateTime(initial.year - 5),
       lastDate: DateTime(initial.year + 5),
       builder: (ctx, child) {
-        final theme = Theme.of(ctx);
+        final materialTheme = Theme.of(ctx);
+        final zxTheme = ZxTheme.of(ctx);
         return Theme(
-          data: theme.copyWith(
-            colorScheme: const ColorScheme.light(
+          data: materialTheme.copyWith(
+            colorScheme: ColorScheme.light(
               primary: ZxColors.primary,
               onPrimary: Colors.white,
-              surface: Colors.white,
+              surface: zxTheme.surface.popoverBackground,
               onSurface: ZxColors.textPrimary,
             ),
-            datePickerTheme: const DatePickerThemeData(
-              backgroundColor: Colors.white,
+            datePickerTheme: DatePickerThemeData(
+              backgroundColor: zxTheme.surface.popoverBackground,
               surfaceTintColor: Colors.transparent,
             ),
           ),
@@ -499,7 +511,7 @@ class ZxFormFieldView extends StatelessWidget {
                 selected = current.toString() == opt.value;
               }
               return ZxPressable(
-                pressedScale: 0.94,
+                pressedScale: ZxThemeCenter.tokens.motion.pressCompact,
                 enabled: _canEdit,
                 onTap: () {
                   if (!_canEdit) return;
@@ -518,8 +530,8 @@ class ZxFormFieldView extends StatelessWidget {
                   }
                 },
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: ZxMotion.micro),
-                  curve: ZxMotion.easeOut,
+                  duration: ZxThemeCenter.tokens.motion.micro,
+                  curve: ZxThemeCenter.tokens.motion.easeOut,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
                   decoration: BoxDecoration(
@@ -552,32 +564,40 @@ class ZxFormFieldView extends StatelessWidget {
       value: Row(
         children: [
           Expanded(
-            child: ZxBoundTextField(
-              value: value,
-              enabled: _canEdit,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: ZxColors.textPrimary,
-                fontFamily: 'monospace',
-              ),
-              decoration: const InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: '录入或扫描条码',
-                hintStyle: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: ZxColors.gray300,
+            child: Container(
+              height: 28,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              alignment: Alignment.centerLeft,
+              decoration: zxScanInputDecoration(context, radius: 6),
+              child: ZxBoundTextField(
+                value: value,
+                enabled: _canEdit,
+                textAlign: TextAlign.left,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                  color: _canEdit ? ZxColors.gray700 : ZxColors.gray400,
+                  fontFamily: 'monospace',
                 ),
+                decoration: const InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: '录入或扫描条码',
+                  hintStyle: TextStyle(
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: FontWeight.w400,
+                    color: ZxColors.gray300,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                onChanged: (v) => model.setValue(field.key, v),
               ),
-              onChanged: (v) => model.setValue(field.key, v),
             ),
           ),
           if (_canEdit) ...[
@@ -816,6 +836,108 @@ class _ZxBoundTextFieldState extends State<ZxBoundTextField> {
   }
 }
 
+/// 全局统一备注输入框：四边完整描边、统一圆角/底色/内边距/字号。
+/// 开单、会员、供应商及通用表单均复用本组件，避免页面各自实现一套样式。
+class ZxRemarkField extends StatefulWidget {
+  final Key? inputKey;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final String hintText;
+  final bool enabled;
+  final int minLines;
+  final int maxLines;
+  final int? maxLength;
+
+  const ZxRemarkField({
+    Key? key,
+    this.inputKey,
+    required this.value,
+    required this.onChanged,
+    this.hintText = '',
+    this.enabled = true,
+    this.minLines = 3,
+    this.maxLines = 4,
+    this.maxLength,
+  }) : super(key: key);
+
+  @override
+  State<ZxRemarkField> createState() => _ZxRemarkFieldState();
+}
+
+class _ZxRemarkFieldState extends State<ZxRemarkField> {
+  late final FocusNode _focusNode;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode()..addListener(_onFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (!mounted || _focused == _focusNode.hasFocus) return;
+    setState(() => _focused = _focusNode.hasFocus);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
+    final active = widget.enabled && _focused;
+    return AnimatedContainer(
+      duration: theme.motion.micro,
+      curve: theme.motion.easeOut,
+      constraints: const BoxConstraints(minHeight: 62.4),
+      padding: const EdgeInsets.symmetric(horizontal: 9.36, vertical: 7.28),
+      decoration: BoxDecoration(
+        color: theme.surface.fieldBackground,
+        borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
+        border: Border.all(
+          color: active ? ZxColors.primary : ZxColors.border,
+          width: active ? 1.5 : 1,
+        ),
+      ),
+      child: ZxBoundTextField(
+        key: widget.inputKey,
+        value: widget.value,
+        enabled: widget.enabled,
+        focusNode: _focusNode,
+        minLines: widget.minLines,
+        maxLines: widget.maxLines,
+        textInputAction: TextInputAction.newline,
+        style: TextStyle(
+          fontSize: 13,
+          height: 1.5,
+          color: widget.enabled ? ZxColors.textPrimary : ZxColors.gray600,
+        ),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
+          hintText: widget.hintText,
+          hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray400),
+        ),
+        onChanged: (value) {
+          if (widget.maxLength != null && value.length > widget.maxLength!) {
+            return;
+          }
+          widget.onChanged(value);
+        },
+      ),
+    );
+  }
+}
+
 /// 点击型输入框外壳（日期 / select）：样式与 `.zxf-field__input` 一致。
 class ZxBoundTapBox extends StatelessWidget {
   final double height;
@@ -835,6 +957,7 @@ class ZxBoundTapBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: enabled ? onTap : null,
@@ -843,8 +966,8 @@ class ZxBoundTapBox extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.centerLeft,
         decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(ZxRadius.md),
+          color: theme.surface.controlBackground,
+          borderRadius: BorderRadius.circular(theme.spacing.panelRadius),
           border: Border.all(
             color: hasError ? ZxColors.danger : ZxColors.border,
             width: hasError ? 1 : 1,
@@ -982,14 +1105,14 @@ class _SelectCustomFieldState extends State<_SelectCustomField> {
       children: [
         row,
         AnimatedSize(
-          duration: const Duration(milliseconds: 160),
-          curve: ZxMotion.easeOut,
+          duration: ZxTheme.of(context).motion.tiny,
+          curve: ZxTheme.of(context).motion.easeOut,
           alignment: Alignment.topCenter,
           child: (active)
               ? Container(
-                  decoration: const BoxDecoration(
-                    color: ZxColors.surface,
-                    border: Border(
+                  decoration: BoxDecoration(
+                    color: ZxTheme.of(context).surface.controlBackground,
+                    border: const Border(
                       top: BorderSide(color: ZxColors.borderLight, width: 1),
                     ),
                   ),
@@ -1080,7 +1203,9 @@ class _SelectCustomFieldState extends State<_SelectCustomField> {
                                   decoration: InputDecoration(
                                     isDense: true,
                                     filled: true,
-                                    fillColor: ZxColors.surface,
+                                    fillColor: ZxTheme.of(context)
+                                        .surface
+                                        .controlBackground,
                                     hintText: '自定义${field.label}',
                                     hintStyle: const TextStyle(
                                       fontSize: 15,
@@ -1111,7 +1236,8 @@ class _SelectCustomFieldState extends State<_SelectCustomField> {
                             ),
                             const SizedBox(width: 8),
                             ZxPressable(
-                              pressedScale: 0.95,
+                              pressedScale:
+                                  ZxTheme.of(context).motion.pressSubtle,
                               onTap: () {
                                 final v = _customCtrl.text.trim();
                                 if (v.isEmpty) return;
@@ -1288,7 +1414,8 @@ class _TagsFieldState extends State<_TagsField> {
                     decoration: InputDecoration(
                       isDense: true,
                       filled: true,
-                      fillColor: ZxColors.gray50,
+                      fillColor:
+                          ZxTheme.of(context).surface.fieldMutedBackground,
                       hintText: '输入标签，回车添加',
                       hintStyle: const TextStyle(
                           fontSize: 15, color: ZxColors.gray300),
@@ -1390,11 +1517,10 @@ class _ImageFieldState extends State<_ImageField> {
                 children: [
                   _action(
                       '拍照',
-                      () => widget.actions.onToast
-                          ?.call('请在「商品详情」编辑态使用主图拍摄上传')),
+                      () =>
+                          widget.actions.onToast?.call('请在「商品详情」编辑态使用主图拍摄上传')),
                   _action('从相册选择',
-                      () => widget.actions.onToast
-                          ?.call('请在「商品详情」编辑态从相册选择上传')),
+                      () => widget.actions.onToast?.call('请在「商品详情」编辑态从相册选择上传')),
                   _action('输入图片链接', () {
                     _linkCtrl.text = url;
                     setState(() => _linkOpen = true);
@@ -1422,7 +1548,8 @@ class _ImageFieldState extends State<_ImageField> {
                         decoration: InputDecoration(
                           isDense: true,
                           filled: true,
-                          fillColor: ZxColors.gray50,
+                          fillColor:
+                              ZxTheme.of(context).surface.fieldMutedBackground,
                           hintText: '请输入图片链接',
                           hintStyle: const TextStyle(
                               fontSize: 15, color: ZxColors.gray300),
@@ -1506,7 +1633,9 @@ class _ImageFieldState extends State<_ImageField> {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: danger ? ZxColors.dangerSoft : ZxColors.background,
+          color: danger
+              ? ZxColors.dangerSoft
+              : ZxTheme.of(context).surface.fieldBackground,
           borderRadius: BorderRadius.circular(15),
         ),
         child: Text(
@@ -1732,7 +1861,7 @@ class _PriceMatrixField extends StatelessWidget {
               decoration: InputDecoration(
                 isDense: true,
                 filled: true,
-                fillColor: ZxColors.background,
+                fillColor: ZxThemeCenter.tokens.surface.fieldBackground,
                 hintText: '0.00',
                 hintStyle:
                     const TextStyle(fontSize: 13, color: ZxColors.gray300),
@@ -1832,22 +1961,26 @@ class _UnitChainField extends StatelessWidget {
       barrierDismissible: true,
       barrierLabel: '添加辅单位',
       barrierColor: ZxColors.black45,
-      transitionDuration: const Duration(milliseconds: 240),
+      transitionDuration: ZxThemeCenter.tokens.motion.modal,
       pageBuilder: (ctx, _, __) {
         return Material(
           color: Colors.transparent,
           child: AnimatedPadding(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
+            duration: ZxThemeCenter.tokens.motion.micro,
+            curve: ZxThemeCenter.tokens.motion.easeOut,
             padding:
                 EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
             child: Align(
               alignment: Alignment.bottomCenter,
               child: Container(
                 width: double.infinity,
-                decoration: const BoxDecoration(
-                  color: ZxColors.surface,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                decoration: BoxDecoration(
+                  color: ZxTheme.of(ctx).surface.sheetBackground,
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(
+                      ZxTheme.of(ctx).spacing.sheetRadius,
+                    ),
+                  ),
                 ),
                 child: SafeArea(
                   top: false,
@@ -1906,7 +2039,9 @@ class _UnitChainField extends StatelessWidget {
                           decoration: InputDecoration(
                             isDense: true,
                             filled: true,
-                            fillColor: ZxColors.gray50,
+                            fillColor: ZxTheme.of(context)
+                                .surface
+                                .fieldMutedBackground,
                             hintText: '搜索单位库 / 输入自定义单位',
                             hintStyle: const TextStyle(
                                 fontSize: 15, color: ZxColors.gray300),
@@ -1993,8 +2128,8 @@ class _UnitChainField extends StatelessWidget {
       transitionBuilder: (_, anim, __, child) {
         final curved = CurvedAnimation(
           parent: anim,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeIn,
+          curve: ZxThemeCenter.tokens.motion.easeOut,
+          reverseCurve: ZxThemeCenter.tokens.motion.easeIn,
         );
         return SlideTransition(
           position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
@@ -2004,7 +2139,8 @@ class _UnitChainField extends StatelessWidget {
       },
     );
     // 弹层退场动画期间 TextField 仍引用控制器，待动画结束后再释放。
-    Future<void>.delayed(const Duration(milliseconds: 300), ctrl.dispose);
+    Future<void>.delayed(
+        ZxThemeCenter.tokens.motion.searchDebounce, ctrl.dispose);
     if (name == null) return;
     final units = _units();
     final trimmed = name.trim();
@@ -2030,7 +2166,8 @@ class _UnitChainField extends StatelessWidget {
   }
 
   Future<void> _scanUnit(BuildContext context, ZxUnit unit) async {
-    final scan = await zxCameraScan(hint: '录入「${unit.name}」条码', continuous: false);
+    final scan =
+        await zxCameraScan(hint: '录入「${unit.name}」条码', continuous: false);
     if (!context.mounted) return;
     var code = scan.codes.isNotEmpty ? scan.codes.first : null;
     if (code == null) {
@@ -2125,8 +2262,10 @@ class _UnitChainField extends StatelessWidget {
                   height: 42,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: ZxColors.surface,
-                    borderRadius: BorderRadius.circular(12),
+                    color: ZxTheme.of(context).surface.controlBackground,
+                    borderRadius: BorderRadius.circular(
+                      ZxTheme.of(context).spacing.inputRadius,
+                    ),
                     border: Border.all(color: ZxColors.border, width: 1.5),
                   ),
                   child: const Text(
@@ -2303,7 +2442,7 @@ class _UnitChainField extends StatelessWidget {
         decoration: InputDecoration(
           isDense: true,
           filled: true,
-          fillColor: ZxColors.background,
+          fillColor: ZxThemeCenter.tokens.surface.fieldBackground,
           hintText: '1',
           hintStyle: const TextStyle(fontSize: 13, color: ZxColors.gray300),
           contentPadding:

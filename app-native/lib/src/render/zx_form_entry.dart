@@ -11,6 +11,7 @@ import '../api/zx_auth_service.dart';
 import '../sync/sync_service.dart';
 import 'zx_doc_page.dart';
 import 'zx_h5_svg_icon.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 class ZxFormEntryPage extends StatefulWidget {
@@ -91,7 +92,7 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
     ),
     _FnItem(
       'quick:settlement',
-      '收付款',
+      '收银台',
       'assets/h5/icons/hp-payment.svg',
       '/pages/sales/settlement',
       anyGateIds: ['sale-receipt-sub', 'purchase-sub-payment'],
@@ -135,12 +136,10 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
           permCodes: ['inventory:adjust']),
     ]),
     _FnGroup('采购供应商', [
-      _FnItem('purchase:order', '采购订单',
-          'assets/h5/icons/fn-purchase-order.svg',
+      _FnItem('purchase:order', '采购订单', 'assets/h5/icons/fn-purchase-order.svg',
           '/pages-sub/finance/purchase/orders',
           permCodes: ['purchase:create']),
-      _FnItem('purchase:inbound', '进货入库',
-          'assets/h5/icons/fn-stockin.svg',
+      _FnItem('purchase:inbound', '进货入库', 'assets/h5/icons/fn-stockin.svg',
           '/pages-sub/finance/purchase/in-stock',
           permCodes: ['inventory:inbound']),
       _FnItem(
@@ -159,49 +158,41 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
           '/pages-sub/marketing/member-levels/member-levels'),
       _FnItem('customer:points', '积分管理', 'assets/h5/icons/fn-points.svg',
           '/pages-sub/marketing/points/points-detail'),
-      _FnItem('customer:stored-card', '储值卡',
+      _FnItem(
+          'customer:stored-card',
+          '储值卡',
           'assets/h5/icons/fn-stored-card.svg',
           '/pages-sub/marketing/stored-cards/stored-cards'),
       _FnItem('customer:address', '收货地址', 'assets/h5/icons/fn-address.svg',
           '/pages-sub/marketing/member/address'),
     ]),
     _FnGroup('营销活动', [
-      _FnItem('marketing:coupon', '优惠券',
-          'assets/h5/icons/fn-coupon.svg',
+      _FnItem('marketing:coupon', '优惠券', 'assets/h5/icons/fn-coupon.svg',
           '/pages-sub/marketing/marketing/coupons',
           permCodes: ['marketing:create']),
-      _FnItem('marketing:activities', '营销活动',
-          'assets/h5/icons/fn-activity.svg',
+      _FnItem('marketing:activities', '营销活动', 'assets/h5/icons/fn-activity.svg',
           '/pages-sub/marketing/marketing/activities',
           permCodes: ['marketing:create']),
       _FnItem('marketing:seckill', '秒杀活动', 'assets/h5/icons/fn-flash.svg',
           '/pages-sub/marketing/marketing/seckill-list'),
-      _FnItem('marketing:group-buy', '拼团活动',
-          'assets/h5/icons/fn-group-buy.svg',
+      _FnItem('marketing:group-buy', '拼团活动', 'assets/h5/icons/fn-group-buy.svg',
           '/pages-sub/marketing/marketing/group-buy-list'),
-      _FnItem('marketing:bargain', '砍价活动',
-          'assets/h5/icons/fn-bargain.svg',
+      _FnItem('marketing:bargain', '砍价活动', 'assets/h5/icons/fn-bargain.svg',
           '/pages-sub/marketing/marketing/bargain-list'),
-      _FnItem('marketing:community', '社区营销',
-          'assets/h5/icons/fn-community.svg',
+      _FnItem('marketing:community', '社区营销', 'assets/h5/icons/fn-community.svg',
           '/pages-sub/marketing/marketing/community-activities'),
     ]),
     _FnGroup('财务对账', [
-      _FnItem('finance:receipt', '收款管理',
-          'assets/h5/icons/fn-settle.svg',
+      _FnItem('finance:receipt', '收款管理', 'assets/h5/icons/fn-settle.svg',
           '/pages-sub/finance/receipts/receipts'),
-      _FnItem('finance:receivable', '应收账款',
-          'assets/h5/icons/fn-receivable.svg',
+      _FnItem('finance:receivable', '应收账款', 'assets/h5/icons/fn-receivable.svg',
           '/pages-sub/finance/receivable/receivable'),
-      _FnItem('finance:reconciliation', '收银对账',
-          'assets/h5/icons/fn-settle.svg',
+      _FnItem('finance:reconciliation', '收银对账', 'assets/h5/icons/fn-settle.svg',
           '/pages-sub/finance/reconciliation/reconciliation',
           hot: true, inProfile: true, permCodes: ['report:finance']),
-      _FnItem('finance:expenses', '费用支出',
-          'assets/h5/icons/fn-expense.svg',
+      _FnItem('finance:expenses', '费用支出', 'assets/h5/icons/fn-expense.svg',
           '/pages-sub/finance/finance/expenses'),
-      _FnItem('finance:statement', '对账单',
-          'assets/h5/icons/fn-statement.svg',
+      _FnItem('finance:statement', '对账单', 'assets/h5/icons/fn-statement.svg',
           '/pages-sub/finance/statements/statements'),
     ]),
     _FnGroup('数据分析 · 工具', [
@@ -220,8 +211,7 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
       _FnItem('report:customer', '客户报表', 'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/customer-reports',
           sub: '客户消费分析', tool: true),
-      _FnItem('report:finance-report', '财务报表',
-          'assets/h5/icons/fn-report.svg',
+      _FnItem('report:finance-report', '财务报表', 'assets/h5/icons/fn-report.svg',
           '/pages-sub/finance/reports/finance-reports',
           sub: '收支利润分析', tool: true),
       _FnItem('goods:trace', '溯源查询', 'assets/h5/icons/fn-trace.svg',
@@ -252,10 +242,11 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
           _FnItem('system:config', '系统设置', 'assets/h5/icons/fn-setting.svg',
               '/pages-sub/admin/settings/settings',
               inProfile: true),
-          _FnItem('system:operation-log', '操作日志',
-              'assets/h5/icons/fn-log.svg',
+          _FnItem('system:operation-log', '操作日志', 'assets/h5/icons/fn-log.svg',
               '/pages-sub/admin/system/operation-logs'),
-          _FnItem('system:permission', '报表权限',
+          _FnItem(
+              'system:permission',
+              '报表权限',
               'assets/h5/icons/fn-permission.svg',
               '/pages-sub/admin/report-permission/index'),
           _FnItem('system:more', '更多功能', 'assets/h5/icons/fn-more.svg',
@@ -403,74 +394,68 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
     final quick = _filterItems(roleQuick);
     final hot = _filterItems(roleHot);
     final tools = _filterItems(roleTools);
-    final groups =
-        _filterGroups(_visibleAllGroups(roleQuick, roleHot));
+    final groups = _filterGroups(_visibleAllGroups(roleQuick, roleHot));
     final noMatch = _keyword.trim().isNotEmpty &&
         quick.isEmpty &&
         hot.isEmpty &&
         tools.isEmpty &&
         groups.isEmpty;
     return Scaffold(
-      backgroundColor: ZxColors.background,
+      backgroundColor: ZxTheme.of(context).pageChrome.pageBackground,
       body: SafeArea(
+        top: false,
         bottom: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: 20 + bottom),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildPageHeader(),
-              _buildSearchBar(),
-              if (noMatch)
-                _buildEmptyState()
-              else ...[
-                if (quick.isNotEmpty) _buildQuickCard(quick),
-                if (hot.isNotEmpty) _buildGridCard(title: '高频功能', items: hot),
-                if (tools.isNotEmpty)
-                  _buildSection(title: '数据 · 工具', items: tools),
-                for (final g in groups)
-                  _buildSection(title: g.title, items: g.items),
-              ],
-            ],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildPageHeader(),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(bottom: 20 + bottom),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSearchBar(),
+                    if (noMatch)
+                      _buildEmptyState()
+                    else ...[
+                      if (quick.isNotEmpty) _buildQuickCard(quick),
+                      if (hot.isNotEmpty) _buildGridCard(items: hot),
+                      if (tools.isNotEmpty)
+                        _buildSection(title: '数据 · 工具', items: tools),
+                      for (final g in groups)
+                        _buildSection(title: g.title, items: g.items),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildPageHeader() {
-    return Container(
-      height: 45.76,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: ZxColors.surface,
-        border: Border(bottom: BorderSide(color: ZxColors.black06, width: 1)),
-      ),
-      child: const Text(
-        '功能',
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
-          color: ZxColors.textPrimary,
-        ),
-      ),
+    return const ZxPageHeader(
+      key: ValueKey('function-page-header'),
+      title: '功能',
+      showBack: false,
     );
   }
 
   Widget _buildSearchBar() {
+    final card = ZxTheme.of(context).card;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14.56, 12.48, 14.56, 10.4),
       child: Container(
         height: 41.6,
         padding: const EdgeInsets.symmetric(horizontal: 14.56),
         decoration: BoxDecoration(
-          color: ZxColors.surface,
-          borderRadius: BorderRadius.circular(20.8),
-          border: Border.all(color: ZxColors.gray100, width: 0.52),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1)),
-          ],
+          color: card.background,
+          borderRadius: BorderRadius.circular(card.featureRadius),
+          border: Border.all(color: card.borderColor, width: card.borderWidth),
+          boxShadow: card.compactShadow,
         ),
         child: Row(
           children: [
@@ -488,6 +473,8 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
                     fontSize: 15.6, color: ZxColors.textPrimary),
                 decoration: const InputDecoration(
                   isDense: true,
+                  filled: false,
+                  fillColor: Colors.transparent,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -522,20 +509,9 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
     return Container(
       margin: const EdgeInsets.fromLTRB(12.48, 20.8, 12.48, 0),
       padding: const EdgeInsets.symmetric(horizontal: 8.32, vertical: 41.6),
-      decoration: BoxDecoration(
-        color: ZxColors.surface,
-        borderRadius: BorderRadius.circular(16.64),
-        border: Border.all(color: ZxColors.black06, width: 0.52),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 12.48,
-              offset: Offset(0, 4.16)),
-          BoxShadow(
-              color: Color(0x08000000),
-              blurRadius: 3.12,
-              offset: Offset(0, 1.04)),
-        ],
+      decoration: zxCardDecoration(
+        context,
+        shadow: ZxTheme.of(context).card.raisedShadow,
       ),
       child: Text(
         '未找到「${_keyword.trim()}」相关功能',
@@ -545,45 +521,12 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
     );
   }
 
-  Widget _buildSectionHead(String title) {
-    return Row(
-      children: [
-        Container(
-          width: 4.16,
-          height: 14.56,
-          decoration: BoxDecoration(
-            color: ZxColors.primary,
-            borderRadius: BorderRadius.circular(2.08),
-          ),
-        ),
-        const SizedBox(width: 7.28),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15.6,
-            fontWeight: FontWeight.w600,
-            color: ZxColors.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  BoxDecoration _cardDecoration() {
-    return BoxDecoration(
-      color: ZxColors.surface,
-      borderRadius: BorderRadius.circular(20.8),
-      border: Border.all(color: ZxColors.black06, width: 0.52),
-      boxShadow: const [
-        BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 12.48,
-            offset: Offset(0, 4.16)),
-        BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 3.12,
-            offset: Offset(0, 1.04)),
-      ],
+  BoxDecoration _cardDecoration(BuildContext context) {
+    final card = ZxTheme.of(context).card;
+    return zxCardDecoration(
+      context,
+      radius: card.featureRadius,
+      shadow: card.raisedShadow,
     );
   }
 
@@ -594,7 +537,6 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
           items.sublist(i, i + 4 > items.length ? items.length : i + 4);
       final cells = <Widget>[];
       for (var j = 0; j < 4; j++) {
-        if (j > 0) cells.add(const SizedBox(width: 4.16));
         cells.add(Expanded(
           child: j < chunk.length
               ? _FnCardIn(child: _quickItem(chunk[j]), index: j)
@@ -606,16 +548,9 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
     return Container(
       key: const ValueKey('function-quick-card'),
       margin: const EdgeInsets.fromLTRB(12.48, 12.48, 12.48, 0),
-      padding: const EdgeInsets.fromLTRB(16.64, 18.72, 16.64, 8.32),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSectionHead('开单入口'),
-          const SizedBox(height: 12.48),
-          ...rows,
-        ],
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10.4, vertical: 12.48),
+      decoration: _cardDecoration(context),
+      child: Column(children: rows),
     );
   }
 
@@ -627,7 +562,7 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
       borderRadius: BorderRadius.circular(12.48),
       onTap: () => _openItem(item),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4.16, 8.32, 4.16, 10.4),
+        padding: const EdgeInsets.symmetric(vertical: 6.24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -660,30 +595,20 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
     );
   }
 
-  Widget _buildGridCard({required String title, required List<_FnItem> items}) {
+  Widget _buildGridCard({required List<_FnItem> items}) {
     return Container(
       margin: const EdgeInsets.fromLTRB(12.48, 12.48, 12.48, 0),
-      padding: const EdgeInsets.fromLTRB(10.4, 20.8, 10.4, 20.8),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8.32),
-            child: _buildSectionHead(title),
-          ),
-          const SizedBox(height: 4.16),
-          _tileGrid(
-            items,
-            iconBoxSize: 45.76,
-            iconSize: 20.8,
-            radius: 12.48,
-            rowPadding: 0,
-            itemVerticalPadding: 12.48,
-            labelGap: 10.4,
-            animate: true,
-          ),
-        ],
+      padding: const EdgeInsets.symmetric(horizontal: 10.4, vertical: 12.48),
+      decoration: _cardDecoration(context),
+      child: _tileGrid(
+        items,
+        iconBoxSize: 45.76,
+        iconSize: 20.8,
+        radius: 12.48,
+        rowPadding: 0,
+        itemVerticalPadding: 12.48,
+        labelGap: 10.4,
+        animate: true,
       ),
     );
   }
@@ -708,7 +633,7 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
           Container(
             padding:
                 const EdgeInsets.symmetric(horizontal: 10.4, vertical: 14.56),
-            decoration: _cardDecoration(),
+            decoration: _cardDecoration(context),
             child: _tileGrid(
               items,
               iconBoxSize: 39.52,
@@ -778,7 +703,7 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
   }) {
     return _FnPressable(
       key: ValueKey('function-entry-${item.label}'),
-      pressedScale: radius >= 16 ? 1 : 0.94,
+      pressedScale: radius >= 16 ? 1 : ZxTheme.of(context).motion.pressCompact,
       pressedOpacity: radius >= 16 ? 0.7 : 1,
       onTap: () => _openItem(item),
       child: Padding(
@@ -860,8 +785,19 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
       docKey = 'pur_return';
     }
     if (docKey != null) {
+      final source = (query['source'] ?? '').trim();
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => ZxDocPage(docKey: docKey!)),
+        ZxPageRoute<void>(
+          builder: (_) => ZxDocPage(
+            docKey: docKey!,
+            sourceBill: source,
+            sourceCashier: zxShouldOpenCashierFromRoute(
+              doc: query['doc'] ?? docKey,
+              source: source,
+              cashier: query['cashier'],
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -870,6 +806,10 @@ class _ZxFormEntryPageState extends State<ZxFormEntryPage> {
       return;
     }
     if (clean == '/pages-sub/product/suppliers/suppliers') {
+      await Navigator.of(context).pushNamed(clean);
+      return;
+    }
+    if (clean == '/pages-sub/marketing/member/member-list') {
       await Navigator.of(context).pushNamed(clean);
       return;
     }
@@ -914,6 +854,7 @@ class _FnPressableState extends State<_FnPressable> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
+    final motion = ZxTheme.of(context).motion;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: enabled ? widget.onTap : null,
@@ -922,15 +863,15 @@ class _FnPressableState extends State<_FnPressable> {
       onTapCancel: enabled ? () => _setPressed(false) : null,
       child: AnimatedScale(
         scale: _pressed ? widget.pressedScale : 1,
-        duration: const Duration(milliseconds: ZxMotion.micro),
-        curve: ZxMotion.easeOut,
+        duration: motion.micro,
+        curve: motion.easeOut,
         child: AnimatedOpacity(
           opacity: _pressed ? widget.pressedOpacity : 1,
-          duration: const Duration(milliseconds: ZxMotion.micro),
-          curve: ZxMotion.easeOut,
+          duration: motion.micro,
+          curve: motion.easeOut,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: ZxMotion.micro),
-            curve: ZxMotion.easeOut,
+            duration: motion.micro,
+            curve: motion.easeOut,
             decoration: BoxDecoration(
               color: _pressed && widget.pressedBackground != null
                   ? widget.pressedBackground
@@ -967,9 +908,10 @@ class _FnCardInState extends State<_FnCardIn>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: ZxThemeCenter.tokens.motion.enter,
     );
-    final delayMs = widget.index.clamp(0, 8) * 30;
+    final delayMs = widget.index.clamp(0, 8) *
+        ZxThemeCenter.tokens.motion.stagger.inMilliseconds;
     _delay = Timer(Duration(milliseconds: delayMs), () {
       if (mounted) _ctrl.forward();
     });
@@ -984,9 +926,10 @@ class _FnCardInState extends State<_FnCardIn>
 
   @override
   Widget build(BuildContext context) {
+    final motion = ZxTheme.of(context).motion;
     final anim = CurvedAnimation(
       parent: _ctrl,
-      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      curve: motion.easeSpringSoft,
     );
     return AnimatedBuilder(
       animation: anim,

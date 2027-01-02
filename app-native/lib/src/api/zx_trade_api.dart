@@ -38,7 +38,9 @@ int _intOf(dynamic raw, [int fallback = 0]) {
   if (raw is int) return raw;
   if (raw is num) return raw.toInt();
   if (raw == null) return fallback;
-  return int.tryParse(raw.toString()) ?? double.tryParse(raw.toString())?.toInt() ?? fallback;
+  return int.tryParse(raw.toString()) ??
+      double.tryParse(raw.toString())?.toInt() ??
+      fallback;
 }
 
 double _numOf(dynamic raw, [double fallback = 0]) {
@@ -57,6 +59,8 @@ class ZxTradeSourceBill {
     required this.partyName,
     required this.amount,
     this.status = '',
+    this.unreceivedAmount = 0,
+    this.collectionStatus = '',
     this.createdAt = '',
   });
 
@@ -65,6 +69,8 @@ class ZxTradeSourceBill {
   final String partyName;
   final double amount;
   final String status;
+  final double unreceivedAmount;
+  final String collectionStatus;
   final String createdAt;
 }
 
@@ -112,7 +118,9 @@ class ZxInboundReceipt {
     if (s == 'PENDING' || s == 'WAITING' || s == 'WAIT_AUDIT') {
       return ZxInboundState.pending;
     }
-    if (s == 'PARTIAL' || s == 'PARTIAL_INBOUND' || s == 'PARTIALLY_COMPLETED') {
+    if (s == 'PARTIAL' ||
+        s == 'PARTIAL_INBOUND' ||
+        s == 'PARTIALLY_COMPLETED') {
       return ZxInboundState.partial;
     }
     if (s == 'COMPLETED' || s == 'COMPLETE' || s == 'DONE') {
@@ -128,15 +136,15 @@ class ZxInboundReceipt {
     String requestedStockNo,
     Map<String, dynamic> json,
   ) {
-    final raw = _strOf(
-        json['status'] ?? json['stockStatus'] ?? json['stock_status']);
+    final raw =
+        _strOf(json['status'] ?? json['stockStatus'] ?? json['stock_status']);
     final no = _strOf(json['inStockNo'] ?? json['stockNo'] ?? json['stock_no']);
     return ZxInboundReceipt(
       stockNo: no.isNotEmpty ? no : requestedStockNo,
       rawStatus: raw,
       state: classify(raw),
-      orderNo: _strOf(
-          json['relatedOrderNo'] ?? json['orderNo'] ?? json['order_no']),
+      orderNo:
+          _strOf(json['relatedOrderNo'] ?? json['orderNo'] ?? json['order_no']),
     );
   }
 }
@@ -189,7 +197,8 @@ class ZxTradeProducts {
       ));
     }
     if (!units.any((u) => u.isMain)) units.first.isMain = true;
-    final mainUnit = units.firstWhere((u) => u.isMain, orElse: () => units.first);
+    final mainUnit =
+        units.firstWhere((u) => u.isMain, orElse: () => units.first);
     final unitPrice = mainUnit.price ?? 0;
     double firstPositive(List<num> candidates, double fallback) {
       for (final c in candidates) {
@@ -201,8 +210,7 @@ class ZxTradeProducts {
     // 单位表价格只存当前口径（零售或批发）的主单位价；另一口径回退 SKU 真实价格。
     final retailMain = wholesale
         ? firstPositive(<num>[sku.retailPrice, base.retailPrice], 0)
-        : firstPositive(
-            <num>[unitPrice, sku.retailPrice, base.retailPrice], 0);
+        : firstPositive(<num>[unitPrice, sku.retailPrice, base.retailPrice], 0);
     final wholesaleMain = wholesale
         ? firstPositive(
             <num>[unitPrice, sku.wholesalePrice, base.wholesalePrice], 0)
@@ -279,7 +287,8 @@ class ZxTradeApi {
   }
 
   /// 供应商列表（`GET /api/admin/suppliers`）。
-  Future<List<ZxParty>> fetchSuppliers({int page = 1, int pageSize = 100}) async {
+  Future<List<ZxParty>> fetchSuppliers(
+      {int page = 1, int pageSize = 100}) async {
     final res = await _client.request(
       'GET',
       '/api/admin/suppliers',
@@ -318,7 +327,8 @@ class ZxTradeApi {
   }
 
   /// 销售单列表（`GET /api/admin/sale-bills`），用于关联原单与候选。
-  Future<List<ZxTradeSourceBill>> fetchSaleBills({int page = 1, int pageSize = 100}) async {
+  Future<List<ZxTradeSourceBill>> fetchSaleBills(
+      {int page = 1, int pageSize = 100}) async {
     final res = await _client.request(
       'GET',
       '/api/admin/sale-bills',
@@ -328,20 +338,43 @@ class ZxTradeApi {
     for (final r in _rows(res.data)) {
       final no = _strOf(r['billNo'] ?? r['bill_no']);
       if (no.isEmpty) continue;
+      final amount = _numOf(
+          r['totalAmount'] ?? r['total_amount'] ?? r['receivableAmount']);
+      final received = _numOf(r['receivedAmount'] ?? r['received_amount']);
+      final hasUnreceived = r.containsKey('unreceivedAmount') ||
+          r.containsKey('unreceived_amount') ||
+          r.containsKey('unpaidAmount') ||
+          r.containsKey('unpaid_amount');
+      final unreceived = hasUnreceived
+          ? _numOf(r['unreceivedAmount'] ??
+              r['unreceived_amount'] ??
+              r['unpaidAmount'] ??
+              r['unpaid_amount'])
+          : (amount - received).clamp(0, double.infinity).toDouble();
       out.add(ZxTradeSourceBill(
         billNo: no,
         partyId: _intOf(r['customerId'] ?? r['customer_id']),
         partyName: _strOf(r['customerName'] ?? r['customer_name']),
-        amount: _numOf(r['totalAmount'] ?? r['total_amount'] ?? r['receivableAmount']),
-        status: _strOf(r['businessStatus'] ?? r['business_status'] ?? r['status'] ?? r['collectionStatus']),
-        createdAt: _strOf(r['createdAt'] ?? r['created_at'] ?? r['createdDate'] ?? r['created_date']),
+        amount: amount,
+        status: _strOf(r['businessStatus'] ??
+            r['business_status'] ??
+            r['status'] ??
+            r['collectionStatus']),
+        unreceivedAmount: unreceived,
+        collectionStatus:
+            _strOf(r['collectionStatus'] ?? r['collection_status']),
+        createdAt: _strOf(r['createdAt'] ??
+            r['created_at'] ??
+            r['createdDate'] ??
+            r['created_date']),
       ));
     }
     return out;
   }
 
   /// 采购订单列表（`GET /api/admin/purchase-orders`）。
-  Future<List<ZxTradeSourceBill>> fetchPurchaseOrders({int page = 1, int pageSize = 100}) async {
+  Future<List<ZxTradeSourceBill>> fetchPurchaseOrders(
+      {int page = 1, int pageSize = 100}) async {
     final res = await _client.request(
       'GET',
       '/api/admin/purchase-orders',
@@ -355,17 +388,22 @@ class ZxTradeApi {
         billNo: no,
         partyId: _intOf(r['supplierId'] ?? r['supplier_id']),
         partyName: _strOf(r['supplierName'] ?? r['supplier_name']),
-        amount: _numOf(r['totalAmount'] ?? r['total_amount'] ?? r['payableAmount']),
+        amount:
+            _numOf(r['totalAmount'] ?? r['total_amount'] ?? r['payableAmount']),
         // 真实 GET /api/admin/purchase-orders 列表字段：status、createdDate（无 supplierId/createdAt）。
         status: _strOf(r['status'] ?? r['orderStatus'] ?? r['order_status']),
-        createdAt: _strOf(r['createdAt'] ?? r['created_at'] ?? r['createdDate'] ?? r['created_date']),
+        createdAt: _strOf(r['createdAt'] ??
+            r['created_at'] ??
+            r['createdDate'] ??
+            r['created_date']),
       ));
     }
     return out;
   }
 
   /// 应收记录（`GET /api/admin/receivables`；真实 `id` 才是核销入参）。
-  Future<List<ZxTradeBalance>> fetchReceivables({int page = 1, int pageSize = 100}) async {
+  Future<List<ZxTradeBalance>> fetchReceivables(
+      {int page = 1, int pageSize = 100}) async {
     final res = await _client.request(
       'GET',
       '/api/admin/receivables',
@@ -388,7 +426,8 @@ class ZxTradeApi {
   }
 
   /// 应付记录（`GET /api/admin/receivables/payables`）。
-  Future<List<ZxTradeBalance>> fetchPayables({int page = 1, int pageSize = 100}) async {
+  Future<List<ZxTradeBalance>> fetchPayables(
+      {int page = 1, int pageSize = 100}) async {
     final res = await _client.request(
       'GET',
       '/api/admin/receivables/payables',
@@ -427,12 +466,129 @@ class ZxTradeApi {
     return res.dataAsMap;
   }
 
+  /// 销售单统一履约详情 + 事件轨迹（H5 `salesApi.getFulfillment` 同源）。
+  Future<Map<String, dynamic>> fetchSaleFulfillment(String billNo) async {
+    final res = await _client.request(
+      'GET',
+      '/api/store/sale-bills/${Uri.encodeComponent(billNo)}/fulfillment',
+    );
+    return res.dataAsMap;
+  }
+
+  /// 销售单统一履约写动作（`/api/store/sale-bills/:billNo/fulfillment/*`）。
+  Future<Map<String, dynamic>> saleFulfillmentAction(
+    String action,
+    String billNo, {
+    Map<String, dynamic>? body,
+  }) async {
+    const paths = <String, String>{
+      'receiveOrder': 'receive',
+      'completePicking': 'picking-complete',
+      'assignDelivery': 'assign-delivery',
+      'startDelivery': 'start-delivery',
+      'completeDelivery': 'complete-delivery',
+    };
+    final suffix = paths[action];
+    if (suffix == null) {
+      throw ArgumentError('Unsupported sale fulfillment action: $action');
+    }
+    final res = await _client.request(
+      'POST',
+      '/api/store/sale-bills/${Uri.encodeComponent(billNo)}/fulfillment/$suffix',
+      body: body,
+    );
+    return res.dataAsMap;
+  }
+
+  /// 销售单线下收款（`POST /api/store/sale-bills/:billNo/offline-payment`）。
+  Future<Map<String, dynamic>> saleOfflinePayment(
+    String billNo, {
+    required double amount,
+    required String paymentMethod,
+  }) async {
+    final res = await _client.request(
+      'POST',
+      '/api/store/sale-bills/${Uri.encodeComponent(billNo)}/offline-payment',
+      body: <String, dynamic>{
+        'amount': amount,
+        'paymentMethod': paymentMethod,
+      },
+    );
+    return res.dataAsMap;
+  }
+
+  /// 在职员工列表（配送派单的真实人员来源，H5 `employeeApi.getEmployees` 同源）。
+  Future<List<ZxParty>> fetchStaff({int page = 1, int pageSize = 50}) async {
+    final res = await _client.request(
+      'GET',
+      '/api/admin/staff',
+      query: <String, String>{
+        'page': '$page',
+        'pageSize': '$pageSize',
+      },
+    );
+    final data = res.dataAsMap;
+    final rows = data['records'] ?? data['list'];
+    if (rows is! List) return const <ZxParty>[];
+    final out = <ZxParty>[];
+    for (final e in rows) {
+      if (e is! Map) continue;
+      final m = Map<String, dynamic>.from(e);
+      final id = _intOf(m['staffId'] ?? m['id']);
+      final name = _strOf(m['realName'] ?? m['real_name'] ?? m['name']).trim();
+      if (id > 0 && name.isNotEmpty) {
+        out.add(ZxParty(
+          id: id,
+          name: name,
+          type: _strOf(m['roleCodes'] ?? m['role_codes']),
+        ));
+      }
+    }
+    return out;
+  }
+
   /// 提交采购单（`POST /api/admin/purchase-orders/:orderNo/submit`，DRAFT → PENDING）。
   Future<void> submitPurchaseOrder(String orderNo) async {
     await _client.request(
       'POST',
       '/api/admin/purchase-orders/${Uri.encodeComponent(orderNo)}/submit',
     );
+  }
+
+  /// 审核采购单（`POST /api/admin/purchase-orders/:orderNo/approve`，PENDING → APPROVED）。
+  Future<void> approvePurchaseOrder(String orderNo) async {
+    await _client.request(
+      'POST',
+      '/api/admin/purchase-orders/${Uri.encodeComponent(orderNo)}/approve',
+    );
+  }
+
+  /// 采购订单直接入库（`POST /api/admin/purchase-orders/:orderNo/in-stock`）。
+  ///
+  /// [items] 必须按真实明细剩余量提交（totalBottleQty - inStockedQty），避免部分入库后重复超收。
+  Future<void> purchaseOrderInStock(
+    String orderNo, {
+    required String remark,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    await _client.request(
+      'POST',
+      '/api/admin/purchase-orders/${Uri.encodeComponent(orderNo)}/in-stock',
+      body: <String, dynamic>{
+        if (remark.trim().isNotEmpty) 'remark': remark.trim(),
+        'items': items,
+      },
+    );
+  }
+
+  /// 采购订单详情原始返回（`GET /api/admin/purchase-orders/:orderNo`）；
+  /// 用于读取真实状态、付款金额与明细 inStockedQty。
+  Future<Map<String, dynamic>> fetchPurchaseOrderDetail(String orderNo) async {
+    final res = await _client.request(
+      'GET',
+      '/api/admin/purchase-orders/${Uri.encodeComponent(orderNo)}',
+    );
+    return res.dataAsMap;
   }
 
   /// 核销付款（`POST /api/admin/payments-new/:paymentNo/writeoff`）。
@@ -470,6 +626,26 @@ class ZxTradeApi {
       );
     }
     return ZxInboundReceipt.fromJson(stockNo, data);
+  }
+
+  /// 真实挂单列表（`GET /api/store/hold-orders`）。
+  Future<List<Map<String, dynamic>>> fetchHoldOrders(
+      {int page = 1, int pageSize = 50}) async {
+    final res = await _client.request(
+      'GET',
+      '/api/store/hold-orders',
+      query: <String, String>{'page': '$page', 'pageSize': '$pageSize'},
+    );
+    return _rows(res.data);
+  }
+
+  /// 取回真实挂单（`POST /api/store/hold-orders/:holdNo/restore`）。
+  Future<Map<String, dynamic>> restoreHoldOrder(String holdNo) async {
+    final res = await _client.request(
+      'POST',
+      '/api/store/hold-orders/${Uri.encodeComponent(holdNo)}/restore',
+    );
+    return res.dataAsMap;
   }
 }
 
@@ -509,7 +685,8 @@ class ZxTradePayload {
   static double _round2(double v) => (v * 100).roundToDouble() / 100;
   static double _round4(double v) => (v * 10000).roundToDouble() / 10000;
 
-  static String _partyName(ZxFormModel model, String partyKey, String fallback) {
+  static String _partyName(
+      ZxFormModel model, String partyKey, String fallback) {
     final v = (model.value(partyKey) ?? '').toString().trim();
     return v.isEmpty ? fallback : v;
   }
@@ -519,6 +696,10 @@ class ZxTradePayload {
     required ZxFormModel model,
     required String remark,
     int? storeId,
+    String? fulfillmentType,
+    String saleType = 'CASH',
+    double discountAmount = 0,
+    double roundingAmount = 0,
   }) {
     final rows = model.rows('items');
     final customerId = int.tryParse('${model.value('customerId') ?? ''}') ?? 0;
@@ -528,7 +709,11 @@ class ZxTradePayload {
       'customerName': _partyName(model, 'customerName', '散客'),
       'customerMobile': '',
       if (remark.trim().isNotEmpty) 'remark': remark.trim(),
-      'saleType': 'CASH',
+      'saleType': saleType,
+      'discountAmount': _round2(discountAmount < 0 ? 0 : discountAmount),
+      'roundingAmount': _round2(roundingAmount < 0 ? 0 : roundingAmount),
+      if (fulfillmentType != null && fulfillmentType.isNotEmpty)
+        'fulfillmentType': fulfillmentType,
       'items': <Map<String, dynamic>>[for (final r in rows) _itemBase(r)],
     }..removeWhere((k, v) => v == null);
   }
@@ -730,7 +915,8 @@ class ZxTradePayload {
   }
 
   /// 库存是否足以按主单位卖 |qty|（同 SKU 多行按基准数量汇总）。
-  static bool stockEnough(double availableBase, double usedBase, double qty, double factor) {
+  static bool stockEnough(
+      double availableBase, double usedBase, double qty, double factor) {
     final need = qty * (factor > 0 ? factor : 1);
     return usedBase + need <= availableBase + 1e-9;
   }

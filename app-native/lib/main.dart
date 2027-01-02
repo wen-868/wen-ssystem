@@ -16,7 +16,9 @@ import 'src/splash/startup_router.dart';
 import 'src/pages/zx_main_shell.dart';
 import 'src/render/zx_form_primitives.dart';
 import 'src/render/zx_doc_page.dart';
+import 'src/render/zx_member_list_page.dart';
 import 'src/render/zx_member_detail_page.dart';
+import 'src/render/zx_page_header.dart';
 import 'src/render/zx_product_detail_page.dart';
 import 'src/render/zx_supplier_detail_page.dart';
 import 'src/render/zx_supplier_list_page.dart';
@@ -29,6 +31,7 @@ import 'src/api/zx_master_api.dart';
 import 'src/api/zx_order_api.dart';
 import 'src/hybrid/hybrid_pages.dart';
 import 'src/hybrid/hybrid_runtime.dart';
+import 'src/foundation/business_settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +47,7 @@ Future<void> main() async {
   try {
     // 解析 app-private 目录并装配持久会话/队列/诊断日志与真实 HTTP 传输。
     await ZxSyncBootstrap.initialize();
+    await ZxBusinessSettings.loadCache(ZxSyncBootstrap.defaultKv);
   } catch (_) {
     // 私有目录不可得时降级到内存运行时；不回退到系统临时目录。
     // 认证与同步请求仍受服务地址配置约束（未配置时失败关闭）。
@@ -73,30 +77,46 @@ class ZxFormApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '智享全链',
-      theme: ZxTheme.light,
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      navigatorKey: _navigatorKey,
-      builder: (context, child) => ZxPointerTracker(
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-          child: child ?? const SizedBox.shrink(),
+    return ValueListenableBuilder<ZxAppTheme>(
+      valueListenable: ZxThemeCenter.notifier,
+      builder: (_, tokens, __) => MaterialApp(
+        title: '智享全链',
+        theme: ZxTheme.build(tokens),
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        navigatorKey: _navigatorKey,
+        builder: (context, child) {
+          Widget content = ZxPointerTracker(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              child: child ?? const SizedBox.shrink(),
+            ),
+          );
+          final scale = tokens.typography.textScale;
+          if ((scale - 1.0).abs() > 0.0001) {
+            content = MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: content,
+            );
+          }
+          return content;
+        },
+        home: SplashPage(
+          onNavigate: _onSplashFinished,
         ),
+        onGenerateRoute: _onGenerateRoute,
       ),
-      home: SplashPage(
-        onNavigate: _onSplashFinished,
-      ),
-      onGenerateRoute: _onGenerateRoute,
     );
   }
 
   /// 启动页时间线结束：读取持久会话并调用 /admin/auth/me 校验。
-  /// 有效会话直接进入工作台；失效/401 清除会话回登录页；其他失败保留会话回登录页提示。
+  /// 有效会话直接进入工作台；失效/401 清除会话回登录页。
+  /// 离线或服务端暂不可用时保留会话并使用本地用户缓存进入工作台。
   static Future<void> _onSplashFinished() async {
     final auth = ZxSyncBootstrap.auth;
     final outcome = await auth.restoreSession();
@@ -122,16 +142,16 @@ class ZxFormApp extends StatelessWidget {
           onLoginSuccess: _gotoWorkbench,
           initialNotice: notice,
         ),
-        transitionDuration: const Duration(milliseconds: 860),
+        transitionDuration: ZxThemeCenter.tokens.motion.loginMorph,
         // 整体转场：登录页整页淡入 + 缩放/上浮入场（对应 H5 .login-card-wrap
         // opacity/scale(.92→1)/translateY(16→0) 280ms 入场），与 logo+标题飞行同步
         transitionsBuilder: (_, anim, __, child) {
           // 仅淡入：Transform.scale 会污染 Hero 目标 rect 测量（飞行终点被压缩变形），
           // 整页淡入 + logo/标题 Hero 飞行即与 H5 的 morph + .login-card-wrap opacity 入场一致。
-          const curved = Interval(
+          final curved = Interval(
             0.0,
             0.33,
-            curve: Cubic(0.16, 1.0, 0.30, 1.0),
+            curve: ZxThemeCenter.tokens.motion.easeExpo,
           );
           final t = CurvedAnimation(parent: anim, curve: curved);
           return FadeTransition(opacity: t, child: child);
@@ -144,9 +164,13 @@ class ZxFormApp extends StatelessWidget {
     // 会话已由 ZxAuthService 写入持久化存储（或启动恢复校验通过）；
     // 这里只触发前台恢复事件并刷新待补传队列，不再写入任何占位会话。
     ZxSyncBootstrap.defaultLifecycle.emit(AppLifecycleSignal.resumed);
+    unawaited(ZxBusinessSettings.refresh(
+      ZxSyncBootstrap.runtime.apiClient,
+      store: ZxSyncBootstrap.defaultKv,
+    ));
     unawaited(ZxSyncBootstrap.instance.flush(reason: 'session_ready'));
     _navigatorKey.currentState?.pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const ZxMainShell()),
+      ZxPageRoute<void>(builder: (_) => const ZxMainShell()),
     );
   }
 
@@ -155,7 +179,7 @@ class ZxFormApp extends StatelessWidget {
     final navigator = _navigatorKey.currentState;
     if (navigator == null) return;
     navigator.pushAndRemoveUntil(
-      MaterialPageRoute<void>(
+      ZxPageRoute<void>(
         settings: const RouteSettings(name: '/login'),
         builder: (_) => LoginPage(
           onLoginSuccess: _gotoWorkbench,
@@ -174,13 +198,13 @@ class ZxFormApp extends StatelessWidget {
     final uri = Uri.tryParse(rawName);
     switch (uri?.path ?? rawName) {
       case '/login':
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           builder: (_) => LoginPage(onLoginSuccess: () => _gotoWorkbench()),
         );
       case '/workbench':
-        return MaterialPageRoute<void>(builder: (_) => const ZxMainShell());
+        return ZxPageRoute<void>(builder: (_) => const ZxMainShell());
       case '/pages/orders/orders':
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxOrdersPage(
             api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
@@ -193,7 +217,7 @@ class ZxFormApp extends StatelessWidget {
         final rawId = query['id'] ?? '';
         final isNew = rawId == 'new' || query['new'] == '1';
         final id = int.tryParse(rawId) ?? 0;
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxSupplierDetailPage(
             supplierId: id,
@@ -204,19 +228,32 @@ class ZxFormApp extends StatelessWidget {
           ),
         );
       case '/pages-sub/product/suppliers/suppliers':
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxSupplierListPage(
             api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
             authService: ZxSyncBootstrap.auth,
             onSessionExpired: _handleSessionExpiredFromRoute,
+            onQueryPurchase: (row) {
+              _navigatorKey.currentState?.push(
+                ZxPageRoute<void>(
+                  builder: (_) => ZxDocPage(
+                    docKey: 'pur_order',
+                    initialSupplierId: row.id,
+                    initialSupplierName: row.name,
+                    autoOpenProductPicker: true,
+                    lockSupplierPrice: true,
+                  ),
+                ),
+              );
+            },
           ),
         );
       case '/pages-sub/marketing/member/member-detail':
         final query = uri?.queryParameters ?? const <String, String>{};
         final id = int.tryParse(query['id'] ?? '') ?? 0;
         final isNew = query['new'] == '1';
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxMemberDetailPage(
             memberId: id,
@@ -226,23 +263,32 @@ class ZxFormApp extends StatelessWidget {
             onSessionExpired: _handleSessionExpiredFromRoute,
           ),
         );
+      case '/pages-sub/marketing/member/member-list':
+        return ZxPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxMemberListPage(
+            api: ZxMasterApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
+        );
       case '/pages/sales/returns':
         final query = uri?.queryParameters ?? const <String, String>{};
         final doc = query['doc'];
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxDocPage(
             docKey: doc == 'pur_return' ? 'pur_return' : 'sale_return',
           ),
         );
       case '/pages/sales/sales-create':
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => const ZxDocPage(docKey: 'sale_order'),
         );
       case '/pages/products/product-detail':
         final query = uri?.queryParameters ?? const <String, String>{};
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxProductDetailPage(
             productId: query['id'] ?? '',
@@ -255,17 +301,23 @@ class ZxFormApp extends StatelessWidget {
         final query = uri?.queryParameters ?? const <String, String>{};
         final doc = query['doc'];
         final source = query['source'] ?? '';
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxDocPage(
             docKey: doc == 'pur_payment' ? 'pur_payment' : 'sale_receipt',
             sourceBill: source,
+            // 订单/H5 的「去收款」都进入统一收银台；只有收款单详情才保持只读。
+            sourceCashier: zxShouldOpenCashierFromRoute(
+              doc: doc,
+              source: source,
+              cashier: query['cashier'],
+            ),
           ),
         );
       case '/pages/sales/purchase-create':
         final query = uri?.queryParameters ?? const <String, String>{};
         final doc = query['doc'];
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxDocPage(
             docKey: doc == 'pur_inbound' ? 'pur_inbound' : 'pur_order',
@@ -275,7 +327,7 @@ class ZxFormApp extends StatelessWidget {
         // 受控 H5 页面入口（路由表 + 编译期 H5 基址 fail-closed + 原生受控业务网关）。
         final hybridPageQuery =
             uri?.queryParameters ?? const <String, String>{};
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => buildAndroidHybridPage(
             pageKey: hybridPageQuery['key'] ?? '',
@@ -292,7 +344,7 @@ class ZxFormApp extends StatelessWidget {
         );
       case '/hybrid/route':
         final routeQuery = uri?.queryParameters ?? const <String, String>{};
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => buildAndroidHybridRoutePage(
             h5Route: routeQuery['route'] ?? '',
@@ -308,7 +360,7 @@ class ZxFormApp extends StatelessWidget {
         );
       case '/hybrid/webview':
         final hybridQuery = uri?.queryParameters ?? const <String, String>{};
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => buildAndroidHybridContainer(
             url: hybridQuery['url'] ?? '',
@@ -330,10 +382,49 @@ class ZxFormApp extends StatelessWidget {
           final args = settings.arguments as Map;
           orderNo = (args['orderNo'] ?? args['billNo'] ?? '').toString();
         }
-        return MaterialPageRoute<void>(
+        return ZxPageRoute<void>(
           settings: settings,
           builder: (_) => ZxOrderDetailPage(
             orderNo: orderNo,
+            api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
+        );
+      case '/pages-sub/order/sales/sale-detail':
+        final query = uri?.queryParameters ?? const <String, String>{};
+        final billNo = (query['billNo'] ?? query['orderNo'] ?? '').trim();
+        return ZxPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxDocPage(
+            docKey: 'sale_ticket',
+            detailMode: true,
+            continueFlow: true,
+            billNo: billNo,
+            api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
+            authService: ZxSyncBootstrap.auth,
+            onSessionExpired: _handleSessionExpiredFromRoute,
+          ),
+        );
+      case '/pages-sub/order/document-detail':
+        final query = uri?.queryParameters ?? const <String, String>{};
+        const detailKeys = <String, String>{
+          'sale_return': 'sale_return',
+          'sale_receipt': 'sale_receipt',
+          'purchase_order': 'pur_order',
+          'purchase_return': 'pur_return',
+          'purchase_payment': 'pur_payment',
+        };
+        final detailKey = detailKeys[(query['type'] ?? '').trim()];
+        final billNo = (query['billNo'] ?? '').trim();
+        if (detailKey == null) return null;
+        return ZxPageRoute<void>(
+          settings: settings,
+          builder: (_) => ZxDocPage(
+            docKey: detailKey,
+            detailMode: true,
+            continueFlow: detailKey == 'pur_order',
+            billNo: billNo,
             api: ZxOrderApi(client: ZxSyncBootstrap.runtime.apiClient),
             authService: ZxSyncBootstrap.auth,
             onSessionExpired: _handleSessionExpiredFromRoute,

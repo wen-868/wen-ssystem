@@ -136,7 +136,11 @@ class MainActivity : FlutterActivity() {
     private fun handlePlatformCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             // 扫码：真实相机预览逐帧 ZXing 解码（连续录码），不是拍照后识别。
-            "scan" -> beginScanner(result, call.argument<Boolean>("continuous") ?: true)
+            "scan" -> beginScanner(
+                result,
+                call.argument<Boolean>("continuous") ?: true,
+                call.argument<Boolean>("dedupe") ?: true,
+            )
             "capture" -> beginCameraCapture("capture", result)
             "pickFile" -> pickFile(call.argument<String>("accept") ?: "*/*", result)
             "downloadFile" -> downloadFile(call.argument<String>("url") ?: "", result)
@@ -281,7 +285,11 @@ class MainActivity : FlutterActivity() {
      * 预览帧由 ZXing 实时解码，识别多个条码后点「完成（N）」一次性回传 codes 列表；
      * 取消/无权限/相机失败按真实错误码回传，由 Dart Hub 映射为 available=false。
      */
-    private fun beginScanner(result: MethodChannel.Result, continuous: Boolean) {
+    private fun beginScanner(
+        result: MethodChannel.Result,
+        continuous: Boolean,
+        dedupe: Boolean,
+    ) {
         if (busy(result)) return
         pendingActivityResult = result
         pendingAction = "scan"
@@ -289,6 +297,7 @@ class MainActivity : FlutterActivity() {
         try {
             val intent = Intent(this, ZxScannerActivity::class.java)
                 .putExtra(ZxScannerActivity.EXTRA_CONTINUOUS, continuous)
+                .putExtra(ZxScannerActivity.EXTRA_DEDUPE, dedupe)
             startActivityForResult(intent, requestScan)
         } catch (e: Exception) {
             pendingActivityResult = null

@@ -41,11 +41,10 @@ void main() {
     test('功能入口按 H5 注册表进入供应商/会员列表，不直达详情；详情页仍可拨号', () {
       final entry = _src('lib/src/render/zx_form_entry.dart');
       expect(entry.contains('/pages-sub/product/suppliers/suppliers'), isTrue);
-      expect(
-          entry.contains("'/pages-sub/product/suppliers/detail'"), isFalse);
+      expect(entry.contains("'/pages-sub/product/suppliers/detail'"), isFalse);
       expect(entry.contains('/pages-sub/marketing/member/member-list'), isTrue);
-      expect(
-          entry.contains("'/pages-sub/marketing/member/member-detail'"), isFalse);
+      expect(entry.contains("'/pages-sub/marketing/member/member-detail'"),
+          isFalse);
       expect(entry.contains('ZxSupplierDetailPage('), isFalse);
       expect(entry.contains('ZxMemberDetailPage('), isFalse);
       expect(entry.contains('_nativeEntries'), isFalse);
@@ -57,6 +56,22 @@ void main() {
         expect(src.contains("'phone.dial'"), isTrue);
         expect(src.contains('zxPlatformCapabilities'), isTrue);
       }
+      final main = _src('lib/main.dart');
+      final shell = _src('lib/src/pages/zx_main_shell.dart');
+      expect(main.contains("case '/pages-sub/marketing/member/member-list':"),
+          isTrue);
+      expect(main.contains('ZxMemberListPage('), isTrue);
+      expect(
+        shell
+            .contains("cleanPath == '/pages-sub/marketing/member/member-list'"),
+        isTrue,
+        reason: '功能页会员管理入口必须进入原生会员列表，不再回退旧 H5 列表',
+      );
+      final hybridPages = _src('lib/src/hybrid/hybrid_pages.dart');
+      expect(
+        hybridPages.contains("'/pages-sub/marketing/member/member-list'"),
+        isTrue,
+      );
     });
   });
 
@@ -100,7 +115,9 @@ void main() {
         '"pushRegister"',
         '"speak"',
         '"recognizeSpeech"',
-        '"scan" -> beginScanner(result, call.argument<Boolean>("continuous") ?: true)',
+        '"scan" -> beginScanner(',
+        'call.argument<Boolean>("continuous") ?: true',
+        'call.argument<Boolean>("dedupe") ?: true',
         'ZxScannerActivity::class.java',
         'EXTRA_CONTINUOUS',
         'finishScanResult',
@@ -170,10 +187,12 @@ void main() {
         'recentHits',
         'DECODE_BUFFER_COUNT',
         'EXTRA_CONTINUOUS',
+        'EXTRA_DEDUPE',
         'EXTRA_CODES',
         'finishWithCodes',
         'acceptedCodes',
-        'if (acceptedCodes.contains(text)) return',
+        'REPEAT_SCAN_REARM_MS',
+        'if (acceptedCodes.contains(text))',
         'ERROR_PERMISSION_DENIED',
         'ERROR_CAMERA_FAILED',
         'onBackPressed',
@@ -193,8 +212,13 @@ void main() {
       expect(helper.contains("final raw = scan['codes'];"), isTrue,
           reason: '必须读取原生连续扫码返回的 codes 列表');
       expect(helper.contains("scan['code']"), isTrue, reason: '保留真实错误码与单码兼容');
-      expect(doc.contains("zxCameraScan(hint: '开单连续录码', continuous: true)"),
-          isTrue);
+      expect(doc.contains("hint: '开单连续录码'"), isTrue);
+      expect(doc.contains('continuous: true'), isTrue);
+      expect(doc.contains('dedupe: false'), isTrue,
+          reason: '商品条码允许重复扫描累加数量，不能沿用追溯码的严格去重');
+      expect(doc.contains('addScannedProduct'), isTrue);
+      expect(doc.contains('扫码核对'), isTrue);
+      expect(doc.contains('扫码录入'), isTrue);
       expect(doc.contains('for (final code in codes)'), isTrue,
           reason: '必须逐个处理连续录入的条码');
       expect(doc.contains('fetchProductByBarcode(code)'), isTrue);
@@ -229,15 +253,19 @@ void main() {
 
     test('全局扫码入口：按业务场景统一相机预览；单次/连续分流，失败按场景保留手动兜底', () {
       final helper = _src('lib/src/render/zx_camera_scan.dart');
-      expect(helper.contains("'hint': hint, 'continuous': continuous"), isTrue);
+      expect(helper.contains("'hint': hint"), isTrue);
+      expect(helper.contains("'continuous': continuous"), isTrue);
+      expect(helper.contains("'dedupe': dedupe"), isTrue);
       expect(helper.contains("'scanner.scan'"), isTrue);
       final doc = _src('lib/src/render/zx_doc_page.dart');
       // 物流单号：单次识别，失败/不可用时回退手动录入。
       expect(doc.contains("zxCameraScan(hint: '物流单号扫码', continuous: false)"),
           isTrue);
-      // 追溯码：一单多件，连续录码后统一写入。
-      expect(doc.contains("zxCameraScan(hint: '追溯码连续扫码', continuous: true)"),
-          isTrue);
+      // 追溯码：一单多件，连续录码后统一写入；入口由商品能力联动，
+      // 扫码调用按 continuous 参数区分单次/连续，不再写死固定调用字面量。
+      expect(doc.contains("hint: continuous ? '追溯码连续扫码' : '扫码追溯码'"), isTrue);
+      expect(doc.contains('continuous: continuous'), isTrue);
+      expect(doc.contains('dedupe: true'), isTrue, reason: '追溯码录入必须保持严格去重');
       // 商品详情基础条码/单位条码：扫码图标直接开相机自动回填，不再只是聚焦输入框。
       final product = _src('lib/src/render/zx_product_detail_page.dart');
       expect(
@@ -260,8 +288,8 @@ void main() {
           isTrue);
       // 库存调整/盘点等通用表单：连续录码并优先查真实 by-barcode；字段扫码单次。
       final form = _src('lib/src/render/zx_form_view.dart');
-      expect(form.contains("zxCameraScan(hint: '连续扫码添加商品', continuous: true)"),
-          isTrue);
+      expect(form.contains("hint: '连续扫码添加商品'"), isTrue);
+      expect(form.contains('dedupe: false'), isTrue);
       expect(form.contains('fetchProductByBarcode(code)'), isTrue);
       expect(form.contains("zxCameraScan(hint: '扫码录入', continuous: false)"),
           isTrue);

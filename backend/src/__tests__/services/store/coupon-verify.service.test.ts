@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   queryOneWithTenant: vi.fn(),
@@ -40,10 +40,16 @@ function mockCoupon(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-06-01T00:00:00.000Z"));
   vi.clearAllMocks();
   mocks.transaction.mockImplementation(async (cb: (c: typeof mockConn) => Promise<unknown>) => cb(mockConn));
   mocks.connExecute.mockImplementation(async (conn: typeof mockConn, sql: string, params: unknown[]) => conn.execute(sql, params));
   mockConn.execute.mockResolvedValue([{ affectedRows: 1 }]);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("coupon-verify.service - 按券码核销", () => {

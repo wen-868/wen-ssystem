@@ -246,5 +246,67 @@ void main() {
       final r2 = await d.dispatcher.dispatchEnvelope(envelope(ZxBridgeMethodRegistry.handshake));
       expect(r2.ok, isTrue);
     });
+
+    test('cache 业务处理器不依赖平台能力开关，且仍受参数 schema 约束', () async {
+      final session = _FakeSession(tenantId: 't-1', storeId: 's-1');
+      final caps = _FakeCapabilities(
+        matrix: const <String, ZxCapabilityStatus>{
+          'cache': ZxCapabilityStatus.unavailable,
+        },
+      );
+      var gets = 0;
+      var puts = 0;
+      final dispatcher = ZxBridgeDispatcher(
+        capabilities: caps,
+        session: session,
+        businessHandlers: <String, ZxBridgeBusinessHandler>{
+          ZxBridgeMethodRegistry.cacheGet: (args) async {
+            gets++;
+            return <String, dynamic>{
+              'available': true,
+              'found': args['key'] == 'pay.qr.codes.v1',
+              'value': args['key'] == 'pay.qr.codes.v1' ? '{"wechat":""}' : '',
+            };
+          },
+          ZxBridgeMethodRegistry.cachePut: (args) async {
+            puts++;
+            return <String, dynamic>{'available': true, 'saved': true};
+          },
+        },
+      );
+      final hs =
+          await dispatcher.dispatchEnvelope(envelope(ZxBridgeMethodRegistry.handshake));
+      expect(hs.ok, isTrue);
+
+      final get = await dispatcher.dispatchEnvelope(envelope(
+        ZxBridgeMethodRegistry.cacheGet,
+        args: <String, dynamic>{'key': 'pay.qr.codes.v1'},
+      ));
+      expect(get.ok, isTrue);
+      expect(get.data!['found'], isTrue);
+      expect(gets, 1);
+
+      final put = await dispatcher.dispatchEnvelope(envelope(
+        ZxBridgeMethodRegistry.cachePut,
+        args: <String, dynamic>{
+          'key': 'pay.qr.codes.v1',
+          'value': '{"wechat":"data:image/png;base64,AAA"}',
+        },
+      ));
+      expect(put.ok, isTrue);
+      expect(puts, 1);
+
+      // 70 万字符上限由 registry schema 强制，超大值不进入处理器。
+      final tooLarge = await dispatcher.dispatchEnvelope(envelope(
+        ZxBridgeMethodRegistry.cachePut,
+        args: <String, dynamic>{
+          'key': 'pay.qr.codes.v1',
+          'value': List<String>.filled(700001, 'x').join(),
+        },
+      ));
+      expect(tooLarge.ok, isFalse);
+      expect(tooLarge.code, ZxBridgeErrors.invalidArgument);
+      expect(puts, 1);
+    });
   });
 }

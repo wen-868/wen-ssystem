@@ -420,7 +420,11 @@ class SupplierService {
   // ---- 供应商增删改 ----
 
   async create(dto: CreateSupplierDTO, ctx: ServiceContext): Promise<{ id: number; supplierCode: string }> {
-    const supplierCode = makeBizNo("GYS");
+    // 供应商编码与全局唯一主键绑定，避免 5 位随机号重复：
+    // 插入前用不可碰撞的临时编码占位，拿到自增 ID 后在同一事务内固化为
+    // GYS + 10 位零填充 ID，并返回该永久编码。后续编辑不得改写。
+    const tempSupplierCode = `TMP${makeBizNo("S")}${Date.now()}`.slice(0, 64);
+    let supplierCode = "";
     let supplierId = 0;
 
     await transaction(async (conn) => {
@@ -431,7 +435,7 @@ class SupplierService {
           bank_account_name, remark, tenant_id
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          supplierCode, dto.name, dto.shortName || null, dto.supplyType || null,
+          tempSupplierCode, dto.name, dto.shortName || null, dto.supplyType || null,
           dto.province || null, dto.city || null, dto.district || null, dto.address || null,
           dto.creditLevel || "B", dto.settlementType || "CASH", dto.settlementDay || null,
           dto.taxRate ?? 0, dto.bankName || null, dto.bankAccount || null,
@@ -439,6 +443,11 @@ class SupplierService {
         ]
       );
       supplierId = (result as unknown as unknown as { insertId: number }).insertId;
+      supplierCode = `GYS${String(supplierId).padStart(10, "0")}`;
+      await conn.execute(
+        "UPDATE t_supplier SET supplier_code = ? WHERE id = ? AND tenant_id = ?",
+        [supplierCode, supplierId, ctx.tenantId]
+      );
 
       if (dto.contactPerson) {
         await conn.execute(

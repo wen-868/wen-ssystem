@@ -6,7 +6,9 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/zx_api_client.dart';
+import '../foundation/pay_qr_store.dart';
 import '../foundation/platform_ports.dart';
+import '../sync/sync_service.dart';
 import 'android_webview_adapter.dart';
 import 'bridge_protocol.dart';
 import 'http_gateway.dart';
@@ -63,6 +65,53 @@ ZxWebViewUrlPolicy hybridPolicyFromH5BaseUrl(
   );
 }
 
+/// 通用 H5 本机缓存（仅限 app-private KV 的专用前缀，隔离会话/队列等敏感键）。
+Map<String, ZxBridgeBusinessHandler> _withHybridCacheHandlers(
+  Map<String, ZxBridgeBusinessHandler> base, {
+  KeyValueStorePort? storage,
+}) {
+  final kv = storage ?? ZxSyncBootstrap.defaultKv;
+  final keyPattern = RegExp(r'^[A-Za-z0-9._-]{1,80}$');
+  String? nativeKey(Object? raw) {
+    final key = (raw ?? '').toString().trim();
+    if (!keyPattern.hasMatch(key)) return null;
+    return '${ZxPayQrStore.cachePrefix}$key';
+  }
+
+  return <String, ZxBridgeBusinessHandler>{
+    ...base,
+    ZxBridgeMethodRegistry.cacheGet: (args) async {
+      final key = nativeKey(args['key']);
+      if (key == null) {
+        return <String, dynamic>{
+          'available': false,
+          'code': 'INVALID_ARGUMENT',
+          'message': '缓存键无效',
+        };
+      }
+      final value = await kv.read(key);
+      return <String, dynamic>{
+        'available': true,
+        'found': value != null,
+        'value': value ?? '',
+      };
+    },
+    ZxBridgeMethodRegistry.cachePut: (args) async {
+      final key = nativeKey(args['key']);
+      final value = (args['value'] ?? '').toString();
+      if (key == null || value.length > 700000) {
+        return <String, dynamic>{
+          'available': false,
+          'code': 'INVALID_ARGUMENT',
+          'message': '缓存内容无效或过大',
+        };
+      }
+      await kv.write(key, value);
+      return <String, dynamic>{'available': true, 'saved': true};
+    },
+  };
+}
+
 /// 构建唯一通用 WebView 容器的 Android 装配（既有 `/hybrid/webview` 受限入口沿用）。
 ZxHybridWebViewContainer buildAndroidHybridContainer({
   required String url,
@@ -87,6 +136,9 @@ ZxHybridWebViewContainer buildAndroidHybridContainer({
     capabilities: zxPlatformCapabilities,
     session: session,
     onUnauthorized: onSessionExpired,
+    businessHandlers: _withHybridCacheHandlers(
+      const <String, ZxBridgeBusinessHandler>{},
+    ),
   );
   return ZxHybridWebViewContainer(
     url: url,
@@ -221,11 +273,13 @@ Widget buildAndroidHybridPage({
     capabilities: zxPlatformCapabilities,
     session: session,
     onUnauthorized: onSessionExpired,
-    businessHandlers: buildHybridBusinessHandlers(
-      pageKey: pageKey,
-      apiClient: apiClient,
-      sessionStore: sessionStore,
-      onNavigateNative: onNavigateNative,
+    businessHandlers: _withHybridCacheHandlers(
+      buildHybridBusinessHandlers(
+        pageKey: pageKey,
+        apiClient: apiClient,
+        sessionStore: sessionStore,
+        onNavigateNative: onNavigateNative,
+      ),
     ),
   );
   return ZxHybridWebViewContainer(
@@ -282,11 +336,13 @@ Widget buildAndroidHybridRoutePage({
     capabilities: zxPlatformCapabilities,
     session: session,
     onUnauthorized: onSessionExpired,
-    businessHandlers: buildHybridBusinessHandlers(
-      pageKey: pageKey,
-      apiClient: apiClient,
-      sessionStore: sessionStore,
-      onNavigateNative: onNavigateNative,
+    businessHandlers: _withHybridCacheHandlers(
+      buildHybridBusinessHandlers(
+        pageKey: pageKey,
+        apiClient: apiClient,
+        sessionStore: sessionStore,
+        onNavigateNative: onNavigateNative,
+      ),
     ),
   );
   return ZxHybridWebViewContainer(

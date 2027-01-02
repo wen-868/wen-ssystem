@@ -280,27 +280,44 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  test('18 个 golden 基线逐项核对：既有基线零变更 + 功能/首页/商品/AI/我的页新基线', () {
+  test('18 个 golden 基线逐项核对：主题中心统一后的视觉基线', () {
     const expected = <String, String>{
       'ai-page.png':
-          'cb562e7e760165e55ccb6804c31fb6d18314587cd0c12805b0ecafe92c3357a3',
-      'form-payment.png': '9b789df4d3df1cb9b2fd4357a67a4419c349f7a481cf1f3df3b7dbd60fda6173',
-      'form-pur-return.png': '2557a45d61773845fa52dd7577a08f0bd1bea95d5ed819851466b8d4b5e00a8d',
-      'form-purchase-inbound.png': '8e2da95634db598d93f6f55f82bf536714c10325cf330f85a08469ebbf1c7ea2',
-      'form-purchase.png': 'c1b6b33a21df9898f582daeb4a2251cae156b0b76beb648232d0334a165def7b',
-      'form-receipt.png': '682e36b17f0f645288b0abb1ebffbbefaeca38d0306f20398a09e9971fa3d2fe',
-      'form-return.png': 'aee7088405cff6b06b49966b2522b5abe55b86b80d694caf8b76d3fc3338a26d',
-      'form-sale.png': '4bca23bc73b42b29bc327f2696a8edaeeb12f7e2fd14ee594f77fa88d5a27e99',
-      'functions-page.png': '2e7a53d2ed32fff28ffecf71039c3bcb34e51364479f43420d520c56f15ff915',
-      'home-page.png': 'ecc8556c1dc9bb62372b722f630dd75f67acf5d23b65867e838dd40151b08cbd',
-      'member-detail-new.png': '1ef323b9588100dd6312b6939b3dc62cdcaab27201f2cdc4f187e37cc4d4f717',
-      'member-detail-view.png': '4758a991ab66ad61a45c07a74e89897d2ea0cbee8435804587936e0cd2ee0e0d',
-      'order-detail.png': '850be5f28d39f0d978af1a8584f395454ebb82d67e29b767971489e02b5a4241',
-      'orders-manage.png': 'bf800dea50357a9da606951bf7f12f51a6c2631aaad97e3fb2cc0fecae551473',
-      'products-page.png': '41911f00e0ac5a242ba5c91e5ae3750385025cf7c792a0d478a4454d5b9d462d',
-      'profile-page.png': '9ba761c48c1c8255d3c885c699c68cc2b820a4899adf900795cad74a70382a31',
-      'supplier-detail-new.png': '7b0e88d1ee1c38c9dc087fdb94d4c8cc4873b5ac438fc368c37099b1e3e61efc',
-      'supplier-detail-view.png': '2d9f0910ba18c4ffb41e520daa99d64a468c91b1f534d26ee5cbc8d724a2d11d',
+          'cea31dde8440db70e18d8cf7facf01247b34f2c41e19baf8074d5354d657eb00',
+      'form-payment.png':
+          'cf12adaa6cf6a3e474df23680a54845cf5f97a7d655ecde415c4facdca554fb2',
+      'form-pur-return.png':
+          '26a5b78258246cb15da052eb4b1d93a193b384c4da3afe876b085f44dd46fb93',
+      'form-purchase-inbound.png':
+          '5e14b934bfd639d567b951e4ac7add3f0e7aa33996445cf7192f067ef66e5f37',
+      'form-purchase.png':
+          'c52092c3390c5b9faddfe56485528fdd429fb37d52ac9639dec4901f4f558496',
+      'form-receipt.png':
+          '96315846edff8fdc5dd6f3d1d510736865952573c2e9bd0e63b18103bb9562c0',
+      'form-return.png':
+          'f10c22962046fae3ad45f621de4ecfe5ba117555b04bfe558bf19a0a0af57ac2',
+      'form-sale.png':
+          'b722c7024cfb137f52b0a528d8bd7921d7db496fe77688edba744dab1bc43d51',
+      'functions-page.png':
+          'b05ec3b774e035bf8a9d6f215c51ddfa317cb1328cbbf06f7ab0c3b022dabc00',
+      'home-page.png':
+          '03d2303d01efb9c3f233be191235d05f26c48622613df4b5ab46b077e7c1fa82',
+      'member-detail-new.png':
+          'b4b913ad130bcf2acc89cb3f75e214ea4f461a5474083c77728fb4975f9a3b87',
+      'member-detail-view.png':
+          '2607e2160896591a077d8f27096a39bad84c6ca422631c085a2ff38a419f565a',
+      'order-detail.png':
+          '003cc7adc37f913c2add32b535109cd2a10a845f6d1e110fa7f4a5955a087bd9',
+      'orders-manage.png':
+          '0ecece010f8642d47aa7ab510c12d4a2571d459e9aff6d5b544a70f7020190d2',
+      'products-page.png':
+          '0f8fda6fbf8cd0e36110717968bca951b1e349e492f22eccba8f652b72969764',
+      'profile-page.png':
+          '9f8c64b502e77696041b9dac297417dd543311cecebda52122ddbd03c40c9032',
+      'supplier-detail-new.png':
+          '310cc2ceeb1d70f52d2ebcc9e8aff5b23d75f546e9c2f6916c227c75e200afcd',
+      'supplier-detail-view.png':
+          '9c1b37b09fa2f146096fef7e854363310e106c0fcff28a7e72ed3f4e9b3ef1fc',
     };
     final dir = Directory('test/goldens');
     final actual = <String, String>{};
@@ -367,7 +384,8 @@ void main() {
             'menus': <String>['home', 'profile'],
           });
         case '/api/store/info':
-          return envelopeResponse(200, data: <String, dynamic>{'storeName': '总部旗舰店'});
+          return envelopeResponse(200,
+              data: <String, dynamic>{'storeName': '总部旗舰店'});
         case '/api/admin/products/201':
           return envelopeResponse(401, code: '401', msg: '登录已过期，请重新登录');
         default:
@@ -478,7 +496,8 @@ void main() {
     expect(find.byType(LoginPage), findsOneWidget);
   });
 
-  testWidgets('R2 商品保存：按 H5 契约提交 SPU 字段并重读生效，未 dirty 的标签/SKU 信息不重复提交', (tester) async {
+  testWidgets('R2 商品保存：按 H5 契约提交 SPU 字段并重读生效，未 dirty 的标签/SKU 信息不重复提交',
+      (tester) async {
     _setView(tester);
     final recorder = _RecordingFixtureSender();
     final env = _Env(sender: recorder);
@@ -546,8 +565,7 @@ void main() {
     );
     expect(
       recorder.requests.where((r) =>
-          r.method == 'PUT' &&
-          r.uri.path == '/api/admin/products/skus/10001'),
+          r.method == 'PUT' && r.uri.path == '/api/admin/products/skus/10001'),
       isEmpty,
     );
     final reread = await env.masterApi.fetchProductDetail(20001);
@@ -573,8 +591,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('修改'));
     await tester.pump(const Duration(milliseconds: 300));
-    final tagField = find.byWidgetPredicate((w) =>
-        w is TextField && w.decoration?.hintText == '输入标签，回车添加');
+    final tagField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '输入标签，回车添加');
     await tester.ensureVisible(tagField);
     await tester.enterText(tagField, '重点新品');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -604,8 +622,7 @@ void main() {
         isFalse);
     expect(
       recorder.requests.where((r) =>
-          r.method == 'PUT' &&
-          r.uri.path == '/api/admin/products/skus/10001'),
+          r.method == 'PUT' && r.uri.path == '/api/admin/products/skus/10001'),
       isEmpty,
     );
     final reread = await env.masterApi.fetchProductDetail(20001);

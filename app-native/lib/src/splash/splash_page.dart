@@ -16,6 +16,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../render/zx_theme.dart';
 import 'zx_auth_theme.dart';
 import 'zx_background.dart';
 import 'zx_logo_painter.dart';
@@ -23,6 +24,7 @@ import 'zx_ink_text.dart';
 
 /// logo 跨页共享元素 tag（启动页 ↔ 登录页必须一致）
 const String kLogoHeroTag = 'zxql-logo-hero';
+
 /// 标题跨页共享元素 tag（原 morph 是 logo+标题一起飞）
 const String kTitleHeroTag = 'zxql-title-hero';
 
@@ -35,8 +37,7 @@ class SplashPage extends StatefulWidget {
   _SplashPageState createState() => _SplashPageState();
 }
 
-class _SplashPageState extends State<SplashPage>
-    with TickerProviderStateMixin {
+class _SplashPageState extends State<SplashPage> with TickerProviderStateMixin {
   /// H5 启动时间线（ms，自页面开始计）：
   /// - 描边 220ms 起：逐路径 434/542/1050/469ms，延迟 0/464/1016/1985 → 2454 结束
   /// - hold 260ms → 填充 2714/2902/3090/3278（各 260ms）→ 3538 完成
@@ -45,14 +46,12 @@ class _SplashPageState extends State<SplashPage>
   /// - 跳转 = 3084 + 360 + 1260 + 720 = 5424ms
   static const int _logoStartMs = 220;
   static const int _titleAtMs = 3084;
-  static const int _totalMs = 5424;
+  int get _totalMs => ZxThemeCenter.tokens.motion.splashTotal.inMilliseconds;
+  Curve get _easeOut => ZxThemeCenter.tokens.motion.easeExpo;
 
-  /// H5 var(--ease-out) = cubic-bezier(.16,1,.3,1)
-  static const Cubic _easeOut = Cubic(0.16, 1.0, 0.30, 1.0);
-
-  late AnimationController _timeline;   // 0 → _totalMs 主时间线
+  late AnimationController _timeline; // 0 → _totalMs 主时间线
   late AnimationController _breathCtrl; // logo 呼吸浮动（4s 循环）
-  late AnimationController _shineCtrl;  // 标题墨水流动（2.4s 循环）
+  late AnimationController _shineCtrl; // 标题墨水流动（2.4s 循环）
 
   @override
   void initState() {
@@ -68,23 +67,23 @@ class _SplashPageState extends State<SplashPage>
 
     _timeline = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: _totalMs),
+      duration: Duration(milliseconds: _totalMs),
     )..forward();
 
     // 呼吸浮动：4s 无限（logoBreath 4s + logoFloat 7s 组合近似）
     _breathCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 4000),
+      duration: ZxThemeCenter.tokens.motion.brandBreath,
     )..repeat(reverse: true);
 
     // 标题墨水流动：2.4s 无限循环
     _shineCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
+      duration: ZxThemeCenter.tokens.motion.brandShine,
     )..repeat();
 
     // 总时长后跳转（与 H5 C() 时机一致）
-    Future<void>.delayed(const Duration(milliseconds: _totalMs), () {
+    Future<void>.delayed(Duration(milliseconds: _totalMs), () {
       if (mounted) widget.onNavigate();
     });
   }
@@ -165,14 +164,15 @@ class _SplashPageState extends State<SplashPage>
     final logoW = logoH * 556 / 392;
 
     // 逐路径时间线（H5 原 JS 时间表）：elapsedMs 自描边起点计
-    final elapsedMs = (e - _logoStartMs).toDouble().clamp(0.0, double.infinity).toDouble();
+    final elapsedMs =
+        (e - _logoStartMs).toDouble().clamp(0.0, double.infinity).toDouble();
 
     return Transform.translate(
       offset: Offset(floatX, breathY),
       child: Hero(
         tag: kLogoHeroTag,
-        flightShuttleBuilder: (flightContext, animation, direction,
-            fromContext, toContext) {
+        flightShuttleBuilder:
+            (flightContext, animation, direction, fromContext, toContext) {
           // 飞行途中保持描边完成态
           return Material(
             color: Colors.transparent,
@@ -229,8 +229,8 @@ class _SplashPageState extends State<SplashPage>
     );
     return Hero(
       tag: kTitleHeroTag,
-      flightShuttleBuilder: (flightContext, animation, direction,
-          fromContext, toContext) {
+      flightShuttleBuilder:
+          (flightContext, animation, direction, fromContext, toContext) {
         // 飞行途中使用「目标品牌名」字号样式（H5 FLIP 飞行元素即 login-brand-name），
         // 这样飞行终点尺寸/字距与登录页完全一致，结束时不会压缩/跳变。
         final w = MediaQuery.of(flightContext).size.width;

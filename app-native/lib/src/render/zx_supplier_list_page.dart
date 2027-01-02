@@ -13,8 +13,11 @@ import '../api/zx_auth_service.dart';
 import '../api/zx_master_api.dart';
 import '../form/form_controller.dart';
 import '../sync/sync_service.dart';
+import 'zx_doc_page.dart';
 import 'zx_form_primitives.dart';
+import 'zx_global_chip.dart';
 import 'zx_h5_svg_icon.dart';
+import 'zx_page_header.dart';
 import 'zx_theme.dart';
 
 class ZxSupplierListPage extends StatefulWidget {
@@ -23,6 +26,7 @@ class ZxSupplierListPage extends StatefulWidget {
   final VoidCallback? onSessionExpired;
   final VoidCallback? onBack;
   final int pageSize;
+  final ValueChanged<ZxSupplierListRow>? onQueryPurchase;
 
   const ZxSupplierListPage({
     Key? key,
@@ -31,6 +35,7 @@ class ZxSupplierListPage extends StatefulWidget {
     this.onSessionExpired,
     this.onBack,
     this.pageSize = 20,
+    this.onQueryPurchase,
   }) : super(key: key);
 
   @override
@@ -202,7 +207,7 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
   void _onKeywordChanged(String value) {
     setState(() => _keyword = value);
     _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+    _searchDebounce = Timer(ZxThemeCenter.tokens.motion.searchDebounce, () {
       if (mounted) unawaited(_reload());
     });
   }
@@ -232,25 +237,42 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
     );
   }
 
+  void _openPurchase(ZxSupplierListRow row) {
+    final callback = widget.onQueryPurchase;
+    if (callback != null) {
+      callback(row);
+      return;
+    }
+    Navigator.of(context).push(
+      ZxPageRoute<void>(
+        builder: (_) => ZxDocPage(
+          docKey: 'pur_order',
+          initialSupplierId: row.id,
+          initialSupplierName: row.name,
+          autoOpenProductPicker: true,
+          lockSupplierPrice: true,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
+    final theme = ZxTheme.of(context);
     return Scaffold(
       key: const ValueKey('supplier-list-page'),
-      backgroundColor: ZxColors.surface,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(),
-            _buildSearch(),
-            _buildTabs(),
-            if (_hasSummary) _buildSummary(),
-            _buildSectionTitle(),
-            Expanded(child: _buildBody(bottom)),
-          ],
-        ),
+      backgroundColor: theme.pageChrome.pageBackground,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(),
+          _buildSearch(),
+          _buildTabs(),
+          if (_hasSummary) _buildSummary(),
+          _buildSectionTitle(),
+          Expanded(child: _buildBody(bottom)),
+        ],
       ),
     );
   }
@@ -265,92 +287,41 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
     return sum;
   }
 
-  bool get _hasUnpaidAggregate =>
-      _rows.any((row) => row.unpaidTotal != null);
+  bool get _hasUnpaidAggregate => _rows.any((row) => row.unpaidTotal != null);
 
   Widget _buildHeader() {
-    return Container(
-      height: 45.76,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0x0F000000), width: 0.52),
+    return ZxPageHeader(
+      key: const ValueKey('supplier-list-header'),
+      title: '供应商管理',
+      backKey: const ValueKey('supplier-list-back'),
+      onBack: widget.onBack ??
+          () {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            }
+          },
+      trailing: ZxHeaderIconButton(
+        key: const ValueKey('supplier-list-add'),
+        size: 33.28,
+        onTap: _openCreate,
+        icon: const ZxH5SvgIcon(
+          asset: 'assets/h5/icons/ic/plus.svg',
+          size: 18.72,
         ),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          const Text(
-            '供应商管理',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: ZxColors.textPrimary,
-            ),
-          ),
-          Positioned(
-            left: 2.08,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: ZxPressable(
-                key: const ValueKey('supplier-list-back'),
-                pressedScale: 0.88,
-                onTap: widget.onBack ??
-                    () {
-                      if (Navigator.of(context).canPop()) {
-                        Navigator.of(context).pop();
-                      }
-                    },
-                child: const SizedBox(
-                  width: 45.76,
-                  height: 45.76,
-                  child: Center(
-                    child: ZxH5SvgIcon(
-                      asset: 'assets/h5/icons/ic/chevron-left.svg',
-                      size: 18.72,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 5.2,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: ZxPressable(
-                key: const ValueKey('supplier-list-add'),
-                pressedScale: 0.9,
-                onTap: _openCreate,
-                child: const SizedBox(
-                  width: 33.28,
-                  height: 33.28,
-                  child: Center(
-                    child: ZxH5SvgIcon(
-                      asset: 'assets/h5/icons/ic/plus.svg',
-                      size: 18.72,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _buildSearch() {
+    final surface = ZxTheme.of(context).surface;
     return Container(
-      color: Colors.white,
+      color: surface.barBackground,
       padding: const EdgeInsets.fromLTRB(12.48, 8.32, 12.48, 6.24),
       child: Container(
         height: 37.44,
         padding: const EdgeInsets.symmetric(horizontal: 12.48),
         decoration: BoxDecoration(
-          color: const Color(0xFFF5F5F7),
+          color: surface.fieldBackground,
           borderRadius: BorderRadius.circular(18.72),
         ),
         child: Row(
@@ -382,7 +353,7 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
-                  hintText: '搜索供应商名称 / 编码 / 联系人',
+                  hintText: '搜索供应商名称 / 商户ID / 联系人',
                   hintStyle: TextStyle(
                     fontSize: 15.6,
                     color: ZxColors.gray400,
@@ -410,45 +381,30 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
   }
 
   Widget _buildTabs() {
+    final surface = ZxTheme.of(context).surface;
+    final spacing = ZxTheme.of(context).spacing;
     const tabs = <(String, String)>[
       ('all', '全部'),
       ('1', '合作中'),
       ('0', '已停用'),
     ];
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(12.48, 2.08, 12.48, 7.28),
-      child: Wrap(
-        spacing: 6.24,
-        runSpacing: 6.24,
+      color: surface.barBackground,
+      padding: const EdgeInsets.fromLTRB(12.48, 4.16, 12.48, 7.28),
+      child: Row(
         children: [
-          for (final tab in tabs)
-            GestureDetector(
-              key: ValueKey('supplier-list-tab-${tab.$1}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _selectFilter(tab.$1),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12.48, vertical: 5.2),
-                decoration: BoxDecoration(
-                  color: _filter == tab.$1
-                      ? const Color(0x1F2563EB)
-                      : const Color(0xFFF5F5F7),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  tab.$2,
-                  style: TextStyle(
-                    fontSize: 13.52,
-                    fontWeight:
-                        _filter == tab.$1 ? FontWeight.w600 : FontWeight.w400,
-                    color: _filter == tab.$1
-                        ? ZxColors.primary
-                        : ZxColors.gray500,
-                  ),
-                ),
+          for (var i = 0; i < tabs.length; i++) ...[
+            if (i > 0) SizedBox(width: spacing.controlGap),
+            Expanded(
+              child: ZxGlobalChip(
+                key: ValueKey('supplier-list-tab-${tabs[i].$1}'),
+                label: tabs[i].$2,
+                selected: _filter == tabs[i].$1,
+                onTap: () => _selectFilter(tabs[i].$1),
+                expand: true,
               ),
             ),
+          ],
         ],
       ),
     );
@@ -458,7 +414,8 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
     final items = <Widget>[
       if (_onTotal != null)
         _summaryCard('合作中供应商', '$_onTotal 家', ZxColors.primary),
-      if (_total != null) _summaryCard('当前筛选总数', '$_total 条', ZxColors.textPrimary),
+      if (_total != null)
+        _summaryCard('当前筛选总数', '$_total 条', ZxColors.textPrimary),
       if (_hasUnpaidAggregate)
         _summaryCard(
           '已加载待付款合计',
@@ -480,40 +437,49 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
   }
 
   Widget _summaryCard(String label, String value, Color color) {
+    final card = ZxTheme.of(context).card;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8.32, vertical: 9.36),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8.32),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 6.24,
-            offset: Offset(0, 1.04),
-          ),
-        ],
+      decoration: zxCardDecoration(
+        context,
+        radius: 8.32,
+        shadow: card.compactShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 11.44,
-              color: ZxColors.gray400,
+          SizedBox(
+            height: 16,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  fontSize: 11.44,
+                  color: ZxColors.gray400,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 4.16),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15.6,
-              fontWeight: FontWeight.w700,
-              color: color,
+          SizedBox(
+            height: 20,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 15.6,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
             ),
           ),
         ],
@@ -574,6 +540,7 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
               key: ValueKey('supplier-card-${row.id}'),
               row: row,
               onTap: () => _openDetail(row),
+              onQueryPurchase: () => _openPurchase(row),
             ),
           );
         },
@@ -717,9 +684,14 @@ class _ZxSupplierListPageState extends State<ZxSupplierListPage> {
 class _SupplierCard extends StatelessWidget {
   final ZxSupplierListRow row;
   final VoidCallback onTap;
+  final VoidCallback onQueryPurchase;
 
-  const _SupplierCard({Key? key, required this.row, required this.onTap})
-      : super(key: key);
+  const _SupplierCard({
+    Key? key,
+    required this.row,
+    required this.onTap,
+    required this.onQueryPurchase,
+  }) : super(key: key);
 
   String _settlementLabel() {
     final base = switch (row.settlementType) {
@@ -745,6 +717,8 @@ class _SupplierCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ZxTheme.of(context);
+    final surface = theme.surface;
     final avatar = row.name.trim().isEmpty
         ? '供'
         : String.fromCharCode(row.name.trim().runes.first);
@@ -758,8 +732,11 @@ class _SupplierCard extends StatelessWidget {
           const Color(0xFFD97706),
         ),
       if (row.creditLevel.isNotEmpty)
-        _tag('信用 ${row.creditLevel}', const Color(0xFFF5F5F7),
-            ZxColors.gray500),
+        _tag(
+          '信用 ${row.creditLevel}',
+          surface.fieldBackground,
+          ZxColors.gray500,
+        ),
       if ((row.unpaidTotal ?? 0) > 0)
         _tag(
           '应付 ¥${zxFormatMoney(row.unpaidTotal ?? 0)}',
@@ -772,22 +749,16 @@ class _SupplierCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12.48, vertical: 11.44),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8.32),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x08000000),
-              blurRadius: 5.2,
-              offset: Offset(0, 1.04),
-            ),
-          ],
+        decoration: zxCardDecoration(
+          context,
+          radius: 8.32,
+          shadow: theme.card.compactShadow,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
                   width: 41.6,
@@ -795,9 +766,8 @@ class _SupplierCard extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: row.active
-                        ? const Color(0xFF0891B2)
-                        : ZxColors.gray400,
+                    color:
+                        row.active ? const Color(0xFF0891B2) : ZxColors.gray400,
                   ),
                   child: Text(
                     avatar,
@@ -877,6 +847,49 @@ class _SupplierCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(width: 8.32),
+                ZxPressable(
+                  key: ValueKey('supplier-query-${row.id}'),
+                  pressedScale: ZxTheme.of(context).motion.pressChip,
+                  onTap: onQueryPurchase,
+                  child: Container(
+                    width: 64,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: ZxColors.primary,
+                      borderRadius:
+                          BorderRadius.circular(theme.spacing.inputRadius),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const ZxH5SvgIcon(
+                          asset: 'assets/h5/icons/es-cart.svg',
+                          size: 17,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(height: 3.12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4.16),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '查价/进货',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: 11.44,
+                                height: 1,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8.32),
@@ -935,14 +948,21 @@ class _SupplierCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2.08),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 15.6,
-            fontWeight: FontWeight.w700,
-            color: ZxColors.textPrimary,
+        SizedBox(
+          height: 20,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: 15.6,
+                fontWeight: FontWeight.w700,
+                color: ZxColors.textPrimary,
+              ),
+            ),
           ),
         ),
       ],
@@ -979,7 +999,7 @@ class _SupplierListSkeletonState extends State<_SupplierListSkeleton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: ZxThemeCenter.tokens.motion.shimmer,
   )..repeat(reverse: true);
 
   @override

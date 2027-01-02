@@ -3,15 +3,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({
   queryWithTenant: vi.fn(),
   queryOneWithTenant: vi.fn(),
+  executeWithTenant: vi.fn(),
 }));
 
 vi.mock("../../../shared/db", () => ({
   queryWithTenant: mocks.queryWithTenant,
   queryOneWithTenant: mocks.queryOneWithTenant,
+  executeWithTenant: mocks.executeWithTenant,
 }));
 
 import {
   listMemberManage,
+  createMemberManage,
+  updateMemberManage,
   getMemberDetail,
   getMemberPoints,
   getMemberOrders,
@@ -91,5 +95,44 @@ describe("store/member.service", () => {
     const result = await getMemberOrders("t1", 1, 1, 20);
     expect(result.total).toBe(1);
     expect(result.records[0].billNo).toBe("DD001");
+  });
+
+  it("createMemberManage：未填会员卡号时按全局唯一会员ID派生并落库，后续不可清空", async () => {
+    mocks.executeWithTenant.mockResolvedValue(undefined);
+    mocks.queryOneWithTenant.mockResolvedValueOnce({ id: 42 });
+    const created = await createMemberManage("t1", {
+      name: "张三",
+      mobile: "13800000042",
+      customerType: "RETAIL",
+    });
+    expect(created).toEqual({ id: 42, cardNo: "HY0000000042" });
+    expect(mocks.executeWithTenant).toHaveBeenCalledTimes(2);
+    const updateSql = String(mocks.executeWithTenant.mock.calls[1][0]);
+    expect(updateSql).toContain("UPDATE t_member SET card_no = ?");
+    expect(mocks.executeWithTenant.mock.calls[1][1]).toEqual([
+      "HY0000000042",
+      42,
+      "t1",
+    ]);
+
+    // 保留既有卡号：已手填或已生成后不重新派生。
+    mocks.executeWithTenant.mockClear();
+    mocks.queryOneWithTenant.mockResolvedValueOnce({ id: 43 });
+    const kept = await createMemberManage("t1", {
+      name: "李四",
+      mobile: "13800000043",
+      customerType: "RETAIL",
+      cardNo: "8801 0000 0043",
+    });
+    expect(kept).toEqual({ id: 43, cardNo: "8801 0000 0043" });
+    expect(mocks.executeWithTenant).toHaveBeenCalledTimes(1);
+  });
+
+  it("updateMemberManage：空卡号参数绑定 null，不覆盖已生成的永久卡号", async () => {
+    mocks.queryOneWithTenant.mockResolvedValueOnce({ id: 42 });
+    mocks.queryWithTenant.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    await updateMemberManage("t1", 42, { cardNo: "   " });
+    const [, params] = mocks.queryWithTenant.mock.calls[0];
+    expect(params[5]).toBeNull();
   });
 });

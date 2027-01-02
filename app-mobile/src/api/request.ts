@@ -347,8 +347,12 @@ export function post<T = any>(url: string, data?: any): Promise<T> {
   return request<T>({ url, method: 'POST', data })
 }
 
-export function put<T = any>(url: string, data?: any): Promise<T> {
-  return request<T>({ url, method: 'PUT', data })
+export function put<T = any>(
+  url: string,
+  data?: any,
+  options?: { silent?: boolean },
+): Promise<T> {
+  return request<T>({ url, method: 'PUT', data, ...options })
 }
 
 export function del<T = any>(url: string): Promise<T> {

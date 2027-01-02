@@ -38,7 +38,9 @@ import kotlin.math.abs
  * - Camera 后置预览帧直接交给 ZXing 逐帧分析，不需要拍照/确认；
  * - 识别到一个条码后不关闭页面，继续扫描下一个条码并累计；
  * - 点击「完成（N）」一次性把累计条码回传 MainActivity；点击「取消」/系统返回丢弃本次扫描；
- * - 同一条码持续留在取景框内只记一次，移开一段时间后再对准同一码可再次录入；
+ * - `dedupe=true`（追溯码）：同一会话内同码只接收一次；
+ * - `dedupe=false`（扫码选商品）：同码持续留在取景框内只记一次，移开后再次对准可再次回传，
+ *   由业务层累加商品数量；
  * - 相机权限被拒、打开失败时如实回传 PERMISSION_DENIED / CAMERA_FAILED，不伪造成功。
  */
 class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallback {
@@ -50,6 +52,7 @@ class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
         const val EXTRA_ERROR_CODE = "errorCode"
         const val EXTRA_ERROR_MESSAGE = "errorMessage"
         const val EXTRA_CONTINUOUS = "continuous"
+        const val EXTRA_DEDUPE = "dedupe"
 
         const val ERROR_CANCELLED = "CANCELLED"
         const val ERROR_PERMISSION_DENIED = "PERMISSION_DENIED"
@@ -59,6 +62,7 @@ class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
         private const val MAX_CODES = 200
         private const val DECODE_INTERVAL_MS = 140L
         private const val CONFIRM_WINDOW_MS = 1500L
+        private const val REPEAT_SCAN_REARM_MS = 800L
         private const val DECODE_BUFFER_COUNT = 2
         private const val TAG = "ZxScanner"
     }
@@ -76,9 +80,11 @@ class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
     private var permissionAsked = false
     private var resultDelivered = false
     private var continuous = true
+    private var dedupe = true
 
     private var lastDecodeAt = 0L
     private val acceptedCodes = HashSet<String>()
+    private val lastSeenAt = HashMap<String, Long>()
     private val recentHits = HashMap<String, MutableList<Long>>()
     private var rotatedFrame: ByteArray? = null
     private var hapticAt = 0L
@@ -92,6 +98,7 @@ class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         continuous = intent?.getBooleanExtra(EXTRA_CONTINUOUS, true) ?: true
+        dedupe = intent?.getBooleanExtra(EXTRA_DEDUPE, true) ?: true
         initReader()
         buildContentView()
         if (!hasCameraPermission()) {
@@ -363,12 +370,24 @@ class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
     /**
      * 连续录码的稳定性策略：
      * 1) 一个候选条码必须在 CONFIRM_WINDOW_MS 内被同一文本命中至少 2 次才接收，过滤单帧误读/半截码；
-     * 2) 本次连续扫码会话内同一码只计一次（避免镜头失焦/抖动导致同一码重复累加）；
-     *    数量可在开单明细行内用 +/- 调整，或退出后重新发起一次扫码；
-     * 3) 不同文本命中 2 次立即接收（A → B 无需等待），支持连续录入不同商品。
+     * 2) dedupe=true（追溯码）：会话内同一码永久去重，一码只能录一次；
+     * 3) dedupe=false（扫码选商品）：同码持续留在画面内只记一次，离开取景框超过
+     *    REPEAT_SCAN_REARM_MS 后允许再次录入，由业务层把重复条码累加为数量；
+     * 4) 不同文本命中 2 次立即接收（A → B 无需等待），支持连续录入不同商品。
      */
     private fun handleDecoded(text: String, format: String, now: Long) {
-        if (acceptedCodes.contains(text)) return
+        if (acceptedCodes.contains(text)) {
+            if (dedupe) return
+            val lastSeen = lastSeenAt[text] ?: now
+            if (now - lastSeen < REPEAT_SCAN_REARM_MS) {
+                lastSeenAt[text] = now
+                return
+            }
+            // 同码已离开取景框足够久，重新武装以支持重复扫描计数。
+            acceptedCodes.remove(text)
+            lastSeenAt.remove(text)
+            recentHits.remove(text)
+        }
         val hits = recentHits.getOrPut(text) { mutableListOf() }
         hits.add(now)
         hits.removeAll { now - it > CONFIRM_WINDOW_MS }
@@ -382,6 +401,7 @@ class ZxScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
         if (hits.size < 2) return
         recentHits.remove(text)
         acceptedCodes.add(text)
+        if (!dedupe) lastSeenAt[text] = now
         foundCodes.add(text)
         foundFormats.add(format)
         Log.i(TAG, "decoded code=$text format=$format count=${foundCodes.size}")

@@ -97,9 +97,10 @@ Finder _editableOf(Key key) =>
     find.descendant(of: find.byKey(key), matching: find.byType(EditableText));
 
 /// R4 真实客户：名称不在 zxDemoCustomers / kDocCustomers 示例表中（id 4901）。
-Map<String, ZxTradeOverride> _realNameCustomerOverrides() => <String, ZxTradeOverride>{
-      'GET /api/admin/members': (req) async => envelopeResponse(200,
-          data: <String, dynamic>{
+Map<String, ZxTradeOverride> _realNameCustomerOverrides() =>
+    <String, ZxTradeOverride>{
+      'GET /api/admin/members': (req) async =>
+          envelopeResponse(200, data: <String, dynamic>{
             'records': <dynamic>[
               <String, dynamic>{
                 'id': 4901,
@@ -111,8 +112,8 @@ Map<String, ZxTradeOverride> _realNameCustomerOverrides() => <String, ZxTradeOve
             'total': 1,
           }),
       // 真实 /api/admin/sale-bills 列表形状：无 customerId、无 totalAmount。
-      'GET /api/admin/sale-bills': (req) async => envelopeResponse(200,
-          data: <String, dynamic>{
+      'GET /api/admin/sale-bills': (req) async =>
+          envelopeResponse(200, data: <String, dynamic>{
             'records': <dynamic>[
               <String, dynamic>{
                 'storeId': 1001,
@@ -132,30 +133,29 @@ Map<String, ZxTradeOverride> _realNameCustomerOverrides() => <String, ZxTradeOve
             'total': 1,
           }),
       'GET /api/store/sale-bills/XS202612250001': (req) async =>
-          envelopeResponse(200,
-              data: <String, dynamic>{
-                'billNo': 'XS202612250001',
-                'customerId': 4901,
-                'customerName': '接口客户甲',
-                'businessStatus': 'UNPAID',
-                'collectionStatus': 'UNPAID',
-                'receivableAmount': 88,
-                'createdAt': '2026-12-24T10:00:00.000Z',
-                'remark': '',
-                'items': <dynamic>[
-                  <String, dynamic>{
-                    'skuId': 10001,
-                    'skuName': '飞天茅台 53度 2026年 原箱',
-                    'inputUnit': '瓶',
-                    'inputQty': 1,
-                    'unitPrice': 88,
-                    'mainUnit': '瓶',
-                    'mainFactor': 1,
-                    'quantity': 1,
-                    'subtotalAmount': 88,
-                  },
-                ],
-              }),
+          envelopeResponse(200, data: <String, dynamic>{
+            'billNo': 'XS202612250001',
+            'customerId': 4901,
+            'customerName': '接口客户甲',
+            'businessStatus': 'UNPAID',
+            'collectionStatus': 'UNPAID',
+            'receivableAmount': 88,
+            'createdAt': '2026-12-24T10:00:00.000Z',
+            'remark': '',
+            'items': <dynamic>[
+              <String, dynamic>{
+                'skuId': 10001,
+                'skuName': '飞天茅台 53度 2026年 原箱',
+                'inputUnit': '瓶',
+                'inputQty': 1,
+                'unitPrice': 88,
+                'mainUnit': '瓶',
+                'mainFactor': 1,
+                'quantity': 1,
+                'subtotalAmount': 88,
+              },
+            ],
+          }),
     };
 
 void main() {
@@ -167,7 +167,8 @@ void main() {
 
   group('交易提交载荷（对齐 H5 与后端契约）', () {
     test('销售载荷：同 SKU 多行不合并、0 元赠送保留、动态单位链换算', () {
-      final model = ZxFormModel(definition: resolveFormDefinition('sale.create'));
+      final model =
+          ZxFormModel(definition: resolveFormDefinition('sale.create'));
       final product = zxDemoProducts.first; // skuId 10001，主单位 瓶，箱=6 瓶
       final r1 = model.addProduct(product);
       final r2 = model.addProduct(product);
@@ -313,9 +314,12 @@ void main() {
         expect(ZxTradePayload.returnSourceAllowed('pur_return', s), isFalse,
             reason: '采购退货不得包含 $s');
       }
-      expect(ZxTradePayload.returnSourceAllowed('sale_return', 'UNPAID'), isTrue);
-      expect(ZxTradePayload.returnSourceAllowed('pur_return', 'PENDING'), isTrue);
-      expect(ZxTradePayload.returnSourceAllowed('pur_return', 'DRAFT'), isFalse);
+      expect(
+          ZxTradePayload.returnSourceAllowed('sale_return', 'UNPAID'), isTrue);
+      expect(
+          ZxTradePayload.returnSourceAllowed('pur_return', 'PENDING'), isTrue);
+      expect(
+          ZxTradePayload.returnSourceAllowed('pur_return', 'DRAFT'), isFalse);
     });
 
     test('库存校验按 SKU 汇总基准数量，0 元赠品行不被过滤', () {
@@ -345,7 +349,8 @@ void main() {
       expect(recs.any((r) => r.sourceNo == 'XS202612230001' && r.balance == 75),
           isTrue);
       final pays = await api.fetchPayables();
-      expect(pays.any((p) => p.sourceNo == 'CG202612230001' && p.balance == 180),
+      expect(
+          pays.any((p) => p.sourceNo == 'CG202612230001' && p.balance == 180),
           isTrue);
       final saleBills = await api.fetchSaleBills();
       expect(saleBills.any((b) => b.billNo == 'XS202612230001'), isTrue);
@@ -382,9 +387,12 @@ void main() {
       expect(h.sender.writeoffs[0]['amount'], 75);
       expect(h.sender.writeoffs[1]['refId'], 7101);
       expect(h.sender.writeoffs[1]['amount'], 180);
-      final paths = h.sender.requests.map((r) => '${r.method} ${r.path}').toList();
-      expect(paths, contains('POST /api/admin/receipts/SK202612250001/writeoff'));
-      expect(paths, contains('POST /api/admin/payments-new/FK202612250001/writeoff'));
+      final paths =
+          h.sender.requests.map((r) => '${r.method} ${r.path}').toList();
+      expect(
+          paths, contains('POST /api/admin/receipts/SK202612250001/writeoff'));
+      expect(paths,
+          contains('POST /api/admin/payments-new/FK202612250001/writeoff'));
     });
 
     test('商品详情真实单位链回填（箱=6 瓶，最高单位价格不丢失）', () async {
@@ -394,8 +402,8 @@ void main() {
           .fetchProducts(pageSize: 100);
       expect(page.items, isNotEmpty);
       final base = page.items.first;
-      final detail =
-          await ZxMasterApi(client: h.runtime.apiClient).fetchProductDetail(base.spuId);
+      final detail = await ZxMasterApi(client: h.runtime.apiClient)
+          .fetchProductDetail(base.spuId);
       final enriched = ZxTradeProducts.enrich(base, detail);
       expect(enriched.units.length, greaterThan(1));
       expect(enriched.mainUnit, '瓶');
@@ -407,8 +415,7 @@ void main() {
   });
 
   group('交易页面真实写入闭环', () {
-    testWidgets('销售开单：完成开单经真实 POST 落单，同 SKU 两行、服务端单号进入流转',
-        (tester) async {
+    testWidgets('销售开单：完成开单经真实 POST 落单，同 SKU 两行、服务端单号进入流转', (tester) async {
       _setView(tester);
       final h = ZxTradeHarness();
       addTearDown(ZxSyncBootstrap.resetForTest);
@@ -422,8 +429,8 @@ void main() {
           .where((r) => r.method == 'POST' && r.path == '/api/store/sale-bills')
           .toList();
       expect(posts.length, 1);
-      final items = (posts.single.body['items'] as List)
-          .cast<Map<String, dynamic>>();
+      final items =
+          (posts.single.body['items'] as List).cast<Map<String, dynamic>>();
       expect(items.length, 2);
       expect(items[0]['skuId'], 10002);
       expect(items[1]['skuId'], 10002);
@@ -455,8 +462,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('G2-R1 PENDING：创建成功后回读为待审核，不显示已完成入库、不跳转付款单',
-        (tester) async {
+    testWidgets('G2-R1 PENDING：创建成功后回读为待审核，不显示已完成入库、不跳转付款单', (tester) async {
       _setView(tester);
       final h = ZxTradeHarness(); // 真实后端：新建入库单 stock_status=PENDING
       addTearDown(ZxSyncBootstrap.resetForTest);
@@ -464,8 +470,8 @@ void main() {
       await _addProduct(tester, '农夫山泉 550ml×24');
       await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
       await _tapAndSettle(tester, '完成入库');
-      final post = h.sender.requests.where(
-          (r) => r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks');
+      final post = h.sender.requests.where((r) =>
+          r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks');
       expect(post.length, 1);
       expect((post.single.body['items'] as List).first['sku_id'], 10003);
       // 必须按服务端返回的 stockNo 回读真实状态
@@ -482,19 +488,11 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('收款单：勾选应收后确认收款，真实调用创建与核销', (tester) async {
+    testWidgets('收款核销：源单带入应收后确认收款，真实调用创建与核销', (tester) async {
       _setView(tester);
       final h = ZxTradeHarness();
       addTearDown(ZxSyncBootstrap.resetForTest);
-      await _pumpDoc(tester, 'sale_receipt');
-      await _pickParty(tester, '请选择客户', '兴盛超市');
-      expect(find.text('0/3'), findsOneWidget);
-      await tester.ensureVisible(
-          find.byKey(const ValueKey('verify-check-XS202612230001')));
-      await tester.pump(const Duration(milliseconds: 150));
-      await tester
-          .tap(find.byKey(const ValueKey('verify-check-XS202612230001')));
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpDoc(tester, 'sale_receipt', sourceBill: 'XS202612230001');
       expect(find.text('1/3'), findsOneWidget);
       await _tapAndSettle(tester, '确认收款');
       final receiptPosts = h.sender.requests
@@ -522,16 +520,16 @@ void main() {
       await _pumpDoc(tester, 'pur_payment');
       await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
       expect(find.text('0/3'), findsOneWidget);
-      await tester.ensureVisible(
-          find.byKey(const ValueKey('settlement-amount-input')));
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('settlement-amount-input')));
       await tester.pump(const Duration(milliseconds: 100));
       await tester.enterText(
           _editableOf(const ValueKey('settlement-amount-input')), '100');
       await tester.pump(const Duration(milliseconds: 200));
       await _tapAndSettle(tester, '确认付款');
       final paymentPosts = h.sender.requests
-          .where((r) =>
-              r.method == 'POST' && r.path == '/api/admin/payments-new')
+          .where(
+              (r) => r.method == 'POST' && r.path == '/api/admin/payments-new')
           .toList();
       expect(paymentPosts.length, 1);
       expect(paymentPosts.single.body['supplierId'], 2001);
@@ -563,8 +561,8 @@ void main() {
       await _tapAndSettle(tester, '保存');
       await tester.pump(const Duration(milliseconds: 400));
       final post = h.sender.requests
-          .where((r) =>
-              r.method == 'POST' && r.path == '/api/store/sale-returns')
+          .where(
+              (r) => r.method == 'POST' && r.path == '/api/store/sale-returns')
           .toList();
       expect(post.length, 1);
       expect(post.single.body['sourceBillNo'], 'XS202612230001');
@@ -606,8 +604,8 @@ void main() {
     testWidgets('401：清会话并回调登录页收口，且重复 401 只回调一次', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
-        'POST /api/store/sale-bills': (req) async => envelopeResponse(
-            401, code: '401', msg: '登录已失效，请重新登录'),
+        'POST /api/store/sale-bills': (req) async =>
+            envelopeResponse(401, code: '401', msg: '登录已失效，请重新登录'),
       });
       final h = ZxTradeHarness(sender: sender);
       addTearDown(ZxSyncBootstrap.resetForTest);
@@ -625,16 +623,14 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('422 业务拒绝：显示服务端业务文案、不清会话、不推进阶段，可修正后重试',
-        (tester) async {
+    testWidgets('422 业务拒绝：显示服务端业务文案、不清会话、不推进阶段，可修正后重试', (tester) async {
       _setView(tester);
       var calls = 0;
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
         'POST /api/store/sale-bills': (req) async {
           calls++;
           if (calls == 1) {
-            return envelopeResponse(422,
-                code: '422', msg: '库存不足，请调整数量后重试');
+            return envelopeResponse(422, code: '422', msg: '库存不足，请调整数量后重试');
           }
           return envelopeResponse(200, data: <String, dynamic>{
             'billNo': 'XS202612250099',
@@ -666,11 +662,9 @@ void main() {
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
         'POST /api/store/sale-bills': (req) async {
           if (mode == 0) {
-            return envelopeResponse(409,
-                code: '409', msg: '单据状态已变更，请刷新后重试');
+            return envelopeResponse(409, code: '409', msg: '单据状态已变更，请刷新后重试');
           }
-          return envelopeResponse(500,
-              code: '500', msg: '服务暂时不可用，请稍后重试');
+          return envelopeResponse(500, code: '500', msg: '服务暂时不可用，请稍后重试');
         },
       });
       final h = ZxTradeHarness(sender: sender);
@@ -701,8 +695,8 @@ void main() {
     testWidgets('采购入库 5xx：进入待重试、不跳转付款单、不伪造入库成功', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
-        'POST /api/admin/purchase-in-stocks': (req) async => envelopeResponse(500,
-            code: '500', msg: '服务暂时不可用，请稍后重试'),
+        'POST /api/admin/purchase-in-stocks': (req) async =>
+            envelopeResponse(500, code: '500', msg: '服务暂时不可用，请稍后重试'),
       });
       ZxTradeHarness(sender: sender);
       addTearDown(ZxSyncBootstrap.resetForTest);
@@ -819,7 +813,8 @@ void main() {
       );
       final restarted = SyncService(
         outbox: OutboxStore(storage: kv),
-        network: MemoryNetworkStatusPort(initial: NetworkReachability.reachable),
+        network:
+            MemoryNetworkStatusPort(initial: NetworkReachability.reachable),
         sessionStore: session,
         lifecycle: MemoryAppLifecyclePort(),
         transport: HttpSyncTransport(
@@ -840,8 +835,8 @@ void main() {
     testWidgets('客户选择只展示接口返回的客户，兜底示例客户不会出现', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
-        'GET /api/admin/members': (req) async => envelopeResponse(200,
-            data: <String, dynamic>{
+        'GET /api/admin/members': (req) async =>
+            envelopeResponse(200, data: <String, dynamic>{
               'records': <dynamic>[
                 <String, dynamic>{
                   'id': 4901,
@@ -872,8 +867,8 @@ void main() {
     testWidgets('供应商选择来自真实接口（接口数据与示例不同）', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
-        'GET /api/admin/suppliers': (req) async => envelopeResponse(200,
-            data: <String, dynamic>{
+        'GET /api/admin/suppliers': (req) async =>
+            envelopeResponse(200, data: <String, dynamic>{
               'records': <dynamic>[
                 <String, dynamic>{
                   'id': 5901,
@@ -884,8 +879,8 @@ void main() {
               ],
               'total': 1,
             }),
-        'GET /api/admin/system/stores': (req) async => envelopeResponse(200,
-            data: <String, dynamic>{
+        'GET /api/admin/system/stores': (req) async =>
+            envelopeResponse(200, data: <String, dynamic>{
               'list': <dynamic>[
                 <String, dynamic>{'id': 6901, 'name': '接口门店丙'},
               ],
@@ -985,8 +980,8 @@ void main() {
       expect(find.text('1/3'), findsOneWidget);
       await _tapAndSettle(tester, '确认付款');
       final post = h.sender.requests
-          .where((r) =>
-              r.method == 'POST' && r.path == '/api/admin/payments-new')
+          .where(
+              (r) => r.method == 'POST' && r.path == '/api/admin/payments-new')
           .toList();
       expect(post.length, 1);
       expect(post.single.body['supplierId'], 2001);
@@ -1003,8 +998,7 @@ void main() {
       expect(find.text('1/3'), findsOneWidget);
       await _tapAndSettle(tester, '确认收款');
       final post = h.sender.requests
-          .where((r) =>
-              r.method == 'POST' && r.path == '/api/admin/receipts')
+          .where((r) => r.method == 'POST' && r.path == '/api/admin/receipts')
           .toList();
       expect(post.length, 1);
       expect(post.single.body['customerId'], 3001);
@@ -1034,18 +1028,17 @@ void main() {
       expect(model.value('customerId'), 9002);
     });
 
-    testWidgets('R4 收款单源单直达：非示例真实客户名且未先选客户，customerId 保留并可提交',
-        (tester) async {
+    testWidgets('R4 收款单源单直达：非示例真实客户名且未先选客户，customerId 保留并可提交', (tester) async {
       _setView(tester);
       final h = ZxTradeHarness(
-          sender: ZxTradeFixtureSender(overrides: _realNameCustomerOverrides()));
+          sender:
+              ZxTradeFixtureSender(overrides: _realNameCustomerOverrides()));
       addTearDown(ZxSyncBootstrap.resetForTest);
       await _pumpDoc(tester, 'sale_receipt', sourceBill: 'XS202612250001');
       expect(find.text('接口客户甲'), findsOneWidget);
       await _tapAndSettle(tester, '确认收款');
       final post = h.sender.requests
-          .where((r) =>
-              r.method == 'POST' && r.path == '/api/admin/receipts')
+          .where((r) => r.method == 'POST' && r.path == '/api/admin/receipts')
           .toList();
       expect(post.length, 1);
       expect(post.single.body['customerId'], 4901);
@@ -1058,7 +1051,8 @@ void main() {
         (tester) async {
       _setView(tester);
       final h = ZxTradeHarness(
-          sender: ZxTradeFixtureSender(overrides: _realNameCustomerOverrides()));
+          sender:
+              ZxTradeFixtureSender(overrides: _realNameCustomerOverrides()));
       addTearDown(ZxSyncBootstrap.resetForTest);
       await _pumpDoc(tester, 'sale_return');
       await tester.ensureVisible(find.text('关联销售单'));
@@ -1075,8 +1069,8 @@ void main() {
       await _tapAndSettle(tester, '保存');
       await tester.pump(const Duration(milliseconds: 400));
       final post = h.sender.requests
-          .where((r) =>
-              r.method == 'POST' && r.path == '/api/store/sale-returns')
+          .where(
+              (r) => r.method == 'POST' && r.path == '/api/store/sale-returns')
           .toList();
       expect(post.length, 1);
       expect(post.single.body['customerId'], 4901);
@@ -1091,7 +1085,8 @@ void main() {
       expect(ZxInboundReceipt.classify('PARTIAL'), ZxInboundState.partial);
       expect(ZxInboundReceipt.classify('COMPLETED'), ZxInboundState.completed);
       expect(ZxInboundReceipt.classify('VOIDED'), ZxInboundState.voided);
-      expect(ZxInboundReceipt.classify('SOMETHING_NEW'), ZxInboundState.unknown);
+      expect(
+          ZxInboundReceipt.classify('SOMETHING_NEW'), ZxInboundState.unknown);
       expect(ZxInboundReceipt.classify(''), ZxInboundState.unknown);
       final r = ZxInboundReceipt.fromJson('RK1', <String, dynamic>{
         'inStockNo': 'RK1',
@@ -1144,13 +1139,11 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('G2-R1 回读 5xx：不显示已完成入库、不跳转付款单，提示回读失败',
-        (tester) async {
+    testWidgets('G2-R1 回读 5xx：不显示已完成入库、不跳转付款单，提示回读失败', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
         'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
-            envelopeResponse(500,
-                code: '500', msg: '服务暂时不可用，请稍后重试'),
+            envelopeResponse(500, code: '500', msg: '服务暂时不可用，请稍后重试'),
       });
       final h = ZxTradeHarness(sender: sender);
       addTearDown(ZxSyncBootstrap.resetForTest);
@@ -1159,8 +1152,8 @@ void main() {
       await _pickParty(tester, '请选择供应商', '杭州华商供应链有限公司');
       await _tapAndSettle(tester, '完成入库');
       expect(
-          h.sender.requests
-              .any((r) => r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks'),
+          h.sender.requests.any((r) =>
+              r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks'),
           isTrue);
       expect(find.textContaining('状态回读失败'), findsOneWidget);
       expect(find.textContaining('已完成入库'), findsNothing);
@@ -1187,8 +1180,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('G2-R1 回读 401：清会话并回调登录页收口，不称已完成、不跳付款单',
-        (tester) async {
+    testWidgets('G2-R1 回读 401：清会话并回调登录页收口，不称已完成、不跳付款单', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
         'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
@@ -1237,7 +1229,8 @@ void main() {
       testWidgets('G2-R1 回读 ${c['label']}：提示回读失败，不清会话、不称已完成、不跳付款单',
           (tester) async {
         _setView(tester);
-        final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
+        final sender =
+            ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
           'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
               envelopeResponse(c['status'] as int,
                   code: c['code'] as String, msg: c['msg'] as String),
@@ -1259,8 +1252,7 @@ void main() {
       });
     }
 
-    testWidgets('G2-R1 回读超时：提示回读失败并停留；重试成功后按 COMPLETED 跳付款单',
-        (tester) async {
+    testWidgets('G2-R1 回读超时：提示回读失败并停留；重试成功后按 COMPLETED 跳付款单', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender();
       var getCalls = 0;
@@ -1288,8 +1280,7 @@ void main() {
       await _tapAndSettle(tester, '完成入库');
       final posts = h.sender.requests
           .where((r) =>
-              r.method == 'POST' &&
-              r.path == '/api/admin/purchase-in-stocks')
+              r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks')
           .toList();
       expect(posts.length, 1);
       expect(getCalls, 2);
@@ -1301,16 +1292,14 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('G2-R1 回读缺失状态字段：状态待确认，不称已完成、不跳付款单',
-        (tester) async {
+    testWidgets('G2-R1 回读缺失状态字段：状态待确认，不称已完成、不跳付款单', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender(overrides: <String, ZxTradeOverride>{
         'GET /api/admin/purchase-in-stocks/RK202612250001': (req) async =>
-            envelopeResponse(200,
-                data: <String, dynamic>{
-                  'inStockNo': 'RK202612250001',
-                  'items': <dynamic>[],
-                }),
+            envelopeResponse(200, data: <String, dynamic>{
+              'inStockNo': 'RK202612250001',
+              'items': <dynamic>[],
+            }),
       });
       final h = ZxTradeHarness(sender: sender);
       addTearDown(ZxSyncBootstrap.resetForTest);
@@ -1344,11 +1333,12 @@ void main() {
       expect(h.sender.created, <String>['RK202612250001']);
       // 审核通过：服务端状态变为 COMPLETED
       h.sender.inboundStatus = 'COMPLETED';
-      await _tapAndSettle(tester, '完成入库');
+      // 已提交入库单只读，不允许编辑或重建；再次操作仅回读服务端真实状态。
+      expect(find.text('完成入库'), findsNothing);
+      await _tapAndSettle(tester, '刷新状态');
       final posts = h.sender.requests
           .where((r) =>
-              r.method == 'POST' &&
-              r.path == '/api/admin/purchase-in-stocks')
+              r.method == 'POST' && r.path == '/api/admin/purchase-in-stocks')
           .toList();
       expect(posts.length, 1, reason: '同一入库单不得二次创建');
       final gets = h.sender.requests
@@ -1422,8 +1412,7 @@ void main() {
       expect(r1.replayed, isFalse);
       expect(r1.serverId, 'XS202612250001');
       expect(r2.accepted, isTrue);
-      expect(r2.replayed, isTrue,
-          reason: '必须解析 X-Idempotency-Replayed: true');
+      expect(r2.replayed, isTrue, reason: '必须解析 X-Idempotency-Replayed: true');
       expect(r2.serverId, r1.serverId, reason: '重放返回同一正式单号');
       expect(sender.created, <String>['XS202612250001']);
       final posts = sender.requests
@@ -1472,8 +1461,7 @@ void main() {
       expect(r3.serverId, 'XS202612250001');
     });
 
-    test('G2-R2 超时重试保持同一幂等键：响应丢失后同键重试重放原单号，不重复落单',
-        () async {
+    test('G2-R2 超时重试保持同一幂等键：响应丢失后同键重试重放原单号，不重复落单', () async {
       final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
       final sender = ZxTradeFixtureSender()
         ..dropNextResponsePath = '/api/store/sale-bills';
@@ -1497,16 +1485,16 @@ void main() {
       );
       expect(r1.kind, SyncDispatchKind.queued);
       expect(r1.businessCode, 'NETWORK_TIMEOUT');
-      final pending =
-          await OutboxStore(storage: h.runtime.kv).findByRecordId('r-timeout-1');
+      final pending = await OutboxStore(storage: h.runtime.kv)
+          .findByRecordId('r-timeout-1');
       expect(pending?.status, OutboxRecordStatus.pending);
       expect(pending?.idempotencyKey, key);
       expect(sender.created, <String>['XS202612250001'],
           reason: '服务端已落单，仅响应丢失');
       clock.advance(const Duration(seconds: 3));
       await h.runtime.sync.flush(reason: 'retry');
-      final done =
-          await OutboxStore(storage: h.runtime.kv).findByRecordId('r-timeout-1');
+      final done = await OutboxStore(storage: h.runtime.kv)
+          .findByRecordId('r-timeout-1');
       expect(done?.status, OutboxRecordStatus.succeeded);
       expect(done?.serverId, 'XS202612250001');
       expect(done?.serverReplayed, isTrue);
@@ -1526,8 +1514,7 @@ void main() {
           isTrue);
     });
 
-    test('G2-R2 409 IDEMPOTENCY_IN_PROGRESS：保留同键待重试，退避后同键成功且只落一单',
-        () async {
+    test('G2-R2 409 IDEMPOTENCY_IN_PROGRESS：保留同键待重试，退避后同键成功且只落一单', () async {
       final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
       final sender = ZxTradeFixtureSender();
       var calls = 0;
@@ -1559,15 +1546,15 @@ void main() {
       expect(r1.kind, SyncDispatchKind.queued);
       expect(r1.businessCode, 'IDEMPOTENCY_IN_PROGRESS');
       expect(r1.httpStatus, 409);
-      final pending = await OutboxStore(storage: h.runtime.kv)
-          .findByRecordId('r-inprog-1');
+      final pending =
+          await OutboxStore(storage: h.runtime.kv).findByRecordId('r-inprog-1');
       expect(pending?.status, OutboxRecordStatus.pending);
       expect(pending?.idempotencyKey, key);
       expect(sender.created, isEmpty);
       clock.advance(const Duration(seconds: 3));
       await h.runtime.sync.flush(reason: 'retry-after-in-progress');
-      final done = await OutboxStore(storage: h.runtime.kv)
-          .findByRecordId('r-inprog-1');
+      final done =
+          await OutboxStore(storage: h.runtime.kv).findByRecordId('r-inprog-1');
       expect(done?.status, OutboxRecordStatus.succeeded);
       expect(done?.serverId, 'XS202612250001');
       expect(sender.created, <String>['XS202612250001']);
@@ -1611,8 +1598,7 @@ void main() {
       });
     }
 
-    test('G2-R2 跨租户同键隔离：租户 A 的待办不被租户 B 会话发送，同键各自独立落单',
-        () async {
+    test('G2-R2 跨租户同键隔离：租户 A 的待办不被租户 B 会话发送，同键各自独立落单', () async {
       final sender = ZxTradeFixtureSender();
       final kv = MemoryKeyValueStorePort();
       final sessionStore =
@@ -1678,8 +1664,7 @@ void main() {
       expect(posts[1].header('X-Idempotency-Key'), 'zx-idem-shared');
     });
 
-    test('G2-R2 7 类创建端点：移动端口径请求头、稳定幂等键与重放解析逐项成立',
-        () async {
+    test('G2-R2 7 类创建端点：移动端口径请求头、稳定幂等键与重放解析逐项成立', () async {
       final h = ZxTradeHarness();
       addTearDown(ZxSyncBootstrap.resetForTest);
       final saleModel =
@@ -1809,8 +1794,7 @@ void main() {
         final posts = h.sender.requests
             .where((r) => r.method == 'POST' && r.path == path)
             .toList();
-        expect(posts.length, 2,
-            reason: '$formKey 两次真实 HTTP（非本机 outbox 拦截）');
+        expect(posts.length, 2, reason: '$formKey 两次真实 HTTP（非本机 outbox 拦截）');
         expect(posts[0].header('X-Idempotency-Key'), key);
         expect(posts[1].header('X-Idempotency-Key'), key);
         expect(posts[0].body, equals(posts[1].body));
@@ -1829,8 +1813,7 @@ void main() {
       expect(h.sender.idempotencyLedger.length, 7);
     });
 
-    testWidgets('G2-R2 销售开单超时重试：同键重放原响应与原单号，只落一单并进入销售单',
-        (tester) async {
+    testWidgets('G2-R2 销售开单超时重试：同键重放原响应与原单号，只落一单并进入销售单', (tester) async {
       _setView(tester);
       final clock = FixedClockPort(DateTime.utc(2026, 12, 25, 4));
       final sender = ZxTradeFixtureSender()
@@ -1965,8 +1948,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('G2-R2 403 权限拒绝：显示无权限、不清会话、不落单不占键；重试可成功',
-        (tester) async {
+    testWidgets('G2-R2 403 权限拒绝：显示无权限、不清会话、不落单不占键；重试可成功', (tester) async {
       _setView(tester);
       final sender = ZxTradeFixtureSender()..rejectNextPostStatus = 403;
       final h = ZxTradeHarness(sender: sender);

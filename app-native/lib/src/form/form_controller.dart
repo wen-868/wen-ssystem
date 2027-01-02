@@ -5,6 +5,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../foundation/business_settings.dart';
 import 'form_definition.dart';
 import 'form_expr.dart';
 import 'form_templates.dart';
@@ -38,6 +39,9 @@ class ZxUnit {
 
 class ZxLineItem {
   String id;
+
+  /// 服务端单据明细 id（用于追溯码按行绑定；本地新增行无此值）。
+  int? backendId;
   String skuId;
   String spuId;
   String skuName;
@@ -68,6 +72,7 @@ class ZxLineItem {
 
   ZxLineItem({
     required this.id,
+    this.backendId,
     required this.skuId,
     this.spuId = '',
     this.skuName = '',
@@ -100,6 +105,7 @@ class ZxLineItem {
 
   ZxLineItem copy() => ZxLineItem(
         id: id,
+        backendId: backendId,
         skuId: skuId,
         spuId: spuId,
         skuName: skuName,
@@ -158,9 +164,11 @@ String zxFormatAdaptive(dynamic value, {int maxPlaces = 6}) {
   return text;
 }
 
-String zxFormatMoney(dynamic value) => zxFormatAdaptive(value);
+/// 金额/价格统一遵循全局业务设置（`price_decimal_places`），未配置时自适应。
+String zxFormatMoney(dynamic value) => ZxBusinessSettings.formatMoney(value);
 
-String zxFormatQty(dynamic value) => zxFormatAdaptive(value);
+/// 数量统一遵循全局业务设置（`quantity_decimal_places`），未配置时自适应。
+String zxFormatQty(dynamic value) => ZxBusinessSettings.formatQuantity(value);
 
 String zxFormatEditable(dynamic value) {
   if (value == null) return '';
@@ -313,6 +321,8 @@ class ZxFormModel extends ChangeNotifier {
       } else if (item is Map) {
         final row = ZxLineItem(
           id: (item['id'] ?? 'row-${i + 1}').toString(),
+          backendId:
+              int.tryParse('${item['backendId'] ?? item['itemId'] ?? ''}'),
           skuId: (item['skuId'] ?? '').toString(),
           spuId: (item['spuId'] ?? '').toString(),
           skuName: (item['skuName'] ?? '').toString(),
@@ -528,9 +538,13 @@ class ZxFormModel extends ChangeNotifier {
     if (!silent) notifyListeners();
   }
 
-  ZxLineItem addProduct(ZxProduct product, {double qty = 1}) {
+  ZxLineItem addProduct(
+    ZxProduct product, {
+    double qty = 1,
+    bool? preferWholesale,
+  }) {
     final customer = currentCustomer();
-    final isWholesale =
+    final isWholesale = preferWholesale ??
         (customer?.type ?? '').toUpperCase().contains('WHOLESALE');
     final mainUnit = product.mainUnit.isNotEmpty
         ? product.mainUnit
@@ -564,6 +578,64 @@ class ZxFormModel extends ChangeNotifier {
       wholesalePrice: product.wholesalePrice,
     );
     return addRow('items', row);
+  }
+
+  /// 扫码选择商品：同一 SKU 已在明细中时累加数量，不再重复建行。
+  ///
+  /// 商品条码允许连续重复扫描；扫到辅单位条码时按该单位换算为当前行单位数量。
+  /// 追溯码不走这里，仍由 `_TraceBox` 按“一码一件”严格去重。
+  ZxLineItem addScannedProduct(
+    ZxProduct product, {
+    String scannedCode = '',
+    double qty = 1,
+    bool? preferWholesale,
+  }) {
+    final safeQty = qty > 0 ? qty : 1.0;
+    final skuId = product.skuId.toString();
+    ZxLineItem? existing;
+    for (final r in rows('items')) {
+      if (r.skuId == skuId) {
+        existing = r;
+        break;
+      }
+    }
+    final scanUnit = _resolveScannedUnit(product, scannedCode);
+    if (existing != null) {
+      final row = existing;
+      final scannedFactor = scanUnit?.baseFactor ?? 1.0;
+      final inputFactor = row.inputFactor > 0 ? row.inputFactor : 1.0;
+      final delta = safeQty * scannedFactor / inputFactor;
+      updateRow('items', row.id, (r) => r.inputQty += delta);
+      return rowById('items', row.id)!;
+    }
+    final row =
+        addProduct(product, qty: safeQty, preferWholesale: preferWholesale);
+    if (scanUnit != null &&
+        scanUnit.name.isNotEmpty &&
+        scanUnit.name != row.inputUnit) {
+      updateRow('items', row.id, (r) {
+        r.inputUnit = scanUnit.name;
+        r.inputQty = safeQty;
+      });
+    }
+    return rowById('items', row.id)!;
+  }
+
+  ZxUnit? _resolveScannedUnit(ZxProduct product, String rawCode) {
+    final code = rawCode.trim();
+    if (code.isEmpty) return null;
+    for (final u in product.units) {
+      if (u.barcode.trim() == code) return u;
+    }
+    if (product.barcode.trim() == code) {
+      for (final u in product.units) {
+        if (u.isBase || u.baseFactor <= 1) return u;
+      }
+      for (final u in product.units) {
+        if (u.isMain) return u;
+      }
+    }
+    return null;
   }
 
   ZxProduct? findProductByBarcode(String barcode) {
@@ -960,6 +1032,7 @@ class ZxFormModel extends ChangeNotifier {
 
   Map<String, dynamic> _rowToMap(ZxLineItem r) => {
         'id': r.id,
+        'backendId': r.backendId,
         'skuId': r.skuId,
         'spuId': r.spuId,
         'skuName': r.skuName,

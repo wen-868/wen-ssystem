@@ -254,6 +254,8 @@ void main() {
     expect(find.text('500ml×6瓶/箱'), findsOneWidget);
     expect(find.text('批 ¥1200'), findsOneWidget);
     expect(find.text('零 ¥1280'), findsOneWidget);
+    final retailText = tester.widget<Text>(find.text('零 ¥1280'));
+    expect(retailText.style?.decoration, isNot(TextDecoration.lineThrough));
 
     final stockOk = tester.widget<Text>(find.text('库 120'));
     final stockLow = tester.widget<Text>(find.text('库 5'));
@@ -323,6 +325,17 @@ void main() {
     );
     expect(activeLabel.style?.color, ZxColors.primary);
     expect(activeLabel.style?.fontWeight, FontWeight.w700);
+
+    Color bg(String label) => tester
+        .widget<Container>(
+          find.byKey(ValueKey('products-category-bg-$label')),
+        )
+        .color!;
+    expect(bg('全部'), Colors.transparent);
+    expect(bg('酒水饮料'), Colors.transparent);
+    expect(bg('白酒'), Colors.white);
+    expect(bg('啤酒'), Colors.transparent);
+    expect(bg('休闲食品'), Colors.transparent);
   });
 
   testWidgets('加载态延迟 220ms 出现；空列表显示 H5 空态与 39.52 图标', (tester) async {
@@ -408,13 +421,22 @@ void main() {
     final sender = _sender();
     await _pumpProducts(tester, sender: sender);
     final input = find.byKey(const ValueKey('products-search-input'));
+    final before = sender.requests
+        .where((r) => r.uri.path == '/api/store/products')
+        .length;
 
     await tester.enterText(input, '休闲');
     await tester.pump();
     expect(find.byKey(const ValueKey('products-search-clear')), findsOneWidget);
-    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      sender.requests.where((r) => r.uri.path == '/api/store/products').length,
+      before,
+    );
+    // 无需按键盘搜索键，停止输入 300ms 后自动按 keyword 请求并展示结果。
+    await tester.pump(const Duration(milliseconds: 220));
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     var request =
         sender.requests.where((r) => r.uri.path == '/api/store/products').last;
     expect(request.uri.queryParameters['keyword'], '休闲');

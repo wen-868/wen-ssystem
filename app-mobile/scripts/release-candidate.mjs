@@ -1,5 +1,5 @@
 /**
- * MS-MOB-HYBRID-RELEASE-01 · 移动端 1.0.7 发布候选检查、清单生成与独立校验。
+ * MS-MOB-HYBRID-RELEASE-01 · 移动端 1.0.8 发布候选检查、清单生成与独立校验。
  *
  * 边界：
  *  - 不 push / merge / deploy / 对外分发；只处理本地产物与发布元数据；
@@ -17,9 +17,9 @@ import { fileURLToPath } from 'node:url'
 export const PROFILE = Object.freeze({
   taskId: 'MS-MOB-HYBRID-RELEASE-01',
   product: '智享全链移动端',
-  candidate: '第一版移动端混合架构发布候选（1.0.7）',
-  versionName: '1.0.7',
-  versionCode: 107,
+  candidate: '第一版移动端混合架构发布候选（1.0.8）',
+  versionName: '1.0.8',
+  versionCode: 108,
   // 正式发布包名（沿 1.0.4–1.0.6 历史发布口径；APP 备案/网安备案尚未办理，不构成备案完成证明）；内部 namespace / 源码包名 / MethodChannel 前缀仍为 com.zhixiang.zxform_engine。
   packageName: 'com.zhixiang.app',
   namespace: 'com.zhixiang.zxform_engine',
@@ -66,18 +66,18 @@ export const KNOWN_BOUNDARIES = Object.freeze([
 
 export const ROLLBACK_STEPS = Object.freeze([
   '发布前：在生产目标环境登记当前 H5 产物 tree SHA、Android 包名/版本/证书指纹与上一版可回滚备份路径；备份未成功不得发布。',
-  'Android：若 1.0.7 健康检查或冒烟失败，立即停止新版本分发并回收 1.0.7 APK；降级前核对目标包签名证书与已安装版本兼容，否则须业主授权卸载重装并告知本机数据清空风险。',
+  'Android：若 1.0.8 健康检查或冒烟失败，立即停止新版本分发并回收 1.0.8 APK；降级前核对目标包签名证书与已安装版本兼容，否则须业主授权卸载重装并告知本机数据清空风险。',
   'H5：用发布前备份的上一版静态包原子切回原目录/备份链，确认旧 index.html、登录与关键路由可用；不得留下半套资源。',
   '健康检查：核对首页、登录/会话恢复、五大主页面、对账与库存预警 H5、核心 API 与写入链路；任一失败继续回滚并停止切换。',
   '审计与报告：记录时间（含时区）、操作者、旧/新版本指纹、健康检查与结果，按授权维护窗口向业主/凌舟报告；未获授权不得执行任何生产动作。',
 ])
 
 export const INSTALL_UPGRADE_STEPS = Object.freeze([
-  '正式签名可用后，重新构建带正式签名的 release APK 并核对 release-manifest.json：正式包名 com.zhixiang.app（内部 namespace/MethodChannel 前缀仍为 com.zhixiang.zxform_engine）、versionName 1.0.7、versionCode 107、签名证书 SHA-256 与 1.0.6 既有证书一致。',
-  'Android 升级：确认目标设备已安装包的签名证书与 1.0.7 一致且 versionCode 不高于 107；通过受控分发渠道升级安装，禁止用 debug 包、旧候选或未核对签名的包冒充正式包。',
+  '正式签名可用后，重新构建带正式签名的 release APK 并核对 release-manifest.json：正式包名 com.zhixiang.app（内部 namespace/MethodChannel 前缀仍为 com.zhixiang.zxform_engine）、versionName 1.0.8、versionCode 108、签名证书 SHA-256 与 1.0.6 既有证书一致。',
+  'Android 升级：确认目标设备已安装包的签名证书与 1.0.8 一致且 versionCode 不高于 108；通过受控分发渠道升级安装，禁止用 debug 包、旧候选或未核对签名的包冒充正式包。',
   '若签名不一致或需降级：停止安装，按业主九项授权由发布负责人/回滚负责人评估；卸载会清本机数据，必须经授权并告知操作者后才能执行。',
-  'H5：按发布清单把 projects/ms/releases/mobile/1.0.7/h5 原子部署到受控生产目录并登记 tree SHA；未获业主九项书面授权不执行任何生产部署。',
-  '安装后核对系统应用信息/版本显示 1.0.7(107)，启动、登录/会话恢复与核心链路可用；未获授权不进行生产安装。',
+  'H5：按发布清单把 projects/ms/releases/mobile/1.0.8/h5 原子部署到受控生产目录并登记 tree SHA；未获业主九项书面授权不执行任何生产部署。',
+  '安装后核对系统应用信息/版本显示 1.0.8(108)，启动、登录/会话恢复与核心链路可用；未获授权不进行生产安装。',
 ])
 
 export const HEALTH_CHECK_STEPS = Object.freeze([
@@ -517,7 +517,7 @@ export function verifyReleaseManifest(manifest, opts = {}) {
 export function defaultRollbackPlan() {
   return {
     summary: '本卡只准备回滚材料，未执行任何生产切换；发布前必须由发布负责人/业主按九项授权登记当前正式版本与备份点，健康检查失败立即停止并回滚。',
-    previousRelease: '发布前登记生产实际在版版本与备份点；同包名历史候选 projects/ms/releases/mobile/1.0.6/zhixiang-app-1.0.6.apk（com.zhixiang.app，SHA-256 B75B3D1D0A7A7BEE27EA0A468E85A9AF228C5B0A0EB49B4320ECA0242E4B4450）仅在 1.0.7 与其签名证书一致（9cc5…2d2c）且生产在用/备份成功时可作回滚包；1.0.4/1.0.5 同理，未确认前不得自称可回滚',
+    previousRelease: '发布前登记生产实际在版版本与备份点；同包名历史候选 projects/ms/releases/mobile/1.0.6/zhixiang-app-1.0.6.apk（com.zhixiang.app，SHA-256 B75B3D1D0A7A7BEE27EA0A468E85A9AF228C5B0A0EB49B4320ECA0242E4B4450）仅在 1.0.8 与其签名证书一致（9cc5…2d2c）且生产在用/备份成功时可作回滚包；1.0.4/1.0.5 同理，未确认前不得自称可回滚',
     steps: [...ROLLBACK_STEPS],
     productionActionsExecuted: false,
     owner: '待生产授权时指定（发布负责人=凌舟；回滚负责人按九项授权登记）',
@@ -608,7 +608,7 @@ export function generateReleaseManifest({ repoRoot = defaultRepoRoot, releaseDir
     const info = inspectSignedApk(apkPath)
     if (info.packageName !== PROFILE.packageName || info.versionName !== PROFILE.versionName || String(info.versionCode) !== String(PROFILE.versionCode)) throw new Error('release APK 包名/版本与 PROFILE 不符')
     if (info.certSha256 !== String(PROFILE.releaseCertSha256).toLowerCase()) throw new Error('release APK 证书 SHA-256 与 1.0.6 目标证书不一致；停止签名/发布并回报，不得同包名不同签名覆盖')
-    const base = 'zhixiang-zxform-engine-1.0.7.apk'
+    const base = 'zhixiang-zxform-engine-1.0.8.apk'
     const dest = path.join(releaseDir, base)
     fs.copyFileSync(apkPath, dest)
     apk = { status: 'SIGNED_RELEASE', available: true, file: base, size: fs.statSync(dest).size, sha256: sha256File(dest), packageName: info.packageName, versionName: info.versionName, versionCode: info.versionCode, certSha256: info.certSha256, signatureVerified: true, permissions: info.permissions }

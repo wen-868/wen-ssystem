@@ -98,6 +98,8 @@ export const createSaleBill = asyncHandler(async (req, res) => {
     salesmanId: z.number().nullable().optional(),
     salesmanName: z.string().optional(),
     saleType: z.enum(["CASH", "CREDIT"]).default("CASH"),
+    // 到店自提不进入仓库/拣货/配送，创建后直接进入收银台待收款。
+    fulfillmentType: z.enum(["DELIVERY", "PICKUP"]).default("DELIVERY"),
     dueDate: z.string().optional(),
     items: z.array(storeSaleBillItemSchema).min(1)
   }).parse(req.body);

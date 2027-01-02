@@ -314,7 +314,19 @@ export async function createMemberManage(
     [tenantId, body.mobile],
     tenantId
   );
-  return { id: row?.id ?? 0 };
+  const id = row?.id ?? 0;
+  // 会员卡号永久唯一：未手填时由全局唯一会员 ID 派生并立即落库；
+  // 后续编辑仅在用户明确提交非空 cardNo 时更新，不会清空或重生成。
+  let cardNo = (body.cardNo ?? "").trim();
+  if (!cardNo && id > 0) {
+    cardNo = `HY${String(id).padStart(10, "0")}`;
+    await executeWithTenant(
+      `UPDATE t_member SET card_no = ? WHERE id = ? AND tenant_id = ? AND (card_no IS NULL OR TRIM(card_no) = '')`,
+      [cardNo, id, tenantId],
+      tenantId
+    );
+  }
+  return { id, cardNo };
 }
 
 /** 更新会员（仅 t_member 真实存在的列：名称/手机号/客户类型/状态/地址等） */
@@ -357,7 +369,8 @@ export async function updateMemberManage(
      WHERE id = ? AND tenant_id = ?`,
     [
       body.name ?? null, body.mobile ?? null, body.customerType ?? null, body.status ?? null, body.address ?? null,
-      body.cardNo ?? null, body.contact ?? null, body.gender ?? null, body.birthday ?? null,
+      // 永久会员卡号：空串/纯空白不得覆盖既有卡号（COALESCE 将 null 视为保留原值）。
+      (body.cardNo ?? "").trim() || null, body.contact ?? null, body.gender ?? null, body.birthday ?? null,
       body.province ?? null, body.city ?? null, body.district ?? null, body.tags ?? null, body.remark ?? null,
       id, tenantId
     ],

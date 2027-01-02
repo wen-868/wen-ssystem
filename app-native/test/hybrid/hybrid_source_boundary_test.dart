@@ -188,13 +188,15 @@ void main() {
     expect(mainSrc.contains('ZxSyncBootstrap.auth.state.user?.permissions'),
         isTrue);
     final shell = File('lib/src/pages/zx_main_shell.dart').readAsStringSync();
+    final profile =
+        File('lib/src/render/zx_profile_page.dart').readAsStringSync();
     expect(
-      shell.contains('/pages-sub/product/stock-warning/stock-warning'),
+      profile.contains('/pages-sub/product/stock-warning/stock-warning'),
       isTrue,
       reason: '「我的 → 库存预警」快捷入口必须接到受控 H5 路由',
     );
     expect(
-      shell.contains('/pages-sub/finance/reconciliation/reconciliation'),
+      profile.contains('/pages-sub/finance/reconciliation/reconciliation'),
       isTrue,
       reason: '「我的 → 对账」快捷入口必须接到受控 H5 路由',
     );

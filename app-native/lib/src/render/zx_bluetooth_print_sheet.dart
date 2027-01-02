@@ -16,12 +16,15 @@ Future<void> showZxBluetoothPrintSheet(
   required List<Map<String, dynamic>> lines,
   String mode = 'thermal',
 }) {
+  final theme = ZxTheme.of(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    backgroundColor: theme.surface.sheetBackground,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(theme.spacing.sheetRadius),
+      ),
     ),
     builder: (_) => ZxBluetoothPrintSheet(
       docNo: docNo,
@@ -240,7 +243,8 @@ class _ZxBluetoothPrintSheetState extends State<ZxBluetoothPrintSheet> {
                     onTap: () => Navigator.of(context).maybePop(),
                     child: const Padding(
                       padding: EdgeInsets.all(6),
-                      child: Icon(Icons.close, size: 20, color: ZxColors.gray400),
+                      child:
+                          Icon(Icons.close, size: 20, color: ZxColors.gray400),
                     ),
                   ),
                 ],
@@ -260,14 +264,16 @@ class _ZxBluetoothPrintSheetState extends State<ZxBluetoothPrintSheet> {
                 ),
                 child: Text(
                   _statusLine,
-                  style: const TextStyle(fontSize: 13, color: ZxColors.textPrimary),
+                  style: const TextStyle(
+                      fontSize: 13, color: ZxColors.textPrimary),
                 ),
               ),
               if (_message.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
                   _message,
-                  style: const TextStyle(fontSize: 13, color: ZxColors.textPrimary),
+                  style: const TextStyle(
+                      fontSize: 13, color: ZxColors.textPrimary),
                 ),
               ],
               const SizedBox(height: 10),
@@ -374,16 +380,19 @@ class _ZxBluetoothPrintSheetState extends State<ZxBluetoothPrintSheet> {
                 children: [
                   Text(
                     name.isEmpty ? '未知设备' : name,
-                    style: const TextStyle(fontSize: 14, color: ZxColors.textPrimary),
+                    style: const TextStyle(
+                        fontSize: 14, color: ZxColors.textPrimary),
                   ),
                   Text(
                     '$mac${bonded ? ' · 已配对' : ''}${rssi != null ? ' · RSSI $rssi' : ''}',
-                    style: const TextStyle(fontSize: 11, color: ZxColors.gray400),
+                    style:
+                        const TextStyle(fontSize: 11, color: ZxColors.gray400),
                   ),
                 ],
               ),
             ),
-            const Text('连接', style: TextStyle(fontSize: 13, color: ZxColors.primary)),
+            const Text('连接',
+                style: TextStyle(fontSize: 13, color: ZxColors.primary)),
           ],
         ),
       ),

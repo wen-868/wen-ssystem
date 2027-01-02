@@ -24,10 +24,12 @@ class _AuthEnv {
     SessionContext? initialSession,
     Duration requestTimeout = const Duration(seconds: 15),
     this.logger,
+    MemoryKeyValueStorePort? kv,
   }) {
     sessionStore = MemorySessionStorePort(
       initial: initialSession ?? SessionContext.empty,
     );
+    this.kv = kv ?? MemoryKeyValueStorePort();
     tenantRuntime = ZxTenantRuntime();
     api = ZxApiClient(
       config: ZxApiConfig(
@@ -58,12 +60,14 @@ class _AuthEnv {
       api: api,
       sessionStore: sessionStore,
       tenantRuntime: tenantRuntime,
+      keyValueStore: this.kv,
     );
   }
 
   final ScriptedHttpSender sender;
   final MemorySyncLogger? logger;
   final List<ZxApiDiagnosticEvent> diagnostics = [];
+  late final MemoryKeyValueStorePort kv;
   late final MemorySessionStorePort sessionStore;
   late final ZxTenantRuntime tenantRuntime;
   late final ZxApiClient api;
@@ -382,23 +386,36 @@ void main() {
       expect(env.tenantRuntime.cache, isEmpty);
     });
 
-    test('启动恢复：网络失败不在未明确 401 时清除有效会话', () async {
+    test('启动恢复：网络失败时保留有效会话并用本地缓存恢复工作台', () async {
       final sender = ScriptedHttpSender(
         (_) async => throw const SocketException('connection refused'),
       );
+      final kv = MemoryKeyValueStorePort();
       final env = _AuthEnv(
         sender: sender,
         initialSession: testSession(accessToken: 'tok-valid'),
+        kv: kv,
       );
+      await kv.write(
+        ZxAuthService.cachedUserKey,
+        '{"id":"u-1","username":"admin","realName":"管理员",'
+        '"tenantId":"t-1","storeId":"s-1",'
+        '"roles":["ADMIN"],"permissions":["sale:create"]}',
+      );
+      await kv.write(ZxAuthService.rememberedAccountKey, 'admin');
 
       final outcome = await env.auth.restoreSession();
-      expect(outcome, ZxAuthRestoreOutcome.unavailable);
+      expect(outcome, ZxAuthRestoreOutcome.signedIn);
       expect((await env.sessionStore.read()).isSignedIn, isTrue);
-      expect(env.auth.state.phase, ZxAuthPhase.restoreUnavailable);
-      expect(env.auth.state.errorMessage, '网络异常，请稍后重试');
+      expect(env.auth.state.phase, ZxAuthPhase.signedIn);
+      expect(env.auth.state.user?.realName, '管理员');
+      expect(env.auth.state.user?.permissions, <String>['sale:create']);
+      expect(env.tenantRuntime.tenantId, 't-1');
+      expect(env.tenantRuntime.profile?.username, 'admin');
+      expect(await env.auth.readRememberedAccount(), 'admin');
     });
 
-    test('启动恢复：503 不清除有效会话并返回 unavailable', () async {
+    test('启动恢复：503 不清除有效会话并允许本地继续使用', () async {
       final sender = ScriptedHttpSender(
         (_) async => envelopeResponse(503, code: '503', msg: '服务暂时不可用，请稍后重试'),
       );
@@ -407,8 +424,51 @@ void main() {
         initialSession: testSession(accessToken: 'tok-valid'),
       );
       final outcome = await env.auth.restoreSession();
-      expect(outcome, ZxAuthRestoreOutcome.unavailable);
+      expect(outcome, ZxAuthRestoreOutcome.signedIn);
       expect((await env.sessionStore.read()).isSignedIn, isTrue);
+      expect(env.auth.state.phase, ZxAuthPhase.signedIn);
+      expect(env.tenantRuntime.tenantId, 't-1');
+    });
+
+    test('本地账户记忆：登录成功保存账号，退出后仍保留且不保存密码', () async {
+      final sender = ScriptedHttpSender((_) async => _loginOk());
+      final env = _AuthEnv(sender: sender);
+
+      await env.auth.login(username: 'admin', pwd: 'Str0ng-Pass!');
+      expect(await env.auth.readRememberedAccount(), 'admin');
+
+      await env.auth.logout();
+      expect(await env.auth.readRememberedAccount(), 'admin');
+      final raw = await env.kv.read(ZxAuthService.rememberedAccountKey);
+      expect(raw, 'admin');
+      expect(raw?.contains('Str0ng-Pass!') ?? false, isFalse);
+      expect(await env.kv.read(ZxAuthService.cachedUserKey), isNull);
+    });
+
+    test('离线启动：本地保存的会话、用户资料和账号可跨实例恢复', () async {
+      final kv = MemoryKeyValueStorePort();
+      final first = _AuthEnv(
+        sender: ScriptedHttpSender((_) async => _loginOk()),
+        kv: kv,
+      );
+      await first.auth.login(username: 'admin', pwd: 'Str0ng-Pass!');
+      final persistedSession = await first.sessionStore.read();
+
+      final second = _AuthEnv(
+        sender: ScriptedHttpSender(
+          (_) async => throw const SocketException('offline'),
+        ),
+        kv: kv,
+      );
+      await second.sessionStore.save(persistedSession);
+      final outcome = await second.auth.restoreSession();
+
+      expect(outcome, ZxAuthRestoreOutcome.signedIn);
+      expect(second.auth.state.phase, ZxAuthPhase.signedIn);
+      expect(second.auth.state.user?.realName, '管理员');
+      expect(second.auth.state.user?.permissions, contains('sale:create'));
+      expect(await second.auth.readRememberedAccount(), 'admin');
+      expect(second.tenantRuntime.tenantId, 't-1');
     });
 
     test('退出登录清空会话与租户运行态', () async {
@@ -427,6 +487,7 @@ void main() {
       expect(env.tenantRuntime.userId, isNull);
       expect(env.tenantRuntime.profile, isNull);
       expect(env.tenantRuntime.cache, isEmpty);
+      expect(await env.auth.readRememberedAccount(), 'admin');
     });
   });
 
@@ -801,10 +862,13 @@ void main() {
         expect(hit, greaterThanOrEqualTo(cursor), reason: '缺少主页面 $marker');
         cursor = hit + marker.length;
       }
-      // 主壳底栏以 H5 app-tab-bar 为真源：112rpx 内高、48rpx 圆角、
-      // 中央 104rpx AI 圆钮与五 Tab 文案均不得退回近似实现。
-      expect(src.contains('height: 58.24'), isTrue);
-      expect(src.contains('BorderRadius.circular(24.96)'), isTrue);
+      // 主壳底栏以 H5 app-tab-bar 为真源：112rpx 内高、
+      // 中央 104rpx AI 圆钮与五 Tab 文案均不得退回近似实现；
+      // 底栏保持不透明悬浮胶囊，不使用透明/毛玻璃背景。
+      expect(src.contains('chrome.navigationContentHeight'), isTrue);
+      expect(src.contains('BackdropFilter'), isFalse);
+      expect(src.contains('chrome.navigationBackground'), isTrue);
+      expect(src.contains('chrome.navigationRadius'), isTrue);
       expect(src.contains('width: 54.08'), isTrue);
       expect(src.contains('assets/h5/tabbar/home-active.svg'), isTrue);
       expect(src.contains('assets/h5/tabbar/functions-active.png'), isTrue);

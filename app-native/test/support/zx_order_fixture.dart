@@ -20,14 +20,24 @@ class ZxOrderFixtureSender implements ZxHttpSender {
   ZxOrderFixtureSender({this.overrides});
 
   /// 按 `METHOD path` 注入异常/自定义响应（如 401/403/5xx/超时）。
-  final Map<String, Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>
-      ? overrides;
+  final Map<String,
+          Future<ZxHttpExchangeResponse> Function(ZxHttpExchangeRequest)>?
+      overrides;
 
   final List<String> seen = <String>[];
+  final List<ZxHttpExchangeRequest> requests = <ZxHttpExchangeRequest>[];
+  final Map<String, Map<String, dynamic>> saleFulfillment =
+      <String, Map<String, dynamic>>{};
+  final Map<String, Map<String, dynamic>> purchaseOrderState =
+      <String, Map<String, dynamic>>{};
+  Future<void> Function(ZxHttpExchangeRequest)? onRequest;
 
   @override
   Future<ZxHttpExchangeResponse> send(ZxHttpExchangeRequest request) async {
-    seen.add('${request.method} ${request.uri.path}${request.uri.hasQuery ? '?${request.uri.query}' : ''}');
+    requests.add(request);
+    seen.add(
+        '${request.method} ${request.uri.path}${request.uri.hasQuery ? '?${request.uri.query}' : ''}');
+    await onRequest?.call(request);
     final key = '${request.method} ${request.uri.path}';
     final custom = overrides?[key];
     if (custom != null) return custom(request);
@@ -46,18 +56,113 @@ class ZxOrderFixtureSender implements ZxHttpSender {
     if (method == 'GET' && path == '/api/store/sale-bills') {
       return envelopeResponse(200, data: _page(_saleBillRecords(q), q));
     }
+    if (method == 'GET' && path == '/api/store/sale-bills/fulfillment/queue') {
+      final records = <Map<String, dynamic>>[
+        for (final e in saleFulfillment.entries)
+          <String, dynamic>{
+            'billNo': e.key,
+            ...e.value,
+          },
+      ];
+      return envelopeResponse(
+        200,
+        data: <String, dynamic>{
+          'total': records.length,
+          'page': 1,
+          'pageSize': 100,
+          'records': records,
+        },
+      );
+    }
     if (method == 'GET' && path.startsWith('/api/store/sale-bills/')) {
-      final no = Uri.decodeComponent(path.substring('/api/store/sale-bills/'.length));
+      final no =
+          Uri.decodeComponent(path.substring('/api/store/sale-bills/'.length));
+      if (no.endsWith('/fulfillment')) {
+        final billNo = no.substring(0, no.length - '/fulfillment'.length);
+        final state = saleFulfillment[billNo];
+        if (state == null) {
+          return envelopeResponse(404, code: '404', msg: '未纳入履约流程');
+        }
+        final items = state['items'] is List
+            ? List<dynamic>.from(state['items'] as List)
+            : const <dynamic>[];
+        final bill = Map<String, dynamic>.from(state)..remove('items');
+        return envelopeResponse(200, data: <String, dynamic>{
+          'bill': <String, dynamic>{...bill, 'billNo': billNo},
+          'items': items,
+          'events': <dynamic>[],
+        });
+      }
       final d = _saleBillDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '销售单不存在')
           : envelopeResponse(200, data: d);
     }
+    if (method == 'POST' && path.startsWith('/api/store/sale-bills/')) {
+      final tail = path.substring('/api/store/sale-bills/'.length);
+      final parts = tail.split('/');
+      if (parts.length == 2 && parts[1] == 'offline-payment') {
+        final billNo = Uri.decodeComponent(parts[0]);
+        final state = saleFulfillment[billNo];
+        if (state == null) {
+          return envelopeResponse(409, code: '409', msg: '该销售单未纳入履约流程');
+        }
+        state['fulfillmentStatus'] = 'COMPLETED';
+        state['collectionStatus'] = 'PAID';
+        return envelopeResponse(200,
+            data: <String, dynamic>{...state, 'billNo': billNo});
+      }
+      if (parts.length == 3 && parts[1] == 'fulfillment') {
+        final billNo = Uri.decodeComponent(parts[0]);
+        final state = saleFulfillment[billNo];
+        if (state == null) {
+          return envelopeResponse(409, code: '409', msg: '该销售单未纳入履约流程');
+        }
+        const transitions = <String, String>{
+          'receive': 'PICKING',
+          'picking-complete': 'DELIVERY_PENDING',
+          'assign-delivery': 'DELIVERY_ASSIGNED',
+          'start-delivery': 'DELIVERING',
+          'complete-delivery': 'COLLECTION_PENDING',
+        };
+        final next = transitions[parts[2]];
+        if (next == null) {
+          return envelopeResponse(404, code: '404', msg: '未知履约动作');
+        }
+        if (parts[2] == 'assign-delivery') {
+          final rawBody = request.body;
+          final body = rawBody == null || rawBody.isEmpty
+              ? <String, dynamic>{}
+              : (jsonDecode(rawBody) as Map<String, dynamic>);
+          final personId = _intOf(body['deliveryPersonId']);
+          if (personId <= 0) {
+            return envelopeResponse(400, code: '400', msg: '请选择配送员');
+          }
+        }
+        state['fulfillmentStatus'] = next;
+        return envelopeResponse(200,
+            data: <String, dynamic>{...state, 'billNo': billNo});
+      }
+    }
+    if (method == 'GET' && path == '/api/admin/staff') {
+      return envelopeResponse(200, data: <String, dynamic>{
+        'records': <dynamic>[
+          <String, dynamic>{
+            'staffId': 5001,
+            'realName': '配送员甲',
+            'status': 1,
+            'storeId': 1,
+          },
+        ],
+        'total': 1,
+      });
+    }
     if (method == 'GET' && path == '/api/store/sale-returns') {
       return envelopeResponse(200, data: _page(_saleReturnRecords(q), q));
     }
     if (method == 'GET' && path.startsWith('/api/store/sale-returns/')) {
-      final no = Uri.decodeComponent(path.substring('/api/store/sale-returns/'.length));
+      final no = Uri.decodeComponent(
+          path.substring('/api/store/sale-returns/'.length));
       final d = _saleReturnDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '退货单不存在')
@@ -67,7 +172,8 @@ class ZxOrderFixtureSender implements ZxHttpSender {
       return envelopeResponse(200, data: _page(_receiptRecords(q), q));
     }
     if (method == 'GET' && path.startsWith('/api/admin/receipts/')) {
-      final no = Uri.decodeComponent(path.substring('/api/admin/receipts/'.length));
+      final no =
+          Uri.decodeComponent(path.substring('/api/admin/receipts/'.length));
       final d = _receiptDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '收款单不存在')
@@ -77,18 +183,68 @@ class ZxOrderFixtureSender implements ZxHttpSender {
       return envelopeResponse(200, data: _page(_purchaseOrderRecords(q), q));
     }
     if (method == 'GET' && path.startsWith('/api/admin/purchase-orders/')) {
-      final no = Uri.decodeComponent(path.substring('/api/admin/purchase-orders/'.length));
+      final no = Uri.decodeComponent(
+          path.substring('/api/admin/purchase-orders/'.length));
+      if (purchaseOrderState[no] != null) {
+        final base =
+            _purchaseOrderDetail(no) ?? <String, dynamic>{'orderNo': no};
+        return envelopeResponse(200, data: <String, dynamic>{
+          ...base,
+          ...purchaseOrderState[no]!,
+        });
+      }
       final d = _purchaseOrderDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '采购订单不存在')
           : envelopeResponse(200, data: d);
+    }
+    if (method == 'POST' && path.startsWith('/api/admin/purchase-orders/')) {
+      final tail = path.substring('/api/admin/purchase-orders/'.length);
+      final parts = tail.split('/');
+      if (parts.length == 2) {
+        final no = Uri.decodeComponent(parts[0]);
+        final state = purchaseOrderState.putIfAbsent(
+          no,
+          () => <String, dynamic>{...?_purchaseOrderDetail(no)},
+        );
+        if (parts[1] == 'submit') {
+          state['status'] = 'PENDING';
+          return envelopeResponse(200,
+              data: <String, dynamic>{'purchaseNo': no});
+        }
+        if (parts[1] == 'approve') {
+          state['status'] = 'APPROVED';
+          return envelopeResponse(200,
+              data: <String, dynamic>{'purchaseNo': no});
+        }
+        if (parts[1] == 'in-stock') {
+          if (state['items'] == null) {
+            final base = _purchaseOrderDetail(no);
+            if (base != null && base['items'] is List) {
+              state['items'] = List<dynamic>.from(base['items'] as List);
+            }
+          }
+          final items = state['items'];
+          if (items is List) {
+            for (final raw in items) {
+              if (raw is Map) {
+                raw['inStockedQty'] = raw['totalBottleQty'] ?? 0;
+              }
+            }
+          }
+          state['warehouseStatus'] = 'FULL';
+          return envelopeResponse(200,
+              data: <String, dynamic>{'purchaseNo': no});
+        }
+      }
     }
     if (method == 'GET' && path == '/api/admin/purchase-returns') {
       // 后端该列表端点返回裸数组（`service.list` 直接返回 returns）。
       return envelopeResponse(200, data: _purchaseReturnRecords(q));
     }
     if (method == 'GET' && path.startsWith('/api/admin/purchase-returns/')) {
-      final no = Uri.decodeComponent(path.substring('/api/admin/purchase-returns/'.length));
+      final no = Uri.decodeComponent(
+          path.substring('/api/admin/purchase-returns/'.length));
       final d = _purchaseReturnDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '退货单不存在')
@@ -98,7 +254,8 @@ class ZxOrderFixtureSender implements ZxHttpSender {
       return envelopeResponse(200, data: _page(_paymentRecords(q), q));
     }
     if (method == 'GET' && path.startsWith('/api/admin/payments-new/')) {
-      final no = Uri.decodeComponent(path.substring('/api/admin/payments-new/'.length));
+      final no = Uri.decodeComponent(
+          path.substring('/api/admin/payments-new/'.length));
       final d = _paymentDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '付款单不存在')
@@ -108,7 +265,8 @@ class ZxOrderFixtureSender implements ZxHttpSender {
       return envelopeResponse(200, data: _page(_instantRecords(q), q));
     }
     if (method == 'GET' && path.startsWith('/api/admin/orders/')) {
-      final no = Uri.decodeComponent(path.substring('/api/admin/orders/'.length));
+      final no =
+          Uri.decodeComponent(path.substring('/api/admin/orders/'.length));
       final d = _saleOrderDetail(no);
       return d == null
           ? envelopeResponse(404, code: '404', msg: '订单不存在')
@@ -124,9 +282,11 @@ class ZxOrderFixtureSender implements ZxHttpSender {
 
   static String _str(dynamic v) => v == null ? '' : v.toString();
 
-  Map<String, dynamic> _page(List<Map<String, dynamic>> rows, Map<String, String> q) {
+  Map<String, dynamic> _page(
+      List<Map<String, dynamic>> rows, Map<String, String> q) {
     final page = _intOf(q['page'], 1) < 1 ? 1 : _intOf(q['page'], 1);
-    final pageSize = _intOf(q['pageSize'], 20) < 1 ? 20 : _intOf(q['pageSize'], 20);
+    final pageSize =
+        _intOf(q['pageSize'], 20) < 1 ? 20 : _intOf(q['pageSize'], 20);
     final start = (page - 1) * pageSize;
     final slice = start >= rows.length
         ? <Map<String, dynamic>>[]
@@ -147,8 +307,16 @@ class ZxOrderFixtureSender implements ZxHttpSender {
     out.sort((a, b) {
       final c = _str(b[createdAtKey]).compareTo(_str(a[createdAtKey]));
       if (c != 0) return c;
-      return _str(b['billNo'] ?? b['orderNo'] ?? b['return_no'] ?? b['paymentNo'] ?? '')
-          .compareTo(_str(a['billNo'] ?? a['orderNo'] ?? a['return_no'] ?? a['paymentNo'] ?? ''));
+      return _str(b['billNo'] ??
+              b['orderNo'] ??
+              b['return_no'] ??
+              b['paymentNo'] ??
+              '')
+          .compareTo(_str(a['billNo'] ??
+              a['orderNo'] ??
+              a['return_no'] ??
+              a['paymentNo'] ??
+              ''));
     });
     return out;
   }
@@ -247,11 +415,14 @@ class ZxOrderFixtureSender implements ZxHttpSender {
 
   List<Map<String, dynamic>> _saleBillRecords(Map<String, String> q) {
     final keyword = _str(q['keyword']).toLowerCase();
-    final rows = _demoSaleBills.where((it) {
-      if (keyword.isEmpty) return true;
-      return it.billNo.toLowerCase().contains(keyword) ||
-          it.partyName.toLowerCase().contains(keyword);
-    }).map(_saleBillRecord).toList();
+    final rows = _demoSaleBills
+        .where((it) {
+          if (keyword.isEmpty) return true;
+          return it.billNo.toLowerCase().contains(keyword) ||
+              it.partyName.toLowerCase().contains(keyword);
+        })
+        .map(_saleBillRecord)
+        .toList();
     return _sortedDesc(rows, 'createdAt');
   }
 
@@ -261,7 +432,8 @@ class ZxOrderFixtureSender implements ZxHttpSender {
     final it = hit.first;
     final rec = _saleBillRecord(it);
     final lines = _saleBillItems(it);
-    final goods = lines.fold<double>(0, (s, e) => s + (e['subtotalAmount'] as num).toDouble());
+    final goods = lines.fold<double>(
+        0, (s, e) => s + (e['subtotalAmount'] as num).toDouble());
     return <String, dynamic>{
       ...rec,
       'goodsAmount': goods,
@@ -303,7 +475,8 @@ class ZxOrderFixtureSender implements ZxHttpSender {
     ];
   }
 
-  static List<Map<String, dynamic>> _unitChain(num boxFactor) => <Map<String, dynamic>>[
+  static List<Map<String, dynamic>> _unitChain(num boxFactor) =>
+      <Map<String, dynamic>>[
         <String, dynamic>{
           'name': '箱',
           'baseFactor': boxFactor,
@@ -323,7 +496,8 @@ class ZxOrderFixtureSender implements ZxHttpSender {
   static List<ZxOrderManageItem> get _demoSaleReturns =>
       zxDemoOrderManageItems.where((e) => e.billType == 'sale_return').toList();
 
-  static Map<String, dynamic> _saleReturnRecord(ZxOrderManageItem it) => <String, dynamic>{
+  static Map<String, dynamic> _saleReturnRecord(ZxOrderManageItem it) =>
+      <String, dynamic>{
         'return_no': it.billNo,
         'source_bill_no': 'XS202612220002',
         'store_id': 1,
@@ -374,10 +548,12 @@ class ZxOrderFixtureSender implements ZxHttpSender {
 
   // ── 收款单 ──
 
-  static List<ZxOrderManageItem> get _demoReceipts =>
-      zxDemoOrderManageItems.where((e) => e.billType == 'sale_receipt').toList();
+  static List<ZxOrderManageItem> get _demoReceipts => zxDemoOrderManageItems
+      .where((e) => e.billType == 'sale_receipt')
+      .toList();
 
-  static Map<String, dynamic> _receiptRecord(ZxOrderManageItem it) => <String, dynamic>{
+  static Map<String, dynamic> _receiptRecord(ZxOrderManageItem it) =>
+      <String, dynamic>{
         'receiptNo': it.billNo,
         'customerId': 1,
         'customerName': it.partyName,
@@ -418,9 +594,12 @@ class ZxOrderFixtureSender implements ZxHttpSender {
   // ── 采购单 ──
 
   static List<ZxOrderManageItem> get _demoPurchaseOrders =>
-      zxDemoOrderManageItems.where((e) => e.billType == 'purchase_order').toList();
+      zxDemoOrderManageItems
+          .where((e) => e.billType == 'purchase_order')
+          .toList();
 
-  static Map<String, dynamic> _purchaseOrderRecord(ZxOrderManageItem it) => <String, dynamic>{
+  static Map<String, dynamic> _purchaseOrderRecord(ZxOrderManageItem it) =>
+      <String, dynamic>{
         'orderNo': it.billNo,
         'supplierId': 1,
         'supplierName': it.partyName,
@@ -480,9 +659,12 @@ class ZxOrderFixtureSender implements ZxHttpSender {
   // ── 采购退货 ──
 
   static List<ZxOrderManageItem> get _demoPurchaseReturns =>
-      zxDemoOrderManageItems.where((e) => e.billType == 'purchase_return').toList();
+      zxDemoOrderManageItems
+          .where((e) => e.billType == 'purchase_return')
+          .toList();
 
-  static Map<String, dynamic> _purchaseReturnRecord(ZxOrderManageItem it) => <String, dynamic>{
+  static Map<String, dynamic> _purchaseReturnRecord(ZxOrderManageItem it) =>
+      <String, dynamic>{
         'return_no': it.billNo,
         'order_no': 'CG202612230001',
         'stock_no': '',
@@ -536,10 +718,12 @@ class ZxOrderFixtureSender implements ZxHttpSender {
 
   // ── 付款单 ──
 
-  static List<ZxOrderManageItem> get _demoPayments =>
-      zxDemoOrderManageItems.where((e) => e.billType == 'purchase_payment').toList();
+  static List<ZxOrderManageItem> get _demoPayments => zxDemoOrderManageItems
+      .where((e) => e.billType == 'purchase_payment')
+      .toList();
 
-  static Map<String, dynamic> _paymentRecord(ZxOrderManageItem it) => <String, dynamic>{
+  static Map<String, dynamic> _paymentRecord(ZxOrderManageItem it) =>
+      <String, dynamic>{
         'paymentNo': it.billNo,
         'supplierId': 1,
         'supplierName': it.partyName,
@@ -607,36 +791,36 @@ class ZxOrderFixtureSender implements ZxHttpSender {
   Map<String, dynamic>? _saleOrderDetail(String no) {
     if (no == 'ORD202612230001') {
       return <String, dynamic>{
-      'orderNo': 'ORD202612230001',
-      'storeId': 1,
-      'customerType': 'RETAIL',
-      'fulfillmentType': 'DELIVERY',
-      'orderStatus': 'PENDING',
-      'payStatus': 'UNPAID',
-      'goodsAmount': 27,
-      'discountAmount': 0,
-      'payableAmount': 27,
-      'paidAmount': 0,
-      'receiverName': '张先生',
-      'receiverMobile': '13700137003',
-      'receiverAddress': '测试地址',
-      'createdAt': '2026-12-23 09:00:00',
-      'items': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'skuId': 10001,
-          'skuName': '飞天茅台 53度 2026年 原箱',
-          'quantity': 2,
-          'unitPrice': 12.5,
-          'subtotalAmount': 25,
-        },
-        <String, dynamic>{
-          'skuId': 10003,
-          'skuName': '农夫山泉 550ml×24',
-          'quantity': 1,
-          'unitPrice': 2.0,
-          'subtotalAmount': 2,
-        },
-      ],
+        'orderNo': 'ORD202612230001',
+        'storeId': 1,
+        'customerType': 'RETAIL',
+        'fulfillmentType': 'DELIVERY',
+        'orderStatus': 'PENDING',
+        'payStatus': 'UNPAID',
+        'goodsAmount': 27,
+        'discountAmount': 0,
+        'payableAmount': 27,
+        'paidAmount': 0,
+        'receiverName': '张先生',
+        'receiverMobile': '13700137003',
+        'receiverAddress': '测试地址',
+        'createdAt': '2026-12-23 09:00:00',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'skuId': 10001,
+            'skuName': '飞天茅台 53度 2026年 原箱',
+            'quantity': 2,
+            'unitPrice': 12.5,
+            'subtotalAmount': 25,
+          },
+          <String, dynamic>{
+            'skuId': 10003,
+            'skuName': '农夫山泉 550ml×24',
+            'quantity': 1,
+            'unitPrice': 2.0,
+            'subtotalAmount': 2,
+          },
+        ],
       };
     }
     if (no == 'ORD202612230002') {
